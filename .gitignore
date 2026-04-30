@@ -21,6 +21,7 @@ venv/
 app/backend/*.sqlite3
 app/backend/*.sqlite3-shm
 app/backend/*.sqlite3-wal
+app/backend/vectorstore/
 
 # ── Runtime / logs ────────────────────────────────────────────────────────────
 *.log
