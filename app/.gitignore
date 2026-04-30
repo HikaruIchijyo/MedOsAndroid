@@ -1,0 +1,63 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files — only commit the example
+.env
+backend/.env
+
+# Security: never commit these
+*.bin
+*.vhdx
+*keyblob*
+*keystore2.sqlite
+GOCSPX-*.txt
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+backend/library_index.sqlite3
+backend/scripts/**/__pycache__/
+
+# Data (large, machine-specific)
+data/
+models/
+
+# Build artifacts
+*.tsbuildinfo
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts

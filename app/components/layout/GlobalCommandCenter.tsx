@@ -1,0 +1,399 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getBackendUrl } from "@/lib/api";
+
+type Panel = "commands" | "calculators" | "labs" | "search" | "help" | null;
+
+declare global {
+  interface Window {
+    medosCalc?: {
+      openTarget: (target: string) => void;
+      readShortcutTargets: () => string[];
+      targetLabel: (target: string) => string;
+      refreshShortcuts?: () => void;
+    };
+  }
+}
+
+const LAB_GROUPS = [
+  {
+    name: "Serum",
+    subtitle: "Chemistry, liver, lipids, iron, endocrine, immunoglobulins",
+    items: [
+      ["Sodium", "135-145 mEq/L"], ["Potassium", "3.5-5.0 mEq/L"], ["Chloride", "98-106 mEq/L"],
+      ["Bicarbonate", "22-28 mEq/L"], ["BUN", "7-20 mg/dL"], ["Creatinine", "0.6-1.3 mg/dL"],
+      ["Glucose fasting", "70-99 mg/dL"], ["Calcium", "8.5-10.5 mg/dL"], ["Magnesium", "1.7-2.2 mg/dL"],
+      ["AST", "10-40 U/L"], ["ALT", "7-56 U/L"], ["Alkaline phosphatase", "44-147 U/L"],
+      ["Total bilirubin", "0.1-1.2 mg/dL"], ["Albumin", "3.5-5.0 g/dL"], ["TSH", "0.4-4.0 mIU/L"],
+    ],
+  },
+  {
+    name: "Blood Gases & CSF",
+    subtitle: "Arterial blood on room air plus cerebrospinal fluid",
+    items: [
+      ["Arterial pH", "7.35-7.45"], ["PaCO2", "35-45 mm Hg"], ["PaO2", "80-100 mm Hg"],
+      ["HCO3", "22-28 mEq/L"], ["O2 saturation", "95-100%"], ["CSF opening pressure", "70-180 mm H2O"],
+      ["CSF WBC", "0-5/uL"], ["CSF protein", "15-45 mg/dL"], ["CSF glucose", "40-70 mg/dL"],
+    ],
+  },
+  {
+    name: "Hematologic & Coagulation",
+    subtitle: "CBC, differential, red cell indices, coagulation",
+    items: [
+      ["Hemoglobin male", "13.5-17.5 g/dL"], ["Hemoglobin female", "12.0-15.5 g/dL"],
+      ["WBC", "4.0-11.0 x10^3/uL"], ["Platelets", "150-400 x10^3/uL"], ["MCV", "80-100 fL"],
+      ["ANC", ">1500/uL"], ["PT", "11-13.5 sec"], ["INR", "0.8-1.1"], ["aPTT", "25-35 sec"],
+      ["Fibrinogen", "200-400 mg/dL"], ["D-dimer", "<500 ng/mL FEU"],
+    ],
+  },
+  {
+    name: "Urine & Body Measures",
+    subtitle: "Urine studies and BMI",
+    items: [
+      ["Urine specific gravity", "1.003-1.030"], ["Urine osmolality", "50-1200 mOsm/kg"],
+      ["Urine sodium", "variable, often 20-40 mEq/L"], ["Urine protein", "<150 mg/day"],
+      ["Albumin/creatinine ratio", "<30 mg/g"], ["FeNa prerenal", "<1%"], ["BMI normal", "18.5-24.9 kg/m2"],
+    ],
+  },
+];
+
+interface SearchResult {
+  id: string | number;
+  title: string;
+  subtitle?: string;
+  href?: string;
+  scope?: string;
+  kind?: string;
+}
+
+function selectedText() {
+  if (typeof window === "undefined") return "";
+  return String(window.getSelection?.() || "").replace(/\s+/g, " ").trim().slice(0, 180);
+}
+
+function isEditableTarget(target: EventTarget | null) {
+  const el = target instanceof HTMLElement ? target : null;
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable || !!el.closest("[contenteditable='true']");
+}
+
+const UNDERLINES_KEY = "medos:underlines";
+
+export default function GlobalCommandCenter() {
+  const router = useRouter();
+  const [panel, setPanel] = useState<Panel>(null);
+  const [query, setQuery] = useState("");
+  const [labQuery, setLabQuery] = useState("");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [status, setStatus] = useState("Type a term and press Enter");
+  const [calcSlots, setCalcSlots] = useState<{ target: string; label: string }[]>([]);
+  const [underlinesOn, setUnderlinesOn] = useState(true);
+  const sequenceRef = useRef("");
+  const sequenceTimerRef = useRef<number | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Load underlines preference from localStorage on mount
+  useEffect(() => {
+    const stored = typeof window !== "undefined" ? window.localStorage.getItem(UNDERLINES_KEY) : null;
+    setUnderlinesOn(stored !== "off");
+  }, []);
+
+  const toggleUnderlines = useCallback((next: boolean) => {
+    setUnderlinesOn(next);
+    window.localStorage.setItem(UNDERLINES_KEY, next ? "on" : "off");
+    window.dispatchEvent(new CustomEvent("medos:underlines-changed", { detail: { enabled: next } }));
+  }, []);
+
+  function clearSequence() {
+    sequenceRef.current = "";
+    if (sequenceTimerRef.current) window.clearTimeout(sequenceTimerRef.current);
+    sequenceTimerRef.current = null;
+  }
+
+  const openRoute = useCallback((href: string, title: string) => {
+    window.dispatchEvent(new CustomEvent("TabBar:open", { detail: { href, title } }));
+    router.push(href);
+    setPanel(null);
+  }, [router]);
+
+  const openSearch = useCallback((initial = "") => {
+    setQuery(initial);
+    setResults([]);
+    setStatus(initial ? "Press Enter to search" : "Type a term and press Enter");
+    setPanel("search");
+  }, []);
+
+  const readCalcSlots = useCallback(() => {
+    const defaults = ["egfr", "cockcroft", "anion_gap", "aa_gradient", "cha2ds2", "wells_pe", "curb65", "meld", "gcs", "bmi"].map(id => `native:${id}`);
+    const targets = window.medosCalc?.readShortcutTargets?.() || (() => {
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem("medos.calc.shortcuts.v1") || "null");
+        return Array.isArray(parsed) ? defaults.map((fallback, i) => typeof parsed[i] === "string" && parsed[i] ? parsed[i] : fallback) : defaults;
+      } catch {
+        return defaults;
+      }
+    })();
+    setCalcSlots(targets.slice(0, 10).map((target, index) => ({
+      target,
+      label: window.medosCalc?.targetLabel?.(target) || `Calculator ${index === 9 ? 0 : index + 1}`,
+    })));
+  }, []);
+
+  const openCalculators = useCallback(() => {
+    readCalcSlots();
+    setPanel("calculators");
+  }, [readCalcSlots]);
+
+  const commands = useMemo(() => [
+    { id: "search", label: "Global search", keys: "/ or g s", run: () => openSearch(selectedText()) },
+    { id: "calculators", label: "Clinical calculators", keys: "g c", run: openCalculators },
+    { id: "labs", label: "Labs reference", keys: "g l", run: () => setPanel("labs") },
+    { id: "uptodate", label: "Open UpToDate", keys: "g u", run: () => openRoute("/uptodate", "UpToDate") },
+    { id: "amboss", label: "Open AMBOSS", keys: "g a", run: () => openRoute("/amboss", "AMBOSS") },
+    { id: "qbank", label: "Open Q-Bank", keys: "g q", run: () => openRoute("/qbank", "Q-Bank") },
+    { id: "center", label: "Command center", keys: "g k", run: () => setPanel("commands") },
+    { id: "help", label: "Shortcut help", keys: "?", run: () => setPanel("help") },
+  ], [openCalculators, openRoute, openSearch]);
+
+  async function runSearch(term = query) {
+    const q = term.trim();
+    if (!q) return;
+    setStatus("Searching...");
+    try {
+      const params = new URLSearchParams({ q, scopes: "all", grouped: "false", limit: "18" });
+      const data = await fetch(`${getBackendUrl()}/search?${params}`, { cache: "no-store" }).then(r => r.json());
+      const next = Array.isArray(data.results) ? data.results : [];
+      setResults(next);
+      setStatus(next.length ? `${next.length} results` : "No results");
+    } catch {
+      setResults([]);
+      setStatus("Search backend unavailable");
+    }
+  }
+
+  useEffect(() => {
+    if (panel === "search" || panel === "commands" || panel === "labs") {
+      window.setTimeout(() => inputRef.current?.focus(), 20);
+    }
+  }, [panel]);
+
+  useEffect(() => {
+    readCalcSlots();
+    const removeLauncher = () => document.getElementById("medos-calc-launcher")?.remove();
+    removeLauncher();
+    const sync = () => readCalcSlots();
+    window.addEventListener("medos:calc-runtime-ready", sync);
+    window.addEventListener("medos:calc-shortcuts-changed", sync);
+    const observer = new MutationObserver(removeLauncher);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("medos:calc-runtime-ready", sync);
+      window.removeEventListener("medos:calc-shortcuts-changed", sync);
+      observer.disconnect();
+    };
+  }, [readCalcSlots]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.repeat) return;
+      if (event.key === "Escape" && panel) {
+        event.preventDefault();
+        setPanel(null);
+        return;
+      }
+      if (isEditableTarget(event.target)) return;
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+
+      const key = event.key === "?" ? "?" : String(event.key || "").toLowerCase();
+      if (key === "/") {
+        event.preventDefault();
+        openSearch(selectedText());
+        return;
+      }
+      if (key === "?") {
+        event.preventDefault();
+        setPanel("help");
+        return;
+      }
+      if (sequenceRef.current === "g") {
+        event.preventDefault();
+        const command = commands.find(c => c.keys.includes(`g ${key}`));
+        clearSequence();
+        command?.run();
+        return;
+      }
+      if (key === "g") {
+        event.preventDefault();
+        sequenceRef.current = "g";
+        if (sequenceTimerRef.current) window.clearTimeout(sequenceTimerRef.current);
+        sequenceTimerRef.current = window.setTimeout(clearSequence, 1200);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      clearSequence();
+    };
+  }, [commands, openSearch, panel]);
+
+  const filteredLabs = LAB_GROUPS.map(group => ({
+    ...group,
+    items: group.items.filter(([name, range]) => `${name} ${range}`.toLowerCase().includes(labQuery.toLowerCase())),
+  })).filter(group => group.items.length);
+
+  return (
+    <>
+      <style>{`#medos-calc-launcher{display:none!important}`}</style>
+      <button type="button" onClick={() => setPanel("commands")} title="Command center" style={launcherStyle}>
+        Shortcuts
+      </button>
+      {panel && (
+        <section style={windowStyle}>
+          <div style={titleStyle}>
+            <strong>{panel === "calculators" ? "Clinical calculators" : panel === "labs" ? "Labs reference" : panel === "search" ? "Global search" : panel === "help" ? "Shortcut help" : "Command center"}</strong>
+            <button onClick={() => setPanel(null)} style={titleButtonStyle}>×</button>
+          </div>
+          <div style={bodyStyle}>
+            {panel === "commands" && (
+              <>
+                <div style={searchRowStyle}>
+                  <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { setPanel("search"); runSearch(query); } }} placeholder="Search MedOS, or choose a command" style={inputStyle} />
+                  <button onClick={() => { setPanel("search"); runSearch(query); }} style={primaryButtonStyle}>Search</button>
+                </div>
+                <div style={gridStyle}>
+                  {commands.map(command => (
+                    <button key={command.id} onClick={command.run} style={commandButtonStyle}>
+                      <span>{command.label}</span><kbd style={kbdStyle}>{command.keys}</kbd>
+                    </button>
+                  ))}
+                </div>
+                {/* Underlines & hover-box toggle */}
+                <div style={settingRowStyle}>
+                  <div>
+                    <span style={settingLabelStyle}>Term underlines &amp; hover boxes</span>
+                    <span style={settingHintStyle}>Highlight medical terms on articles with colored underlines and quick-peek tooltips</span>
+                  </div>
+                  <label style={toggleWrapStyle} title={underlinesOn ? "Turn off" : "Turn on"}>
+                    <input
+                      type="checkbox"
+                      checked={underlinesOn}
+                      onChange={e => toggleUnderlines(e.target.checked)}
+                      style={{ position: "absolute", opacity: 0, width: 0, height: 0 }}
+                    />
+                    <span style={{
+                      ...toggleTrackStyle,
+                      background: underlinesOn ? "#2563eb" : "#d1d5db",
+                    }}>
+                      <span style={{
+                        ...toggleThumbStyle,
+                        transform: underlinesOn ? "translateX(14px)" : "translateX(0)",
+                      }} />
+                    </span>
+                  </label>
+                </div>
+              </>
+            )}
+            {panel === "search" && (
+              <>
+                <div style={searchRowStyle}>
+                  <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") runSearch(); }} placeholder="Search UpToDate, AMBOSS, books, Q-Bank, calculators" style={inputStyle} />
+                  <button onClick={() => runSearch()} style={primaryButtonStyle}>Search</button>
+                </div>
+                <p style={mutedStyle}>{status}</p>
+                <div style={{ display: "grid", gap: 6 }}>
+                  {results.map((item, index) => (
+                    <button key={`${item.href || item.id}:${index}`} onClick={() => item.href && openRoute(item.href, item.title)} style={resultButtonStyle}>
+                      <strong>{item.title}</strong>
+                      <small>{item.subtitle || item.scope || item.kind}</small>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {panel === "calculators" && (
+              <>
+                <div style={sectionHeaderStyle}>
+                  <span>Calculator shortcuts</span>
+                  <button onClick={() => openRoute("/calculators", "Calculators")} style={secondaryButtonStyle}>Manage</button>
+                </div>
+                <div style={gridStyle}>
+                  {calcSlots.map((slot, index) => (
+                    <button
+                      key={`${slot.target}:${index}`}
+                      onClick={() => window.medosCalc?.openTarget?.(slot.target)}
+                      style={commandButtonStyle}
+                    >
+                      <span>{slot.label}</span>
+                      <kbd style={kbdStyle}>{index === 9 ? 0 : index + 1}</kbd>
+                    </button>
+                  ))}
+                </div>
+                <p style={{ ...mutedStyle, marginTop: 12 }}>
+                  Change these 10 slots from the calculator page. The same slots also work with Ctrl+Alt+1 through Ctrl+Alt+0.
+                </p>
+              </>
+            )}
+            {panel === "labs" && (
+              <>
+                <div style={searchRowStyle}>
+                  <input ref={inputRef} value={labQuery} onChange={e => setLabQuery(e.target.value)} placeholder="Filter labs" style={inputStyle} />
+                  <button onClick={() => navigator.clipboard?.writeText(filteredLabs.flatMap(g => g.items.map(([n, r]) => `${n}: ${r}`)).join("\n"))} style={primaryButtonStyle}>Copy</button>
+                </div>
+                <div style={{ display: "grid", gap: 10 }}>
+                  {filteredLabs.map(group => (
+                    <details key={group.name} open style={labGroupStyle}>
+                      <summary style={labSummaryStyle}><strong>{group.name}</strong><small>{group.subtitle}</small></summary>
+                      <div style={labGridStyle}>
+                        {group.items.map(([name, range]) => <div key={name} style={labItemStyle}><span>{name}</span><b>{range}</b></div>)}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </>
+            )}
+            {panel === "help" && (
+              <div style={{ display: "grid", gap: 8 }}>
+                {commands.map(command => <div key={command.id} style={helpRowStyle}><kbd style={kbdStyle}>{command.keys}</kbd><span>{command.label}</span></div>)}
+                <div style={helpRowStyle}><kbd style={kbdStyle}>Ctrl+Alt+1..0</kbd><span>Calculator shortcut slots</span></div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+const launcherStyle: React.CSSProperties = {
+  position: "fixed", right: 18, bottom: 18, zIndex: 10020, height: 36, padding: "0 12px",
+  border: "1px solid var(--border)", borderRadius: 8, background: "var(--text-primary)", color: "var(--bg-base)",
+  fontSize: 11, fontWeight: 800, cursor: "pointer", boxShadow: "0 14px 34px rgba(15,23,42,.2)",
+};
+const windowStyle: React.CSSProperties = { position: "fixed", right: 24, bottom: 62, zIndex: 10030, width: "min(760px, calc(100vw - 72px))", maxHeight: "calc(100vh - 96px)", background: "var(--bg-base)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "0 24px 70px rgba(15,23,42,.28)", overflow: "hidden" };
+const titleStyle: React.CSSProperties = { height: 44, display: "flex", alignItems: "center", gap: 8, padding: "0 14px", background: "var(--text-primary)", color: "var(--bg-base)" };
+const titleButtonStyle: React.CSSProperties = { marginLeft: "auto", width: 30, height: 30, border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontSize: 24 };
+const bodyStyle: React.CSSProperties = { padding: 18, overflow: "auto", maxHeight: "calc(100vh - 150px)" };
+const searchRowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, marginBottom: 12 };
+const inputStyle: React.CSSProperties = { minWidth: 0, padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 7, background: "var(--bg-card)", color: "var(--text-primary)", fontSize: 14 };
+const primaryButtonStyle: React.CSSProperties = { padding: "10px 14px", border: "1px solid var(--text-primary)", borderRadius: 7, background: "var(--text-primary)", color: "var(--bg-base)", cursor: "pointer", fontWeight: 800 };
+const secondaryButtonStyle: React.CSSProperties = { padding: "7px 10px", border: "1px solid var(--border)", borderRadius: 7, background: "var(--bg-card)", color: "var(--text-secondary)", cursor: "pointer", fontWeight: 800, fontSize: 12 };
+const sectionHeaderStyle: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10, color: "var(--text-secondary)", fontSize: 12, fontWeight: 800 };
+const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 8 };
+const commandButtonStyle: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 14px", border: "1px solid var(--border)", borderRadius: 7, background: "var(--bg-card)", color: "var(--text-primary)", cursor: "pointer", textAlign: "left", fontWeight: 800 };
+const kbdStyle: React.CSSProperties = { fontSize: 10, color: "var(--text-muted)", border: "1px solid var(--border)", borderRadius: 4, padding: "3px 6px", background: "var(--bg-base)", whiteSpace: "nowrap" };
+const mutedStyle: React.CSSProperties = { margin: "0 0 10px", fontSize: 12, color: "var(--text-muted)" };
+const resultButtonStyle: React.CSSProperties = { display: "grid", gap: 3, padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 7, background: "var(--bg-card)", color: "var(--text-primary)", cursor: "pointer", textAlign: "left" };
+const labGroupStyle: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg-card)", overflow: "hidden" };
+const labSummaryStyle: React.CSSProperties = { display: "grid", gap: 3, padding: "13px 14px", cursor: "pointer", color: "var(--text-primary)" };
+const labGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 6, padding: "0 12px 12px" };
+const labItemStyle: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 9px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-base)", fontSize: 12 };
+const helpRowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "120px minmax(0,1fr)", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)", color: "var(--text-secondary)", fontSize: 12 };
+const settingRowStyle: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)" };
+const settingLabelStyle: React.CSSProperties = { display: "block", fontSize: 13, fontWeight: 700, color: "var(--text-primary)", marginBottom: 2 };
+const settingHintStyle: React.CSSProperties = { display: "block", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 };
+const toggleWrapStyle: React.CSSProperties = { position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0, cursor: "pointer" };
+const toggleTrackStyle: React.CSSProperties = { display: "block", width: 32, height: 18, borderRadius: 999, transition: "background 0.18s" };
+const toggleThumbStyle: React.CSSProperties = { position: "absolute", top: 3, left: 3, width: 12, height: 12, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", transition: "transform 0.18s" };

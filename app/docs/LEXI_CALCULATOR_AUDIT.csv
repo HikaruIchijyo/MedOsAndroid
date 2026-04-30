@@ -1,0 +1,191 @@
+id,title,category,status,nativeId,nativeName,description
+5277180,4T score,Hematology / Coagulation,exact-native-form,four_t,4T Score,"Estimates pretest probability of heparin-induced thrombocytopenia using thrombocytopenia, timing, thrombosis, and alternate causes."
+5277099,A-a Gradient,Toxicology,exact-native-form,aa_gradient,A-a Gradient,Calculates alveolar-arterial oxygen gradient to evaluate gas exchange.
+5277100,Absolute Neutrophil Count,Hematology / Coagulation,exact-native-form,anc,Absolute Neutrophil Count,Absolute Neutrophil Count calculator for hematology / coagulation assessment or dosing support.
+5277101,ACC/AHA 2013 Cardiovascular Risk Assessment,Cardiology,generated-executable-template,lexi_5277101,generated-executable-worksheet,Estimates cardiovascular event risk using demographic and clinical risk factors.
+7413888,Acetaminophen Toxicity Assessment,Toxicology,exact-native-form,acetaminophen_toxicity,Acetaminophen Toxicity Assessment,"Assesses acetaminophen toxicity risk using dose, concentration, or timing inputs."
+70051,Acetylcysteine,Toxicology,generated-executable-template,lexi_70051,generated-executable-worksheet,Supports acetylcysteine dosing for acetaminophen toxicity treatment.
+70073,Adjusted Body Weight,Body Metrics / Nutrition,exact-generated-formula,lexi_70073,exact-adjusted-body-weight,Calculates an adjusted body-size estimate for dosing or nutrition calculations.
+70115,Advanced Life Support: Adult,Toxicology,exact-native-form,als_adult,Advanced Life Support: Adult,Provides weight- or scenario-based emergency medication support for resuscitation.
+70116,Advanced Life Support: Neonatal,Toxicology,generated-executable-template,lexi_70116,generated-executable-worksheet,Provides weight- or scenario-based emergency medication support for resuscitation.
+70117,Advanced Life Support: Pediatric,Toxicology,generated-executable-template,lexi_70117,generated-executable-worksheet,Provides weight- or scenario-based emergency medication support for resuscitation.
+5277105,Amikacin Level Prediction,Pharmacokinetics,generated-executable-template,lexi_5277105,generated-pk-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+5277107,Aminoglycoside Clearance Estimate,Pharmacokinetics,generated-executable-template,lexi_5277107,generated-pk-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+70085,Aminoglycosides: Dosing by Serum Levels,Pharmacokinetics,generated-executable-template,lexi_70085,generated-dose-rate-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+70084,Aminoglycosides: Empiric Dosing,Pharmacokinetics,generated-executable-template,lexi_70084,generated-dose-rate-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+70101,"Aminoglycosides: Extended, Initial Dose",Pharmacokinetics,generated-executable-template,lexi_70101,generated-dose-rate-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+70100,"Aminoglycosides: Extended, Interval Adjust",Pharmacokinetics,generated-executable-template,lexi_70100,generated-pk-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+70027,Amiodarone,Dosing / Infusions,generated-executable-template,lexi_70027,generated-dose-rate-form,Supports cardiovascular medication infusion dosing.
+70094,Amoxicillin (Dental),Dental,generated-executable-template,lexi_70094,generated-executable-worksheet,Supports dental antimicrobial or medication dosing.
+5277108,Anion Gap,Toxicology,exact-native-form,anion_gap,Anion Gap,Calculates anion gap and related acid-base values to evaluate metabolic acidosis.
+5277109,Anion Gap & Delta Delta Gradient,Toxicology,exact-generated-formula,lexi_5277109,exact-delta-gap-formula,Calculates anion gap and related acid-base values to evaluate metabolic acidosis.
+5277110,Anion Gap & Delta Delta Ratio,Toxicology,exact-generated-formula,lexi_5277110,exact-delta-gap-formula,Calculates anion gap and related acid-base values to evaluate metabolic acidosis.
+5277111,Anion Gap in Hypoalbumin States,Toxicology,exact-native-form,anion_gap,Anion Gap,Calculates anion gap and related acid-base values to evaluate metabolic acidosis.
+5277112,APACHE II Scoring System,Critical Care / Emergency,exact-native-form,apache2,APACHE II Score,Calculates APACHE II critical illness severity and mortality risk.
+5277113,APACHE II Scoring System by Diagnosis,Critical Care / Emergency,generated-executable-template,lexi_5277113,generated-executable-worksheet,Calculates APACHE II critical illness severity and mortality risk.
+5277114,Apgar Score,Pediatrics / Growth,exact-native-form,apgar,APGAR Score,"Scores neonatal transition using activity, pulse, grimace, appearance, and respiration."
+70109,Argatroban,Dosing / Infusions,generated-executable-template,lexi_70109,generated-dose-rate-form,Supports anticoagulant or antiplatelet infusion dosing.
+70020,Atracurium,Dosing / Infusions,generated-executable-template,lexi_70020,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70098,Azithromycin (Dental),Dental,generated-executable-template,lexi_70098,generated-executable-worksheet,Supports dental antimicrobial or medication dosing.
+5277178,Basal Energy Expenditure,Body Metrics / Nutrition,exact-generated-formula,lexi_5277178,exact-harris-benedict,Estimates basal energy expenditure for nutrition planning.
+70103,Bivalirudin,Dosing / Infusions,generated-executable-template,lexi_70103,generated-dose-rate-form,Supports anticoagulant or antiplatelet infusion dosing.
+5277121,Body Mass Index (BMI),Body Metrics / Nutrition,exact-native-form,bmi,BMI,Calculates body mass index from height and weight.
+5277125,"Body Surface Area (BSA, Gehan and George Method)",Body Metrics / Nutrition,exact-generated-formula,lexi_5277125,exact-gehan-bsa,"Calculates body surface area for dosing, physiologic estimates, and oncology calculations."
+5277124,Body Surface Area (Du Bois Method),Body Metrics / Nutrition,exact-generated-formula,lexi_5277124,exact-du-bois-bsa,"Calculates body surface area for dosing, physiologic estimates, and oncology calculations."
+5277126,Body Surface Area (Mosteller Method),Toxicology,exact-native-form,bsa,Body Surface Area,"Calculates body surface area for dosing, physiologic estimates, and oncology calculations."
+5277127,Calcium Correction in Hypoalbuminemia,Acid-Base / Electrolytes,exact-generated-formula,lexi_5277127,exact-corrected-calcium,Corrects serum calcium for hypoalbuminemia.
+5277128,Calcium Correction in Hypoalbuminemia (SI units),Acid-Base / Electrolytes,exact-generated-formula,lexi_5277128,exact-corrected-calcium,Corrects serum calcium for hypoalbuminemia.
+70068,Calvert Formula (CARBOplatin Dosing),Dosing / Infusions,generated-executable-template,lexi_70068,generated-dose-rate-form,Calculates carboplatin dosing using target AUC and renal function.
+5277163,"Cardiovascular Risk Assessment (10-year, Framingham 2008)",Cardiology,exact-native-form,framingham,Framingham Risk Score,Estimates cardiovascular event risk using demographic and clinical risk factors.
+5277122,CDC BMI for Age (Boys; 2 - 20 years),Pediatrics / Growth,generated-executable-template,lexi_5277122,generated-growth-worksheet,Calculates body mass index from height and weight.
+5277123,CDC BMI for Age (Girls; 2 - 20 years),Pediatrics / Growth,generated-executable-template,lexi_5277123,generated-growth-worksheet,Calculates body mass index from height and weight.
+5277131,CDC Growth Percentiles (<36 months),Pediatrics / Growth,generated-executable-template,lexi_5277131,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277132,CDC Head Circumference for Age (<36 months),Pediatrics / Growth,generated-executable-template,lexi_5277132,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277129,CDC Height for Age (Boys; 2 - 20 years),Pediatrics / Growth,generated-executable-template,lexi_5277129,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277130,CDC Height for Age (Girls; 2 - 20 years),Pediatrics / Growth,generated-executable-template,lexi_5277130,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277133,CDC Length for Age (<36 months),Pediatrics / Growth,generated-executable-template,lexi_5277133,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277134,CDC Weight for Age (<36 months),Pediatrics / Growth,generated-executable-template,lexi_5277134,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277136,CDC Weight for Age (Boys; 2 - 20 years),Pediatrics / Growth,generated-executable-template,lexi_5277136,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277137,CDC Weight for Age (Girls; 2 - 20 years),Pediatrics / Growth,generated-executable-template,lexi_5277137,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277138,CDC Weight for Height (Boys; 77 - 121 cm),Pediatrics / Growth,generated-executable-template,lexi_5277138,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277139,CDC Weight for Height (Girls; 77 - 121 cm),Pediatrics / Growth,generated-executable-template,lexi_5277139,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277135,CDC Weight for Length (<36 months),Pediatrics / Growth,generated-executable-template,lexi_5277135,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5293645,CHA2DS2-VASc Score,Cardiology,exact-native-form,cha2ds2,CHA2DS2-VASc,Scores thromboembolic stroke risk in atrial fibrillation.
+5277116,CHADS2 Score,Cardiology,exact-generated-formula,lexi_5277116,exact-chads2,Scores thromboembolic stroke risk in atrial fibrillation.
+5277140,Child Pugh Classification,Gastroenterology / Hepatology,exact-native-form,child_pugh,Child-Pugh Score,Classifies cirrhosis severity using Child-Pugh clinical and laboratory criteria.
+5277141,Child Pugh Classification (SI units),Gastroenterology / Hepatology,exact-native-form,child_pugh,Child-Pugh Score,Classifies cirrhosis severity using Child-Pugh clinical and laboratory criteria.
+70062,Cisatracurium,Dosing / Infusions,generated-executable-template,lexi_70062,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+6441291,Clostridium Difficile Disease Severity Score (Hines VA),Infectious Disease,generated-executable-template,lexi_6441291,generated-executable-worksheet,Scores Clostridioides difficile disease severity from clinical and laboratory criteria.
+6441290,Clostridium Difficile Disease Severity Score (UPMC 2008),Infectious Disease,generated-executable-template,lexi_6441290,generated-executable-worksheet,Scores Clostridioides difficile disease severity from clinical and laboratory criteria.
+5277143,Corticosteroid Conversion (Glucocorticoid Effect),Endocrine / Metabolic,generated-executable-template,lexi_5277143,generated-executable-worksheet,Converts corticosteroid doses by glucocorticoid or mineralocorticoid effect.
+5277144,Corticosteroid Conversion (Mineralocorticoid Effect),Endocrine / Metabolic,generated-executable-template,lexi_5277144,generated-executable-worksheet,Converts corticosteroid doses by glucocorticoid or mineralocorticoid effect.
+5355801,Creatinine Clearance (measured),Renal,exact-generated-formula,lexi_5355801,exact-measured-crcl,Estimates creatinine clearance for renal function assessment and medication dosing.
+5277151,"Creatinine Clearance (measured, SI units)",Renal,exact-generated-formula,lexi_5277151,exact-measured-crcl,Estimates creatinine clearance for renal function assessment and medication dosing.
+5277145,Creatinine Clearance by Cockcroft-Gault,Toxicology,exact-native-form,cockcroft,Creatinine Clearance,Estimates creatinine clearance for renal function assessment and medication dosing.
+5277148,Creatinine Clearance by Cockcroft-Gault (SI units),Toxicology,exact-native-form,cockcroft,Creatinine Clearance,Estimates creatinine clearance for renal function assessment and medication dosing.
+5277146,Creatinine Clearance by Cockcroft-Gault with IBW,Toxicology,exact-generated-formula,lexi_5277146,exact-cockcroft-ibw,Estimates creatinine clearance for renal function assessment and medication dosing.
+5277147,Creatinine Clearance by Cockcroft-Gault with IBW (SI units),Toxicology,exact-generated-formula,lexi_5277147,exact-cockcroft-ibw,Estimates creatinine clearance for renal function assessment and medication dosing.
+5277149,Creatinine Clearance by Jelliffe,Toxicology,generated-executable-template,lexi_5277149,generated-executable-worksheet,Estimates creatinine clearance for renal function assessment and medication dosing.
+70090,Dexmedetomidine,Dosing / Infusions,generated-executable-template,lexi_70090,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5277152,Diabetes Risk Score (Type 2),Pulmonology,generated-executable-template,lexi_5277152,generated-executable-worksheet,Estimates risk of type 2 diabetes using clinical risk factors.
+5277154,Digitalis Body Load,General / Other,generated-executable-template,lexi_5277154,generated-executable-worksheet,Digitalis Body Load calculator for general / other assessment or dosing support.
+70010,Diltiazem,Dosing / Infusions,generated-executable-template,lexi_70010,generated-dose-rate-form,Supports cardiovascular medication infusion dosing.
+70018,DOBUTamine,Dosing / Infusions,generated-executable-template,lexi_70018,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+70009,DOPamine,Dosing / Infusions,generated-executable-template,lexi_70009,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+5277155,Dose Adjustment for Body Surface Area,Body Metrics / Nutrition,exact-native-form,bsa,Body Surface Area,"Calculates body surface area for dosing, physiologic estimates, and oncology calculations."
+5277156,Dose Driven IV-Drip Rate Calculator,Dosing / Infusions,generated-executable-template,lexi_5277156,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5277157,Epidural Formulation Compounding Calculator,General / Other,generated-executable-template,lexi_5277157,generated-executable-worksheet,Epidural Formulation Compounding Calculator calculator for general / other assessment or dosing support.
+70029,EPINEPHrine,Dosing / Infusions,generated-executable-template,lexi_70029,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+70008,"EPINEPHrine, Weight Based",Dosing / Infusions,generated-executable-template,lexi_70008,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+5277158,Epoprostenol (Flolan) Infusion Rate Calculator,Dosing / Infusions,generated-executable-template,lexi_5277158,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70049,Eptifibatide,Dosing / Infusions,generated-executable-template,lexi_70049,generated-dose-rate-form,Supports anticoagulant or antiplatelet infusion dosing.
+70050,Equianalgesic Dose Estimation (Opioids),Dosing / Infusions,generated-executable-template,lexi_70050,generated-dose-rate-form,Converts or estimates opioid dosing for analgesic equivalence or daily exposure.
+70011,Esmolol,Dosing / Infusions,generated-executable-template,lexi_70011,generated-dose-rate-form,Supports cardiovascular medication infusion dosing.
+70054,Ethanol,Toxicology,generated-executable-template,lexi_70054,generated-executable-worksheet,"Estimates ethanol level, clearance, or related toxicology values."
+70021,FentaNYL,Dosing / Infusions,generated-executable-template,lexi_70021,generated-dose-rate-form,Converts or estimates opioid dosing for analgesic equivalence or daily exposure.
+70041,Fomepizole,Toxicology,generated-executable-template,lexi_70041,generated-executable-worksheet,Supports fomepizole dosing for toxic alcohol exposure.
+5277159,Fractional Excretion of Sodium,Renal,exact-generated-formula,lexi_5277159,exact-fena,Calculates fractional excretion values to help evaluate kidney handling of electrolytes or solutes.
+5277160,Fractional Excretion of Sodium (SI units),Renal,exact-generated-formula,lexi_5277160,exact-fena,Calculates fractional excretion values to help evaluate kidney handling of electrolytes or solutes.
+5277161,Fractional Excretion of Urate,Renal,exact-generated-formula,lexi_5277161,exact-fe-urate,Calculates fractional excretion values to help evaluate kidney handling of electrolytes or solutes.
+7266414,Fracture Index with Known Bone Mineral Density (BMD),Orthopedics / Bone,generated-executable-template,lexi_7266414,generated-executable-worksheet,"Estimates fracture risk using clinical risk factors, with or without bone mineral density."
+7273126,Fracture Index without known Bone Mineral Density (BMD),Orthopedics / Bone,exact-native-form,fracture_index_no_bmd,Fracture Index without known BMD,"Estimates fracture risk using clinical risk factors, with or without bone mineral density."
+5277209,Framingham 10 Year Risk of Stroke,Neurology,generated-executable-template,lexi_5277209,generated-executable-worksheet,Estimates 10-year stroke risk from Framingham clinical risk factors.
+5277165,Gentamicin Level Prediction,Pharmacokinetics,generated-executable-template,lexi_5277165,generated-pk-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+5277168,Gestational Age,Obstetrics / Neonatology,generated-executable-template,lexi_5277168,generated-executable-worksheet,Estimates gestational age from pregnancy dating inputs.
+5277177,Glasgow Coma Scale,Toxicology,exact-native-form,gcs,Glasgow Coma Scale,"Scores level of consciousness using eye, verbal, and motor responses."
+5287762,Glomerular Filtration Rate by Bedside Schwartz,Pediatrics / Growth,exact-generated-formula,lexi_5287762,exact-schwartz,Estimates glomerular filtration rate using the selected renal function equation.
+7246238,Glomerular Filtration Rate by CKD-EPI (2021),Renal,exact-generated-formula,lexi_7246238,exact-ckd-epi,Estimates glomerular filtration rate using the selected renal function equation.
+7492896,Glomerular Filtration Rate by CKD-EPI - Cystatin C (2012),Renal,exact-generated-formula,lexi_7492896,exact-ckd-epi-cystatin,Estimates glomerular filtration rate using the selected renal function equation.
+7329335,Glomerular Filtration Rate by CKD-EPI w/Cystatin C (2021),Renal,exact-generated-formula,lexi_7329335,exact-ckd-epi-cystatin,Estimates glomerular filtration rate using the selected renal function equation.
+5277171,Glomerular Filtration Rate by MDRD (IDMS-Traceable SCr),Toxicology,exact-generated-formula,lexi_5277171,exact-mdrd,Estimates glomerular filtration rate using the selected renal function equation.
+5277176,Glomerular Filtration Rate by Schwartz,Toxicology,exact-generated-formula,lexi_5277176,exact-schwartz,Estimates glomerular filtration rate using the selected renal function equation.
+5293646,HAS-BLED Bleeding Risk Score,Cardiology,exact-generated-formula,lexi_5293646,exact-has-bled,Scores bleeding risk in patients with atrial fibrillation.
+5277179,Henderson-Hasselbach Equation,Toxicology,exact-generated-formula,lexi_5277179,exact-henderson-hasselbalch,"Applies acid-base equation relationships for pH, bicarbonate, and carbon dioxide."
+70005,Heparin Maintenance Infusion,Dosing / Infusions,generated-executable-template,lexi_70005,generated-dose-rate-form,Supports heparin infusion dosing or anticoagulation adjustment.
+5277181,Hyponatremia Correction Infusate Rate,Toxicology,exact-generated-formula,lexi_5277181,exact-adrogue-madias,Estimates sodium correction or infusate rate for hyponatremia management.
+5277182,Ideal Body Weight and Dosing Weight,Body Metrics / Nutrition,exact-generated-formula,lexi_5277182,exact-ibw-devine,Calculates ideal or dosing body weight for medication dosing and clinical estimates.
+5277183,Ideal Body Weight Percentage,Body Metrics / Nutrition,exact-generated-formula,lexi_5277183,exact-ibw-devine,Calculates ideal or dosing body weight for medication dosing and clinical estimates.
+70007,Ideal Body Weight: Pediatric,Pediatrics / Growth,generated-executable-template,lexi_70007,generated-executable-worksheet,Calculates ideal or dosing body weight for medication dosing and clinical estimates.
+70074,Iron Dextran,General / Other,generated-executable-template,lexi_70074,generated-executable-worksheet,Iron Dextran calculator for general / other assessment or dosing support.
+5277185,IV Drip Maintenance Rate Calculator,Dosing / Infusions,generated-executable-template,lexi_5277185,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70111,Labetalol,Dosing / Infusions,generated-executable-template,lexi_70111,generated-dose-rate-form,Supports cardiovascular medication infusion dosing.
+5277186,Lean Body Weight (Female),Body Metrics / Nutrition,exact-generated-formula,lexi_5277186,exact-lean-body-weight,Calculates an adjusted body-size estimate for dosing or nutrition calculations.
+5277187,Lean Body Weight (Male),Body Metrics / Nutrition,exact-generated-formula,lexi_5277187,exact-lean-body-weight,Calculates an adjusted body-size estimate for dosing or nutrition calculations.
+5527651,Lean Body Weight by Fat Free Mass,Body Metrics / Nutrition,exact-generated-formula,lexi_5527651,exact-lean-body-weight,Calculates an adjusted body-size estimate for dosing or nutrition calculations.
+70012,Lidocaine,Dosing / Infusions,generated-executable-template,lexi_70012,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70040,Magnesium Sulfate,Dosing / Infusions,generated-executable-template,lexi_70040,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5939995,Maintenance Fluid Calculation for Children,Pediatrics / Growth,exact-generated-formula,lexi_5939995,exact-421-maintenance-fluid,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277188,MELD Score,Gastroenterology / Hepatology,exact-native-form,meld,MELD Score,Calculates MELD-based liver disease severity and short-term mortality risk.
+5277191,MELD Score (SI units),Gastroenterology / Hepatology,exact-native-form,meld,MELD Score,Calculates MELD-based liver disease severity and short-term mortality risk.
+5277189,MELDNa Score,Gastroenterology / Hepatology,generated-executable-template,lexi_5277189,generated-executable-worksheet,Calculates MELD-based liver disease severity and short-term mortality risk.
+6441294,MELDNa Score (2016),Gastroenterology / Hepatology,generated-executable-template,lexi_6441294,generated-executable-worksheet,Calculates MELD-based liver disease severity and short-term mortality risk.
+6441295,MELDNa Score (2016) (SI units),Gastroenterology / Hepatology,generated-executable-template,lexi_6441295,generated-executable-worksheet,Calculates MELD-based liver disease severity and short-term mortality risk.
+5277190,MELDNa Score (SI units),Gastroenterology / Hepatology,generated-executable-template,lexi_5277190,generated-executable-worksheet,Calculates MELD-based liver disease severity and short-term mortality risk.
+70013,Milrinone,Dosing / Infusions,generated-executable-template,lexi_70013,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+6441292,Modified Wells Score for DVT,Hematology / Coagulation,exact-native-form,wells_dvt,Wells Score (DVT),Estimates pretest probability of deep vein thrombosis.
+7255981,Morphine Milligram Equivalents Per Day (MMED),Dosing / Infusions,generated-executable-template,lexi_7255981,generated-dose-rate-form,Converts or estimates opioid dosing for analgesic equivalence or daily exposure.
+7329334,Newborn hyperbilirubinemia assessment (≥35 weeks gestation),Pediatrics / Growth,generated-executable-template,lexi_7329334,generated-executable-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277192,NIH Stroke Score,Neurology,exact-native-form,nihss,NIH Stroke Scale,Scores neurologic deficits in suspected acute stroke and helps grade stroke severity.
+70070,Nitroglycerin: Adult,Dosing / Infusions,generated-executable-template,lexi_70070,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70071,Nitroglycerin: Pediatric,Dosing / Infusions,generated-executable-template,lexi_70071,generated-dose-rate-form,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+70069,Nitroprusside,Dosing / Infusions,generated-executable-template,lexi_70069,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70043,Norepinephrine,Dosing / Infusions,generated-executable-template,lexi_70043,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+70042,"Norepinephrine, Weight Based",Dosing / Infusions,generated-executable-template,lexi_70042,generated-dose-rate-form,Supports vasoactive medication infusion or weight-based dosing.
+5355802,Osmolal Gap,General / Other,exact-generated-formula,lexi_5355802,exact-osmolality-gap,Osmolal Gap calculator for general / other assessment or dosing support.
+5355803,Osmolal Gap (SI Units),General / Other,exact-generated-formula,lexi_5355803,exact-osmolality-gap,Osmolal Gap (SI Units) calculator for general / other assessment or dosing support.
+5277194,Osmolality Estimator (serum),Toxicology,exact-generated-formula,lexi_5277194,exact-osmolality-gap,Osmolality Estimator (serum) calculator for toxicology assessment or dosing support.
+5277195,Palliative Prognostic Score in Terminal Illness,General / Other,generated-executable-template,lexi_5277195,generated-executable-worksheet,Palliative Prognostic Score in Terminal Illness calculator for general / other assessment or dosing support.
+70092,Pediatric Dosing: Oral Liquid/Parenteral,Pediatrics / Growth,generated-executable-template,lexi_70092,generated-dose-rate-form,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+70091,Pediatric Dosing: Oral Solid,Pediatrics / Growth,generated-executable-template,lexi_70091,generated-dose-rate-form,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277208,Pharyngitis Evaluation and Treatment Criteria,General / Other,generated-executable-template,lexi_5277208,generated-executable-worksheet,Pharyngitis Evaluation and Treatment Criteria calculator for general / other assessment or dosing support.
+70015,Phenylephrine,Dosing / Infusions,generated-executable-template,lexi_70015,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70016,"Phenylephrine, Weight Based",Dosing / Infusions,generated-executable-template,lexi_70016,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5277197,"Phenytoin Free (Unbound) Drug Level, Predicted",General / Other,exact-generated-formula,lexi_5277197,exact-phenytoin-correction,"Phenytoin Free (Unbound) Drug Level, Predicted calculator for general / other assessment or dosing support."
+5277196,Phenytoin Total Drug Level,General / Other,generated-executable-template,lexi_5277196,generated-executable-worksheet,Phenytoin Total Drug Level calculator for general / other assessment or dosing support.
+70036,Procainamide,Dosing / Infusions,generated-executable-template,lexi_70036,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+70061,Propofol,Dosing / Infusions,generated-executable-template,lexi_70061,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+6450222,Pulmonary Embolism Wells Score,Pulmonology,exact-native-form,wells_pe,Wells Score (PE),Estimates pretest probability of pulmonary embolism.
+5277198,QT Interval Correction (EKG),Cardiology,generated-executable-template,lexi_5277198,generated-executable-worksheet,QT Interval Correction (EKG) calculator for cardiology assessment or dosing support.
+7501108,"QT Interval Correction (EKG, Multi-Equation)",Cardiology,generated-executable-template,lexi_7501108,generated-executable-worksheet,"QT Interval Correction (EKG, Multi-Equation) calculator for cardiology assessment or dosing support."
+5277199,Rabies Post Exposure Prophylaxis TreeCalc®,General / Other,generated-executable-template,lexi_5277199,generated-executable-worksheet,Rabies Post Exposure Prophylaxis TreeCalc® calculator for general / other assessment or dosing support.
+6303732,Rapid Sequence Intubation (Outside of the Operating Room): Adult,Critical Care / Emergency,generated-executable-template,lexi_6303732,generated-executable-worksheet,Rapid Sequence Intubation (Outside of the Operating Room): Adult calculator for critical care / emergency assessment or dosing support.
+6303733,Rapid Sequence Intubation (Outside of the Operating Room): Pediatric,Pediatrics / Growth,generated-executable-template,lexi_6303733,generated-executable-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+6441296,REVEAL PAH Score,General / Other,generated-executable-template,lexi_6441296,generated-executable-worksheet,REVEAL PAH Score calculator for general / other assessment or dosing support.
+5277200,SI Unit Conversions: Body Fluid Chemistries,Toxicology,generated-executable-template,lexi_5277200,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+5277201,SI Unit Conversions: Chemistry Values,Toxicology,generated-executable-template,lexi_5277201,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+5277202,SI Unit Conversions: Coagulation Tests,Toxicology,generated-executable-template,lexi_5277202,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+5277203,SI Unit Conversions: Drugs,Toxicology,generated-executable-template,lexi_5277203,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+5277204,SI Unit Conversions: Hematology,Toxicology,generated-executable-template,lexi_5277204,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+5277205,SI Unit Conversions: Urine Chemistry Values,Toxicology,generated-executable-template,lexi_5277205,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+70093,Single Dose-Volume Conversion,Dosing / Infusions,generated-executable-template,lexi_70093,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+6441297,Sodium Correction in Hyperglycemia,Acid-Base / Electrolytes,exact-generated-formula,lexi_6441297,exact-corrected-sodium,Sodium Correction in Hyperglycemia calculator for acid-base / electrolytes assessment or dosing support.
+5277206,Sodium Deficit in Hyponatremia,Acid-Base / Electrolytes,exact-generated-formula,lexi_5277206,exact-sodium-deficit,Estimates sodium correction or infusate rate for hyponatremia management.
+6441298,SOFA Score,Critical Care / Emergency,generated-executable-template,lexi_6441298,generated-executable-worksheet,SOFA Score calculator for critical care / emergency assessment or dosing support.
+5277210,Thyroid Medication Dosing Conversions,Endocrine / Metabolic,generated-executable-template,lexi_5277210,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5355804,TIMI Risk Score (STEMI),General / Other,generated-executable-template,lexi_5355804,generated-executable-worksheet,TIMI Risk Score (STEMI) calculator for general / other assessment or dosing support.
+5355805,TIMI Risk Score (UA/NSTEMI),General / Other,generated-executable-template,lexi_5355805,generated-executable-worksheet,TIMI Risk Score (UA/NSTEMI) calculator for general / other assessment or dosing support.
+70014,Titration Table,Dosing / Infusions,generated-executable-template,lexi_70014,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5277212,Tobramycin Level Prediction,Pharmacokinetics,generated-executable-template,lexi_5277212,generated-pk-form,"Supports aminoglycoside dosing, interval adjustment, or serum level interpretation."
+5277214,TPN Osmolarity Determination,Acid-Base / Electrolytes,generated-executable-template,lexi_5277214,generated-executable-worksheet,Calculates osmolar gap or related toxicology screening values.
+5277215,Transtubular Potassium Gradient,General / Other,exact-generated-formula,lexi_5277215,exact-ttkg,Transtubular Potassium Gradient calculator for general / other assessment or dosing support.
+70107,Treprostinil,General / Other,generated-executable-template,lexi_70107,generated-executable-worksheet,Treprostinil calculator for general / other assessment or dosing support.
+70002,Unit Conversion: Metric Conversions,Conversions,generated-executable-template,lexi_70002,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+6821158,Unit Conversions: Length,Conversions,exact-generated-formula,lexi_6821158,exact-length-conversion,Converts between clinical units or equivalent medication effects.
+6821159,Unit Conversions: Temperature,Conversions,exact-generated-formula,lexi_6821159,exact-temperature-conversion,Converts between clinical units or equivalent medication effects.
+6821160,Unit Conversions: Time,Conversions,generated-executable-template,lexi_6821160,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+6821161,Unit Conversions: Volume,Conversions,generated-executable-template,lexi_6821161,generated-conversion-form,Converts between clinical units or equivalent medication effects.
+5277222,Unit Conversions: Weight,Body Metrics / Nutrition,exact-generated-formula,lexi_5277222,exact-weight-conversion,Converts between clinical units or equivalent medication effects.
+5277216,Urinary Protein Excretion Estimation,General / Other,exact-generated-formula,lexi_5277216,exact-protein-creatinine,Urinary Protein Excretion Estimation calculator for general / other assessment or dosing support.
+70099,ValGANciclovir,Pediatrics / Growth,generated-executable-template,lexi_70099,generated-executable-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+70083,Vancomycin: Dosing by Peak and Trough Levels,Pharmacokinetics,generated-executable-template,lexi_70083,generated-dose-rate-form,Supports vancomycin dosing or serum level interpretation.
+70023,Vecuronium,Dosing / Infusions,generated-executable-template,lexi_70023,generated-dose-rate-form,Calculates a dose or dosing adjustment from patient and medication inputs.
+5277221,Water Deficit in Hypernatremia,General / Other,exact-generated-formula,lexi_5277221,exact-water-deficit,Water Deficit in Hypernatremia calculator for general / other assessment or dosing support.
+5277223,Weight Based Dosage Calculator,Body Metrics / Nutrition,generated-executable-template,lexi_5277223,generated-executable-worksheet,Converts between clinical units or equivalent medication effects.
+5277226,WHO Assessment of Malnutrition (Boys; 0 - 2 Years),Pediatrics / Growth,generated-executable-template,lexi_5277226,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277224,WHO Assessment of Malnutrition (Boys; 2 - 5 Years),Pediatrics / Growth,generated-executable-template,lexi_5277224,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277227,WHO Assessment of Malnutrition (Girls; 0 - 2 Years),Pediatrics / Growth,generated-executable-template,lexi_5277227,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277225,WHO Assessment of Malnutrition (Girls; 2 - 5 Years),Pediatrics / Growth,generated-executable-template,lexi_5277225,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277228,WHO Head Circumference for Age (<24 months),Pediatrics / Growth,generated-executable-template,lexi_5277228,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277230,WHO Length for Age (<24 months),Pediatrics / Growth,generated-executable-template,lexi_5277230,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277231,WHO Weight for Age (<24 months),Pediatrics / Growth,generated-executable-template,lexi_5277231,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."
+5277232,WHO Weight for Length (<24 months),Pediatrics / Growth,generated-executable-template,lexi_5277232,generated-growth-worksheet,"Calculates pediatric growth percentiles from age, sex, and anthropometric measurements."

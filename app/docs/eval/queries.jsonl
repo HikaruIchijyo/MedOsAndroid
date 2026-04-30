@@ -1,0 +1,5 @@
+{"query": "heart failure management", "expected_top1_contains": ["heart failure", "HF", "cardiac"], "sources": ["utd", "amboss", "books"]}
+{"query": "CHF", "expected_definition": true, "expected_expansion": "congestive heart failure", "sources": ["all"]}
+{"query": "atrial fibrillation anticoagulation", "expected_top1_contains": ["atrial fibrillation", "AF"], "sources": ["utd", "amboss"]}
+{"query": "DKA management", "expected_top1_contains": ["diabetic ketoacidosis", "DKA"], "sources": ["utd", "amboss"]}
+{"query": "pneumonia curb-65", "expected_top1_contains": ["pneumonia", "CURB"], "sources": ["utd", "calc"]}

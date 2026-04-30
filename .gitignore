@@ -1,0 +1,53 @@
+# ── Large data files (rebuilt from scripts) ──────────────────────────────────
+data/
+models/
+
+# ── Node / Next.js ────────────────────────────────────────────────────────────
+app/node_modules/
+node_modules/
+app/.next/
+.next/
+app/tsconfig.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# ── Backend generated indexes (rebuilt on first run) ─────────────────────────
+app/backend/*.sqlite3
+app/backend/*.sqlite3-shm
+app/backend/*.sqlite3-wal
+
+# ── Runtime / logs ────────────────────────────────────────────────────────────
+*.log
+*.pid
+*.err
+
+# ── Archive ───────────────────────────────────────────────────────────────────
+archive/
+
+# ── Browser profile / qbank check folders ────────────────────────────────────
+.chrome-qbank-check*/
+.edge-qbank-check*/
+.edge-qbank-startcheck*/
+.edge-qbank-tutorcheck*/
+
+# ── Claude Code local settings ────────────────────────────────────────────────
+.claude/
+
+# ── OS noise ──────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Environment / secrets ─────────────────────────────────────────────────────
+.env
+.env.local
+.env*.local
+
+# ── Test output ───────────────────────────────────────────────────────────────
+app/test-results/

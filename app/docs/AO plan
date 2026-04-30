@@ -1,0 +1,120 @@
+# Plan — AO Surgery Reference integration + Ortho Mode
+
+## Context
+
+The user wants MedOS to grow an "Ortho Mode" inside the existing `/anatomy` 3D atlas: when toggled, only the **Skeletal** and **Joints** GLB layers stay active (others greyed/locked), and a new right-side panel exposes the AO Surgery Reference (https://surgeryreference.aofoundation.org) content tree — region → fracture type → AO/OTA classification → Diagnosis / Indications / Approach / Reduction / Fixation / Aftercare — with text and figures shown inline. Selecting a region in the 3D model deep-links into AO content; navigating AO highlights the matching mesh. Everything must work offline because MedOS is the user's local desktop study app.
+
+A scraper will mirror **all of `surgeryreference.aofoundation.org`** to local files (HTML→clean JSON + images). Per user direction this is for **personal educational use only**; we will not redistribute. The scraper runs once during setup and rebuilds idempotently.
+
+A handoff `.md` lands in `D:\MedOS\app\docs\` so the next agent can execute without re-reading this plan.
+
+## Architecture
+
+```
+D:\MedOS\
+├── data\
+│   └── ao\                                ← NEW; scraper output
+│       ├── pages\<slug-path>\index.json   ← per-page text + structured sections
+│       ├── pages\<slug-path>\fig-XX.webp  ← compressed figures
+│       ├── tree.json                      ← full nav hierarchy
+│       └── mesh_map.json                  ← {ao-region-slug: [mesh cleanNames…]}
+├── app\
+│   ├── backend\routers\ao.py              ← NEW FastAPI router
+│   ├── scripts\ao_scrape.py               ← NEW one-shot scraper
+│   ├── components\anatomy\
+│   │   ├── AnatomyAtlas.tsx               ← edit: add Ortho Mode toggle
+│   │   ├── OrthoPanel.tsx                 ← NEW right-side AO panel
+│   │   └── orthoMeshMap.ts                ← NEW mesh↔region lookup
+│   ├── app\anatomy\page.tsx               ← unchanged (atlas hosts the toggle)
+│   └── docs\AO_ORTHO_MODE_HANDOFF.md      ← NEW execution handoff
+```
+
+## Phase A — Scraper (`app/scripts/ao_scrape.py`)
+
+1. Use `httpx` + `selectolax` (already common; add to `app/backend/requirements.txt` if missing). Throttle: 1 req/sec, retry-with-backoff, persistent on-disk cache keyed by URL.
+2. Seed at `https://surgeryreference.aofoundation.org/` and BFS-crawl any link whose path starts with one of: `/orthopedic-trauma`, `/cmf`, `/spine`, `/vet`, `/reconstruction`. Skip `/news`, `/login`, `/search`, query-string variants, and external hosts.
+3. For each leaf page extract:
+   - breadcrumb chain → use as canonical hierarchy
+   - section blocks (`Diagnosis`, `Indications`, `Approach`, `Reduction`, `Fixation`, `Aftercare`, `Further reading`) — keyed by H2/H3 headings
+   - figure `<img>` URLs + captions; download, re-encode to webp (max 1200 px wide, q=78) into the page's folder
+   - cross-page links → store as `{slug, label}` pairs so the panel can render them as clickable chips
+4. Write `pages\<path>\index.json` shaped:
+   ```json
+   { "title": "...", "breadcrumbs": [...], "sections": [{ "id": "diagnosis", "heading": "...", "html": "..." , "figures": [...] }], "links": [...] }
+   ```
+   Sanitize HTML with allowlist (`p, ul, ol, li, b, i, strong, em, br, h3, h4, table, tr, td, th, sub, sup, a`). Rewrite `<a href>` to internal `/ortho/...` slugs when target is in scope.
+5. Build `tree.json` (full nav) and incrementally update `mesh_map.json` by string-matching breadcrumb anatomy terms against `meshRegistry` cleanNames (start with skeletal+joints layers only). Unmatched regions logged for manual curation.
+6. Idempotent: skip pages already present unless `--refresh` or HTTP `Last-Modified` newer.
+7. Output a run report: pages fetched, bytes on disk, unmatched regions, broken in-scope links.
+
+## Phase B — Backend (`app/backend/routers/ao.py`)
+
+Read-only endpoints, mounted in `app/backend/main.py`:
+
+- `GET /ao/tree` — return `tree.json`.
+- `GET /ao/page?slug=...` — return per-page JSON.
+- `GET /ao/figure?slug=...&fig=...` — stream the webp.
+- `GET /ao/mesh?name=<cleanName>` — return matching AO slugs from `mesh_map.json`.
+
+Add `AO_DATA_PATH` to `backend/config.py` (defaults to `D:\MedOS\data\ao`). No auth; matches the existing local-only backend pattern. ~120 lines total.
+
+## Phase C — Frontend Ortho Mode
+
+### `components/anatomy/orthoMeshMap.ts`
+Thin client wrapper: `getRegionForMesh(cleanName)` → calls `/ao/mesh`; `getMeshesForRegion(slug)` → reverse lookup. Cache with `useSWR`-style memo (or a simple `Map`).
+
+### `components/anatomy/OrthoPanel.tsx` (new, replaces StructurePanel when Ortho Mode is on)
+- Left rail: collapsible tree from `/ao/tree` (region → fracture → classification → leaf), pinned to current selection.
+- Body: tabbed sections (`Diagnosis | Indications | Approach | Reduction | Fixation | Aftercare | Further reading`) rendered from `index.json`. Use `dangerouslySetInnerHTML` only after server-side allowlist sanitisation done by scraper.
+- Figures: `<img src="/api/ao/figure?...">` with caption + click-to-zoom (reuse `components/common` patterns if a Lightbox exists; otherwise plain modal — keep it simple).
+- Internal `<a href="/ortho/...">` clicks intercepted to update panel state without route change.
+- Selecting a leaf calls `getMeshesForRegion(slug)` → updates `selectedMesh`/camera focus on the 3D viewer.
+
+### `components/anatomy/AnatomyAtlas.tsx` edits
+1. Add `const [orthoMode, setOrthoMode] = useState(false)` and a toggle button in the top bar (next to Cut/Reset).
+2. When `orthoMode === true`:
+   - Force `visibleLayers = new Set(["skeletal", "joints"])`.
+   - Disable layer-toggle buttons in the left rail (`opacity 0.4`, `cursor: not-allowed`, click no-op) — show a small "Ortho Mode active — other systems hidden" hint.
+   - Swap right pane: render `<OrthoPanel meshName={selectedMesh} onSelectMesh={setSelectedMesh} onFocus={handleFocusMesh} />` instead of `<StructurePanel>`.
+3. When the user clicks a 3D mesh while Ortho Mode is on, panel auto-navigates to that region (via `getRegionForMesh`).
+4. URL param support: `/anatomy?ortho=1&slug=proximal-humerus/approach/lateral` → boots into Ortho Mode at that page (use existing `useSearchParams` block).
+5. Persist `orthoMode` to `localStorage` so a refresh keeps the user there.
+
+### Sidebar (`components/layout/Sidebar.tsx`) — minor
+Add a "🦴 Ortho" quick link that routes to `/anatomy?ortho=1`. Don't add a separate route — same atlas, different mode.
+
+## Phase D — Handoff doc (`app/docs/AO_ORTHO_MODE_HANDOFF.md`)
+
+One file under `docs/` summarising: purpose, files added/edited (with paths), how to run scraper (`python app/scripts/ao_scrape.py --out D:/MedOS/data/ao`), how to verify in dev, rights/usage caveat, known unmatched regions, follow-up tasks (pediatric/periprosthetic, classifications search, figure pre-fetch). Pure markdown, ≤150 lines.
+
+## Critical files
+
+| Path | Action |
+|---|---|
+| `D:\MedOS\app\scripts\ao_scrape.py` | Create |
+| `D:\MedOS\app\backend\routers\ao.py` | Create |
+| `D:\MedOS\app\backend\main.py` | Edit — register `ao` router, load `AO_DATA_PATH` |
+| `D:\MedOS\app\backend\config.py` | Edit — add `AO_DATA_PATH` |
+| `D:\MedOS\app\backend\requirements.txt` | Edit — add `selectolax`, `Pillow` if missing |
+| `D:\MedOS\app\components\anatomy\AnatomyAtlas.tsx` | Edit — Ortho Mode toggle + layer lock |
+| `D:\MedOS\app\components\anatomy\OrthoPanel.tsx` | Create |
+| `D:\MedOS\app\components\anatomy\orthoMeshMap.ts` | Create |
+| `D:\MedOS\app\components\layout\Sidebar.tsx` | Edit — add Ortho quick link |
+| `D:\MedOS\app\docs\AO_ORTHO_MODE_HANDOFF.md` | Create |
+
+Reuse: existing `Viewer3D` highlight/focus props (`focusMesh`, `highlightState`), `meshRegistry` from `AnatomyAtlas`, `getBackendUrl()` from `app/lib/api.ts`, `cleanName()` from `Viewer3D.tsx`. AGENTS.md note: read `app/node_modules/next/dist/docs/` before writing any new Next.js code — the project uses a non-standard Next build.
+
+## Verification
+
+1. **Scraper smoke test** — run on a single region: `python app/scripts/ao_scrape.py --only /orthopedic-trauma/adult-trauma/proximal-humerus`. Confirm `data/ao/pages/orthopedic-trauma/adult-trauma/proximal-humerus/index.json` exists with sections + figures.
+2. **Backend** — `curl http://localhost:8002/ao/tree | jq '.children | length'` returns >0; `curl '/ao/page?slug=orthopedic-trauma/adult-trauma/proximal-humerus'` returns JSON.
+3. **Frontend dev** — `START.bat` (or existing dev script). Open `/anatomy`. Toggle Ortho Mode → confirm only skeletal+joints render and other layer buttons are disabled. Click humeral head mesh → OrthoPanel jumps to Proximal humerus. Click a section tab → text + figures render. Click an in-panel cross-link → panel updates, model focus moves.
+4. **Offline check** — disconnect network, refresh `/anatomy?ortho=1&slug=…`. Page must still render text + figures from `data/ao`.
+5. **Edge** — region with no mesh match shows panel content but no model focus (logs unmatched). Toggling Ortho Mode off restores prior `visibleLayers`.
+
+## Out of scope (Phase 2 seeds)
+
+- Search across AO content (will piggy-back on existing `search.py` once corpus stable).
+- Pediatric/Periprosthetic mesh mapping curation.
+- Classification (AO/OTA) code → fracture lookup.
+- Bundling AO assets into the eventual Electron build.

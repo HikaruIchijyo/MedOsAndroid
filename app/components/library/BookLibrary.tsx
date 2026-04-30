@@ -1,0 +1,487 @@
+"use client";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Search, ArrowLeft, Plus } from "lucide-react";
+import { getBackendUrl } from "@/lib/api";
+import AddBookPanel from "./AddBookPanel";
+import PdfViewer from "./PdfViewer";
+import { useSearchParams } from "next/navigation";
+
+const SHELF_CACHE_KEY = "medos:library:shelf_v5";
+
+interface RemoteBook {
+  id: string; // file path relative to LIBRARY_PATH
+  title: string;
+  filename: string;
+  folder: string;
+}
+
+interface Shelf {
+  id: string;
+  label: string;
+  size: "large" | "small";
+  color: string;
+}
+
+interface LibraryState {
+  shelves: Shelf[];
+  books: Record<string, string>; // book.id -> shelf.id
+}
+
+const DEFAULT_SHELVES: Shelf[] = [
+  { id: "harrison", label: "Harrison's Internal Medicine", size: "large", color: "#00658e" },
+  { id: "general", label: "General Collection", size: "large", color: "#4338ca" },
+];
+
+function Book3D({ book, index, totalBooks, shelfHovered, size, onClick, onDragStart }: {
+  book: RemoteBook; index: number; totalBooks: number;
+  shelfHovered: boolean; size: "large" | "small";
+  onClick: () => void;
+  onDragStart: (e: React.DragEvent) => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const w = size === "large" ? 140 : 100;
+  const h = size === "large" ? 190 : 135;
+  const spineW = size === "large" ? 12 : 8;
+
+  let transform = `rotateY(-50deg) rotateZ(-2deg)`;
+  if (hovered) {
+    transform = `rotateY(0deg) translateZ(40px) translateY(-10px)`;
+  } else if (shelfHovered) {
+    const spread = (index / Math.max(totalBooks - 1, 1)) * 28;
+    transform = `rotateY(-20deg) rotateZ(0deg) translateX(${spread}px)`;
+  }
+
+  const thumbUrl = `${getBackendUrl()}/library/thumb?path=${encodeURIComponent(book.id)}`;
+  const [thumbReady, setThumbReady] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  useEffect(() => {
+    setThumbReady(false);
+    setThumbFailed(false);
+  }, [thumbUrl]);
+
+  return (
+    <div
+      draggable
+      onDragStart={onDragStart}
+      onClick={onClick}
+      style={{ flexShrink: 0, width: w, cursor: "grab", zIndex: hovered ? 30 : 10 }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <div style={{
+        position: "relative", width: w, height: h, background: "#fff",
+        borderRadius: "0 4px 4px 0", borderLeft: `${spineW}px solid #333`,
+        boxShadow: hovered ? `-16px 20px 36px rgba(0,0,0,0.18)` : `-${spineW}px ${spineW}px ${spineW * 2}px rgba(0,0,0,0.08)`,
+        transform, transformOrigin: "left center", transition: "400ms cubic-bezier(0.175, 0.885, 0.32, 1.1)", overflow: "hidden",
+      }}>
+        {/* Cover — placeholder gradient shown until thumbnail loads */}
+        {!thumbReady && (
+          <div style={{
+            position: "absolute", inset: 0,
+            background: `linear-gradient(135deg, hsl(${(book.title.charCodeAt(0) * 7) % 360},55%,35%), hsl(${(book.title.charCodeAt(0) * 13) % 360},45%,20%))`,
+            display: "flex", alignItems: "flex-end", padding: 4,
+          }}>
+            <span style={{ fontSize: 7, color: "rgba(255,255,255,0.7)", lineHeight: 1.2, wordBreak: "break-word" }}>{book.title}</span>
+          </div>
+        )}
+        {!thumbFailed && (
+          <img
+            src={thumbUrl}
+            alt={book.title}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setThumbReady(true)}
+            onError={() => setThumbFailed(true)}
+            style={{ width: "100%", height: "100%", objectFit: "cover", opacity: thumbReady ? 1 : 0, transition: "opacity 300ms" }}
+          />
+        )}
+        {/* Shine */}
+        <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: "15%", background: "linear-gradient(to right, rgba(255,255,255,0.4), transparent)" }} />
+      </div>
+      {/* Tooltip equivalent title */}
+      <div style={{ opacity: hovered ? 1 : 0, transition: "opacity 200ms", marginTop: 8, paddingLeft: 4 }}>
+        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "#1b1c1a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {book.title}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ShelfSection({ shelf, booksOnShelf, onSelectBook, onDrop, onDragOver }: {
+  shelf: Shelf; booksOnShelf: RemoteBook[]; onSelectBook: (b: RemoteBook) => void;
+  onDrop: (e: React.DragEvent) => void; onDragOver: (e: React.DragEvent) => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const isLarge = shelf.size === "large";
+
+  return (
+    <section 
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      style={{ marginBottom: isLarge ? 40 : 0 }}
+    >
+      {/* Header */}
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, paddingBottom: 8, borderBottom: `1px solid rgba(190,200,208,0.35)` }}>
+        <h2 style={{ fontFamily: "'Newsreader', Georgia, serif", fontSize: isLarge ? 28 : 18, fontWeight: isLarge ? 600 : 400, color: shelf.color, letterSpacing: isLarge ? "-0.02em" : 0, lineHeight: 1 }}>
+          {shelf.label}
+        </h2>
+        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "#9ca3af", letterSpacing: "0.18em" }}>{booksOnShelf.length} VOLUMES</span>
+      </div>
+
+      {/* Surface */}
+      <div
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        style={{
+          position: "relative", background: hovered ? "#f0ede6" : "rgba(245,243,239,0.6)",
+          borderRadius: 12, padding: isLarge ? "40px 28px 20px" : "24px 20px 16px",
+          paddingTop: hovered ? (isLarge ? 52 : 32) : (isLarge ? 40 : 24),
+          paddingBottom: hovered ? (isLarge ? 28 : 20) : (isLarge ? 20 : 16),
+          borderBottom: `${isLarge ? 8 : 6}px solid #e4e2de`,
+          perspective: isLarge ? "2000px" : "1500px",
+          transition: `all 700ms cubic-bezier(0.175, 0.885, 0.32, 1.05)`,
+          minHeight: isLarge ? 280 : 200,
+        }}
+      >
+        <div style={{ display: "flex", gap: isLarge ? 16 : 8, overflowX: "auto", alignItems: "flex-end", transformStyle: "preserve-3d", paddingBottom: 8, paddingLeft: 4, scrollbarWidth: "thin" }}>
+          {booksOnShelf.map((book, i) => (
+            <Book3D key={book.id} book={book} index={i} totalBooks={booksOnShelf.length} shelfHovered={hovered} size={shelf.size} onClick={() => onSelectBook(book)} onDragStart={(e) => e.dataTransfer.setData("book_id", book.id)} />
+          ))}
+          {booksOnShelf.length === 0 && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, minHeight: isLarge ? 200 : 140 }}>
+              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "rgba(159,168,177,0.6)", letterSpacing: "0.14em", textTransform: "uppercase" }}>Drag books here</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+interface ShelfCache {
+  books: RemoteBook[];
+  shelves: Shelf[];
+}
+
+function readShelfCache(): ShelfCache | null {
+  try {
+    const raw = localStorage.getItem(SHELF_CACHE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as ShelfCache;
+  } catch { return null; }
+}
+
+function writeShelfCache(books: RemoteBook[], shelves: Shelf[]) {
+  try {
+    localStorage.setItem(SHELF_CACHE_KEY, JSON.stringify({ books, shelves }));
+  } catch { /* storage full — not critical */ }
+}
+
+export default function BookLibrary() {
+  const searchParams = useSearchParams();
+  const cached = typeof window !== "undefined" ? readShelfCache() : null;
+  const [books, setBooks] = useState<RemoteBook[]>(cached?.books ?? []);
+  const [state, setState] = useState<LibraryState>({
+    shelves: cached?.shelves ?? DEFAULT_SHELVES,
+    books: {},
+  });
+  const [selectedBook, setSelectedBook] = useState<RemoteBook | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [indexing, setIndexing] = useState(false);
+
+  const processFile = async (file: File) => {
+    setProcessing(true);
+    try {
+      const pdfjsLib = await import("pdfjs-dist");
+      pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+      
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      
+      let extractedText = "";
+      const numPages = Math.min(20, pdf.numPages);
+      for (let i = 1; i <= numPages; i++) {
+        const page = await pdf.getPage(i);
+        const textContent = await page.getTextContent();
+        extractedText += textContent.items.map((item: any) => item.str).join(" ") + " ";
+      }
+      
+      const analyzeRes = await fetch(`${getBackendUrl()}/ai/analyze-pdf`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: extractedText.slice(0, 8000),
+          filename: file.name
+        })
+      });
+      const analysis = await analyzeRes.json();
+      const folderName = analysis.systems?.[0]?.name || "General";
+      
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("folder", folderName);
+      
+      const uploadRes = await fetch(`${getBackendUrl()}/library/upload`, {
+        method: "POST",
+        body: formData
+      });
+      
+      if (!uploadRes.ok) throw new Error("Upload failed");
+      
+      await fetchData();
+      setAddPanelOpen(false);
+      
+    } catch (e) {
+      console.error("Error processing file", e);
+      alert("Failed to process the PDF.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const toBooksMap = (value: unknown): Record<string, string> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return value as Record<string, string>;
+  };
+
+  const normalizeBook = (raw: unknown): RemoteBook | null => {
+    if (!raw || typeof raw !== "object") return null;
+    const r = raw as Record<string, unknown>;
+    const id =
+      (typeof r.id === "string" && r.id) ||
+      (typeof r.path === "string" && r.path) ||
+      (typeof r.filepath === "string" && r.filepath) ||
+      "";
+    if (!id) return null;
+    const cleanId = id.replaceAll("\\", "/");
+    const filename =
+      (typeof r.filename === "string" && r.filename) ||
+      cleanId.split("/").pop() ||
+      cleanId;
+    const fallbackFolder = cleanId.includes("/")
+      ? cleanId.split("/")[0]
+      : "General";
+    const folder =
+      (typeof r.folder === "string" && r.folder) ||
+      (typeof r.category === "string" && r.category) ||
+      fallbackFolder;
+    const title =
+      (typeof r.title === "string" && r.title) ||
+      filename.replace(/\.pdf$/i, "");
+    return { id: cleanId, title, filename, folder };
+  };
+
+  const applyBooks = useCallback((loadedBooks: RemoteBook[], dataState: unknown) => {
+    setBooks(loadedBooks);
+    const uniqueFolders = Array.from(new Set(loadedBooks.map((b: RemoteBook) => b.folder))).filter(Boolean) as string[];
+    uniqueFolders.sort((a, b) => {
+      if (a === "Miscellaneous" || a === "General") return 1;
+      if (b === "Miscellaneous" || b === "General") return -1;
+      return a.localeCompare(b);
+    });
+    const dynamicShelves = uniqueFolders.length > 0
+      ? uniqueFolders.map((folder, i) => ({
+          id: folder.toLowerCase().replace(/[^a-z0-9]/g, "-"),
+          label: folder,
+          size: "large" as const,
+          color: `hsl(${(i * 45) % 360}, 75%, 35%)`,
+        }))
+      : DEFAULT_SHELVES;
+    setState({
+      shelves: dynamicShelves,
+      books: toBooksMap((dataState as { books?: unknown })?.books),
+    });
+    // Persist so next page load is instant (no API wait)
+    writeShelfCache(loadedBooks, dynamicShelves);
+  }, []);
+
+  // Ref kept in sync so setTimeout closures always reach the latest fetchData
+  const fetchDataRef = useRef<(retry: number) => Promise<void>>(async () => {});
+
+  const fetchData = useCallback(async (retryCount = 0) => {
+    try {
+      const [resBooks, resState] = await Promise.all([
+        fetch(`${getBackendUrl()}/library/books`),
+        fetch(`${getBackendUrl()}/library/state`)
+      ]);
+      if (!resBooks.ok) throw new Error(`books endpoint failed: ${resBooks.status}`);
+      const dataBooks = await resBooks.json();
+      const dataState = resState.ok ? await resState.json() : {};
+      const rawBooks = Array.isArray(dataBooks) ? dataBooks : (dataBooks?.books || []);
+      const loadedBooks = rawBooks.map(normalizeBook).filter((b: RemoteBook | null): b is RemoteBook => Boolean(b));
+
+      if (loadedBooks.length === 0 && retryCount < 12) {
+        setIndexing(true);
+        setTimeout(() => fetchDataRef.current?.(retryCount + 1), 2000 * Math.min(retryCount + 1, 4));
+        return;
+      }
+
+      setIndexing(false);
+      applyBooks(loadedBooks, dataState);
+    } catch (err) {
+      console.error("Failed to load library", err);
+      if (retryCount < 3) {
+        setTimeout(() => fetchDataRef.current?.(retryCount + 1), 2000);
+        return;
+      }
+      setIndexing(false);
+    }
+  }, [applyBooks]);
+
+  // Keep ref current so retries never call a stale closure
+  useEffect(() => { fetchDataRef.current = fetchData; }, [fetchData]);
+  useEffect(() => { fetchData(); }, [fetchData]);
+
+  useEffect(() => {
+    const path = searchParams.get("path");
+    if (!path || books.length === 0) return;
+    const normalizedPath = path.replaceAll("\\", "/");
+    const match = books.find(b => b.id === normalizedPath);
+    if (match && selectedBook?.id !== match.id) {
+      setSelectedBook(match);
+    }
+  }, [searchParams, books, selectedBook?.id]);
+
+  const saveState = async (newState: LibraryState) => {
+    setState(newState);
+    try {
+      await fetch(`${getBackendUrl()}/library/state`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newState),
+      });
+    } catch (e) { console.error("Save failed", e); }
+  };
+
+  const onDrop = (e: React.DragEvent, shelfId: string) => {
+    const bookId = e.dataTransfer.getData("book_id");
+    if (bookId) {
+      const newState = { ...state, books: { ...state.books, [bookId]: shelfId } };
+      saveState(newState);
+    }
+  };
+
+  const filteredBooks = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return books;
+    return books.filter(b => `${b.title} ${b.folder} ${b.filename}`.toLowerCase().includes(query));
+  }, [books, searchQuery]);
+
+  if (selectedBook) {
+    const normalizedBookPath = selectedBook.id.replaceAll("\\", "/");
+    const rawPdfUrl = `${getBackendUrl()}/library/pdf?path=${encodeURIComponent(normalizedBookPath)}`;
+    const page = Number(searchParams.get("page") || "") || 1;
+    return (
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+        {/* ── Viewer header ── */}
+        <div style={{
+          padding: "10px 20px", background: "#f5f3ef",
+          display: "flex", alignItems: "center", gap: 16,
+          borderBottom: "1px solid rgba(190,200,208,0.3)", flexShrink: 0,
+        }}>
+          <button
+            onClick={() => { setSelectedBook(null); window.history.replaceState({}, "", "/library"); }}
+            style={{
+              background: "none", border: "none", cursor: "pointer", color: "#00658e",
+              display: "flex", alignItems: "center", gap: 6,
+              fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+              letterSpacing: "0.12em", textTransform: "uppercase",
+            }}
+          >
+            <ArrowLeft size={13} /> Back to Library
+          </button>
+
+          <h2 style={{
+            fontFamily: "'Newsreader', Georgia, serif", fontSize: 15,
+            color: "#1b1c1a", margin: 0, flex: 1,
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          }}>
+            {selectedBook.title}
+          </h2>
+
+          <a
+            href={rawPdfUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+              letterSpacing: "0.12em", textTransform: "uppercase",
+              color: "#00658e", textDecoration: "none", flexShrink: 0,
+            }}
+          >
+            Open direct ↗
+          </a>
+        </div>
+
+        {/* ── Virtualized viewer ── */}
+        <PdfViewer url={rawPdfUrl} initialPage={page} />
+      </div>
+    );
+  }
+
+  // Map books to shelves
+  const shelfMap: Record<string, RemoteBook[]> = {};
+  state.shelves.forEach(s => shelfMap[s.id] = []);
+  shelfMap["general"] = shelfMap["general"] || [];
+
+  filteredBooks.forEach(book => {
+    // Check if user specifically assigned it
+    let sid = state.books[book.id];
+    // Auto-assignment rules based on the folder it is currently in
+    if (!sid) {
+      sid = book.folder.toLowerCase().replace(/[^a-z0-9]/g, "-");
+    }
+    
+    // Fallback if the shelf doesn't exist for some reason
+    if (!shelfMap[sid]) {
+       // Just put it in the first available shelf if it somehow gets orphaned
+       sid = Object.keys(shelfMap)[0];
+    }
+    if (shelfMap[sid]) {
+       shelfMap[sid].push(book);
+    }
+  });
+
+  return (
+    <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", background: "#fbf9f5" }}>
+      {/* Header */}
+      <div style={{ padding: "16px 36px 14px", background: "rgba(245,243,239,0.85)", backdropFilter: "blur(8px)", borderBottom: "1px solid rgba(190,200,208,0.3)", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+        <div>
+          <h1 style={{ fontFamily: "'Newsreader', Georgia, serif", fontSize: 22, fontWeight: 600, color: "#00658e", letterSpacing: "-0.02em" }}>Clinical Archivist</h1>
+          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: "#9ca3af", marginTop: 2 }}>
+            Medical Library · {indexing ? (
+              <span style={{ color: "#c9973c" }}>indexing…</span>
+            ) : `${books.length} volumes`}
+          </p>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ position: "relative" }}>
+            <Search size={13} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#9ca3af" }} />
+            <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search archives…" style={{ background: "rgba(255,255,255,0.7)", border: "none", borderBottom: "1.5px solid rgba(190,200,208,0.5)", padding: "6px 12px 6px 30px", fontFamily: "'Newsreader', serif", fontSize: 13, color: "#1b1c1a", outline: "none", width: 220 }} />
+          </div>
+          <button onClick={() => setAddPanelOpen(true)} style={{ background: "#00658e", color: "white", padding: "6px 12px", border: "none", borderRadius: 4, fontFamily: "'JetBrains Mono', monospace", fontSize: 10, letterSpacing: "0.1em", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
+            <Plus size={12} /> ADD BOOK
+          </button>
+        </div>
+      </div>
+
+      {/* Main Shelves */}
+      <div style={{ flex: 1, overflowY: "auto", padding: "32px 36px 60px" }}>
+        {state.shelves.map(shelf => (
+          <ShelfSection key={shelf.id} shelf={shelf} booksOnShelf={shelfMap[shelf.id]} onSelectBook={setSelectedBook} onDrop={(e) => onDrop(e, shelf.id)} onDragOver={(e) => e.preventDefault()} />
+        ))}
+      </div>
+      
+      <AddBookPanel 
+        open={addPanelOpen} 
+        onClose={() => setAddPanelOpen(false)} 
+        onBookAdded={() => {}} 
+        processFile={processFile} 
+        processing={processing} 
+      />
+    </div>
+  );
+}

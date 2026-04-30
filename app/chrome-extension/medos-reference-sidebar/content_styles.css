@@ -1,0 +1,258 @@
+.medos-ext-ref {
+  cursor: pointer !important;
+  text-decoration-line: underline !important;
+  text-decoration-style: solid !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 0.13em !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.medos-ext-ref:hover {
+  background: rgba(232, 240, 254, 0.7) !important;
+}
+
+.medos-ext-ref-source-amboss {
+  text-decoration-color: #4da3ff !important;
+}
+
+.medos-ext-ref-source-qbank {
+  text-decoration-color: #d9a300 !important;
+}
+
+.medos-ext-ref-source-utd {
+  text-decoration-color: #48a868 !important;
+}
+
+.medos-ext-ref-source-cliniccons {
+  text-decoration-color: #f28c28 !important;
+}
+
+.medos-ext-ref-source-drug {
+  text-decoration-color: #6b7280 !important;
+}
+
+.medos-ext-ref-source-reference {
+  text-decoration-color: #7c8aa5 !important;
+}
+
+.medos-ext-tooltip {
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  width: min(420px, calc(100vw - 24px)) !important;
+  max-height: min(560px, calc(100vh - 24px)) !important;
+  overflow: auto !important;
+  border: 1px solid #cfd8e6 !important;
+  border-radius: 10px !important;
+  padding: 14px !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.2) !important;
+  color: #172033 !important;
+  font: 14px/1.42 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  text-align: left !important;
+}
+
+.medos-ext-tooltip * {
+  box-sizing: border-box !important;
+  font-family: inherit !important;
+}
+
+.medos-ext-tooltip-brand {
+  margin-bottom: 6px !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+}
+
+.medos-ext-tooltip-brand-amboss {
+  color: #246fa8 !important;
+}
+
+.medos-ext-tooltip-brand-qbank {
+  color: #966500 !important;
+}
+
+.medos-ext-tooltip-brand-utd {
+  color: #23703d !important;
+}
+
+.medos-ext-tooltip-brand-cliniccons {
+  color: #a34f17 !important;
+}
+
+.medos-ext-tooltip-brand-drug {
+  color: #4b5563 !important;
+}
+
+.medos-ext-tooltip-title {
+  margin: 0 !important;
+  color: #111827 !important;
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  line-height: 1.2 !important;
+}
+
+.medos-ext-tooltip-abstract {
+  margin: 8px 0 0 !important;
+  color: #475569 !important;
+  font-size: 14px !important;
+}
+
+.medos-ext-tooltip-html {
+  margin-top: 10px !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+  padding: 8px !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-card {
+  display: grid !important;
+  gap: 8px !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-row {
+  display: grid !important;
+  gap: 4px !important;
+  border: 1px solid #dbe3ee !important;
+  border-left-width: 4px !important;
+  border-radius: 7px !important;
+  padding: 8px 10px !important;
+  background: #ffffff !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-class {
+  border-color: #bfdbfe !important;
+  border-left-color: #2563eb !important;
+  background: #eef6ff !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-dose {
+  border-color: #99f6e4 !important;
+  border-left-color: #0f766e !important;
+  background: #f0fdfa !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-uses {
+  border-color: #d9f99d !important;
+  border-left-color: #65a30d !important;
+  background: #f7fee7 !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-warning {
+  border-color: #fecdd3 !important;
+  border-left-color: #e11d48 !important;
+  background: #fff1f2 !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-label {
+  color: #475569 !important;
+  font-size: 10px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-row strong {
+  color: #111827 !important;
+  font-size: 14px !important;
+  line-height: 1.25 !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-row p {
+  margin: 0 !important;
+  color: #334155 !important;
+  line-height: 1.42 !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-warning .medos-drug-label,
+.medos-ext-tooltip-html .medos-drug-warning p {
+  color: #9f1239 !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-row ul {
+  display: grid !important;
+  gap: 3px !important;
+  margin: 0 !important;
+  padding-left: 17px !important;
+}
+
+.medos-ext-tooltip-html .medos-drug-row li {
+  color: #334155 !important;
+  line-height: 1.35 !important;
+}
+
+.medos-ext-tooltip-media {
+  display: flex !important;
+  gap: 8px !important;
+  overflow-x: auto !important;
+  margin-top: 10px !important;
+}
+
+.medos-ext-tooltip-media img {
+  width: 118px !important;
+  height: 74px !important;
+  object-fit: contain !important;
+  border: 1px solid #dbe4f0 !important;
+  border-radius: 7px !important;
+  background: #fff !important;
+}
+
+.medos-ext-tooltip-actions {
+  display: grid !important;
+  gap: 6px !important;
+  margin-top: 12px !important;
+  padding-top: 12px !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.medos-ext-tooltip-action {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  min-height: 34px !important;
+  border: 1px solid #dbe4f0 !important;
+  border-radius: 7px !important;
+  padding: 5px 7px !important;
+  background: #f8fafc !important;
+  color: #1f2937 !important;
+  text-align: left !important;
+  cursor: pointer !important;
+}
+
+.medos-ext-tooltip-action:hover {
+  background: #eef5ff !important;
+}
+
+.medos-ext-tooltip-badge {
+  border-radius: 5px !important;
+  padding: 2px 5px !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  text-transform: uppercase !important;
+  background: #e8eef7 !important;
+  color: #334155 !important;
+}
+
+.medos-ext-tooltip-action-title {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font-weight: 700 !important;
+}
+
+.medos-ext-tooltip-open {
+  margin-top: 12px !important;
+  width: 100% !important;
+  min-height: 34px !important;
+  border: 1px solid #b7cdf0 !important;
+  border-radius: 7px !important;
+  background: #edf6ff !important;
+  color: #1d4f8f !important;
+  font-weight: 800 !important;
+  cursor: pointer !important;
+}
