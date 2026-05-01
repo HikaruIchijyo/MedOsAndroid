@@ -27,6 +27,22 @@ interface LibraryState {
   books: Record<string, string>; // book.id -> shelf.id
 }
 
+type FolderImportMode = "copy" | "move";
+
+interface FolderImportJob {
+  status?: string;
+  source_path?: string;
+  library_path?: string;
+  scanned?: number;
+  processed?: number;
+  copied?: number;
+  moved?: number;
+  skipped?: number;
+  failed?: number;
+  books?: number;
+  error?: string;
+}
+
 const DEFAULT_SHELVES: Shelf[] = [
   { id: "harrison", label: "Harrison's Internal Medicine", size: "large", color: "#00658e" },
   { id: "general", label: "General Collection", size: "large", color: "#4338ca" },
@@ -192,6 +208,11 @@ export default function BookLibrary() {
   const [addPanelOpen, setAddPanelOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [indexing, setIndexing] = useState(false);
+  const [libraryPath, setLibraryPath] = useState("");
+  const [folderImportJob, setFolderImportJob] = useState<FolderImportJob | null>(null);
+  const [folderImporting, setFolderImporting] = useState(false);
+  const [folderImportError, setFolderImportError] = useState("");
+  const folderPollRef = useRef<number | null>(null);
 
   const processFile = async (file: File) => {
     setProcessing(true);
@@ -332,9 +353,83 @@ export default function BookLibrary() {
     }
   }, [applyBooks]);
 
+  const fetchLibraryStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${getBackendUrl()}/library/index-status`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.library_path === "string") setLibraryPath(data.library_path);
+    } catch (err) {
+      console.error("Failed to load library status", err);
+    }
+  }, []);
+
+  const pollFolderImport = useCallback(async () => {
+    try {
+      const res = await fetch(`${getBackendUrl()}/library/import-folder/status`);
+      if (!res.ok) throw new Error(`status failed: ${res.status}`);
+      const job = await res.json();
+      setFolderImportJob(job);
+
+      if (job.status === "completed") {
+        setFolderImporting(false);
+        await fetchData();
+        await fetchLibraryStatus();
+        return;
+      }
+      if (job.status === "failed") {
+        setFolderImporting(false);
+        setFolderImportError(job.error || "Folder import failed");
+        return;
+      }
+      folderPollRef.current = window.setTimeout(() => pollFolderImport(), 1200);
+    } catch (err) {
+      setFolderImporting(false);
+      setFolderImportError(err instanceof Error ? err.message : "Folder import status failed");
+    }
+  }, [fetchData, fetchLibraryStatus]);
+
+  const handleFolderImport = useCallback(async (
+    sourcePath: string,
+    options: { mode: FolderImportMode; recursive: boolean; overwrite: boolean },
+  ) => {
+    const cleaned = sourcePath.trim();
+    if (!cleaned) return;
+    if (folderPollRef.current) window.clearTimeout(folderPollRef.current);
+    setFolderImportError("");
+    setFolderImporting(true);
+    setFolderImportJob({ status: "queued", source_path: cleaned });
+
+    try {
+      const res = await fetch(`${getBackendUrl()}/library/import-folder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_path: cleaned,
+          mode: options.mode,
+          recursive: options.recursive,
+          overwrite: options.overwrite,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(typeof data.detail === "string" ? data.detail : `Import failed: ${res.status}`);
+      }
+      setFolderImportJob(data);
+      folderPollRef.current = window.setTimeout(() => pollFolderImport(), 500);
+    } catch (err) {
+      setFolderImporting(false);
+      setFolderImportError(err instanceof Error ? err.message : "Folder import failed");
+    }
+  }, [pollFolderImport]);
+
   // Keep ref current so retries never call a stale closure
   useEffect(() => { fetchDataRef.current = fetchData; }, [fetchData]);
   useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { fetchLibraryStatus(); }, [fetchLibraryStatus]);
+  useEffect(() => () => {
+    if (folderPollRef.current) window.clearTimeout(folderPollRef.current);
+  }, []);
 
   useEffect(() => {
     const path = searchParams.get("path");
@@ -481,6 +576,11 @@ export default function BookLibrary() {
         onBookAdded={() => {}} 
         processFile={processFile} 
         processing={processing} 
+        importFolder={handleFolderImport}
+        folderImportJob={folderImportJob}
+        folderImporting={folderImporting}
+        folderImportError={folderImportError}
+        libraryPath={libraryPath}
       />
     </div>
   );

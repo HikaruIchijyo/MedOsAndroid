@@ -14,6 +14,9 @@
 
 .EXAMPLE
     .\TRANSFER_PULL.ps1 -From 192.168.1.42 -Port 9876
+
+.EXAMPLE
+    .\TRANSFER_PULL.ps1 -From 192.168.1.42 -NoNormalizeEnvPaths
 #>
 
 [CmdletBinding()]
@@ -23,14 +26,72 @@ param(
 
     [int]$Port = 9876,
 
-    [string]$MedosRoot = $PSScriptRoot
+    [string]$MedosRoot = $PSScriptRoot,
+
+    [switch]$NoNormalizeEnvPaths
 )
 
 $ErrorActionPreference = "Stop"
 $Root    = (Resolve-Path $MedosRoot).Path
 $baseUrl = "http://${From}:${Port}"
 
-# ── Connectivity check ─────────────────────────────────────────────────────
+function ConvertTo-UrlPath {
+    param([string]$Path)
+    (($Path -split "/") | ForEach-Object { [System.Uri]::EscapeDataString($_) }) -join "/"
+}
+
+function ConvertTo-EnvPath {
+    param([string]$RelativePath)
+    (Join-Path $Root $RelativePath) -replace "\\", "/"
+}
+
+function Normalize-BackendEnvPaths {
+    $envFile = Join-Path $Root "app\backend\.env"
+    if (-not (Test-Path $envFile)) {
+        return
+    }
+
+    $pathMap = [ordered]@{
+        "LIBRARY_PATH"       = ConvertTo-EnvPath "data\books"
+        "HARRISONS_PATH"     = ConvertTo-EnvPath "app\public\cliniccons_disease_database.json"
+        "UTD_DB_PATH"        = ConvertTo-EnvPath "data\uptodate"
+        "AMBOSS_DIR"         = ConvertTo-EnvPath "data\amboss"
+        "STEP1_DB_PATH"      = ConvertTo-EnvPath "data\uworld\STEP-1-2026-march\uworldSTEP1-2026-march.db"
+        "STEP2_DB_PATH"      = ConvertTo-EnvPath "data\uworld\STEP2-2026-march\uworldSTEP2-2026-march.db"
+        "STEP3_DB_PATH"      = ConvertTo-EnvPath "data\uworld\STEP2-2026-march\STEP3-2026-march\uworldSTEP3-2026-march.db"
+        "VECTORSTORE_PATH"   = ConvertTo-EnvPath "data\faiss\books_v1"
+        "ANATOMY_DEFS_PATH"  = ConvertTo-EnvPath "data\anatomy"
+        "GLOSSARY_DB"        = ConvertTo-EnvPath "data\glossary.db"
+        "CONCEPT_LINKS_DB"   = ConvertTo-EnvPath "data\concept_links.sqlite"
+        "DRUG_REF_DB"        = ConvertTo-EnvPath "data\drug_reference.sqlite"
+        "LEXI_CALC_DIR"      = ConvertTo-EnvPath "data\Lexi\calc"
+        "LEXI_CALC_DB"       = ConvertTo-EnvPath "data\Lexi\calc\calc.sqlite"
+        "FAISS_DIR"          = ConvertTo-EnvPath "data\faiss"
+        "BM25_DIR"           = ConvertTo-EnvPath "data\bm25"
+        "MODELS_DIR"         = ConvertTo-EnvPath "models"
+    }
+
+    $changed = 0
+    $lines = Get-Content $envFile
+    $updated = foreach ($line in $lines) {
+        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') {
+            $key = $Matches[1]
+            if ($pathMap.Contains($key)) {
+                $changed++
+                "$key=$($pathMap[$key])"
+                continue
+            }
+        }
+        $line
+    }
+
+    if ($changed -gt 0) {
+        Set-Content -Path $envFile -Value $updated -Encoding UTF8
+        Write-Host "Normalized $changed backend .env path settings for this computer." -ForegroundColor Green
+    }
+}
+
+# ── Connectivity + manifest ─────────────────────────────────────────────────
 Write-Host ""
 Write-Host "MedOS LAN Transfer" -ForegroundColor Cyan
 Write-Host "Server : $baseUrl" -ForegroundColor DarkGray
@@ -38,8 +99,8 @@ Write-Host "Target : $Root" -ForegroundColor DarkGray
 Write-Host ""
 
 try {
-    $null = Invoke-WebRequest -Uri "$baseUrl/manifest.json" `
-        -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+    $manifestResponse = Invoke-WebRequest -Uri "$baseUrl/manifest.json" `
+        -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
 } catch {
     Write-Host "Cannot reach transfer server at $baseUrl" -ForegroundColor Red
     Write-Host "Make sure TRANSFER_SERVE.ps1 is running on the old computer" -ForegroundColor Yellow
@@ -47,9 +108,7 @@ try {
     exit 1
 }
 
-# ── Get manifest ───────────────────────────────────────────────────────────
-$manifest = (Invoke-WebRequest -Uri "$baseUrl/manifest.json" `
-    -UseBasicParsing -TimeoutSec 10).Content | ConvertFrom-Json
+$manifest = @($manifestResponse.Content | ConvertFrom-Json)
 
 $totalSize  = ($manifest | Measure-Object -Property size -Sum).Sum
 $totalFiles = $manifest.Count
@@ -89,7 +148,11 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
         New-Item -ItemType Directory -Path $localDir -Force | Out-Null
     }
 
-    $url = "$baseUrl/download/$($file.path)"
+    $url = "$baseUrl/download/$(ConvertTo-UrlPath $file.path)"
+    $fileDone = [long]0
+    $fileStream = $null
+    $stream = $null
+    $response = $null
 
     try {
         $request = [System.Net.HttpWebRequest]::Create($url)
@@ -109,10 +172,18 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
 
         $response   = $request.GetResponse()
         $stream     = $response.GetResponseStream()
+        $statusCode = [int]$response.StatusCode
+        if ($startByte -gt 0 -and $statusCode -eq 200) {
+            # Server did not honor the range request, so overwrite instead.
+            $startByte = 0
+        }
         $fileMode   = if ($startByte -gt 0) { [IO.FileMode]::Append } else { [IO.FileMode]::Create }
         $fileStream = [IO.FileStream]::new($localPath, $fileMode)
         $buffer     = New-Object byte[] 1048576   # 1 MB
         $fileDone   = $startByte
+        if ($startByte -gt 0) {
+            $downloaded += $startByte
+        }
 
         while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
             $fileStream.Write($buffer, 0, $read)
@@ -134,10 +205,17 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
         $fileStream.Close()
         $stream.Close()
         $response.Close()
+
+        $finalSize = (Get-Item $localPath).Length
+        if ($finalSize -ne $fileSize) {
+            throw "size mismatch after download (expected $fileSize bytes, got $finalSize bytes)"
+        }
         $transferred++
 
     } catch {
         if ($fileStream) { $fileStream.Close() }
+        if ($stream) { $stream.Close() }
+        if ($response) { $response.Close() }
         $failed += $file.path
         Write-Host "  [FAIL] $($file.path): $_" -ForegroundColor Red
         # Count remaining size as downloaded for progress accuracy
@@ -161,5 +239,12 @@ if ($failed.Count -gt 0) {
     }
     Write-Host ""
     Write-Host "Re-run this script to retry failed files." -ForegroundColor Yellow
+} else {
+    New-Item -ItemType Directory -Path (Join-Path $Root "data\books") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $Root "models") -Force | Out-Null
+    if (-not $NoNormalizeEnvPaths) {
+        Normalize-BackendEnvPaths
+    }
+    Write-Host "Run .\SETUP_NEW_PC.ps1 if dependencies are not installed yet, then .\START.bat." -ForegroundColor Cyan
 }
 Write-Host ""

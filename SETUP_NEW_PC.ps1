@@ -57,6 +57,7 @@ Write-Host "Creating local folders..." -ForegroundColor Cyan
     (Join-Path $DataRoot "faiss"),
     (Join-Path $DataRoot "bm25"),
     (Join-Path $DataRoot "anatomy"),
+    (Join-Path $DataRoot "books"),
     (Join-Path $DataRoot "Lexi"),
     (Join-Path $DataRoot "ao")
 ) | ForEach-Object {

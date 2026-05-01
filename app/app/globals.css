@@ -271,6 +271,47 @@ a[href*="/qbank/exhibit/"]:hover {
 .medos-hover-drug:hover {
   background: rgba(107, 114, 128, 0.12);
 }
+
+html[data-medos-app="true"] .medos-ext-ref {
+  background: transparent !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  color: inherit !important;
+  cursor: inherit !important;
+  pointer-events: none !important;
+  text-decoration: inherit !important;
+}
+
+html[data-medos-app="true"] .medos-ext-tooltip {
+  display: none !important;
+}
+
+body.qbank-exam-active .qbank-exam-html .medos-hover-link,
+body.qbank-exam-active .qbank-exam-html .medos-amboss-link,
+body.qbank-exam-active .qbank-exam-html [class*="medos-hover-"],
+body.qbank-exam-active .qbank-exam-stem .medos-hover-link,
+body.qbank-exam-active .qbank-exam-stem .medos-amboss-link,
+body.qbank-exam-active .qbank-exam-stem [class*="medos-hover-"],
+body.qbank-exam-active .qbank-exam-choice-content .medos-hover-link,
+body.qbank-exam-active .qbank-exam-choice-content .medos-amboss-link,
+body.qbank-exam-active .qbank-exam-choice-content [class*="medos-hover-"],
+body.qbank-exam-active .qbank-exam-html a[href*="/qbank/exhibit/"],
+body.qbank-exam-active .qbank-exam-stem a[href*="/qbank/exhibit/"],
+body.qbank-exam-active .qbank-exam-choice-content a[href*="/qbank/exhibit/"] {
+  background: transparent !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  color: inherit !important;
+  cursor: inherit !important;
+  pointer-events: none !important;
+  text-decoration: none !important;
+}
+
+body.qbank-exam-active .medos-amboss-tooltip,
+body.qbank-exam-active .medos-ext-tooltip {
+  display: none !important;
+}
+
 .medos-amboss-tooltip {
   position: fixed;
   z-index: 10000;

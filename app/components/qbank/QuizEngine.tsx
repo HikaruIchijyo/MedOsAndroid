@@ -68,6 +68,10 @@ interface Session {
   eliminated?: Record<number, Record<number, boolean>>;
   notes?: Record<number, string>;
   timeRemainingSec?: number;
+  examTimeRemainingSec?: number;
+  timerSavedAt?: string;
+  examPaused?: boolean;
+  examLocked?: boolean;
 }
 type UsedQbankProgress = Record<DB, number[]>;
 
@@ -77,6 +81,7 @@ const STORAGE_KEY = "medos.qbank.sessions.v2";
 const USED_QIDS_KEY = "medos.qbank.usedQuestionIds.v1";
 const TRACKING_PREF_KEY = "medos.qbank.prepTracking.v1";
 const MARKED_QIDS_KEY = "medos.qbank.markedQuestionIds.v1";
+const EXAM_TIMERS_KEY = "medos.qbank.examTimers.v1";
 const letters = ["A", "B", "C", "D", "E", "F", "G", "H"];
 const EXAM_BLOCK_SECONDS = 60 * 60;
 
@@ -325,17 +330,101 @@ function isReferenceSession(session: Session) {
   return session.questions.length === 1 && /^QID \d+$/i.test(session.filters.query || "");
 }
 
+function normalizeExamRemaining(seconds: number | undefined) {
+  return clampNumber(Math.floor(seconds ?? EXAM_BLOCK_SECONDS), 0, EXAM_BLOCK_SECONDS);
+}
+
+function loadExamTimerSnapshot(sessionId: string | undefined) {
+  if (typeof window === "undefined" || !sessionId) return undefined;
+  try {
+    const timers = JSON.parse(window.localStorage.getItem(EXAM_TIMERS_KEY) || "{}") as Record<string, unknown>;
+    const value = Number(timers[sessionId]);
+    return Number.isFinite(value) ? normalizeExamRemaining(value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveExamTimerSnapshot(session: Session) {
+  if (typeof window === "undefined" || !session.id || session.completedAt) return;
+  const value = session.timeRemainingSec ?? session.examTimeRemainingSec;
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  try {
+    const timers = JSON.parse(window.localStorage.getItem(EXAM_TIMERS_KEY) || "{}") as Record<string, number>;
+    timers[session.id] = normalizeExamRemaining(value);
+    window.localStorage.setItem(EXAM_TIMERS_KEY, JSON.stringify(timers));
+  } catch {
+    // Session storage remains the primary persistence path.
+  }
+}
+
 function normalizeSession(session: Session): Session {
+  const rawExamRemaining = session.timeRemainingSec ?? session.examTimeRemainingSec ?? loadExamTimerSnapshot(session.id);
+  const hasExamTimer = !session.completedAt && (session.mode === "exam" || typeof rawExamRemaining === "number");
+  const examPaused = session.mode === "exam" && !session.completedAt && Boolean(session.examPaused);
+  const normalizedRemaining = hasExamTimer ? normalizeExamRemaining(rawExamRemaining) : undefined;
   return {
     ...session,
     trackedPrep: session.trackedPrep ?? true,
     marked: session.marked || {},
     eliminated: session.eliminated || {},
     notes: session.notes || {},
-    timeRemainingSec: session.mode === "exam" && !session.completedAt
-      ? session.timeRemainingSec ?? EXAM_BLOCK_SECONDS
-      : session.timeRemainingSec,
+    timeRemainingSec: normalizedRemaining ?? session.timeRemainingSec,
+    examTimeRemainingSec: normalizedRemaining ?? session.examTimeRemainingSec,
+    timerSavedAt: hasExamTimer ? (session.timerSavedAt || session.updatedAt || session.createdAt) : session.timerSavedAt,
+    examPaused,
+    examLocked: session.mode === "exam" && !session.completedAt && !examPaused && Boolean(session.examLocked),
   };
+}
+
+function withExamTimerState(session: Session, state: Partial<Pick<Session, "mode" | "examPaused" | "examLocked" | "timeRemainingSec">> = {}) {
+  const now = new Date().toISOString();
+  const remaining = state.timeRemainingSec ?? session.timeRemainingSec ?? session.examTimeRemainingSec ?? loadExamTimerSnapshot(session.id);
+  const nextPaused = Boolean(state.examPaused);
+  const normalizedRemaining = normalizeExamRemaining(remaining);
+  return normalizeSession({
+    ...session,
+    ...state,
+    mode: state.mode ?? session.mode,
+    updatedAt: now,
+    timeRemainingSec: normalizedRemaining,
+    examTimeRemainingSec: normalizedRemaining,
+    timerSavedAt: now,
+    examPaused: nextPaused,
+    examLocked: nextPaused ? false : Boolean(state.examLocked),
+  });
+}
+
+function initialExamFields(mode: TestMode, now: string): Pick<Session, "timeRemainingSec" | "examTimeRemainingSec" | "timerSavedAt" | "examPaused" | "examLocked"> {
+  return mode === "exam"
+    ? { timeRemainingSec: EXAM_BLOCK_SECONDS, examTimeRemainingSec: EXAM_BLOCK_SECONDS, timerSavedAt: now, examPaused: false, examLocked: false }
+    : { timeRemainingSec: undefined, examTimeRemainingSec: undefined, timerSavedAt: undefined, examPaused: false, examLocked: false };
+}
+
+function formatExamTime(seconds: number | undefined) {
+  const safe = normalizeExamRemaining(seconds);
+  const minutes = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function summarizeFilters(session: Session) {
+  const bits = [DB_LABELS[session.db], session.mode === "exam" ? "Exam" : "Tutor"];
+  const remaining = session.timeRemainingSec ?? session.examTimeRemainingSec;
+  if (session.mode === "tutor" && typeof remaining === "number") bits.push(`Exam timer ${formatExamTime(remaining)}`);
+  if (session.trackedPrep === false) bits.push("Practice only");
+  if (session.filters.query) bits.push(`"${session.filters.query}"`);
+  if (session.filters.tag) bits.push(session.filters.tag);
+  if (session.filters.systemGroup) bits.push(session.filters.systemGroup);
+  return bits.join(" / ");
+}
+
+function dbFromStepParam(step: string | null, fallback: DB = "step2"): DB {
+  const value = (step || "").toLowerCase();
+  if (value === "1" || value === "step1" || value === "s1") return "step1";
+  if (value === "2" || value === "step2" || value === "ck" || value === "s2") return "step2";
+  if (value === "3" || value === "step3" || value === "s3") return "step3";
+  return fallback;
 }
 
 function emptyUsedQbankProgress(): UsedQbankProgress {
@@ -541,30 +630,6 @@ function weightedPerformance(session: Session) {
   };
 }
 
-function formatExamTime(seconds: number | undefined) {
-  const safe = Math.max(0, Math.floor(seconds ?? EXAM_BLOCK_SECONDS));
-  const minutes = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function summarizeFilters(session: Session) {
-  const bits = [DB_LABELS[session.db], session.mode === "exam" ? "Exam" : "Tutor"];
-  if (session.trackedPrep === false) bits.push("Practice only");
-  if (session.filters.query) bits.push(`"${session.filters.query}"`);
-  if (session.filters.tag) bits.push(session.filters.tag);
-  if (session.filters.systemGroup) bits.push(session.filters.systemGroup);
-  return bits.join(" / ");
-}
-
-function dbFromStepParam(step: string | null, fallback: DB = "step2"): DB {
-  const value = (step || "").toLowerCase();
-  if (value === "1" || value === "step1" || value === "s1") return "step1";
-  if (value === "2" || value === "step2" || value === "ck" || value === "s2") return "step2";
-  if (value === "3" || value === "step3" || value === "s3") return "step3";
-  return fallback;
-}
-
 function testModeFromParam(mode: string | null): TestMode {
   const value = (mode || "").toLowerCase();
   return value === "timed" || value === "exam" ? "exam" : "tutor";
@@ -588,6 +653,28 @@ function qbankHtml(value: string | undefined, backend: string, db: DB) {
   );
 }
 
+function stripExamAnnotations(html: string) {
+  return html
+    .replace(/\sclass=(["'])([^"']*)\1/g, (_match, quote: string, className: string) => {
+      const kept = className
+        .split(/\s+/)
+        .filter(Boolean)
+        .filter(name => (
+          name !== "medos-hover-link" &&
+          name !== "medos-amboss-link" &&
+          name !== "qbank-exhibit-cue" &&
+          !name.startsWith("medos-hover-") &&
+          !name.startsWith("medos-ext-ref")
+        ));
+      return kept.length ? ` class=${quote}${kept.join(" ")}${quote}` : "";
+    })
+    .replace(/\sdata-(?:term|source|kind|exhibit-cue|medos-[a-z-]+)=(["'])[^"']*\1/gi, "");
+}
+
+function qbankExamHtml(value: string | undefined, backend: string, db: DB) {
+  return stripExamAnnotations(qbankHtml(value, backend, db));
+}
+
 function addExhibitCuesToHtml(html: string, enabled: boolean) {
   if (!enabled || !html || html.includes("qbank-exhibit-cue")) return html;
   let replaced = false;
@@ -608,6 +695,10 @@ function qbankStemHtml(value: string | undefined, backend: string, db: DB, hasMe
   return addExhibitCuesToHtml(qbankHtml(value, backend, db), hasMedia);
 }
 
+function qbankExamStemHtml(value: string | undefined, backend: string, db: DB) {
+  return qbankExamHtml(value, backend, db);
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -617,8 +708,8 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;");
 }
 
-function qbankPlainStemHtml(value: string | undefined, hasMedia: boolean) {
-  return addExhibitCuesToHtml(escapeHtml(value || "Question stem unavailable.").replace(/\n/g, "<br />"), hasMedia);
+function qbankExamPlainStemHtml(value: string | undefined) {
+  return escapeHtml(value || "Question stem unavailable.").replace(/\n/g, "<br />");
 }
 
 function mediaLinksFromHtml(value: string | undefined, backend: string, db: DB) {
@@ -796,12 +887,51 @@ export default function QuizEngine() {
     return params;
   }, [batchSize, db, markedIdsByDb, markedOnly, query, sort, subjectFilter, systemFilter, systemGroupFilter, tag]);
 
+  const applyActiveSession = useCallback((session: Session | null) => {
+    const normalized = session ? normalizeSession(session) : null;
+    activeRef.current = normalized;
+    setActive(normalized);
+    const examOverlayActive = normalized?.mode === "exam" && !normalized.completedAt;
+    setExamPaused(Boolean(examOverlayActive && normalized.examPaused));
+    setExamLocked(Boolean(examOverlayActive && normalized.examLocked));
+  }, []);
+
   const persistActive = useCallback((next: Session) => {
-    setActive(next);
-    const nextSessions = [next, ...loadSessions().filter(s => s.id !== next.id)];
+    const normalized = normalizeSession(next);
+    applyActiveSession(normalized);
+    saveExamTimerSnapshot(normalized);
+    const nextSessions = [normalized, ...loadSessions().filter(s => s.id !== normalized.id)];
     saveSessions(nextSessions);
     setSessions(nextSessions);
+  }, [applyActiveSession]);
+
+  const flushActiveSessionSnapshot = useCallback(() => {
+    const current = activeRef.current;
+    if (!current || current.transient) return;
+    const now = new Date().toISOString();
+    const snapshot = normalizeSession({
+      ...current,
+      updatedAt: now,
+      timerSavedAt: typeof (current.timeRemainingSec ?? current.examTimeRemainingSec) === "number" ? now : current.timerSavedAt,
+    });
+    saveExamTimerSnapshot(snapshot);
+    saveSessions([snapshot, ...loadSessions().filter(session => session.id !== snapshot.id)]);
   }, []);
+
+  useEffect(() => {
+    const flush = () => flushActiveSessionSnapshot();
+    const flushWhenHidden = () => {
+      if (document.visibilityState === "hidden") flushActiveSessionSnapshot();
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", flushWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", flushWhenHidden);
+    };
+  }, [flushActiveSessionSnapshot]);
 
   const setPrepProgressTracking = useCallback((track: boolean) => {
     setTrackPrepProgress(track);
@@ -849,10 +979,10 @@ export default function QuizEngine() {
       return next;
     });
     if (active?.db === db) {
-      setActive(null);
+      applyActiveSession(null);
       setMode("home");
     }
-  }, [active?.db, db]);
+  }, [active?.db, applyActiveSession, db]);
 
   const loadBrowse = useCallback(async (overrides: Partial<{ query: string; tag: string }> = {}) => {
     setLoading(true);
@@ -913,7 +1043,7 @@ export default function QuizEngine() {
         marked: markedMapForQuestions(questions, markedIdsByDb[db] || []),
         eliminated: {},
         notes: {},
-        timeRemainingSec: testMode === "exam" ? EXAM_BLOCK_SECONDS : undefined,
+        ...initialExamFields(testMode, now),
       };
       setTotal(found);
       if (shouldTrackBlock) recordUsedQuestions(db, questions);
@@ -968,10 +1098,10 @@ export default function QuizEngine() {
           marked: markedMapForQuestions([question], markedIdsByDb[urlDb] || []),
           eliminated: {},
           notes: {},
-          timeRemainingSec: testMode === "exam" ? EXAM_BLOCK_SECONDS : undefined,
+          ...initialExamFields(testMode, now),
         };
         setTotal(1);
-        setActive(session);
+        applyActiveSession(session);
         if (testMode === "exam") {
           setExamLabsOpen(false);
           setExamNotesOpen(false);
@@ -982,7 +1112,7 @@ export default function QuizEngine() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [backend, markedIdsByDb, persistActive, searchParams, testMode]);
+  }, [applyActiveSession, backend, markedIdsByDb, searchParams, testMode]);
 
   useEffect(() => {
     if (initialDeepLinkLoadedRef.current) return;
@@ -1050,7 +1180,7 @@ export default function QuizEngine() {
           marked: markedMapForQuestions(questions, markedIdsByDb[stepDb] || []),
           eliminated: {},
           notes: {},
-          timeRemainingSec: urlMode === "exam" ? EXAM_BLOCK_SECONDS : undefined,
+          ...initialExamFields(urlMode, now),
         };
         setTotal(data.total || questions.length);
         if (trackPrepProgress) recordUsedQuestions(stepDb, questions);
@@ -1072,10 +1202,11 @@ export default function QuizEngine() {
   }, [backend, markedIdsByDb, persistActive, recordUsedQuestions, searchParams, trackPrepProgress, usedIdsByDb]);
 
   const updateSession = (recipe: (session: Session) => Session) => {
-    if (!active) return;
-    const next = recipe({ ...active, updatedAt: new Date().toISOString() });
+    const current = activeRef.current || active;
+    if (!current) return;
+    const next = recipe({ ...current, updatedAt: new Date().toISOString() });
     if (next.transient) {
-      setActive(next);
+      applyActiveSession(next);
       return;
     }
     persistActive(next);
@@ -1084,31 +1215,34 @@ export default function QuizEngine() {
   const finishSession = useCallback((target: Session | null = active) => {
     if (!target) return;
     const now = new Date().toISOString();
-    const finished = { ...target, completedAt: now, updatedAt: now };
-    if (finished.transient) setActive(finished);
+    const finished = { ...target, completedAt: now, updatedAt: now, timerSavedAt: now, examPaused: false, examLocked: false };
+    if (finished.transient) applyActiveSession(finished);
     else persistActive(finished);
     setMode("results");
-  }, [active, persistActive]);
+  }, [active, applyActiveSession, persistActive]);
 
   useEffect(() => {
-    if (mode !== "quiz" || active?.mode !== "exam" || active.completedAt || examPaused) return;
+    if (mode !== "quiz" || active?.mode !== "exam" || active.completedAt || active.examPaused || examPaused) return;
     const timer = window.setInterval(() => {
       const current = activeRef.current;
-      if (!current || current.id !== active.id || current.mode !== "exam" || current.completedAt) return;
-      const remaining = Math.max(0, (current.timeRemainingSec ?? EXAM_BLOCK_SECONDS) - 1);
+      if (!current || current.id !== active.id || current.mode !== "exam" || current.completedAt || current.examPaused) return;
+      const remaining = normalizeExamRemaining((current.timeRemainingSec ?? current.examTimeRemainingSec ?? EXAM_BLOCK_SECONDS) - 1);
       const now = new Date().toISOString();
       const next: Session = {
         ...current,
         timeRemainingSec: remaining,
+        examTimeRemainingSec: remaining,
+        timerSavedAt: now,
         updatedAt: now,
         completedAt: remaining === 0 ? now : current.completedAt,
+        examPaused: false,
       };
-      if (next.transient) setActive(next);
+      if (next.transient) applyActiveSession(next);
       else persistActive(next);
       if (remaining === 0) setMode("results");
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [active?.completedAt, active?.id, active?.mode, examPaused, mode, persistActive]);
+  }, [active?.completedAt, active?.examPaused, active?.id, active?.mode, applyActiveSession, examPaused, mode, persistActive]);
 
   const mediaFromEvent = (target: EventTarget | null) => {
     if (!(target instanceof HTMLElement)) return "";
@@ -1238,11 +1372,11 @@ export default function QuizEngine() {
             marked: markedMapForQuestions([question], markedIdsByDb[targetDb] || []),
             eliminated: {},
             notes: {},
-            timeRemainingSec: testMode === "exam" ? EXAM_BLOCK_SECONDS : undefined,
+            ...initialExamFields(testMode, now),
           };
           setDb(targetDb);
           setTotal(1);
-          setActive(session);
+          applyActiveSession(session);
           setMode("quiz");
         })
         .catch(console.error)
@@ -1250,7 +1384,7 @@ export default function QuizEngine() {
       return true;
     }
     return false;
-  }, [backend, db, expandToolForArticle, markedIdsByDb, testMode]);
+  }, [applyActiveSession, backend, db, expandToolForArticle, markedIdsByDb, testMode]);
 
   const resizeTool = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -1325,7 +1459,7 @@ export default function QuizEngine() {
 
   if (mode === "quiz" && active && q && active.mode === "exam") {
     const selected = active.answers[active.current];
-    const remaining = active.timeRemainingSec ?? EXAM_BLOCK_SECONDS;
+    const remaining = active.timeRemainingSec ?? active.examTimeRemainingSec ?? EXAM_BLOCK_SECONDS;
     const isLowTime = remaining <= 5 * 60;
     const isMarked = Boolean(active.marked?.[active.current]);
     const currentNotes = active.notes?.[active.current] || "";
@@ -1541,12 +1675,12 @@ export default function QuizEngine() {
                   onMouseMove={showMediaPreview}
                   onMouseLeave={() => setMediaPreview(null)}
                   onClick={openExamStemMedia}
-                  dangerouslySetInnerHTML={{ __html: qbankStemHtml(q.stem_html, backend, active.db, Boolean(firstExhibitSrc)) }}
+                  dangerouslySetInnerHTML={{ __html: qbankExamStemHtml(q.stem_html, backend, active.db) }}
                 />
               ) : (
                 <p
                   onClick={openExamStemMedia}
-                  dangerouslySetInnerHTML={{ __html: qbankPlainStemHtml(q.stem, Boolean(firstExhibitSrc)) }}
+                  dangerouslySetInnerHTML={{ __html: qbankExamPlainStemHtml(q.stem) }}
                 />
               )}
               {!!q.media.length && (
@@ -1594,7 +1728,7 @@ export default function QuizEngine() {
                     <span className="qbank-exam-radio">{isSelected && <Check size={13} />}</span>
                     <span className="qbank-exam-letter">{letters[i]}</span>
                     {choiceHtml ? (
-                      <span className="qbank-exam-choice-content" dangerouslySetInnerHTML={{ __html: qbankHtml(choiceHtml, backend, active.db) }} />
+                      <span className="qbank-exam-choice-content" dangerouslySetInnerHTML={{ __html: qbankExamHtml(choiceHtml, backend, active.db) }} />
                     ) : (
                       <span className="qbank-exam-choice-content">{choice || "Unavailable answer choice"}</span>
                     )}
@@ -1696,13 +1830,13 @@ export default function QuizEngine() {
           </div>
           <div className="qbank-exam-footer-actions">
             {!examReview && (
-              <button className="qbank-exam-pause-footer" onClick={() => setExamPaused(true)}>
+              <button className="qbank-exam-pause-footer" onClick={() => updateSession(s => withExamTimerState(s, { examPaused: true, examLocked: false }))}>
                 <Pause size={23} />
                 <span>Pause</span>
               </button>
             )}
             {!examReview && (
-              <button className="qbank-exam-lock-footer" onClick={() => setExamLocked(true)}>
+              <button className="qbank-exam-lock-footer" onClick={() => updateSession(s => withExamTimerState(s, { examPaused: false, examLocked: true }))}>
                 <Lock size={23} />
                 <span>Lock</span>
               </button>
@@ -1735,22 +1869,19 @@ export default function QuizEngine() {
               <p>{examPaused ? "The block timer is paused. Resume when ready." : "Question content is hidden. The block timer continues to run."}</p>
               <div className="qbank-exam-shield-time">{formatExamTime(remaining)}</div>
               <div className="qbank-exam-pause-actions">
-                <button className="qbank-exam-footer-button qbank-exam-proceed" onClick={() => { setExamPaused(false); setExamLocked(false); }}>
+                <button className="qbank-exam-footer-button qbank-exam-proceed" onClick={() => updateSession(s => withExamTimerState(s, { examPaused: false, examLocked: false }))}>
                   {examPaused ? "Resume Block" : "Return to Exam"}
                 </button>
                 {examPaused && (
                   <button className="qbank-exam-footer-button" onClick={() => {
-                    updateSession(s => ({ ...s, mode: "tutor", timeRemainingSec: undefined }));
-                    setExamPaused(false);
-                    setExamLocked(false);
+                    updateSession(s => withExamTimerState(s, { mode: "tutor", timeRemainingSec: remaining, examPaused: false, examLocked: false }));
                   }}>
                     Enter Tutor Mode
                   </button>
                 )}
                 {examPaused && (
                   <button className="qbank-exam-footer-button" onClick={() => {
-                    setExamPaused(false);
-                    setExamLocked(false);
+                    updateSession(s => withExamTimerState(s, { examPaused: true, examLocked: false }));
                     setMode("home");
                   }}>
                     Exit To Q-Bank Home
@@ -1787,6 +1918,7 @@ export default function QuizEngine() {
     const showAnswer = active.mode === "tutor" && answered;
     const itemPeerPercent = percentCorrectFor(q);
     const itemCredit = selected === undefined ? null : questionWeightedCredit(q, selected);
+    const preservedExamRemaining = active.timeRemainingSec ?? active.examTimeRemainingSec ?? loadExamTimerSnapshot(active.id);
     return (
       <div style={shell}>
         <div style={{ ...row, padding: "12px 18px", background: "#fff", borderBottom: "1px solid var(--border)", justifyContent: "space-between" }}>
@@ -1802,7 +1934,12 @@ export default function QuizEngine() {
               <button
                 className="tag tag-blue qbank-mode-chip-button"
                 onClick={() => {
-                  updateSession(s => ({ ...s, mode: "exam", timeRemainingSec: s.timeRemainingSec ?? EXAM_BLOCK_SECONDS }));
+                  updateSession(s => withExamTimerState(s, {
+                    mode: "exam",
+                    timeRemainingSec: preservedExamRemaining,
+                    examPaused: false,
+                    examLocked: false,
+                  }));
                   setExamLabsOpen(false);
                   setExamNotesOpen(false);
                   setExamCalculatorOpen(false);
@@ -2362,7 +2499,7 @@ export default function QuizEngine() {
                 <div className="qbank-list-card">
                   <div style={{ ...row, marginBottom: 12 }}><History size={16} color="var(--accent)" /><strong>Continue Tests</strong></div>
                   {activeSessions.length ? activeSessions.slice(0, 5).map(s => (
-                    <button key={s.id} className="qbank-session-row" onClick={() => { setActive(normalizeSession(s)); setMode("quiz"); }}>
+                    <button key={s.id} className="qbank-session-row" onClick={() => { applyActiveSession(s); setMode("quiz"); }}>
                       <div style={{ ...row, justifyContent: "space-between" }}><strong>{s.questions.length} questions</strong><span>{Object.keys(s.answers).length}/{s.questions.length}</span></div>
                       <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>{summarizeFilters(s)}</p>
                     </button>
@@ -2371,7 +2508,7 @@ export default function QuizEngine() {
                 <div className="qbank-list-card">
                   <div style={{ ...row, marginBottom: 12 }}><BarChart3 size={16} color="var(--green)" /><strong>History</strong></div>
                   {completedSessions.length ? completedSessions.slice(0, 8).map(s => (
-                    <button key={s.id} className="qbank-session-row" onClick={() => { setActive(normalizeSession(s)); setMode("results"); }}>
+                    <button key={s.id} className="qbank-session-row" onClick={() => { applyActiveSession(s); setMode("results"); }}>
                       <div style={{ ...row, justifyContent: "space-between" }}><strong>{weightedPerformance(s).normalized}% adjusted</strong><span>{s.questions.length} questions</span></div>
                       <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>{summarizeFilters(s)}</p>
                     </button>

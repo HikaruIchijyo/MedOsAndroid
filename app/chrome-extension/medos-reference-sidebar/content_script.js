@@ -7,6 +7,21 @@
   const NODE_SEPARATOR = "\nMEDOSNODESEPARATOR\n";
   const UNDERLINES_STORAGE_KEY = "medos:underlines";
 
+  function isMedosAppPage() {
+    const host = location.hostname;
+    const localHost = host === "localhost" || host === "127.0.0.1";
+    return (
+      document.documentElement.dataset.medosApp === "true" ||
+      Boolean(document.querySelector(".shell-frame, .qbank-exam-shell, .qbank-tutor-layout")) ||
+      (localHost && /^MedOS\b/i.test(document.title || "")) ||
+      (localHost && location.pathname.startsWith("/qbank"))
+    );
+  }
+
+  if (isMedosAppPage()) {
+    return;
+  }
+
   // Local cache of the setting — updated via storage listener
   let underlinesEnabled = true;
   chrome.storage.local.get([UNDERLINES_STORAGE_KEY], (result) => {
@@ -289,6 +304,14 @@
   }
 
   async function scanPage() {
+    if (isMedosAppPage()) {
+      removeExistingMarks();
+      if (observer) {
+        observer.disconnect();
+      }
+      return;
+    }
+
     // Always clear marks first so toggling off instantly cleans the page
     removeExistingMarks();
 
@@ -331,6 +354,9 @@
 
   function startObserver() {
     if (!document.body) {
+      return;
+    }
+    if (isMedosAppPage()) {
       return;
     }
     if (observer) {

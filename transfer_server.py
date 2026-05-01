@@ -1,9 +1,13 @@
 """
-MedOS LAN Transfer Server (Full Repo)
-Run on the OLD computer to serve the entire codebase, data, and models.
-Safely excludes machine-specific folders (.venv, node_modules, etc).
+MedOS LAN Transfer Server.
+
+Run on the OLD computer. It serves the portable project payload over HTTP:
+source code, setup scripts, app assets, offline data, models, and backend .env.
+It excludes generated dependency folders, browser profiles, logs, build output,
+rebuildable backend indexes, and books unless explicitly requested.
 """
 
+import html as html_lib
 import http.server
 import json
 import os
@@ -11,14 +15,69 @@ import socket
 import urllib.parse
 from pathlib import Path
 
-PORT = 9876
+PORT = int(os.environ.get("MEDOS_TRANSFER_PORT", "9876"))
 ROOT = Path(__file__).resolve().parent
+INCLUDE_BOOKS = os.environ.get("MEDOS_TRANSFER_INCLUDE_BOOKS", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
 
 EXCLUDE_DIRS = {
-    ".git", ".venv", "venv", "node_modules", ".next", 
-    "__pycache__", ".idea", ".claude", "test-results", "archive"
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    ".next",
+    "__pycache__",
+    ".idea",
+    ".claude",
+    ".pytest_cache",
+    ".mypy_cache",
+    "test-results",
+    "archive",
+    "vectorstore",
 }
-EXCLUDE_EXTS = {".log", ".pid", ".err", ".pyc", ".pyo"}
+EXCLUDE_EXTS = {
+    ".log",
+    ".pid",
+    ".err",
+    ".pyc",
+    ".pyo",
+    ".tmp",
+    ".sqlite3",
+    ".sqlite3-shm",
+    ".sqlite3-wal",
+}
+EXCLUDE_DATA_TRANSIENT_EXTS = {".sqlite-shm", ".sqlite-wal"}
+
+
+def _rel(path: Path) -> str:
+    return path.relative_to(ROOT).as_posix()
+
+
+def _excluded_dir(path: Path) -> bool:
+    rel = _rel(path)
+    name = path.name
+    if name in EXCLUDE_DIRS:
+        return True
+    if name.startswith(".chrome-qbank") or name.startswith(".edge-qbank"):
+        return True
+    if not INCLUDE_BOOKS and (rel == "data/books" or rel.startswith("data/books/")):
+        return True
+    return False
+
+
+def _excluded_file(path: Path) -> bool:
+    rel = _rel(path)
+    suffix = path.suffix.lower()
+    if suffix in EXCLUDE_EXTS:
+        # app/backend/*.sqlite3 are rebuildable indexes. Keep real databases
+        # under data/ by only applying this rule outside data/.
+        return not rel.startswith("data/")
+    if rel.startswith("data/") and suffix in EXCLUDE_DATA_TRANSIENT_EXTS:
+        return True
+    return False
 
 
 def get_lan_ip():
@@ -36,16 +95,15 @@ def build_manifest():
     files = []
     for root, dirs, filenames in os.walk(ROOT):
         # Prevent traversal into excluded directories
-        dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS and not d.startswith(".chrome-qbank") and not d.startswith(".edge-qbank")]
-        
         root_path = Path(root)
+        dirs[:] = [d for d in dirs if not _excluded_dir(root_path / d)]
+
         for f in filenames:
             path = root_path / f
-            if path.suffix in EXCLUDE_EXTS:
+            if _excluded_file(path):
                 continue
-            
-            rel = path.relative_to(ROOT).as_posix()
-            files.append({"path": rel, "size": path.stat().st_size})
+
+            files.append({"path": _rel(path), "size": path.stat().st_size})
     return files
 
 
@@ -79,11 +137,20 @@ class TransferHandler(http.server.BaseHTTPRequestHandler):
         ip = get_lan_ip()
         rows = ""
         for f in manifest[:80]:
-            rows += f'<tr><td>{f["path"]}</td><td>{fmt_size(f["size"])}</td></tr>\n'
+            rows += (
+                f"<tr><td>{html_lib.escape(f['path'])}</td>"
+                f"<td>{fmt_size(f['size'])}</td></tr>\n"
+            )
         if len(manifest) > 80:
-            rows += f'<tr><td colspan="2"><em>… and {len(manifest)-80} more</em></td></tr>\n'
+            rows += f'<tr><td colspan="2"><em>... and {len(manifest)-80} more</em></td></tr>\n'
 
-        html = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+        books_note = (
+            "Books are included in this transfer."
+            if INCLUDE_BOOKS
+            else "Books are excluded. Add them later under data\\books or update LIBRARY_PATH."
+        )
+
+        html_body = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <title>MedOS Transfer</title><style>
 body{{font-family:system-ui;background:#1a1a2e;color:#e0e0e0;max-width:820px;margin:40px auto;padding:20px}}
 h1{{color:#00d4ff}}
@@ -93,21 +160,22 @@ table{{width:100%;border-collapse:collapse;margin:20px 0}}
 th,td{{padding:6px 12px;text-align:left;border-bottom:1px solid #333}}
 th{{color:#00d4ff}}
 </style></head><body>
-<h1>&#128230; MedOS Transfer Server</h1>
+<h1>MedOS Transfer Server</h1>
 <div class="box">
 <p><strong>{len(manifest)}</strong> files &middot; <strong>{fmt_size(total)}</strong></p>
+<p>{html_lib.escape(books_note)}</p>
 <p>On the <em>new</em> computer, create an empty <strong>MedOS</strong> folder, open PowerShell inside it, and run:</p>
 <div class="cmd">Invoke-WebRequest -Uri http://{ip}:{PORT}/TRANSFER_PULL.ps1 -OutFile TRANSFER_PULL.ps1; .\\TRANSFER_PULL.ps1 -From {ip}</div>
 </div>
 <h2>File list</h2>
 <table><tr><th>Path</th><th>Size</th></tr>
 {rows}</table></body></html>"""
-        body = html.encode()
+        body = html_body.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self._write_body(body)
 
     def _serve_manifest(self):
         body = json.dumps(build_manifest(), indent=2).encode()
@@ -115,7 +183,7 @@ th{{color:#00d4ff}}
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self._write_body(body)
 
     def _serve_file(self, rel_path):
         file_path = self._resolve(rel_path)
@@ -131,7 +199,9 @@ th{{color:#00d4ff}}
             try:
                 s, e = rng.strip().split("=")[1].split("-")
                 start = int(s)
-                end = int(e) if e else file_size - 1
+                end = min(int(e), file_size - 1) if e else file_size - 1
+                if start < 0 or start >= file_size or end < start:
+                    raise ValueError
             except Exception:
                 self.send_error(416)
                 return
@@ -161,8 +231,13 @@ th{{color:#00d4ff}}
 
     def _resolve(self, rel_path):
         try:
+            rel_path = rel_path.replace("\\", "/")
+            if rel_path.startswith("/") or "\0" in rel_path:
+                return None
             candidate = (ROOT / rel_path).resolve()
-            if ROOT not in candidate.parents and candidate != ROOT / rel_path:
+            try:
+                candidate.relative_to(ROOT)
+            except ValueError:
                 return None
         except Exception:
             return None
@@ -170,6 +245,12 @@ th{{color:#00d4ff}}
         if candidate.is_file():
             return candidate
         return None
+
+    def _write_body(self, body: bytes):
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def log_message(self, fmt, *args):
         pass
@@ -182,10 +263,11 @@ def main():
 
     print()
     print("=" * 60)
-    print("  MedOS LAN Transfer Server (Full Repo Mode)")
+    print("  MedOS LAN Transfer Server")
     print("=" * 60)
     print(f"  Files : {len(manifest)}")
     print(f"  Size  : {fmt_size(total)}")
+    print(f"  Books : {'included' if INCLUDE_BOOKS else 'excluded'}")
     print()
     print(f"  Status page : http://{ip}:{PORT}")
     print()

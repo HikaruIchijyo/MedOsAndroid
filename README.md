@@ -2,7 +2,30 @@
 
 MedOS is a local Windows app with a Next.js frontend and FastAPI backend.
 
-## Fresh Computer Setup
+## Same-Wi-Fi Transfer
+
+On the old computer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\TRANSFER_SERVE.ps1
+```
+
+On the new computer, create an empty `MedOS` folder, open PowerShell inside it,
+and run the command printed by the old computer. After transfer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\SETUP_NEW_PC.ps1
+.\START.bat
+```
+
+The LAN transfer copies the app, `data\` databases, `models\`, and
+`app\backend\.env`. It skips `.venv`, `node_modules`, `.next`, logs, browser
+profiles, and rebuildable backend caches. Books are skipped by default; add
+them later under `data\books` or update `LIBRARY_PATH`.
+
+See `TRANSFER.md` for details and the `-IncludeBooks` option.
+
+## Fresh Computer Setup From GitHub
 
 1. Install Git, Node.js LTS, and Python 3.11 or newer.
 2. Clone the repo:

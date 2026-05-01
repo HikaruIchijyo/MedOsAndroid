@@ -1,7 +1,7 @@
 "use client";
 import { useState, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Upload, Globe, BookMarked, Search, Plus, Loader2 } from "lucide-react";
+import { X, Upload, Globe, BookMarked, Search, Plus, Loader2, FolderOpen, RefreshCw, CheckCircle, AlertTriangle } from "lucide-react";
 
 interface Book { id: string; title: string; author?: string; pages?: number; systems: System[]; uploadedAt: string; }
 interface System { id: string; name: string; chapters: Chapter[]; }
@@ -22,7 +22,23 @@ const CATALOGUE = [
   { id: "c12", title: "First Aid for the USMLE Step 1",             ed: "2025",     field: "USMLE",                color: "#b91c1c" },
 ];
 
-type AddMode = "upload" | "browse" | "web";
+type AddMode = "upload" | "folder" | "browse" | "web";
+type ImportMode = "copy" | "move";
+
+interface FolderImportJob {
+  status?: string;
+  source_path?: string;
+  library_path?: string;
+  scanned?: number;
+  processed?: number;
+  copied?: number;
+  moved?: number;
+  skipped?: number;
+  failed?: number;
+  books?: number;
+  current_system?: string;
+  error?: string;
+}
 
 interface Props {
   open: boolean;
@@ -30,13 +46,33 @@ interface Props {
   onBookAdded: (book: Book) => void;
   processFile: (file: File) => Promise<void>;
   processing: boolean;
+  importFolder: (sourcePath: string, options: { mode: ImportMode; recursive: boolean; overwrite: boolean }) => Promise<void>;
+  folderImportJob: FolderImportJob | null;
+  folderImporting: boolean;
+  folderImportError: string;
+  libraryPath: string;
 }
 
-export default function AddBookPanel({ open, onClose, onBookAdded, processFile, processing }: Props) {
+export default function AddBookPanel({
+  open,
+  onClose,
+  onBookAdded,
+  processFile,
+  processing,
+  importFolder,
+  folderImportJob,
+  folderImporting,
+  folderImportError,
+  libraryPath,
+}: Props) {
   const [mode, setMode] = useState<AddMode>("upload");
   const [dragOver, setDragOver] = useState(false);
   const [webUrl, setWebUrl] = useState("");
   const [search, setSearch] = useState("");
+  const [sourcePath, setSourcePath] = useState("");
+  const [importMode, setImportMode] = useState<ImportMode>("copy");
+  const [recursive, setRecursive] = useState(true);
+  const [overwrite, setOverwrite] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const onDrop = useCallback((e: React.DragEvent) => {
@@ -59,9 +95,17 @@ export default function AddBookPanel({ open, onClose, onBookAdded, processFile, 
 
   const tabs: { key: AddMode; label: string; icon: React.ReactNode }[] = [
     { key: "upload", label: "Upload PDF",       icon: <Upload size={13} /> },
+    { key: "folder", label: "Folder Rebuild",   icon: <FolderOpen size={13} /> },
     { key: "browse", label: "Browse Catalogue", icon: <BookMarked size={13} /> },
     { key: "web",    label: "Web / URL",         icon: <Globe size={13} /> },
   ];
+
+  const processed = folderImportJob?.processed ?? 0;
+  const scanned = folderImportJob?.scanned ?? 0;
+  const progress = scanned > 0 ? Math.min(100, Math.round((processed / scanned) * 100)) : 0;
+  const importDone = folderImportJob?.status === "completed";
+  const importFailed = folderImportJob?.status === "failed";
+  void onBookAdded;
 
   return (
     <AnimatePresence>
@@ -169,6 +213,124 @@ export default function AddBookPanel({ open, onClose, onBookAdded, processFile, 
                       <p key={t} style={{ fontSize: 11, color: "#3f484f", marginBottom: 2 }}>· {t}</p>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* ── Folder rebuild ── */}
+              {mode === "folder" && (
+                <div>
+                  <div style={{ marginBottom: 14 }}>
+                    <label style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "#6f7880", display: "block", marginBottom: 8 }}>
+                      Source folder on this computer
+                    </label>
+                    <div style={{ position: "relative" }}>
+                      <FolderOpen size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#6f7880" }} />
+                      <input
+                        value={sourcePath}
+                        onChange={e => setSourcePath(e.target.value)}
+                        placeholder="E:\books\MED or D:\Books"
+                        style={{
+                          width: "100%", padding: "10px 12px 10px 34px",
+                          background: "rgba(255,255,255,0.8)",
+                          border: "none",
+                          borderBottom: "1.5px solid rgba(190,200,208,0.5)",
+                          fontFamily: "'JetBrains Mono', monospace", fontSize: 11,
+                          color: "#1b1c1a", outline: "none",
+                        }}
+                      />
+                    </div>
+                    <p style={{ fontSize: 11, color: "#6f7880", lineHeight: 1.5, marginTop: 8 }}>
+                      Destination: {libraryPath || "data\\books"}
+                    </p>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+                    <button
+                      onClick={() => setImportMode("copy")}
+                      style={{
+                        padding: "9px 10px", borderRadius: 5,
+                        border: importMode === "copy" ? "1px solid #00658e" : "1px solid rgba(190,200,208,0.55)",
+                        background: importMode === "copy" ? "rgba(0,101,142,0.08)" : "rgba(255,255,255,0.65)",
+                        color: importMode === "copy" ? "#00658e" : "#3f484f",
+                        fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                        letterSpacing: "0.12em", textTransform: "uppercase",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Copy
+                    </button>
+                    <button
+                      onClick={() => setImportMode("move")}
+                      style={{
+                        padding: "9px 10px", borderRadius: 5,
+                        border: importMode === "move" ? "1px solid #b45309" : "1px solid rgba(190,200,208,0.55)",
+                        background: importMode === "move" ? "rgba(180,83,9,0.08)" : "rgba(255,255,255,0.65)",
+                        color: importMode === "move" ? "#b45309" : "#3f484f",
+                        fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                        letterSpacing: "0.12em", textTransform: "uppercase",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Move
+                    </button>
+                  </div>
+
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#3f484f", marginBottom: 8 }}>
+                    <input type="checkbox" checked={recursive} onChange={e => setRecursive(e.target.checked)} />
+                    Include subfolders
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#3f484f", marginBottom: 16 }}>
+                    <input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} />
+                    Replace matching filenames
+                  </label>
+
+                  <button
+                    onClick={() => importFolder(sourcePath, { mode: importMode, recursive, overwrite })}
+                    disabled={!sourcePath.trim() || folderImporting}
+                    style={{
+                      width: "100%", padding: "10px",
+                      background: folderImporting ? "#6f7880" : "#00658e",
+                      color: "white", border: "none", borderRadius: 6,
+                      fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+                      letterSpacing: "0.14em", textTransform: "uppercase",
+                      cursor: !sourcePath.trim() || folderImporting ? "default" : "pointer",
+                      opacity: !sourcePath.trim() ? 0.55 : 1,
+                      display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                    }}
+                  >
+                    {folderImporting ? <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} /> : <RefreshCw size={13} />}
+                    Rebuild Library
+                  </button>
+
+                  {(folderImporting || folderImportJob || folderImportError) && (
+                    <div style={{ marginTop: 18, padding: "12px 14px", background: "rgba(255,255,255,0.72)", borderRadius: 6, border: "1px solid rgba(190,200,208,0.35)" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase", color: importFailed || folderImportError ? "#b91c1c" : importDone ? "#047857" : "#00658e" }}>
+                          {folderImportError || folderImportJob?.status || "Running"}
+                        </span>
+                        {importDone && <CheckCircle size={14} color="#047857" />}
+                        {(importFailed || folderImportError) && <AlertTriangle size={14} color="#b91c1c" />}
+                      </div>
+                      {scanned > 0 && (
+                        <>
+                          <div style={{ height: 6, borderRadius: 999, background: "rgba(190,200,208,0.35)", overflow: "hidden", marginBottom: 8 }}>
+                            <div style={{ height: "100%", width: `${progress}%`, background: importFailed ? "#b91c1c" : "#00658e", transition: "width 250ms" }} />
+                          </div>
+                          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "#6f7880" }}>
+                            {processed}/{scanned} scanned · copied {folderImportJob?.copied ?? 0} · moved {folderImportJob?.moved ?? 0} · skipped {folderImportJob?.skipped ?? 0}
+                          </p>
+                        </>
+                      )}
+                      {folderImportJob?.books !== undefined && (
+                        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "#6f7880", marginTop: 5 }}>
+                          Indexed volumes: {folderImportJob.books}
+                        </p>
+                      )}
+                      {folderImportJob?.error && (
+                        <p style={{ fontSize: 11, color: "#b91c1c", marginTop: 8, lineHeight: 1.4 }}>{folderImportJob.error}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

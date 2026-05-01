@@ -17,25 +17,59 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sqlite3
 import threading
+import time
+import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import unquote
 
 import fitz  # PyMuPDF
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config import LIBRARY_INDEX_DB, LIBRARY_PATH, THUMB_DIR, THUMB_SIZE
 
 router = APIRouter(prefix="/library", tags=["library"])
 
 _reindex_lock = threading.Lock()
+_import_lock = threading.Lock()
+_import_job: dict = {"status": "idle"}
 
 # In-memory book cache — loaded once at boot, O(1) reads on every request.
 _books_cache: list[dict] = []
+
+BOOK_SYSTEM_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("Cardiology", ("cardio", "heart", "ecg", "ekg", "braunwald")),
+    ("Pulmonology", ("pulmonary", "respiratory", "lung", "chest")),
+    ("Gastroenterology", ("gastro", "hepat", "liver", "gi ", "sleisenger")),
+    ("Nephrology", ("renal", "kidney", "nephro")),
+    ("Endocrinology", ("endocr", "diabetes", "thyroid")),
+    ("Hematology-Oncology", ("hemat", "haemat", "oncolog", "cancer")),
+    ("Infectious Disease", ("infectious", "infection", "mandell")),
+    ("Rheumatology", ("rheumat", "arthritis")),
+    ("Dermatology", ("dermat", "skin")),
+    ("Neurology", ("neuro", "brain", "adams", "victor", "eeg")),
+    ("Psychiatry", ("psychiatr", "dsm", "kaplan")),
+    ("Pediatrics", ("pediatric", "paediatric", "nelson")),
+    ("Obstetrics & Gynecology", ("obgy", "ob gyn", "obstetric", "gynecology", "gynaecology", "williams", "dutta", "shaws")),
+    ("Surgery", ("surgery", "surgical", "sabiston", "bailey", "zollinger", "operative")),
+    ("Orthopedics", ("ortho", "fracture", "bone", "campbell")),
+    ("Emergency Medicine", ("emergency", "tintinalli", "critical care", "icu", "disaster")),
+    ("Radiology", ("radiology", "imaging", "ct ", "mri", "ultrasound")),
+    ("Anesthesiology", ("anesthesia", "anaesthesia", "anesthesiology")),
+    ("Anatomy", ("anatomy", "netter", "gray", "grays", "moore")),
+    ("Physiology", ("physiology", "guyton", "ganong", "boron")),
+    ("Biochemistry", ("biochem", "lehninger", "harper", "lippincott biochemistry")),
+    ("Pathology", ("pathology", "robbins", "virchow", "pathoma")),
+    ("Pharmacology", ("pharma", "pharmacology", "goodman", "gilman", "katzung")),
+    ("Microbiology", ("micro", "microbiology", "immunology", "immune", "murray")),
+    ("Internal Medicine", ("medicine", "internal", "harrison", "davidson", "bates", "washington", "current medical")),
+    ("USMLE", ("usmle", "first aid", "boards", "step 1", "step1", "step 2", "step2", "step 3", "step3")),
+]
 
 # ── SQLite helpers ─────────────────────────────────────────────────────────
 
@@ -159,6 +193,190 @@ def _load_books_from_db() -> list[dict]:
             "folder": folder,
         })
     return out
+
+
+def _resolve_user_dir(raw_path: str) -> Path:
+    cleaned = (raw_path or "").strip().strip('"').strip("'")
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="Source folder is required")
+    return Path(os.path.expandvars(cleaned)).expanduser().resolve()
+
+
+def _is_relative_to(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _safe_pdf_filename(name: str) -> str:
+    safe = Path(name or "book.pdf").name
+    safe = "".join(ch for ch in safe if ch not in '<>:"/\\|?*').strip()
+    if not safe:
+        safe = "book.pdf"
+    if not safe.lower().endswith(".pdf"):
+        safe += ".pdf"
+    return safe
+
+
+def _book_system_for(pdf_path: Path) -> str:
+    parent_text = " ".join(part for part in pdf_path.parts[-4:-1] if part)
+    text = f" {parent_text} {pdf_path.stem} ".lower().replace("_", " ").replace("-", " ")
+    text = " ".join(text.split())
+    padded = f" {text} "
+    for system, keywords in BOOK_SYSTEM_KEYWORDS:
+        if any(keyword in padded for keyword in keywords):
+            return system
+    return "Miscellaneous"
+
+
+def _iter_source_pdfs(source: Path, recursive: bool) -> list[Path]:
+    iterator = source.rglob("*.pdf") if recursive else source.glob("*.pdf")
+    pdfs: list[Path] = []
+    for pdf in iterator:
+        if not pdf.is_file() or pdf.name.startswith("."):
+            continue
+        parts = {p.lower() for p in pdf.parts}
+        if "_thumbs" in parts or ".thumbnails" in parts:
+            continue
+        pdfs.append(pdf)
+    return sorted(pdfs, key=lambda p: str(p).lower())
+
+
+def _destination_for(source_pdf: Path, system: str, overwrite: bool) -> Path:
+    dest_dir = LIBRARY_PATH / system
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / _safe_pdf_filename(source_pdf.name)
+    if overwrite or not dest.exists():
+        return dest
+    if _same_file(source_pdf, dest) or source_pdf.stat().st_size == dest.stat().st_size:
+        return dest
+
+    stem = dest.stem
+    suffix = dest.suffix
+    for i in range(2, 1000):
+        candidate = dest_dir / f"{stem} ({i}){suffix}"
+        if not candidate.exists():
+            return candidate
+    raise RuntimeError(f"Too many duplicate filenames for {dest.name}")
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve() or os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _copy_or_move_book(source_pdf: Path, dest: Path, mode: str, overwrite: bool) -> str:
+    if _same_file(source_pdf, dest):
+        return "skipped"
+
+    if dest.exists():
+        if overwrite:
+            dest.unlink()
+        elif source_pdf.stat().st_size == dest.stat().st_size:
+            return "skipped"
+
+    source_in_library = _is_relative_to(source_pdf, LIBRARY_PATH)
+    if mode == "move" or source_in_library:
+        shutil.move(str(source_pdf), str(dest))
+        return "moved"
+
+    shutil.copy2(source_pdf, dest)
+    return "copied"
+
+
+class FolderImportRequest(BaseModel):
+    source_path: str = Field(..., min_length=1, max_length=1000)
+    mode: Literal["copy", "move"] = "copy"
+    recursive: bool = True
+    overwrite: bool = False
+
+
+def _import_job_snapshot() -> dict:
+    with _import_lock:
+        return dict(_import_job)
+
+
+def _set_import_job(values: dict) -> None:
+    with _import_lock:
+        _import_job.update(values)
+
+
+def _run_folder_import(job_id: str, req: FolderImportRequest) -> None:
+    global _books_cache
+    try:
+        source = _resolve_user_dir(req.source_path)
+        LIBRARY_PATH.mkdir(parents=True, exist_ok=True)
+        pdfs = _iter_source_pdfs(source, req.recursive)
+        _set_import_job({
+            "status": "running",
+            "job_id": job_id,
+            "source_path": str(source),
+            "library_path": str(LIBRARY_PATH),
+            "scanned": len(pdfs),
+            "processed": 0,
+        })
+
+        copied = moved = skipped = failed = 0
+        categories: dict[str, int] = {}
+        failures: list[dict] = []
+
+        for index, pdf in enumerate(pdfs, start=1):
+            system = _book_system_for(pdf)
+            categories[system] = categories.get(system, 0) + 1
+            _set_import_job({
+                "processed": index - 1,
+                "current": str(pdf),
+                "current_system": system,
+                "copied": copied,
+                "moved": moved,
+                "skipped": skipped,
+                "failed": failed,
+                "categories": categories,
+            })
+            try:
+                dest = _destination_for(pdf, system, req.overwrite)
+                result = _copy_or_move_book(pdf, dest, req.mode, req.overwrite)
+                if result == "copied":
+                    copied += 1
+                elif result == "moved":
+                    moved += 1
+                else:
+                    skipped += 1
+            except Exception as exc:
+                failed += 1
+                if len(failures) < 30:
+                    failures.append({"path": str(pdf), "error": str(exc)})
+
+        _set_import_job({
+            "status": "indexing",
+            "processed": len(pdfs),
+            "copied": copied,
+            "moved": moved,
+            "skipped": skipped,
+            "failed": failed,
+            "categories": categories,
+            "failures": failures,
+            "current": "",
+        })
+
+        _ensure_library_index(force=True)
+        books = _load_books_from_db()
+        _books_cache = books
+        _set_import_job({
+            "status": "completed",
+            "completed_at": int(time.time()),
+            "books": len(books),
+        })
+    except Exception as exc:
+        _set_import_job({
+            "status": "failed",
+            "error": str(exc),
+            "completed_at": int(time.time()),
+        })
 
 
 # ── ETag helper ────────────────────────────────────────────────────────────
@@ -357,6 +575,50 @@ def save_library_state(state: ShelfState):
     state_file = LIBRARY_PATH / "library_state.json"
     state_file.write_text(json.dumps(state.model_dump(), indent=2), encoding="utf-8")
     return {"status": "ok"}
+
+
+@router.post("/import-folder")
+def import_library_folder(req: FolderImportRequest):
+    source = _resolve_user_dir(req.source_path)
+    if not source.exists() or not source.is_dir():
+        raise HTTPException(status_code=404, detail=f"Source folder not found: {source}")
+
+    current = _import_job_snapshot()
+    if current.get("status") in {"running", "indexing"}:
+        raise HTTPException(status_code=409, detail="A library folder import is already running")
+
+    job_id = uuid.uuid4().hex[:12]
+    now = int(time.time())
+    with _import_lock:
+        _import_job.clear()
+        _import_job.update({
+            "status": "queued",
+            "job_id": job_id,
+            "source_path": str(source),
+            "library_path": str(LIBRARY_PATH),
+            "mode": req.mode,
+            "recursive": req.recursive,
+            "overwrite": req.overwrite,
+            "started_at": now,
+            "scanned": 0,
+            "processed": 0,
+            "copied": 0,
+            "moved": 0,
+            "skipped": 0,
+            "failed": 0,
+            "categories": {},
+            "failures": [],
+            "current": "",
+            "books": len(_books_cache),
+        })
+
+    threading.Thread(target=_run_folder_import, args=(job_id, req), daemon=True).start()
+    return _import_job_snapshot()
+
+
+@router.get("/import-folder/status")
+def import_library_folder_status():
+    return _import_job_snapshot()
 
 
 @router.post("/upload")

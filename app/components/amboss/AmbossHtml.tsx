@@ -711,27 +711,19 @@ export function AmbossHtml({
       hoverTimer.current = null;
       const requestId = requestIdRef.current + 1;
       requestIdRef.current = requestId;
-      const data = await fetchTooltip(term, source, db);
+      const combinedKey = tooltipCacheKey(`combined:${source}`, term);
+      const cachedCombined = tooltipCache.get(combinedKey);
+      const data = cachedCombined || await fetchTooltip(term, source, db);
       if (requestId !== requestIdRef.current || activeTermRef.current !== `${source}::${term}`) return;
       if (!data) return;
       const rect = target.getBoundingClientRect();
       const metrics = tooltipMetrics(data);
-      const nextTooltip = {
+      setTooltip({
         data,
         ...metrics,
         ...tooltipPosition(point?.x ?? rect.left, point?.y ?? rect.bottom, metrics),
-      };
-      setTooltip(nextTooltip);
-      void fetchTooltipRelated(term, source, db, data).then(merged => {
-        if (requestId !== requestIdRef.current || activeTermRef.current !== `${source}::${term}`) return;
-        const mergedMetrics = tooltipMetrics(merged);
-        setTooltip({
-          ...nextTooltip,
-          ...mergedMetrics,
-          ...tooltipPosition(point?.x ?? rect.left, point?.y ?? rect.bottom, mergedMetrics),
-          data: merged,
-        });
       });
+      if (!cachedCombined) void fetchTooltipRelated(term, source, db, data).catch(() => {});
     }, tooltipCache.has(tooltipCacheKey(source, term)) ? 20 : 70);
   }, [db, tooltip]);
 
