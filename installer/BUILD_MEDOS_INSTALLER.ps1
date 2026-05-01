@@ -14,12 +14,16 @@
 
 [CmdletBinding()]
 param(
-    [string]$RepoRoot = (Split-Path $PSScriptRoot -Parent),
+    [string]$RepoRoot = "",
     [string]$OutputPath = "",
     [switch]$UseWorkingTree
 )
 
 $ErrorActionPreference = "Stop"
+$ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+if (-not $RepoRoot) {
+    $RepoRoot = Split-Path $ScriptDir -Parent
+}
 
 function Write-Step {
     param([string]$Message)
@@ -88,8 +92,8 @@ if ($UseWorkingTree) {
     }
 }
 
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot "run_setup.cmd") -Destination (Join-Path $SfxRoot "run_setup.cmd") -Force
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot "MedOS_Setup_Wizard.ps1") -Destination (Join-Path $SfxRoot "MedOS_Setup_Wizard.ps1") -Force
+Copy-Item -LiteralPath (Join-Path $ScriptDir "run_setup.cmd") -Destination (Join-Path $SfxRoot "run_setup.cmd") -Force
+Copy-Item -LiteralPath (Join-Path $ScriptDir "MedOS_Setup_Wizard.ps1") -Destination (Join-Path $SfxRoot "MedOS_Setup_Wizard.ps1") -Force
 
 Write-Step "Writing IExpress config"
 $sfxRootEsc = $SfxRoot.TrimEnd("\") + "\"
