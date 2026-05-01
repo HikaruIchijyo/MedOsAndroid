@@ -8,12 +8,12 @@ export default function DiseaseDetailModal({ disease, onClose }: { disease: Dise
   const clinicalPoints = disease.clinical_synthesis || disease.harrisons_synthesis || [];
 
   return (
-    <div style={{
+    <div className="disease-detail-modal" style={{
       position: "fixed", inset: 0, zIndex: 200,
       background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)",
       display: "flex", alignItems: "center", justifyContent: "center",
     }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{
+      <div className="disease-detail-panel" style={{
         background: "var(--bg-card)", border: "1px solid var(--border)",
         borderRadius: 12, width: "min(600px, 90vw)", maxHeight: "80vh",
         display: "flex", flexDirection: "column",

@@ -53,7 +53,7 @@ export default function StatusBar() {
   ].filter(Boolean) : [];
 
   return (
-    <div style={{
+    <div className="app-statusbar" style={{
       gridRow: 3,
       gridColumn: 2,
       display: "flex",
@@ -71,7 +71,8 @@ export default function StatusBar() {
       color: "var(--text-muted)",
       zIndex: 9,
     }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <style>{`@media(max-width:640px){.app-statusbar{display:none!important}}`}</style>
+      <div className="app-statusbar-primary" style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{
           display: "inline-block",
           width: 5, height: 5,
@@ -105,7 +106,7 @@ export default function StatusBar() {
         )}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div className="app-statusbar-secondary" style={{ display: "flex", alignItems: "center", gap: 8 }}>
         {online && health ? (
           <>
             {modelLabel}

@@ -86,6 +86,7 @@ export default function UpToDateReader() {
   const [currentTopic, setCurrentTopic] = useState<UTDTopic | null>(null);
   const [loading, setLoading] = useState(false);
   const [tocOpen, setTocOpen] = useState(true);
+  const [isPhone, setIsPhone] = useState(false);
   const [graphicId, setGraphicId] = useState<number | null>(null);
 
   // Ref-based mutex: prevents concurrent/duplicate loads regardless of render timing.
@@ -104,6 +105,9 @@ export default function UpToDateReader() {
       const contentUrl = `${getBackendUrl()}${meta.content_url}`;
       const data: UTDTopic = { ...meta, content_url: contentUrl };
       setCurrentTopic(data);
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches) {
+        setTocOpen(false);
+      }
       window.history.replaceState({ topicId }, data.title, `/uptodate?t=${topicId}`);
       const key = "utd_history";
       const prev: { id: number; title: string }[] = JSON.parse(
@@ -135,6 +139,18 @@ export default function UpToDateReader() {
       }),
     }).catch(() => {});
   }, [currentTopic?.topic_id]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const sync = () => {
+      setIsPhone(query.matches);
+      if (query.matches) setTocOpen(false);
+      else setTocOpen(true);
+    };
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
 
   const resolveTopicQuery = useCallback(async (query: string) => {
     const seen = new Set<number>();
@@ -184,29 +200,35 @@ export default function UpToDateReader() {
   }, []);
 
   return (
-    <div style={{ flex: 1, display: "flex", height: "100%", overflow: "hidden", position: "relative" }}>
+    <div className="utd-reader-shell" style={{ flex: 1, display: "flex", height: "100%", overflow: "hidden", position: "relative" }}>
 
       {/* Left TOC panel */}
-      <div style={{
-        width: tocOpen ? 260 : 0,
-        minWidth: tocOpen ? 260 : 0,
-        transition: "width 0.2s, min-width 0.2s",
+      <div className={`utd-toc-drawer ${tocOpen ? "is-open" : ""}`} style={{
+        width: isPhone ? undefined : (tocOpen ? 260 : 0),
+        minWidth: isPhone ? undefined : (tocOpen ? 260 : 0),
+        transition: isPhone ? undefined : "width 0.2s, min-width 0.2s",
         overflow: "hidden",
-        borderRight: tocOpen ? "1px solid var(--border)" : "none",
+        borderRight: (!isPhone && tocOpen) ? "1px solid var(--border)" : "none",
         background: "var(--bg-sidebar)",
         flexShrink: 0,
         display: "flex",
         flexDirection: "column",
       }}>
-        {tocOpen && (
-          <TOCPanel onSelectTopic={loadTopic} currentTopicId={currentTopic?.topic_id ?? null} />
+        {(tocOpen || isPhone) && (
+          <TOCPanel onSelectTopic={loadTopic} currentTopicId={currentTopic?.topic_id ?? null} onClose={isPhone ? () => setTocOpen(false) : undefined} />
         )}
       </div>
+      <button
+        className="utd-mobile-scrim"
+        type="button"
+        aria-label="Close topic browser"
+        onClick={() => setTocOpen(false)}
+      />
 
       {/* Centre: article + sidebar */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+      <div className="utd-reader-content" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
         {/* Toolbar */}
-        <div style={{
+        <div className="utd-reader-toolbar" style={{
           display: "flex", alignItems: "center", gap: 8,
           padding: "7px 14px", borderBottom: "1px solid var(--border)",
           background: "var(--bg-card)", flexShrink: 0,
@@ -217,6 +239,7 @@ export default function UpToDateReader() {
             style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 4, display: "flex" }}
           >
             {tocOpen ? <PanelLeftClose size={15} /> : <PanelLeft size={15} />}
+            <span className="utd-mobile-topics-label">Topics</span>
           </button>
 
           {currentTopic && (
@@ -236,6 +259,9 @@ export default function UpToDateReader() {
                 ))}
               </div>
             </>
+          )}
+          {!currentTopic && isPhone && (
+            <span className="utd-mobile-toolbar-title">Find a topic</span>
           )}
         </div>
 

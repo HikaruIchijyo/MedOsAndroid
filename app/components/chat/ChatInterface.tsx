@@ -286,6 +286,7 @@ export default function ChatInterface() {
 
   return (
     <div
+      className="chat-shell"
       style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}
       onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
       onDragLeave={() => setIsDragging(false)}
@@ -293,7 +294,7 @@ export default function ChatInterface() {
     >
       {/* Drag overlay */}
       {isDragging && (
-        <div style={{
+        <div className="chat-drag-overlay" style={{
           position: "absolute", inset: 0, zIndex: 100,
           background: "rgba(14,165,233,0.12)",
           border: "2px dashed var(--accent)",
@@ -307,7 +308,7 @@ export default function ChatInterface() {
       )}
 
       {/* Header */}
-      <div style={{
+      <div className="chat-header" style={{
         padding: "14px 20px", borderBottom: "1px solid var(--border)",
         display: "flex", justifyContent: "space-between", alignItems: "center",
         background: "var(--bg-card)", flexShrink: 0,
@@ -321,9 +322,9 @@ export default function ChatInterface() {
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="chat-header-actions" style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {/* Status dot */}
-          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          <div className="chat-status-pill" style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <div style={{
               width: 6, height: 6, borderRadius: "50%",
               background: backendStatus === "online" ? "var(--green)"
@@ -336,8 +337,9 @@ export default function ChatInterface() {
           </div>
 
           {/* Model picker */}
-          <div style={{ position: "relative" }}>
+          <div className="chat-model-picker" style={{ position: "relative" }}>
             <button
+              className="chat-model-button"
               onClick={() => setShowModel(v => !v)}
               style={{
                 display: "flex", alignItems: "center", gap: 5,
@@ -353,7 +355,7 @@ export default function ChatInterface() {
               </svg>
             </button>
             {showModel && (
-              <div style={{
+              <div className="chat-model-menu" style={{
                 position: "absolute", right: 0, top: "calc(100% + 6px)",
                 background: "var(--bg-card)", border: "1px solid var(--border)",
                 borderRadius: 8, padding: 6, minWidth: 220, zIndex: 50,
@@ -362,6 +364,7 @@ export default function ChatInterface() {
                 {availableModels.map(m => (
                   <button
                     key={m.id}
+                    className="chat-model-option"
                     onClick={() => { setModel(m.id); setShowModel(false); }}
                     style={{
                       width: "100%", padding: "8px 10px", textAlign: "left",
@@ -383,19 +386,20 @@ export default function ChatInterface() {
       </div>
 
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="chat-messages" style={{ flex: 1, overflowY: "auto", padding: "16px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
         {messages.length === 0 && (
-          <div style={{ margin: "auto 0", paddingTop: 24 }}>
+          <div className="chat-empty" style={{ margin: "auto 0", paddingTop: 24 }}>
             <p style={{
               fontFamily: "var(--font-serif)", fontStyle: "italic",
               fontSize: 18, color: "var(--text-muted)", marginBottom: 20, textAlign: "center",
             }}>
               Ask a clinical question
             </p>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, maxWidth: 540, margin: "0 auto" }}>
+            <div className="chat-suggestion-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, maxWidth: 540, margin: "0 auto" }}>
               {SUGGESTIONS.map(s => (
                 <button
                   key={s}
+                  className="chat-suggestion"
                   onClick={() => setInput(s)}
                   style={{
                     padding: "9px 12px", textAlign: "left", fontSize: 12,
@@ -429,13 +433,13 @@ export default function ChatInterface() {
       </div>
 
       {/* Input area */}
-      <div style={{
+      <div className="chat-composer" style={{
         padding: "12px 16px", borderTop: "1px solid var(--border)",
         background: "var(--bg-card)", flexShrink: 0,
       }}>
         {/* Image preview */}
         {image && (
-          <div style={{ marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="chat-attachment-preview" style={{ marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
             <img
               src={image.preview}
               alt={image.name}
@@ -448,6 +452,7 @@ export default function ChatInterface() {
               <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Image attached</div>
             </div>
             <button
+              className="chat-icon-button"
               onClick={() => setImage(null)}
               style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 4 }}
             >
@@ -458,12 +463,13 @@ export default function ChatInterface() {
           </div>
         )}
 
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <div className="chat-composer-row" style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
           {/* Image attach button */}
           {supportsVision && (
             <>
               <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleFilePick} />
               <button
+                className="chat-icon-button"
                 onClick={() => fileRef.current?.click()}
                 title="Attach image (or paste / drag-drop)"
                 style={{
@@ -485,6 +491,7 @@ export default function ChatInterface() {
           )}
 
           <textarea
+            className="chat-input"
             ref={inputRef}
             value={input}
             onChange={e => setInput(e.target.value)}
@@ -510,6 +517,7 @@ export default function ChatInterface() {
 
           {loading ? (
             <button
+              className="chat-icon-button"
               onClick={stopGeneration}
               title="Stop generating"
               style={{
@@ -523,6 +531,7 @@ export default function ChatInterface() {
             </button>
           ) : (
             <button
+              className="chat-icon-button"
               onClick={send}
               disabled={!input.trim() && !image}
               title="Send (Enter)"
@@ -542,7 +551,7 @@ export default function ChatInterface() {
           )}
         </div>
 
-        <div style={{ marginTop: 6, fontSize: 10, color: "var(--text-muted)", fontFamily: "var(--font-mono)", letterSpacing: "0.1em" }}>
+        <div className="chat-composer-hint" style={{ marginTop: 6, fontSize: 10, color: "var(--text-muted)", fontFamily: "var(--font-mono)", letterSpacing: "0.1em" }}>
           {supportsVision ? "Vision enabled · paste or drag an image to attach" : "Enter to send · Shift+Enter for new line"}
         </div>
       </div>
@@ -554,7 +563,7 @@ export default function ChatInterface() {
 
 function AvatarIcon({ role }: { role: "user" | "assistant" }) {
   return (
-    <div style={{
+    <div className="chat-avatar" style={{
       width: 28, height: 28, borderRadius: "50%", flexShrink: 0,
       background: role === "assistant" ? "var(--accent-glow)" : "var(--bg-subtle)",
       border: `1px solid ${role === "assistant" ? "var(--accent-dim)" : "var(--border)"}`,
@@ -586,10 +595,10 @@ function MessageBubble({ msg }: { msg: ExtendedMessage }) {
   const [showThinking, setShowThinking] = useState(false);
 
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexDirection: isUser ? "row-reverse" : "row" }}>
+    <div className="chat-message-row" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexDirection: isUser ? "row-reverse" : "row" }}>
       <AvatarIcon role={msg.role as "user" | "assistant"} />
 
-      <div style={{ maxWidth: "78%", display: "flex", flexDirection: "column", gap: 4, alignItems: isUser ? "flex-end" : "flex-start" }}>
+      <div className="chat-message-stack" style={{ maxWidth: "78%", display: "flex", flexDirection: "column", gap: 4, alignItems: isUser ? "flex-end" : "flex-start" }}>
         {/* Image attachment (user side) */}
         {msg.image && (
           <img
@@ -603,6 +612,7 @@ function MessageBubble({ msg }: { msg: ExtendedMessage }) {
         {msg.thinking && (
           <div style={{ width: "100%" }}>
             <button
+              className="chat-thinking-toggle"
               onClick={() => setShowThinking(v => !v)}
               style={{
                 background: "none", border: "none", cursor: "pointer", padding: "2px 0",
@@ -615,7 +625,7 @@ function MessageBubble({ msg }: { msg: ExtendedMessage }) {
               {msg.streaming ? "Thinking…" : `Reasoning (${msg.thinking.length} chars)`}
             </button>
             {showThinking && (
-              <div style={{
+              <div className="chat-thinking-panel" style={{
                 padding: "8px 12px", marginTop: 2,
                 background: "var(--bg-subtle)", border: "1px solid var(--border)",
                 borderRadius: 8, fontSize: 12, color: "var(--text-muted)",
@@ -630,14 +640,14 @@ function MessageBubble({ msg }: { msg: ExtendedMessage }) {
 
         {/* Thinking indicator when streaming but no content yet */}
         {msg.streaming && !msg.content && !msg.thinking && (
-          <div style={{ padding: "10px 14px", background: "var(--bg-card)", borderRadius: "12px 12px 12px 3px", border: "1px solid var(--border)" }}>
+          <div className="chat-bubble" style={{ padding: "10px 14px", background: "var(--bg-card)", borderRadius: "12px 12px 12px 3px", border: "1px solid var(--border)" }}>
             <ThinkingDots />
           </div>
         )}
 
         {/* Text bubble */}
         {(msg.content || (msg.streaming && msg.content)) && (
-          <div style={{
+          <div className="chat-bubble" style={{
             padding: "10px 14px",
             background: isUser ? "var(--accent)" : "var(--bg-card)",
             color: isUser ? "#fff" : "var(--text-primary)",
@@ -653,7 +663,7 @@ function MessageBubble({ msg }: { msg: ExtendedMessage }) {
 
         {/* Sources */}
         {msg.sources && msg.sources.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
+          <div className="chat-sources" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
             {msg.sources.slice(0, 4).map((s: {source: string; page?: number}, i: number) => (
               <span key={i} style={{
                 fontSize: 10, padding: "2px 7px", borderRadius: 999,

@@ -250,7 +250,7 @@ function AnalogClock() {
   }, []);
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 14, fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.18em", textTransform: "uppercase", color: "#5b6b80", lineHeight: 1.7, flexShrink: 0 }}>
+    <div className="dash-clock" style={{ display: "flex", alignItems: "center", gap: 14, fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.18em", textTransform: "uppercase", color: "#5b6b80", lineHeight: 1.7, flexShrink: 0 }}>
       {/* Analog clock face */}
       <div style={{
         width: 64, height: 64, borderRadius: "50%",
@@ -341,7 +341,7 @@ function ModulesGrid() {
     <div
       ref={gridRef}
       style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, position: "relative" }}
-      className={fanOpen ? "fanning" : ""}
+      className={`dash-modules-grid${fanOpen ? " fanning" : ""}`}
     >
       {MODULES.map(mod => {
         const isOpen = fanOpen === mod.id;
@@ -350,12 +350,14 @@ function ModulesGrid() {
         return (
           <div
             key={mod.id}
+            className="dash-module-card"
             ref={el => { if (el) tileRefs.current.set(mod.id, el); }}
             onClick={e => {
               if ((e.target as HTMLElement).closest(".dash-fan-tile")) return;
               if ((e.target as HTMLElement).closest(".close-fan-btn")) return;
               e.preventDefault();
-              isOpen ? close() : open(mod.id);
+              if (isOpen) close();
+              else open(mod.id);
             }}
             style={{
               position: "relative",
@@ -380,7 +382,7 @@ function ModulesGrid() {
             {/* Top accent bar */}
             <div style={{ position: "absolute", left: 0, top: 0, right: 0, height: 3, background: mod.mc, borderRadius: "14px 14px 0 0", opacity: 0.85 }} />
             {/* Corner glow */}
-            <div style={{ position: "absolute", right: -40, top: -40, width: 120, height: 120, borderRadius: "50%", background: mod.mc, opacity: isOpen ? 0.12 : 0.05, transition: "opacity .3s, transform .3s", transform: isOpen ? "scale(1.2)" : "scale(1)", pointerEvents: "none" }} />
+            <div className="dash-card-glow" style={{ position: "absolute", right: -40, top: -40, width: 120, height: 120, borderRadius: "50%", background: mod.mc, opacity: isOpen ? 0.12 : 0.05, transition: "opacity .3s, transform .3s", transform: isOpen ? "scale(1.2)" : "scale(1)", pointerEvents: "none" }} />
 
             {/* Icon */}
             <div style={{ width: 38, height: 38, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: `color-mix(in srgb, ${mod.mc} 12%, transparent)`, color: mod.mc, transition: "background .25s" }}>
@@ -542,7 +544,7 @@ export default function Dashboard() {
   return (
     <>
       {/* ── Scrollable canvas ───────────────────────────────── */}
-      <div style={{ position: "absolute", inset: 0, overflow: "auto", background: "#f3f6fa", zIndex: 5 }}>
+      <div className="dash-scroll" style={{ position: "absolute", inset: 0, overflow: "auto", background: "#f3f6fa", zIndex: 5 }}>
         <div className="dash-page" style={{
           maxWidth: 1240,
           margin: "0 auto",
@@ -556,9 +558,9 @@ export default function Dashboard() {
           {/* ── 01 · Hero ────────────────────────────────────── */}
           <section>
             {/* Greeting + clock */}
-            <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap", marginBottom: 18 }}>
+            <div className="dash-hero-row" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap", marginBottom: 18 }}>
               <div>
-                <h1 style={{ fontFamily: T.serif, fontWeight: 500, fontSize: 38, lineHeight: 1.05, letterSpacing: "-0.02em", color: T.ink }}>
+                <h1 className="dash-hero-title" style={{ fontFamily: T.serif, fontWeight: 500, fontSize: 38, lineHeight: 1.05, letterSpacing: "-0.02em", color: T.ink }}>
                   {greet}, <em style={{ fontStyle: "italic", color: T.accent, fontWeight: 400 }}>Doctor</em>
                 </h1>
                 {recentItems.length > 0 && (
@@ -574,8 +576,8 @@ export default function Dashboard() {
             </div>
 
             {/* Search */}
-            <div style={{ position: "relative", maxWidth: 760 }}>
-              <div style={{
+            <div className="dash-search" style={{ position: "relative", maxWidth: 760 }}>
+              <div className="dash-search-shell" style={{
                 display: "flex", alignItems: "center", gap: 12,
                 background: "rgba(255,255,255,0.92)",
                 border: "1.5px solid var(--border)",
@@ -590,6 +592,7 @@ export default function Dashboard() {
                   <circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
                 </svg>
                 <input
+                  className="dash-search-input"
                   ref={searchRef}
                   type="text"
                   placeholder="Search across UpToDate, AMBOSS, books, drugs, calculators…"
@@ -607,16 +610,16 @@ export default function Dashboard() {
                     if (e.key === "Enter" && results[0]) { e.preventDefault(); openResult(results[0].href); }
                   }}
                 />
-                <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.accent, border: "1px solid rgba(15,118,110,0.28)", background: "rgba(15,118,110,0.10)", padding: "3px 8px", borderRadius: 5, flexShrink: 0 }}>AI</span>
-                <span style={{ fontFamily: T.mono, fontSize: 9, color: T.ink3, border: "1px solid var(--border)", padding: "2px 6px", borderRadius: 4, background: "#eaf0f7", flexShrink: 0 }}>⌘K</span>
+                <span className="dash-ai-pill" style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.accent, border: "1px solid rgba(15,118,110,0.28)", background: "rgba(15,118,110,0.10)", padding: "3px 8px", borderRadius: 5, flexShrink: 0 }}>AI</span>
+                <span className="dash-kbd-hint" style={{ fontFamily: T.mono, fontSize: 9, color: T.ink3, border: "1px solid var(--border)", padding: "2px 6px", borderRadius: 4, background: "#eaf0f7", flexShrink: 0 }}>⌘K</span>
               </div>
 
               {/* Scope pills */}
-              <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+              <div className="dash-scope-list" style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
                 {SCOPE_PILLS.map(({ label, value }) => {
                   const active = activeScope === value;
                   return (
-                    <button key={value} type="button" onClick={() => setActiveScope(value)} style={{
+                    <button key={value} className="dash-scope-pill" type="button" onClick={() => setActiveScope(value)} style={{
                       fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase",
                       padding: "4px 10px", borderRadius: 999,
                       border: `1px solid ${active ? T.accent : "var(--border)"}`,
@@ -655,7 +658,7 @@ export default function Dashboard() {
 
                   {/* Spell suggestion */}
                   {suggestion && suggestion.toLowerCase() !== query.trim().toLowerCase() && (
-                    <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => setQuery(suggestion)} style={{ width: "100%", textAlign: "left", background: "#f3f6fa", border: "none", borderBottom: "1px solid var(--border)", padding: "9px 14px", cursor: "pointer", fontSize: 12, color: T.ink3 }}>
+                    <button className="dash-result-row" type="button" onMouseDown={e => e.preventDefault()} onClick={() => setQuery(suggestion)} style={{ width: "100%", textAlign: "left", background: "#f3f6fa", border: "none", borderBottom: "1px solid var(--border)", padding: "9px 14px", cursor: "pointer", fontSize: 12, color: T.ink3 }}>
                       Did you mean <strong style={{ color: T.ink }}>{suggestion}</strong>?
                     </button>
                   )}
@@ -664,6 +667,7 @@ export default function Dashboard() {
                     <div style={{ maxHeight: 360, overflowY: "auto" }}>
                       {results.map(r => (
                         <button
+                          className="dash-result-row"
                           key={`${r.scope}:${r.id}`}
                           type="button"
                           onMouseDown={e => e.preventDefault()}
@@ -712,10 +716,10 @@ export default function Dashboard() {
                 <span style={{ color: T.accent }}>02</span> Today
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, alignItems: "stretch" }}>
+            <div className="dash-today-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, alignItems: "stretch" }}>
 
               {/* Daily Pick widget */}
-              <div style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
+              <div className="dash-widget-card" style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
                 <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: "0.22em", textTransform: "uppercase", color: T.ink3, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <span>Daily pick</span>
                   <span className="dash-live-dot" />
@@ -728,8 +732,8 @@ export default function Dashboard() {
                   </span>
                 </div>
                 {/* UTD pick card */}
-                <Link href={`/uptodate?q=${encodeURIComponent(pickTitle)}`} style={{ textDecoration: "none", display: "block" }}>
-                  <div style={{ borderRadius: 10, padding: "10px 12px", background: "linear-gradient(135deg, rgba(0,133,124,0.10), rgba(0,133,124,0.04))", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6, cursor: "pointer", transition: "border-color .15s" }}>
+                <Link className="dash-card-link" href={`/uptodate?q=${encodeURIComponent(pickTitle)}`} style={{ textDecoration: "none", display: "block" }}>
+                  <div className="dash-pick-card" style={{ borderRadius: 10, padding: "10px 12px", background: "linear-gradient(135deg, rgba(0,133,124,0.10), rgba(0,133,124,0.04))", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6, cursor: "pointer", transition: "border-color .15s" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 4, color: "#fff", background: "var(--mod-uptodate)" }}>UTD</span>
                       <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.ink3 }}>Clinical chapter</span>
@@ -738,6 +742,7 @@ export default function Dashboard() {
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--mod-uptodate)", marginTop: 2 }}>
                       <span>Open · 12 min read →</span>
                       <button
+                        className="dash-icon-button"
                         onClick={e => { e.preventDefault(); e.stopPropagation(); rerollPick(); }}
                         style={{ background: "none", border: "1px dashed var(--border)", color: T.ink3, padding: "2px 7px", borderRadius: 4, cursor: "pointer", fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase" }}
                       >↻</button>
@@ -745,8 +750,8 @@ export default function Dashboard() {
                   </div>
                 </Link>
                 {/* QB block pick card */}
-                <Link href={qbBlock.href} style={{ textDecoration: "none", display: "block" }}>
-                  <div style={{ borderRadius: 10, padding: "10px 12px", background: "linear-gradient(135deg, rgba(239,68,68,0.09), rgba(239,68,68,0.03))", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6, cursor: "pointer", transition: "border-color .15s" }}>
+                <Link className="dash-card-link" href={qbBlock.href} style={{ textDecoration: "none", display: "block" }}>
+                  <div className="dash-pick-card" style={{ borderRadius: 10, padding: "10px 12px", background: "linear-gradient(135deg, rgba(239,68,68,0.09), rgba(239,68,68,0.03))", border: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6, cursor: "pointer", transition: "border-color .15s" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 4, color: "#fff", background: "var(--mod-qbank)" }}>QB</span>
                       <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.ink3 }}>Start random block</span>
@@ -755,6 +760,7 @@ export default function Dashboard() {
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--mod-qbank)", marginTop: 2 }}>
                       <span>Start timed →</span>
                       <button
+                        className="dash-icon-button"
                         onClick={e => { e.preventDefault(); e.stopPropagation(); shuffleQb(); }}
                         style={{ background: "none", border: "1px dashed var(--border)", color: T.ink3, padding: "2px 7px", borderRadius: 4, cursor: "pointer", fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase" }}
                       >↻</button>
@@ -764,15 +770,15 @@ export default function Dashboard() {
               </div>
 
               {/* Continue Reading widget */}
-              <div style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
+              <div className="dash-widget-card" style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
                 <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: "0.22em", textTransform: "uppercase", color: T.ink3, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <span>Continue reading</span>
-                  <a href="#" style={{ fontSize: 9, color: T.ink3, textDecoration: "none", borderBottom: "1px dashed var(--border)" }}>View all</a>
+                  <a className="dash-view-all-link" href="#" style={{ fontSize: 9, color: T.ink3, textDecoration: "none", borderBottom: "1px dashed var(--border)" }}>View all</a>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
                   {recentItems.length > 0 ? recentItems.slice(0, 3).map(item => (
-                    <Link key={item.href} href={item.href} style={{ textDecoration: "none" }}>
-                      <div style={{ background: "linear-gradient(135deg, rgba(15,118,110,0.08), rgba(99,102,241,0.06))", border: "1px solid #e3e9f1", borderRadius: 10, padding: 12, cursor: "pointer", transition: "transform .2s, border-color .2s" }}>
+                    <Link className="dash-card-link" key={item.href} href={item.href} style={{ textDecoration: "none" }}>
+                      <div className="dash-pick-card" style={{ background: "linear-gradient(135deg, rgba(15,118,110,0.08), rgba(99,102,241,0.06))", border: "1px solid #e3e9f1", borderRadius: 10, padding: 12, cursor: "pointer", transition: "transform .2s, border-color .2s" }}>
                         <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 4, color: "#fff", background: T.accent, display: "inline-block", marginBottom: 6 }}>{item.tag}</span>
                         <div style={{ fontFamily: T.serif, fontSize: 15, fontWeight: 500, color: T.ink, lineHeight: 1.3 }}>{item.label}</div>
                       </div>
@@ -783,8 +789,8 @@ export default function Dashboard() {
                         { tag: "UTD", title: "Management of heart failure with reduced ejection fraction", pct: 64, mc: "var(--mod-uptodate)", href: "/uptodate" },
                         { tag: "BOOK", title: "Harrison's · Chapter 308 — Glomerular diseases", pct: 22, mc: "var(--mod-library)", href: "/library" },
                       ].map(item => (
-                        <Link key={item.href} href={item.href} style={{ textDecoration: "none" }}>
-                          <div style={{ background: "linear-gradient(135deg, rgba(15,118,110,0.08), rgba(99,102,241,0.06))", border: "1px solid #e3e9f1", borderRadius: 10, padding: 12, cursor: "pointer" }}>
+                        <Link className="dash-card-link" key={item.href} href={item.href} style={{ textDecoration: "none" }}>
+                          <div className="dash-pick-card" style={{ background: "linear-gradient(135deg, rgba(15,118,110,0.08), rgba(99,102,241,0.06))", border: "1px solid #e3e9f1", borderRadius: 10, padding: 12, cursor: "pointer" }}>
                             <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 4, color: "#fff", background: item.mc, display: "inline-block", marginBottom: 6 }}>{item.tag}</span>
                             <div style={{ fontFamily: T.serif, fontSize: 14, fontWeight: 500, color: T.ink, lineHeight: 1.3, marginBottom: 8 }}>{item.title}</div>
                             <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: T.mono, fontSize: 9, color: T.ink3, letterSpacing: "0.1em", textTransform: "uppercase" }}>
@@ -800,7 +806,7 @@ export default function Dashboard() {
               </div>
 
               {/* Pulse widget */}
-              <div style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
+              <div className="dash-widget-card dash-pulse-card" style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
                 <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: "0.22em", textTransform: "uppercase", color: T.ink3, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <span>Pulse</span>
                   <span className="dash-live-dot" />
@@ -808,6 +814,7 @@ export default function Dashboard() {
                 <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
                   {pulseList.map((entry, i) => (
                     <Link
+                      className="dash-pulse-link"
                       key={i === 0 ? entry.animKey : `${entry.txt}-${i}`}
                       href={entry.href}
                       style={{
@@ -819,7 +826,7 @@ export default function Dashboard() {
                       }}
                     >
                       <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.16em", textTransform: "uppercase", padding: "2px 6px", borderRadius: 4, color: "#fff", background: entry.mc, flexShrink: 0 }}>{entry.tag}</span>
-                      <span style={{ flex: 1, color: T.ink2, fontFamily: T.serif, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.txt}</span>
+                      <span className="dash-pulse-text" style={{ flex: 1, color: T.ink2, fontFamily: T.serif, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.txt}</span>
                       <span style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.1em", color: T.ink4, flexShrink: 0 }}>{entry.ts}</span>
                     </Link>
                   ))}
@@ -836,7 +843,7 @@ export default function Dashboard() {
                 <span style={{ color: T.accent }}>03</span> Quick actions
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10 }}>
+            <div className="dash-quick-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10 }}>
               {([
                 { icon: <><path d="M12 5v14M5 12h14"/></>, label: "New note", sub: "⌘ N", href: "/chat" },
                 { icon: <><path d="M12 3c5 0 9 3.4 9 7.6 0 4.2-4 7.6-9 7.6-1.4 0-2.7-.2-3.9-.7L3 20l1.6-4.2C3.6 14.3 3 12.5 3 10.6 3 6.4 7 3 12 3z"/></>, label: "Ask the assistant", sub: "⌘ J", href: "/chat" },
@@ -844,6 +851,7 @@ export default function Dashboard() {
                 { icon: <><path d="M5 3h14v18l-7-4-7 4z"/></>, label: "Bookmarks", sub: "Saved articles", href: "/library" },
               ] as const).map(qa => (
                 <Link
+                  className="dash-quick-action"
                   key={qa.label}
                   href={qa.href}
                   style={{

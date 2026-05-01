@@ -857,6 +857,396 @@ a[href*="/qbank/exhibit/"]:hover {
   .dash-fan-tile { transition: opacity .15s ease !important; }
 }
 
+/* ── Dashboard responsive behavior ─────────────────────────── */
+.dash-scroll {
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.dash-page,
+.dash-page * {
+  min-width: 0;
+}
+.dash-card-link {
+  border-radius: 10px;
+}
+.dash-result-row,
+.dash-card-link,
+.dash-pulse-link,
+.dash-quick-action {
+  -webkit-tap-highlight-color: transparent;
+}
+.dash-result-row {
+  min-height: 44px;
+}
+.dash-icon-button,
+.dash-view-all-link {
+  align-items: center !important;
+  display: inline-flex !important;
+  justify-content: center !important;
+  min-height: 44px !important;
+  min-width: 44px !important;
+}
+.dash-today-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+.dash-quick-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+@media (max-width: 1100px) {
+  .dash-page {
+    padding: 32px 28px 40px !important;
+  }
+
+  .dash-search {
+    max-width: none !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .dash-card-glow {
+    display: none !important;
+  }
+
+  .dash-today-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .dash-pulse-card {
+    grid-column: 1 / -1;
+  }
+
+  .dash-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .dash-scroll {
+    bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden !important;
+  }
+
+  .dash-page {
+    gap: 22px !important;
+    max-width: none !important;
+    padding: 24px 16px 28px !important;
+    width: 100% !important;
+  }
+
+  .dash-hero-row {
+    align-items: flex-start !important;
+    gap: 14px !important;
+    margin-bottom: 16px !important;
+  }
+
+  .dash-hero-title {
+    font-size: clamp(32px, 11vw, 44px) !important;
+    line-height: 1.04 !important;
+  }
+
+  .dash-clock {
+    display: none !important;
+  }
+
+  .dash-search {
+    width: 100% !important;
+  }
+
+  .dash-search-shell {
+    border-radius: 14px !important;
+    gap: 10px !important;
+    min-height: 58px !important;
+    padding: 8px 10px !important;
+  }
+
+  .dash-search-shell svg {
+    height: 22px;
+    width: 22px;
+  }
+
+  .dash-search-input {
+    font-size: 16px !important;
+    min-height: 44px !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dash-ai-pill {
+    align-items: center;
+    display: inline-flex;
+    min-height: 36px;
+  }
+
+  .dash-kbd-hint {
+    display: none !important;
+  }
+
+  .dash-scope-list {
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    margin: 12px -16px 0 !important;
+    overflow-x: auto;
+    padding: 0 16px 2px !important;
+    scrollbar-width: none;
+  }
+
+  .dash-scope-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dash-scope-pill {
+    flex: 0 0 auto;
+    min-height: 44px !important;
+    padding: 0 16px !important;
+  }
+
+  .dash-modules-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+
+  .dash-module-card {
+    border-radius: 12px !important;
+    min-height: 168px !important;
+    overflow: hidden !important;
+    padding: 18px 16px 16px !important;
+  }
+
+  .close-fan-btn {
+    height: 44px !important;
+    right: 4px !important;
+    top: 4px !important;
+    width: 44px !important;
+  }
+
+  .dash-fan-tray {
+    display: grid !important;
+    gap: 8px !important;
+    height: auto !important;
+    left: auto !important;
+    margin-top: 12px !important;
+    position: static !important;
+    width: 100% !important;
+  }
+
+  .dash-fan-tile {
+    display: none !important;
+    min-height: 44px !important;
+    opacity: 0 !important;
+    padding: 10px 12px !important;
+    position: static !important;
+    transform: none !important;
+    width: 100% !important;
+  }
+
+  .dash-fan-tile.open {
+    display: flex !important;
+    opacity: 1 !important;
+  }
+
+  .dash-today-grid,
+  .dash-quick-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .dash-pulse-card {
+    grid-column: auto;
+  }
+
+  .dash-widget-card {
+    border-radius: 12px !important;
+    padding: 16px !important;
+  }
+
+  .dash-pick-card {
+    min-height: 72px;
+    padding: 12px !important;
+  }
+
+  .dash-card-link {
+    display: block;
+    min-height: 44px;
+  }
+
+  .dash-pulse-link {
+    min-height: 52px !important;
+    padding: 10px 0 !important;
+  }
+
+  .dash-pulse-text {
+    white-space: normal !important;
+  }
+
+  .dash-quick-action {
+    min-height: 64px !important;
+    padding: 12px 14px !important;
+  }
+}
+
+/* ── Chat responsive behavior ──────────────────────────────── */
+.chat-shell,
+.chat-shell * {
+  min-width: 0;
+}
+.chat-messages {
+  min-height: 0;
+}
+.chat-icon-button,
+.chat-model-button,
+.chat-model-option,
+.chat-suggestion,
+.chat-thinking-toggle {
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-icon-button {
+  align-items: center !important;
+  display: inline-flex !important;
+  height: 44px !important;
+  justify-content: center !important;
+  min-height: 44px !important;
+  min-width: 44px !important;
+  width: 44px !important;
+}
+.chat-input {
+  font-size: 16px !important;
+  min-height: 44px !important;
+}
+.chat-model-button {
+  min-height: 44px !important;
+  padding: 0 12px !important;
+}
+.chat-model-option,
+.chat-suggestion {
+  min-height: 44px !important;
+}
+.chat-thinking-toggle {
+  min-height: 44px !important;
+  padding: 8px 0 !important;
+}
+.chat-suggestion:active {
+  border-color: var(--accent-dim) !important;
+  background: var(--bg-card-hover) !important;
+}
+
+@media (pointer: coarse) {
+  .chat-suggestion {
+    min-height: 52px !important;
+    padding: 10px 12px !important;
+  }
+
+  .chat-model-option {
+    padding: 10px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .chat-shell {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .chat-header {
+    align-items: flex-start !important;
+    flex-wrap: wrap;
+    gap: 12px !important;
+    padding: 12px 16px !important;
+  }
+
+  .chat-header-actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .chat-status-pill {
+    min-height: 44px;
+  }
+
+  .chat-model-picker {
+    flex: 1 1 auto;
+  }
+
+  .chat-model-button {
+    justify-content: space-between !important;
+    width: 100%;
+  }
+
+  .chat-model-menu {
+    left: 12px !important;
+    min-width: 0 !important;
+    position: fixed !important;
+    right: 12px !important;
+    top: calc(var(--topbar-h) + 12px) !important;
+  }
+
+  .chat-messages {
+    padding: 14px 16px !important;
+  }
+
+  .chat-empty {
+    margin: 0 !important;
+    padding-top: 18px !important;
+  }
+
+  .chat-suggestion-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    max-width: none !important;
+  }
+
+  .chat-composer {
+    margin-bottom: 0 !important;
+    padding: 10px 16px 12px !important;
+  }
+
+  .chat-composer-hint {
+    display: none;
+  }
+
+  .chat-avatar {
+    height: 32px !important;
+    width: 32px !important;
+  }
+
+  .chat-message-stack {
+    max-width: calc(100% - 42px) !important;
+  }
+
+  .chat-bubble {
+    font-size: 15px !important;
+  }
+
+  .disease-detail-modal {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .disease-detail-panel {
+    border-radius: 16px 16px 0 0 !important;
+    max-height: 86dvh !important;
+    max-width: none !important;
+    width: 100vw !important;
+  }
+
+  .drug-detail-modal {
+    border-left: 0 !important;
+    border-radius: 16px 16px 0 0 !important;
+    max-height: 88dvh !important;
+    width: 100% !important;
+  }
+
+  .medos-hover-image-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .medos-hover-image-panel,
+  .medos-hover-frame-panel {
+    border-radius: 16px 16px 0 0;
+    max-height: 88dvh;
+    max-width: 100vw;
+    width: 100vw;
+  }
+}
+
 /* ── Study timer dock (right side) ────────────────────────── */
 .dash-timer-dock {
   position: fixed; right: 0; top: 50%; transform: translateY(-50%);
@@ -947,6 +1337,248 @@ body.qbank-exam-active .shell-frame > main {
   z-index: 2147481000 !important;
   overflow: hidden !important;
   display: block !important;
+}
+
+/* Touch shell adjustments */
+@media (pointer: coarse) {
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+
+  .app-topbar-link {
+    align-items: center !important;
+    display: inline-flex !important;
+    min-height: 44px !important;
+  }
+
+  .app-sidebar-link {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+
+  .dash-search-shell {
+    min-height: 58px !important;
+  }
+
+  .dash-search-input {
+    font-size: 16px !important;
+    min-height: 44px !important;
+  }
+
+  .dash-scope-pill {
+    min-height: 44px !important;
+    padding-inline: 16px !important;
+  }
+
+  .dash-pulse-link {
+    min-height: 52px !important;
+    padding-block: 10px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --topbar-h: 52px;
+    --statusbar-h: 0px;
+  }
+
+  html,
+  body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .shell-frame {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: var(--topbar-h) minmax(0, 1fr) !important;
+    height: 100dvh !important;
+    width: 100vw !important;
+  }
+
+  .app-topbar {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    min-width: 0 !important;
+    padding: 0 16px !important;
+  }
+
+  .app-topbar-brand {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-topbar-actions {
+    display: none !important;
+  }
+
+  .app-main {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    min-width: 0 !important;
+  }
+
+  .app-statusbar {
+    display: none !important;
+  }
+
+  .app-sidebar {
+    align-items: center !important;
+    background: rgba(244,247,251,0.96) !important;
+    border-right: 0 !important;
+    border-top: 1px solid var(--border) !important;
+    bottom: 0 !important;
+    box-shadow: 0 -10px 26px rgba(15,23,42,0.08);
+    flex-direction: row !important;
+    gap: 6px !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    height: calc(72px + env(safe-area-inset-bottom)) !important;
+    left: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom)) !important;
+    position: fixed !important;
+    right: 0 !important;
+    scroll-snap-type: x proximity;
+    top: auto !important;
+    z-index: 80 !important;
+  }
+
+  .app-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-sidebar-brand,
+  .app-sidebar-health,
+  .app-sidebar-spacer {
+    display: none !important;
+  }
+
+  .app-sidebar-link {
+    border-radius: 10px !important;
+    flex: 0 0 64px !important;
+    flex-direction: column !important;
+    gap: 3px !important;
+    height: 56px !important;
+    scroll-snap-align: center;
+    width: 64px !important;
+  }
+
+  .app-sidebar-link svg {
+    height: 21px;
+    width: 21px;
+  }
+
+  .rail-tip {
+    background: transparent !important;
+    color: currentColor !important;
+    display: block !important;
+    font-size: 8px !important;
+    left: auto !important;
+    letter-spacing: 0.02em !important;
+    max-width: 60px;
+    opacity: 1 !important;
+    padding: 0 !important;
+    pointer-events: none;
+    position: static !important;
+    text-align: center;
+    text-transform: none !important;
+    top: auto !important;
+    transform: none !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .global-command-launcher {
+    bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+    right: 12px !important;
+  }
+
+  body:has(.chat-shell) .global-command-launcher {
+    bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+  }
+
+  [class*="timer" i],
+  [class*="time-panel" i],
+  [title*="timer" i],
+  [aria-label*="timer" i] {
+    display: none !important;
+    pointer-events: none !important;
+  }
+
+  .study-timer-dock {
+    display: none !important;
+    align-items: stretch !important;
+    bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    flex-direction: column !important;
+    left: 12px !important;
+    max-height: min(360px, calc(100dvh - 132px)) !important;
+    right: 12px !important;
+    top: auto !important;
+    transform: none !important;
+    width: auto !important;
+    z-index: 90 !important;
+  }
+
+  .study-timer-dock[data-collapsed="true"] {
+    transform: translateY(calc(100% - 44px)) !important;
+  }
+
+  .study-timer-handle {
+    border-radius: 12px 12px 0 0 !important;
+    border: 1px solid var(--border) !important;
+    border-bottom: 0 !important;
+    flex-direction: row !important;
+    gap: 10px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 14px !important;
+    width: 100% !important;
+  }
+
+  .study-timer-handle span {
+    writing-mode: horizontal-tb !important;
+    transform: none !important;
+  }
+
+  .study-timer-body {
+    border-radius: 0 0 12px 12px !important;
+    max-height: calc(100dvh - 188px) !important;
+    overflow-y: auto;
+    width: 100% !important;
+  }
+
+  .dash-timer-dock,
+  .study-timer-dock,
+  .study-timer-handle,
+  .study-timer-body,
+  .qbank-exam-timer,
+  .qbank-exam-time-panel {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
 }
 
 /* ── Dashboard tiles ───────────────────────────────────────── */
@@ -3887,6 +4519,287 @@ body.qbank-exam-active .qbank-exam-footer {
   }
 }
 
+/* ── Mobile study surfaces: anatomy, calculators, UTD/AMBOSS, QBank ───────── */
+.anatomy-mobile-panel-toggles {
+  display: none;
+}
+.qbank-mobile-tools-button {
+  display: none !important;
+}
+.utd-mobile-scrim,
+.utd-article-side-scrim,
+.utd-mobile-article-title,
+.utd-mobile-toolbar-title,
+.utd-mobile-topics-label {
+  display: none;
+}
+.anatomy-viewer3d,
+.anatomy-viewer3d canvas {
+  touch-action: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (pointer: coarse) {
+  .anatomy-toolbar button,
+  .anatomy-toolbar input,
+  .utd-reader-toolbar button,
+  .utd-article-toolbar button,
+  .amboss-reader-shell button,
+  .calc-compose-window button,
+  .qbank-exam-shell button,
+  .qbank-tool-shell button {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .anatomy-atlas-shell {
+    height: calc(100dvh - var(--topbar-h) - 72px) !important;
+    max-height: calc(100dvh - var(--topbar-h) - 72px) !important;
+  }
+  .anatomy-toolbar {
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    max-height: none;
+    min-height: 56px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px 10px !important;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .anatomy-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .anatomy-toolbar > div:not(.anatomy-mobile-panel-toggles) {
+    flex: 0 0 auto !important;
+    min-width: max-content;
+  }
+  .anatomy-toolbar input {
+    width: 168px !important;
+  }
+  .anatomy-toolbar button {
+    flex: 0 0 auto;
+  }
+  .anatomy-mobile-panel-toggles {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, 86px);
+    width: auto;
+    flex: 0 0 auto;
+  }
+  .anatomy-mobile-panel-toggles button {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-base);
+    color: var(--text-secondary);
+    font-weight: 700;
+  }
+  .anatomy-mobile-panel-toggles button:disabled {
+    opacity: .45;
+  }
+  .anatomy-workspace {
+    position: relative;
+    min-height: 0;
+  }
+  .anatomy-left-panel {
+    position: fixed !important;
+    top: calc(var(--topbar-h) + 56px) !important;
+    bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    left: 0 !important;
+    width: min(88vw, 340px) !important;
+    z-index: 180;
+    transform: translateX(-104%);
+    transition: transform .22s ease;
+    box-shadow: 18px 0 44px rgba(15,23,42,.24);
+  }
+  .anatomy-left-panel.is-open {
+    transform: translateX(0);
+  }
+  .anatomy-stage {
+    height: 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  .anatomy-right-panel {
+    position: fixed !important;
+    left: 0;
+    right: 0;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    width: 100vw !important;
+    max-height: 64dvh;
+    z-index: 181;
+    transform: translateY(105%);
+    transition: transform .22s ease;
+  }
+  .anatomy-right-panel.is-open {
+    transform: translateY(0);
+  }
+  .anatomy-right-panel > div {
+    border-left: 0 !important;
+    border-radius: 16px 16px 0 0;
+    border-top: 1px solid var(--border) !important;
+    box-shadow: 0 -18px 44px rgba(15,23,42,.22);
+    height: 64dvh !important;
+    inset: auto !important;
+    max-height: 64dvh !important;
+    max-width: none !important;
+    overflow: auto !important;
+    position: relative !important;
+    width: 100% !important;
+  }
+  .anatomy-touch-hint {
+    background: rgba(255,255,255,.84);
+    border: 1px solid rgba(148,163,184,.32);
+    border-radius: 999px;
+    color: #64748b !important;
+    bottom: 12px !important;
+    left: 10px !important;
+    padding: 5px 9px;
+  }
+
+  .calc-compose-window {
+    border-radius: 0 !important;
+    bottom: 0 !important;
+    height: 100dvh !important;
+    left: 0 !important;
+    max-height: 100dvh !important;
+    right: 0 !important;
+    top: 0 !important;
+    width: 100vw !important;
+    z-index: 2147482000 !important;
+  }
+  .calc-compose-minimized {
+    bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+    height: 52px !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100vw !important;
+    z-index: 210 !important;
+  }
+
+  .amboss-reader-shell {
+    flex-direction: column !important;
+    min-width: 0;
+  }
+  .amboss-toc-panel {
+    min-height: 0;
+  }
+  .amboss-toc-panel {
+    border-bottom: 1px solid var(--border) !important;
+    border-right: 0 !important;
+    flex: 0 0 auto !important;
+    max-height: 38dvh;
+    min-height: 168px;
+    width: 100% !important;
+  }
+  .amboss-article-main,
+  .utd-article-main {
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .qbank-tutor-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .qbank-mobile-tools-button {
+    display: inline-flex !important;
+  }
+  .qbank-tutor-layout.has-tool main {
+    padding-bottom: 56dvh;
+  }
+  .qbank-tutor-layout.has-tool .qbank-tool-shell {
+    background: var(--bg-base);
+    border-radius: 16px 16px 0 0;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    box-shadow: 0 -18px 44px rgba(15,23,42,.22);
+    left: 0;
+    max-height: 54dvh;
+    overflow: hidden;
+    position: fixed;
+    right: 0;
+    width: 100vw !important;
+    z-index: 170;
+  }
+  .qbank-tutor-layout.is-rail .qbank-tool-shell {
+    display: none !important;
+  }
+  .qbank-tool-resizer {
+    display: none !important;
+  }
+  .qbank-tutor-navigator-popover {
+    left: 12px !important;
+    right: 12px !important;
+    top: calc(var(--topbar-h) + 8px) !important;
+    width: auto !important;
+    max-height: 70dvh;
+    overflow: auto;
+  }
+
+  body.qbank-exam-active .qbank-exam-shell {
+    height: 100dvh !important;
+    grid-template-rows: auto minmax(0, 1fr) auto !important;
+  }
+  body.qbank-exam-active .qbank-exam-topbar {
+    grid-template-columns: minmax(0, 1fr) !important;
+    min-height: 0 !important;
+    padding: 6px !important;
+  }
+  body.qbank-exam-active .qbank-exam-left-status,
+  body.qbank-exam-active .qbank-exam-nav-actions,
+  body.qbank-exam-active .qbank-exam-tool-strip {
+    overflow-x: auto;
+    width: 100%;
+  }
+  body.qbank-exam-active .qbank-exam-main,
+  body.qbank-exam-active .qbank-exam-main.has-drawer {
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow: hidden !important;
+  }
+  body.qbank-exam-active .qbank-exam-nav-panel {
+    display: none !important;
+  }
+  body.qbank-exam-active .qbank-exam-question-card {
+    border-left: 0 !important;
+    overflow: auto !important;
+    padding: 16px !important;
+  }
+  body.qbank-exam-active .qbank-exam-drawer {
+    bottom: 56px !important;
+    left: 0 !important;
+    max-height: 60dvh !important;
+    position: fixed !important;
+    right: 0 !important;
+    width: 100vw !important;
+    z-index: 2147481002 !important;
+  }
+  body.qbank-exam-active .qbank-exam-footer {
+    grid-template-columns: 1fr auto !important;
+    min-height: 56px !important;
+    padding: 6px !important;
+  }
+  body.qbank-exam-active .qbank-exam-time-panel {
+    display: none !important;
+  }
+  body.qbank-exam-active .qbank-exam-footer-actions {
+    gap: 6px;
+    justify-content: flex-start;
+  }
+  body.qbank-exam-active .qbank-exam-end-footer {
+    min-width: 56px !important;
+  }
+  body.qbank-exam-active .qbank-exam-calculator {
+    border-radius: 0 !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    z-index: 2147481004 !important;
+  }
+}
+
 /* ── Drug Reference ─────────────────────────────────────────────────────── */
 .drug-content ul { list-style: disc; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .drug-content li { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
@@ -3920,3 +4833,841 @@ body.qbank-exam-active .qbank-exam-footer {
 .severity-contraindicated { background: var(--red-glow,   rgba(239,68,68,0.1));   color: var(--red,  #ef4444); }
 .severity-major           { background: var(--amber-glow, rgba(245,158,11,0.1));  color: #d97706; }
 .severity-moderate        { background: var(--green-glow, rgba(34,197,94,0.1));   color: var(--green, #22c55e); }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AMBOSS Reader — Mobile-First (AMBOSS native app style)
+   Matches the native AMBOSS Android/iOS reading experience:
+   - Full-width article with clean white background
+   - Collapsible section headers (accordion)
+   - Lato font, proper spacing, AMBOSS green (#0DBF8F) accent
+   - Slide-out TOC drawer on mobile with backdrop
+   - Bottom-tab-friendly safe areas
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Shell ─────────────────────────────────────────────────── */
+.amboss-reader-shell {
+  flex: 1;
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ── TOC Panel (desktop: sidebar, mobile: drawer) ──────────── */
+.amboss-toc-panel {
+  width: 280px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base);
+  z-index: 100;
+}
+
+.amboss-toc-header {
+  padding: 16px 16px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.amboss-toc-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(13,191,143,0.12);
+  border: 1px solid rgba(13,191,143,0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.amboss-toc-close {
+  display: none !important;
+}
+
+.amboss-toc-tree {
+  flex: 1;
+  overflow: auto;
+  padding: 10px 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.amboss-toc-backdrop {
+  display: none;
+}
+
+/* ── Search Input ──────────────────────────────────────────── */
+.amboss-search-input {
+  width: 100%;
+  padding: 9px 32px 9px 36px;
+  font-size: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.amboss-search-input:focus {
+  border-color: #0DBF8F;
+  box-shadow: 0 0 0 3px rgba(13,191,143,0.15);
+}
+
+.amboss-search-input-mobile {
+  padding: 12px 36px 12px 42px;
+  font-size: 16px;
+  border-radius: 12px;
+}
+
+/* ── Autocomplete Dropdown ─────────────────────────────────── */
+.amboss-autocomplete-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.18);
+  z-index: 200;
+  max-height: 350px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.amboss-autocomplete-item {
+  width: 100%;
+  text-align: left;
+  padding: 12px 16px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: background 0.12s;
+}
+
+.amboss-autocomplete-item:last-child {
+  border-bottom: none;
+}
+
+.amboss-autocomplete-item:hover,
+.amboss-autocomplete-item:active {
+  background: rgba(13,191,143,0.06);
+}
+
+/* ── Article Main Area ─────────────────────────────────────── */
+.amboss-article-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+  position: relative;
+}
+
+/* ── Loading Bar ───────────────────────────────────────────── */
+.amboss-loading-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #0DBF8F, #39d6ac);
+  animation: amboss-progress 1.2s ease-in-out infinite;
+  z-index: 20;
+  border-radius: 0 0 2px 2px;
+}
+
+/* ── Article Toolbar ───────────────────────────────────────── */
+.amboss-article-toolbar {
+  padding: 0 16px;
+  height: 52px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.amboss-toolbar-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 8px;
+  transition: background 0.15s, color 0.15s;
+  width: 36px;
+  height: 36px;
+}
+
+.amboss-toolbar-btn:hover,
+.amboss-toolbar-btn:active {
+  background: rgba(13,191,143,0.08);
+  color: #0DBF8F;
+}
+
+.amboss-toolbar-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.amboss-toolbar-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #0DBF8F;
+  background: rgba(13,191,143,0.1);
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(13,191,143,0.2);
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+/* TOC toggle button — hidden on desktop */
+.amboss-toc-toggle {
+  display: none !important;
+}
+
+/* ── Article Content (iframe container) ────────────────────── */
+.amboss-article-content {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #ffffff;
+}
+
+.amboss-article-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: none;
+  width: 1px;
+  min-width: 100%;
+  height: 100%;
+  background: #ffffff;
+}
+
+/* ── Welcome / No-article state ────────────────────────────── */
+.amboss-welcome-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Hidden on desktop (desktop has the sidebar TOC) */
+.amboss-mobile-header {
+  display: none;
+}
+
+.amboss-mobile-search {
+  display: none;
+}
+
+.amboss-mobile-toc {
+  display: none;
+}
+
+.amboss-welcome-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  gap: 16px;
+}
+
+.amboss-welcome-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  background: rgba(13,191,143,0.08);
+  border: 1px solid rgba(13,191,143,0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── TOC node touch sizing ─────────────────────────────────── */
+.amboss-toc-node {
+  min-height: 44px;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AMBOSS Reader — MOBILE RESPONSIVE (≤ 768px)
+   Mimics the native AMBOSS app: full-screen article, slide-out drawer,
+   no persistent sidebar
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  /* Switch to vertical layout */
+  .amboss-reader-shell {
+    flex-direction: column;
+  }
+
+  /* ── TOC panel becomes a slide-out drawer ────────────────── */
+  .amboss-toc-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(320px, 85vw);
+    transform: translateX(-100%);
+    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+    z-index: 9999;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.15);
+    border-right: none;
+  }
+
+  .amboss-toc-panel-open {
+    transform: translateX(0) !important;
+  }
+
+  /* When article is shown, hide TOC entirely (it's a drawer now) */
+  .amboss-toc-panel-has-article:not(.amboss-toc-panel-open) {
+    visibility: hidden;
+  }
+
+  /* Backdrop overlay */
+  .amboss-toc-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.4);
+    z-index: 9998;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.28s ease;
+  }
+
+  .amboss-toc-backdrop-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Show close button on mobile */
+  .amboss-toc-close {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  /* Show TOC toggle button in toolbar */
+  .amboss-toc-toggle {
+    display: flex !important;
+  }
+
+  /* ── No-article state: show mobile browse view ──────────── */
+  .amboss-welcome-center {
+    display: none !important;
+  }
+
+  .amboss-mobile-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 16px 12px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .amboss-mobile-search {
+    display: block;
+    padding: 8px 16px 12px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .amboss-mobile-toc {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px 12px calc(80px + env(safe-area-inset-bottom));
+  }
+
+  /* When TOC drawer is ALSO open (while no article is showing), hide redundant panel */
+  .amboss-toc-panel:not(.amboss-toc-panel-has-article) {
+    display: none;
+  }
+
+  /* ── Article toolbar — taller for touch ──────────────────── */
+  .amboss-article-toolbar {
+    height: 56px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .amboss-toolbar-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .amboss-toolbar-title {
+    font-size: 15px;
+  }
+
+  /* Article fills remaining space */
+  .amboss-article-main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .amboss-article-content {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* ── TOC nodes: larger touch targets ─────────────────────── */
+  .amboss-toc-node {
+    min-height: 48px;
+    font-size: 15px !important;
+    padding: 12px 14px !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AMBOSS Reader — TABLET (641px – 768px, e.g. iPad portrait)
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (min-width: 641px) and (max-width: 1024px) and (pointer: coarse) {
+  .amboss-toc-panel:not(.amboss-toc-panel-open) {
+    width: 0;
+    overflow: hidden;
+    border: none;
+  }
+
+  .amboss-toc-panel.amboss-toc-panel-open {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(380px, 45vw);
+    z-index: 9999;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.12);
+    transform: none;
+    display: flex;
+  }
+
+  .amboss-toc-backdrop-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.3);
+    z-index: 9998;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .amboss-toc-close {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .amboss-toc-toggle {
+    display: flex !important;
+  }
+
+  .amboss-toolbar-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AMBOSS Reader — Touch device adjustments (pointer: coarse)
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (pointer: coarse) {
+  .amboss-toc-node {
+    min-height: 48px !important;
+    padding: 12px 14px !important;
+  }
+
+  .amboss-autocomplete-item {
+    min-height: 52px;
+    padding: 14px 16px;
+    font-size: 15px;
+  }
+
+  .amboss-toolbar-btn {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .amboss-search-input {
+    min-height: 48px !important;
+    font-size: 16px !important;
+  }
+
+  /* Prevent iOS double-tap zoom */
+  .amboss-reader-shell {
+    touch-action: manipulation;
+  }
+
+  .amboss-article-content {
+    touch-action: pan-y pan-x;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   UpToDate Mobile — Native-app-grade mobile reader
+   Matches the UpToDate APK reference: clean search, full-screen
+   TOC, bottom action bar, bottom-sheet outline, and full-screen
+   graphic modal.
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── Scrim behind mobile overlays ─────────────────────────── */
+.utd-mobile-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  border: none;
+  z-index: 19;
+  cursor: default;
+}
+.utd-article-side-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  border: none;
+  z-index: 29;
+  cursor: default;
+}
+
+/* ── Mobile "Topics" label (hidden on desktop) ────────────── */
+.utd-mobile-topics-label {
+  display: none;
+  font-size: 13px;
+  font-weight: 600;
+  margin-left: 4px;
+}
+
+.utd-mobile-toolbar-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+/* ── Mobile article title (hidden on desktop) ─────────────── */
+.utd-mobile-article-title {
+  display: none;
+}
+
+/* ── Desktop history buttons ──────────────────────────────── */
+.utd-history-button {
+  display: flex;
+}
+
+/* ── Bottom action bar (hidden on desktop) ────────────────── */
+.utd-mobile-bottom-bar {
+  display: none;
+}
+
+/* ── Bottom sheet outline drawer ──────────────────────────── */
+.utd-mobile-outline-sheet {
+  display: none;
+}
+
+/* ── Graphic drawer — default desktop ─────────────────────── */
+.utd-graphic-drawer {
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── Toolbar spacer (visible on desktop, reflow on mobile) ── */
+.utd-article-toolbar-spacer {
+  flex: 1;
+}
+
+/* ═══════════ MOBILE ≤640px ═══════════════════════════════════ */
+@media (max-width: 640px) {
+
+  /* ── UTD Reader Shell ─────────────────────────────────────── */
+  .utd-reader-shell {
+    touch-action: manipulation;
+    flex-direction: column !important;
+    height: calc(100dvh - var(--topbar-h) - 72px - env(safe-area-inset-bottom, 0px)) !important;
+    max-height: calc(100dvh - var(--topbar-h) - 72px - env(safe-area-inset-bottom, 0px)) !important;
+  }
+  /* UTD Reader Shell - Mobile */
+
+  /* ── Full-screen TOC drawer ───────────────────────────────── */
+  .utd-toc-drawer {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    min-width: 100vw !important;
+    max-width: 100vw !important;
+    z-index: 20 !important;
+    transform: translateX(-100%);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    border-right: none !important;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.18);
+  }
+  .utd-toc-drawer.is-open {
+    transform: translateX(0) !important;
+  }
+
+  /* Scrim visible when TOC is open */
+  .utd-toc-drawer.is-open ~ .utd-mobile-scrim {
+    display: block;
+    background: rgba(0,0,0,0.35);
+  }
+
+  /* ── TOC Panel internals — touch-friendly ─────────────────── */
+  .utd-toc-panel {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .utd-toc-panel input {
+    min-height: 44px !important;
+    font-size: 16px !important;
+    padding: 10px 12px 10px 32px !important;
+  }
+
+  /* ── Compact reader toolbar ───────────────────────────────── */
+  .utd-reader-toolbar {
+    padding: 6px 10px !important;
+    gap: 6px !important;
+    min-height: 44px;
+  }
+
+  .utd-mobile-topics-label {
+    display: inline;
+  }
+
+  /* ── Article toolbar — streamlined ────────────────────────── */
+  .utd-article-toolbar {
+    padding: 4px 8px !important;
+    gap: 4px !important;
+    min-height: 40px;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Show article title in toolbar on mobile */
+  .utd-mobile-article-title {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 50vw;
+    flex-shrink: 1;
+  }
+
+  /* Hide desktop back/forward buttons on mobile */
+  .utd-history-button {
+    display: none !important;
+  }
+
+  /* ── Hide desktop sidebar → replaced by bottom bar actions ── */
+  .utd-article-sidepanel {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    z-index: 30 !important;
+    transform: translateX(100%);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    border-left: none !important;
+    box-shadow: -4px 0 24px rgba(0,0,0,0.18);
+  }
+  .utd-article-sidepanel.is-open-mobile {
+    transform: translateX(0) !important;
+  }
+
+  /* Side scrim on mobile */
+  .utd-article-side-scrim {
+    display: none;
+    z-index: 29;
+  }
+  .utd-reader-content:has(.utd-article-sidepanel.is-open-mobile) .utd-article-side-scrim,
+  .utd-article-shell:has(.utd-article-sidepanel) ~ .utd-article-side-scrim {
+    display: block;
+    background: rgba(0,0,0,0.35);
+  }
+
+  /* ── Bottom action bar — matches UTD APK ──────────────────── */
+  .utd-mobile-bottom-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    gap: 0;
+    padding: 0;
+    border-top: 1px solid var(--border);
+    background: var(--bg-card);
+    flex-shrink: 0;
+    min-height: 48px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-shadow: 0 -2px 8px rgba(0,0,0,0.04);
+  }
+  .utd-mobile-bottom-bar button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 8px 4px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    min-height: 48px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .utd-mobile-bottom-bar button:active {
+    background: var(--accent-glow);
+  }
+  .utd-mobile-bottom-bar button.is-active {
+    color: #00857c;
+  }
+  .utd-mobile-bottom-bar button svg {
+    flex-shrink: 0;
+  }
+
+  /* ── Bottom sheet outline ─────────────────────────────────── */
+  .utd-mobile-outline-sheet {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 72px - env(safe-area-inset-bottom, 0px));
+    background: var(--bg-card);
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
+    box-shadow: 0 -8px 40px rgba(0,0,0,0.18);
+    z-index: 40;
+    flex-direction: column;
+    transform: translateY(100%);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .utd-mobile-outline-sheet.is-open {
+    transform: translateY(0);
+  }
+  .utd-mobile-outline-sheet .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+    margin: 10px auto 6px;
+    flex-shrink: 0;
+  }
+  .utd-mobile-outline-sheet .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .utd-mobile-outline-sheet .sheet-header h3 {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0;
+  }
+  .utd-mobile-outline-sheet .sheet-body {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px 6px 20px;
+  }
+
+  /* ── Graphic drawer → full-screen modal on mobile ─────────── */
+  .utd-graphic-drawer {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    border-left: none !important;
+    border-radius: 0 !important;
+  }
+
+  .utd-graphic-backdrop {
+    z-index: 30 !important;
+  }
+
+  /* ── Article iframe area ──────────────────────────────────── */
+  .utd-article-main {
+    min-width: 0 !important;
+  }
+
+  /* ── Find-in-topic search bar ─────────────────────────────── */
+  .utd-find-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle);
+    flex-shrink: 0;
+  }
+  .utd-find-bar input {
+    flex: 1;
+    min-height: 36px;
+    font-size: 15px;
+    padding: 6px 10px;
+    border-radius: 8px;
+  }
+  .utd-find-bar .find-count {
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  /* Prevent iOS double-tap zoom */
+  .utd-reader-shell {
+    touch-action: manipulation;
+  }
+}

@@ -246,8 +246,11 @@ export default function GlobalCommandCenter() {
 
   return (
     <>
-      <style>{`#medos-calc-launcher{display:none!important}`}</style>
-      <button type="button" onClick={() => setPanel("commands")} title="Command center" style={launcherStyle}>
+      <style>{`
+        #medos-calc-launcher{display:none!important}
+        @media (max-width: 768px) { .global-command-launcher { display: none !important; } }
+      `}</style>
+      <button className="global-command-launcher" type="button" onClick={() => setPanel("commands")} title="Command center" style={launcherStyle}>
         Shortcuts
       </button>
       {panel && (
@@ -368,7 +371,7 @@ export default function GlobalCommandCenter() {
 }
 
 const launcherStyle: React.CSSProperties = {
-  position: "fixed", right: 18, bottom: 18, zIndex: 10020, height: 36, padding: "0 12px",
+  position: "fixed", right: 18, bottom: 18, zIndex: 10020, minHeight: 44, padding: "0 14px",
   border: "1px solid var(--border)", borderRadius: 8, background: "var(--text-primary)", color: "var(--bg-base)",
   fontSize: 11, fontWeight: 800, cursor: "pointer", boxShadow: "0 14px 34px rgba(15,23,42,.2)",
 };

@@ -27,7 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Sidebar />
           </Suspense>
           <TopBar />
-          <main style={{
+          <main className="app-main" style={{
             gridRow: 2,
             gridColumn: 2,
             position: "relative",

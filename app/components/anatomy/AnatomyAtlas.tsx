@@ -75,6 +75,8 @@ export default function AnatomyAtlas() {
   const [orthoMode, setOrthoMode] = useState(false);
   const [boneOnlyMode, setBoneOnlyMode] = useState(false);
   const [orthoSlug, setOrthoSlug] = useState<string | undefined>();
+  const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
+  const [mobileRightOpen, setMobileRightOpen] = useState(false);
   const ORTHO_LAYERS = new Set(["skeletal", "joints"]);
 
   useEffect(() => {
@@ -121,6 +123,7 @@ export default function AnatomyAtlas() {
 
   const handleSelect = useCallback((cleanedName: string) => {
     setSelectedMesh(cleanedName);
+    setMobileRightOpen(true);
     if (orthoMode) {
       getRegionForMesh(cleanedName).then(slugs => {
         if (slugs.length) setOrthoSlug(slugs[0]);
@@ -186,19 +189,29 @@ export default function AnatomyAtlas() {
     setOrthoMode(p => {
       const next = !p;
       if (next) setBoneOnlyMode(true);
+      if (next) setMobileRightOpen(true);
       return next;
     });
   };
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+    <div className="anatomy-atlas-shell" style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
 
       {/* ── Top bar ── */}
-      <div style={{
+      <div className="anatomy-toolbar" style={{
         display: "flex", alignItems: "center", gap: 8,
         padding: "7px 14px", borderBottom: "1px solid var(--border)",
         background: "var(--bg-card)", flexShrink: 0, flexWrap: "wrap",
       }}>
+        <div className="anatomy-mobile-panel-toggles">
+          <button type="button" onClick={() => setMobileLeftOpen(v => !v)}>
+            {mobileLeftOpen ? "Hide layers" : "Layers"}
+          </button>
+          <button type="button" onClick={() => setMobileRightOpen(v => !v)} disabled={!selectedMesh && !orthoMode}>
+            {mobileRightOpen ? "Hide info" : "Info"}
+          </button>
+        </div>
+
         {/* Camera view buttons */}
         <div style={{ display: "flex", gap: 3 }}>
           {CAM_VIEWS.map(v => (
@@ -347,10 +360,10 @@ export default function AnatomyAtlas() {
       )}
 
       {/* ── Body ── */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+      <div className="anatomy-workspace" style={{ flex: 1, display: "flex", overflow: "hidden" }}>
 
         {/* Left: Layer + mesh controls */}
-        <div style={{
+        <div className={`anatomy-left-panel ${mobileLeftOpen ? "is-open" : ""}`} style={{
           width: 210, borderRight: "1px solid var(--border)",
           display: "flex", flexDirection: "column",
           background: "var(--bg-sidebar)", flexShrink: 0, overflow: "hidden",
@@ -464,7 +477,7 @@ export default function AnatomyAtlas() {
         </div>
 
         {/* Centre: 3D canvas */}
-        <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
+        <div className="anatomy-stage" style={{ flex: 1, position: "relative", overflow: "hidden" }}>
           {highlightState && (
             <div style={{
               position: "absolute", top: 10, left: "50%", transform: "translateX(-50%)",
@@ -495,33 +508,37 @@ export default function AnatomyAtlas() {
         </div>
 
         {/* Right: Structure panel / Ortho panel / Humerus panel */}
-        {orthoMode ? (
-          selectedMesh?.toLowerCase().includes("humerus") ? (
-            <HumerusPanel
-              onFocusSegment={handleFocusMesh}
-              onClose={() => setOrthoMode(false)}
-            />
-          ) : selectedMesh?.toLowerCase().includes("femur") || selectedMesh?.toLowerCase().includes("femoral") ? (
-            <FemurPanel
-              onFocusSegment={handleFocusMesh}
-              onClose={() => setOrthoMode(false)}
-            />
-          ) : (
-            <OrthoPanel
-              initialSlug={orthoSlug}
-              selectedMesh={selectedMesh}
-              onFocusMesh={handleFocusMesh}
-              onClose={() => setOrthoMode(false)}
-            />
-          )
-        ) : selectedMesh ? (
-          <StructurePanel
-            meshName={selectedMesh}
-            diseases={diseases}
-            onClose={() => setSelectedMesh(null)}
-            onSelectDisease={d => setSelectedDisease(d)}
-          />
-        ) : null}
+        {(orthoMode || selectedMesh) && (
+          <div className={`anatomy-right-panel ${mobileRightOpen ? "is-open" : ""}`} style={{ width: orthoMode ? 420 : 320 }}>
+            {orthoMode ? (
+              selectedMesh?.toLowerCase().includes("humerus") ? (
+                <HumerusPanel
+                  onFocusSegment={handleFocusMesh}
+                  onClose={() => { setOrthoMode(false); setMobileRightOpen(false); }}
+                />
+              ) : selectedMesh?.toLowerCase().includes("femur") || selectedMesh?.toLowerCase().includes("femoral") ? (
+                <FemurPanel
+                  onFocusSegment={handleFocusMesh}
+                  onClose={() => { setOrthoMode(false); setMobileRightOpen(false); }}
+                />
+              ) : (
+                <OrthoPanel
+                  initialSlug={orthoSlug}
+                  selectedMesh={selectedMesh}
+                  onFocusMesh={handleFocusMesh}
+                  onClose={() => { setOrthoMode(false); setMobileRightOpen(false); }}
+                />
+              )
+            ) : selectedMesh ? (
+              <StructurePanel
+                meshName={selectedMesh}
+                diseases={diseases}
+                onClose={() => { setSelectedMesh(null); setMobileRightOpen(false); }}
+                onSelectDisease={d => setSelectedDisease(d)}
+              />
+            ) : null}
+          </div>
+        )}
       </div>
 
       {selectedDisease && (

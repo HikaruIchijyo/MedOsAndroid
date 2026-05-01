@@ -587,10 +587,11 @@ function Scene({
       <hemisphereLight args={["#ffffff", "#aac0d0", 0.5]} />
 
       <OrbitControls makeDefault enableDamping dampingFactor={0.08}
-        enablePan enableZoom={false} rotateSpeed={0.7} panSpeed={0.7}
+        enablePan enableZoom rotateSpeed={0.7} panSpeed={0.7} zoomSpeed={0.8}
         screenSpacePanning minDistance={0.002} maxDistance={40}
         target={[0, 0.85, 0]}
         mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
+        touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
       />
 
       <Suspense fallback={null}>
@@ -663,13 +664,14 @@ export default function Viewer3D({
 }) {
   const [loading, setLoading] = useState(true);
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+    <div className="anatomy-viewer3d" style={{ position: "relative", width: "100%", height: "100%" }}>
       <LoadingOverlay visible={loading} />
       <Canvas
         camera={{ position: [0, 0.85, 2.6], fov: 46 }}
         gl={{ antialias: true, logarithmicDepthBuffer: true, localClippingEnabled: true }}
         onCreated={() => setLoading(false)}
-        style={{ background: "#f0f4f8" }}
+        style={{ background: "#f0f4f8", touchAction: "none" }}
+        onContextMenu={event => event.preventDefault()}
       >
         <color attach="background" args={["#f0f4f8"]} />
         <Scene
@@ -681,8 +683,8 @@ export default function Viewer3D({
           boneOnlyMode={boneOnlyMode}
         />
       </Canvas>
-      <div style={{ position: "absolute", bottom: 12, left: 12, fontSize: 11, color: "#a0aec0", pointerEvents: "none" }}>
-        Drag · Scroll zoom · Right-click pan · Arrow keys orbit
+      <div className="anatomy-touch-hint" style={{ position: "absolute", bottom: 12, left: 12, fontSize: 11, color: "#a0aec0", pointerEvents: "none" }}>
+        Drag rotate · Pinch zoom · Two-finger pan
       </div>
     </div>
   );

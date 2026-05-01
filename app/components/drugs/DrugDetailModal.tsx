@@ -41,7 +41,7 @@ export default function DrugDetailModal({ drug, onClose, onAddToCompare, isInCom
   });
 
   return (
-    <div style={{
+    <div className="drug-detail-modal" style={{
       display: "flex", flexDirection: "column", height: "100%",
       background: "var(--bg-card)", borderLeft: "1px solid var(--border)",
       overflow: "hidden",

@@ -160,27 +160,9 @@ def _rewrite_html(doc_id: int, html: str) -> str:
     #    React host instead of doing a navigate to `<lcid>.html` that would
     #    404 inside the iframe.
     nav_script = r"""
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
 <style>
-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 16px 0;
-  border: 1px solid #d8e2f0 !important;
-  background: #ffffff;
-}
-th, td {
-  border: 1px solid #d8e2f0 !important;
-  padding: 8px 10px;
-  vertical-align: top;
-}
-th {
-  background: #f8fafc;
-  color: #0f172a;
-  font-weight: 600;
-}
-tr:nth-child(even) td {
-  background: #fbfdff;
-}
+/* ── Base reset for mobile-first rendering ────────────────── */
 html,
 body {
   width: 100% !important;
@@ -188,10 +170,21 @@ body {
   min-width: 0 !important;
   overflow-x: hidden;
   background: #ffffff;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 body {
   margin: 0 !important;
+  padding: 0 !important;
+  font-family: Lato, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: #1a1c1c;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
+
+/* ── Full-width article container (like native AMBOSS app) ── */
 .base-1538397270,
 [name="article-canvas"],
 [class*="container-3147505579"],
@@ -205,7 +198,7 @@ article {
   margin-right: 0 !important;
 }
 article {
-  padding: 12px 16px 40px !important;
+  padding: 16px 20px 60px !important;
 }
 [class*="articleMaxWidth"],
 [class*="widePadding"],
@@ -222,13 +215,211 @@ article > div {
   padding-left: 0 !important;
   padding-right: 0 !important;
 }
+
+/* ── Article title (h1) — AMBOSS native styling ───────────── */
+h1 {
+  font-size: 26px !important;
+  font-weight: 900 !important;
+  line-height: 1.2 !important;
+  color: #364149 !important;
+  margin: 0 0 8px !important;
+}
+
+/* ── Section headers (h2) — AMBOSS green accent ───────────── */
+h2 {
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  line-height: 1.3 !important;
+  color: #364149 !important;
+  margin: 28px 0 12px !important;
+  padding: 12px 0 8px !important;
+  border-bottom: 2px solid #0DBF8F !important;
+  letter-spacing: -0.01em;
+}
+
+/* ── Sub-section headers ──────────────────────────────────── */
+h3 {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: #4c5b66 !important;
+  margin: 20px 0 8px !important;
+}
+
+h4 {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  color: #627583 !important;
+  margin: 16px 0 6px !important;
+}
+
+/* ── Body text ────────────────────────────────────────────── */
+p {
+  margin: 0 0 12px !important;
+  line-height: 1.6 !important;
+}
+
+/* ── Lists — proper spacing for readability ───────────────── */
+ul, ol {
+  padding-left: 20px !important;
+  margin: 8px 0 12px !important;
+}
+
+li {
+  margin-bottom: 4px !important;
+  line-height: 1.5 !important;
+}
+
+/* ── Tables — horizontal scroll on mobile ─────────────────── */
+table {
+  border-collapse: collapse;
+  margin: 16px 0;
+  border: 1px solid #d8e2f0 !important;
+  background: #ffffff;
+  font-size: 14px;
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+th, td {
+  border: 1px solid #d8e2f0 !important;
+  padding: 10px 12px;
+  vertical-align: top;
+  white-space: normal;
+  min-width: 80px;
+}
+th {
+  background: #f4f7fb;
+  color: #0f172a;
+  font-weight: 700;
+  font-size: 13px;
+  text-transform: none;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+tr:nth-child(even) td {
+  background: #fbfdff;
+}
+/* Make tables scrollable in a container */
+.table-default-style,
+.table-header-footer-style,
+.table-footer-only-style {
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 12px 0;
+  border-radius: 6px;
+}
+
+/* ── Images — responsive with tap-to-zoom ─────────────────── */
+img {
+  max-width: 100% !important;
+  height: auto !important;
+  border-radius: 6px;
+  display: block;
+  margin: 12px auto;
+}
+
+/* ── Links — AMBOSS green accent ──────────────────────────── */
+a {
+  color: #0DBF8F;
+  text-decoration: none;
+}
+a:hover, a:active {
+  text-decoration: underline;
+}
+
+/* ── Highlighted text (AMBOSS yellow highlight) ───────────── */
+[class*="highlight"],
+.highlight {
+  background: rgba(251, 188, 118, 0.25) !important;
+  padding: 1px 2px;
+  border-radius: 2px;
+}
+
+/* ── Date/metadata text ───────────────────────────────────── */
+[class*="dateText"],
+.dateText-1280492965 {
+  color: #99a7b3 !important;
+  font-size: 13px !important;
+}
+
+/* ── Accordion section styling ────────────────────────────── */
+.medos-acc-hdr {
+  cursor: pointer !important;
+  user-select: none !important;
+  -webkit-tap-highlight-color: transparent;
+  padding: 8px 0 !important;
+}
+.medos-acc-hdr:active {
+  opacity: 0.7;
+}
+.medos-ch {
+  float: right;
+  font-size: 14px;
+  opacity: 0.5;
+  margin-left: 8px;
+  transition: transform 0.2s;
+}
+.medos-acc-body.medos-closed {
+  display: none !important;
+}
+
+/* ── Safe area padding for notched devices ─────────────────── */
+@supports(padding: env(safe-area-inset-bottom)) {
+  article {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* ── Mobile-specific refinements ──────────────────────────── */
+@media (max-width: 768px) {
+  body {
+    font-size: 16px !important;
+    line-height: 1.65 !important;
+  }
+  article {
+    padding: 16px 16px 80px !important;
+  }
+  h1 {
+    font-size: 22px !important;
+  }
+  h2 {
+    font-size: 17px !important;
+    margin: 24px 0 10px !important;
+    padding: 10px 0 6px !important;
+  }
+  table {
+    font-size: 13px !important;
+  }
+  th, td {
+    padding: 8px 10px !important;
+    min-width: 60px !important;
+  }
+}
+
+/* ── Touch device: larger tap targets for interactive elements */
+@media (pointer: coarse) {
+  .medos-acc-hdr {
+    min-height: 48px !important;
+    display: flex !important;
+    align-items: center !important;
+  }
+  a[data-learningcard-id],
+  [data-content] {
+    padding: 4px 2px !important;
+  }
+}
+
+/* ── Popup/overlay styles ─────────────────────────────────── */
 .amboss-popup-backdrop {
   position: fixed;
   inset: 0;
   display: none;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 16px;
   background: rgba(15, 23, 42, 0.62);
   z-index: 9999;
 }
@@ -236,6 +427,7 @@ article > div {
   width: min(920px, 100%);
   max-height: min(88vh, 100%);
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   background: #ffffff;
   border-radius: 14px;
   box-shadow: 0 24px 80px rgba(15, 23, 42, 0.28);
@@ -245,17 +437,26 @@ article > div {
   display: flex;
   justify-content: flex-end;
   padding: 10px 12px 0;
+  position: sticky;
+  top: 0;
+  background: #ffffff;
+  z-index: 1;
 }
 .amboss-popup-close {
   border: 1px solid #d8e2f0;
   background: #ffffff;
   color: #475569;
   border-radius: 999px;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .amboss-popup-body {
   padding: 8px 20px 20px;
@@ -264,9 +465,6 @@ article > div {
   max-width: 100%;
   height: auto;
 }
-.medos-acc-hdr{cursor:pointer!important;user-select:none!important;}
-.medos-ch{float:right;font-size:12px;opacity:.6;margin-left:6px;}
-.medos-acc-body.medos-closed{display:none!important;}
 </style>
 <script>
 (function(){

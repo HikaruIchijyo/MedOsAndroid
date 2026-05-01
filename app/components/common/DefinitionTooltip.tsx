@@ -31,6 +31,7 @@ interface Props {
 }
 
 const DELAY_MS      = 200;
+const TOUCH_DELAY_MS = 300;
 const CACHE_SIZE    = 200;
 const UNDERLINES_KEY = "medos:underlines";
 
@@ -65,6 +66,19 @@ function sourceTokens(source: string) {
   return SOURCE_COLORS[source?.toLowerCase()] ?? SOURCE_COLORS.reference;
 }
 
+function clampPopoverPosition(x: number, y: number, width = 340, height = 220) {
+  if (typeof window === "undefined") return { left: x, top: y };
+  const gutter = 12;
+  const left = Math.max(gutter, Math.min(x, window.innerWidth - width - gutter));
+  const top = Math.max(gutter, Math.min(y, window.innerHeight - height - gutter));
+  return { left, top };
+}
+
+function isNarrowTouchViewport() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(max-width: 640px), (pointer: coarse)").matches;
+}
+
 async function fetchDefinition(term: string): Promise<GlossaryRow | null> {
   const key = term.toLowerCase();
   if (_cache.has(key)) return _cache.get(key)!;
@@ -91,6 +105,7 @@ export default function DefinitionTooltip({ term, children }: Props) {
   const [pos,     setPos]     = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [enabled, setEnabled] = useState(() => { initUnderlinesState(); return _underlinesEnabled; });
   const timerRef              = useRef<ReturnType<typeof setTimeout>>(null);
+  const touchTimerRef         = useRef<ReturnType<typeof setTimeout>>(null);
   const tok                   = sourceTokens(def?.source ?? "reference");
 
   // Stay in sync when the toggle changes anywhere on the page
@@ -108,7 +123,7 @@ export default function DefinitionTooltip({ term, children }: Props) {
     const data = await fetchDefinition(term);
     if (!data) return;
     setDef(data);
-    setPos({ left: x, top: y });
+    setPos(clampPopoverPosition(x, y));
     setOpen(true);
   }, [term]);
 
@@ -123,6 +138,24 @@ export default function DefinitionTooltip({ term, children }: Props) {
     setOpen(false);
   }, []);
 
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (!enabled) return;
+    if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
+    const touch = e.touches[0];
+    if (!touch) return;
+    const target = e.currentTarget as HTMLElement;
+    touchTimerRef.current = setTimeout(() => {
+      const rect = target.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.bottom + 12;
+      show(touch.clientX || x, touch.clientY || y);
+    }, TOUCH_DELAY_MS);
+  }, [enabled, show]);
+
+  const handleTouchEnd = useCallback(() => {
+    if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
+  }, []);
+
   if (!term) return <>{children}</>;
 
   return (
@@ -130,6 +163,9 @@ export default function DefinitionTooltip({ term, children }: Props) {
       <span
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         style={{
           textDecorationLine: enabled ? "underline" : "none",
           textDecorationStyle: "solid",
@@ -163,32 +199,35 @@ function DefinitionPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const tok = sourceTokens(def.source);
+  const isSheet = isNarrowTouchViewport();
 
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    const handler = (e: MouseEvent | TouchEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("mousedown", handler);
+    document.addEventListener("touchstart", handler, { passive: true });
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", handler);
+      document.removeEventListener("touchstart", handler);
       document.removeEventListener("keydown", onKey);
     };
   }, [onClose]);
 
   const style: React.CSSProperties = {
     position: "fixed",
-    top:  Math.min(pos.top + 18, window.innerHeight - 200),
-    left: Math.min(pos.left,     window.innerWidth  - 360),
+    ...(isSheet
+      ? { left: 12, right: 12, bottom: 12, width: "auto", maxHeight: "70dvh", overflowY: "auto" }
+      : { ...clampPopoverPosition(pos.left, pos.top + 18), width: 340 }),
     zIndex: 9999,
-    width: 340,
     background: "rgba(255,255,255,0.98)",
     border: "1px solid #cfd8e6",
-    borderRadius: 10,
+    borderRadius: isSheet ? "14px 14px 0 0" : 10,
     boxShadow: "0 18px 48px rgba(15,23,42,0.18)",
     backdropFilter: "blur(10px)",
-    padding: "12px 14px",
+    padding: isSheet ? "16px 16px calc(18px + env(safe-area-inset-bottom))" : "12px 14px",
     pointerEvents: "auto",
     fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
   };
@@ -241,9 +280,10 @@ function DefinitionPopover({
         <div style={{ marginTop: 11, paddingTop: 11, borderTop: "1px solid #e2e8f0" }}>
           <a
             href={sourceLink}
-            style={{
-              display: "inline-block", width: "100%", textAlign: "center",
-              padding: "6px 10px",
+          style={{
+              display: "inline-flex", width: "100%", minHeight: 44, textAlign: "center",
+              alignItems: "center", justifyContent: "center",
+              padding: "8px 10px",
               background: tok.badgeBg,
               border: `1px solid ${tok.badgeBorder}`,
               borderRadius: 7,
@@ -300,62 +340,126 @@ export function useDefinitionTooltips(containerRef: React.RefObject<HTMLElement 
       }
 
       let timer: ReturnType<typeof setTimeout>;
+      let touchTimer: ReturnType<typeof setTimeout>;
+      let closeTimer: ReturnType<typeof setTimeout>;
       let popover: HTMLElement | null = null;
 
-      const removePopover = () => { popover?.remove(); popover = null; };
+      const removePopover = () => {
+        clearTimeout(closeTimer);
+        popover?.remove();
+        popover = null;
+      };
+
+      const sourceLinkFor = (defn: GlossaryRow) =>
+        defn.source_id
+          ? (defn.source === "amboss" ? `/amboss?doc=${defn.source_id}` : defn.source === "utd" ? `/uptodate?t=${defn.source_id}` : null)
+          : null;
+
+      const placePopover = (x: number, y: number) => {
+        if (!popover) return;
+        if (isNarrowTouchViewport()) {
+          popover.style.left = "12px";
+          popover.style.right = "12px";
+          popover.style.bottom = "12px";
+          popover.style.top = "auto";
+          popover.style.width = "auto";
+          popover.style.maxHeight = "70dvh";
+          popover.style.overflowY = "auto";
+          popover.style.borderRadius = "14px 14px 0 0";
+          popover.style.padding = "16px 16px calc(18px + env(safe-area-inset-bottom))";
+          return;
+        }
+        const next = clampPopoverPosition(x, y, 340, 220);
+        popover.style.top = `${next.top}px`;
+        popover.style.left = `${next.left}px`;
+      };
+
+      const openPopover = async (x: number, y: number) => {
+        if (!_underlinesEnabled) return;
+        const def = await fetchDefinition(term);
+        if (!def) return;
+
+        removePopover();
+        const tok = sourceTokens(def.source);
+        const sourceLink = sourceLinkFor(def);
+        popover = document.createElement("div");
+        popover.style.cssText = `
+          position:fixed; z-index:9999;
+          width:340px;
+          background:rgba(255,255,255,0.98);
+          border:1px solid #cfd8e6;
+          border-radius:10px;
+          box-shadow:0 18px 48px rgba(15,23,42,0.18);
+          padding:12px 14px;
+          pointer-events:auto;
+          font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+          font-size:13px; color:#1e293b;
+        `;
+        popover.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px">
+            <span style="font-size:10px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;color:${tok.text}">${tok.badge}</span>
+            <span style="font-size:9px;font-weight:900;text-transform:uppercase;color:${tok.text};background:${tok.badgeBg};border:1px solid ${tok.badgeBorder};border-radius:4px;padding:2px 6px">${def.source}</span>
+          </div>
+          <strong style="font-size:15px;color:#111827;line-height:1.2">${def.term}</strong>
+          ${def.expansion && def.expansion !== def.term ? `<span style="font-size:12px;color:#64748b;margin-left:7px">— ${def.expansion}</span>` : ""}
+          ${def.definition ? `<p style="margin:6px 0 0;color:#475569;line-height:1.5;font-size:12px">${def.definition.slice(0, 280)}</p>` : ""}
+          ${sourceLink ? `<div style="margin-top:11px;padding-top:11px;border-top:1px solid #e2e8f0"><a href="${sourceLink}" style="display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;text-align:center;padding:8px 10px;background:${tok.badgeBg};border:1px solid ${tok.badgeBorder};border-radius:7px;color:${tok.text};font-weight:800;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none">Open full article →</a></div>` : ""}
+        `;
+        popover.addEventListener("mouseenter", () => clearTimeout(closeTimer));
+        popover.addEventListener("mouseleave", () => { closeTimer = setTimeout(removePopover, 120); });
+        document.body.appendChild(popover);
+        placePopover(x, y);
+      };
 
       const onEnter = async (e: MouseEvent) => {
         if (!_underlinesEnabled) return;
         clearTimeout(timer);
-        timer = setTimeout(async () => {
-          if (!_underlinesEnabled) return;
-          const def = await fetchDefinition(term);
-          if (!def) return;
-
-          removePopover();
-          const tok = sourceTokens(def.source);
-          popover = document.createElement("div");
-          popover.style.cssText = `
-            position:fixed; z-index:9999;
-            width:340px;
-            background:rgba(255,255,255,0.98);
-            border:1px solid #cfd8e6;
-            border-radius:10px;
-            box-shadow:0 18px 48px rgba(15,23,42,0.18);
-            padding:12px 14px;
-            pointer-events:none;
-            font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-            font-size:13px; color:#1e293b;
-          `;
-          popover.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px">
-              <span style="font-size:10px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;color:${tok.text}">${tok.badge}</span>
-              <span style="font-size:9px;font-weight:900;text-transform:uppercase;color:${tok.text};background:${tok.badgeBg};border:1px solid ${tok.badgeBorder};border-radius:4px;padding:2px 6px">${def.source}</span>
-            </div>
-            <strong style="font-size:15px;color:#111827;line-height:1.2">${def.term}</strong>
-            ${def.expansion && def.expansion !== def.term ? `<span style="font-size:12px;color:#64748b;margin-left:7px">— ${def.expansion}</span>` : ""}
-            ${def.definition ? `<p style="margin:6px 0 0;color:#475569;line-height:1.5;font-size:12px">${def.definition.slice(0, 280)}</p>` : ""}
-          `;
-          const { clientX, clientY } = e;
-          popover.style.top  = `${Math.min(clientY + 14, window.innerHeight - 200)}px`;
-          popover.style.left = `${Math.min(clientX,       window.innerWidth  - 360)}px`;
-          document.body.appendChild(popover);
-        }, DELAY_MS);
+        timer = setTimeout(() => openPopover(e.clientX, e.clientY + 14), DELAY_MS);
       };
 
-      const onLeave = () => {
+      const onLeave = (e: MouseEvent) => {
+        if (popover && e.relatedTarget instanceof Node && popover.contains(e.relatedTarget)) return;
         clearTimeout(timer);
-        setTimeout(removePopover, 100);
+        closeTimer = setTimeout(removePopover, 160);
+      };
+
+      const onTouchStart = (e: TouchEvent) => {
+        if (!_underlinesEnabled) return;
+        clearTimeout(touchTimer);
+        const touch = e.touches[0];
+        const rect = el.getBoundingClientRect();
+        touchTimer = setTimeout(() => openPopover(touch?.clientX ?? rect.left, (touch?.clientY ?? rect.bottom) + 12), TOUCH_DELAY_MS);
+      };
+
+      const onTouchEnd = () => clearTimeout(touchTimer);
+
+      const onDocumentPointer = (e: MouseEvent | TouchEvent) => {
+        if (!popover) return;
+        const target = e.target as Node;
+        if (popover.contains(target) || el.contains(target)) return;
+        removePopover();
       };
 
       el.addEventListener("mouseenter", onEnter);
       el.addEventListener("mouseleave", onLeave);
+      el.addEventListener("touchstart", onTouchStart, { passive: true });
+      el.addEventListener("touchend", onTouchEnd);
+      el.addEventListener("touchcancel", onTouchEnd);
+      document.addEventListener("mousedown", onDocumentPointer);
+      document.addEventListener("touchstart", onDocumentPointer, { passive: true });
 
       cleanups.push(() => {
         clearTimeout(timer);
+        clearTimeout(touchTimer);
+        clearTimeout(closeTimer);
         removePopover();
         el.removeEventListener("mouseenter", onEnter);
         el.removeEventListener("mouseleave", onLeave);
+        el.removeEventListener("touchstart", onTouchStart);
+        el.removeEventListener("touchend", onTouchEnd);
+        el.removeEventListener("touchcancel", onTouchEnd);
+        document.removeEventListener("mousedown", onDocumentPointer);
+        document.removeEventListener("touchstart", onDocumentPointer);
       });
     });
 

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Search, ChevronRight, ChevronDown, X, BookOpen, ArrowLeft } from "lucide-react";
+import { Search, ChevronRight, ChevronDown, X, BookOpen, ArrowLeft, Menu } from "lucide-react";
 import { getBackendUrl } from "@/lib/api";
 import { useSearchParams } from "next/navigation";
 
@@ -55,26 +55,30 @@ function TocNode({
     <div>
       <button
         onClick={toggle}
+        className="amboss-toc-node"
         style={{
           width: "100%", textAlign: "left",
-          border: "none", cursor: "pointer", padding: "5px 8px",
-          borderRadius: 5,
+          border: "none", cursor: "pointer",
+          padding: "10px 12px",
+          borderRadius: 8,
           background: isSelected ? "rgba(13,191,143,0.12)" : "transparent",
           color: isSelected ? "#0DBF8F" : "var(--text-secondary)",
-          display: "flex", alignItems: "center", gap: 6, fontSize: 13,
+          display: "flex", alignItems: "center", gap: 8,
+          fontSize: 15, lineHeight: 1.4,
+          transition: "background 0.15s",
         }}
       >
         {isLeaf ? (
-          <BookOpen size={11} style={{ flexShrink: 0, opacity: 0.6 }} />
+          <BookOpen size={14} style={{ flexShrink: 0, opacity: 0.6 }} />
         ) : open ? (
-          <ChevronDown size={11} style={{ flexShrink: 0 }} />
+          <ChevronDown size={14} style={{ flexShrink: 0 }} />
         ) : (
-          <ChevronRight size={11} style={{ flexShrink: 0 }} />
+          <ChevronRight size={14} style={{ flexShrink: 0 }} />
         )}
         <span style={{ flex: 1, lineHeight: 1.4 }}>{node.name}</span>
       </button>
       {open && children && (
-        <div style={{ paddingLeft: 14 }}>
+        <div style={{ paddingLeft: 16 }}>
           {children.map(ch => (
             <TocNode key={ch.id} node={ch} selectedId={selectedId} onSelect={onSelect} />
           ))}
@@ -95,8 +99,10 @@ export default function AmbossReader() {
   const [article, setArticle]         = useState<Article | null>(null);
   const [loading, setLoading]         = useState(false);
   const [history, setHistory]         = useState<Article[]>([]);
+  const [tocOpen, setTocOpen]         = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tocPanelRef = useRef<HTMLDivElement>(null);
   // Ref-based mutex: prevents stale-closure race where searchParams update (from
   // replaceState being intercepted by Next.js App Router) fires the effect with
   // the old article.id before setArticle commits, causing the article to revert.
@@ -107,6 +113,7 @@ export default function AmbossReader() {
     activeDocIdRef.current = docId;
     setLoading(true);
     setShowSuggestions(false);
+    setTocOpen(false); // close drawer on mobile after selecting
     const art: Article = { id: docId, title };
     setArticle(art);
     setHistory(prev => [...prev.slice(-19), art]);
@@ -171,6 +178,22 @@ export default function AmbossReader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Close TOC when clicking outside on mobile
+  useEffect(() => {
+    if (!tocOpen) return;
+    function handleClickOutside(e: MouseEvent | TouchEvent) {
+      if (tocPanelRef.current && !tocPanelRef.current.contains(e.target as Node)) {
+        setTocOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+    };
+  }, [tocOpen]);
+
   function handleSearchChange(v: string) {
     setSearch(v);
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -192,76 +215,75 @@ export default function AmbossReader() {
     setShowSuggestions(true);
   }
 
+  // Go back: clear article, show TOC (on mobile this re-shows the list view)
+  function handleBack() {
+    setArticle(null);
+    window.history.replaceState(null, "", "/amboss");
+  }
+
   return (
-    <div style={{ flex: 1, display: "flex", height: "100%", overflow: "hidden" }}>
-      {/* ── Left panel: TOC + Search ───────────────────────────────── */}
-      <div style={{
-        width: 260, flexShrink: 0,
-        borderRight: "1px solid var(--border)",
-        display: "flex", flexDirection: "column",
-        background: "var(--bg-base)",
-      }}>
+    <div className="amboss-reader-shell">
+      {/* ── Backdrop overlay when TOC drawer is open on mobile ── */}
+      <div
+        className={`amboss-toc-backdrop ${tocOpen ? "amboss-toc-backdrop-open" : ""}`}
+        onClick={() => setTocOpen(false)}
+      />
+
+      {/* ── Left panel: TOC + Search ───────────────────────────── */}
+      <div
+        ref={tocPanelRef}
+        className={`amboss-toc-panel ${tocOpen ? "amboss-toc-panel-open" : ""} ${article ? "amboss-toc-panel-has-article" : ""}`}
+      >
         {/* Header */}
-        <div style={{
-          padding: "14px 16px 12px",
-          borderBottom: "1px solid var(--border)",
-          background: "var(--bg-card)",
-        }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-            <div style={{
-              width: 28, height: 28, borderRadius: 7,
-              background: "rgba(13,191,143,0.15)",
-              border: "1px solid rgba(13,191,143,0.3)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              <BookOpen size={13} color="#0DBF8F" />
+        <div className="amboss-toc-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+            <div className="amboss-toc-icon">
+              <BookOpen size={15} color="#0DBF8F" />
             </div>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>AMBOSS</div>
-              <div style={{ fontSize: 10, color: "var(--text-muted)" }}>6,930 clinical articles</div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-primary)" }}>AMBOSS</div>
+              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>6,930 clinical articles</div>
             </div>
+            {/* Close button visible on mobile */}
+            <button
+              className="amboss-toc-close"
+              onClick={() => setTocOpen(false)}
+              aria-label="Close navigation"
+            >
+              <X size={18} />
+            </button>
           </div>
 
           {/* Search box */}
           <form onSubmit={handleSearch} style={{ position: "relative" }}>
-            <Search size={13} color="var(--text-muted)" style={{
-              position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)",
+            <Search size={15} color="var(--text-muted)" style={{
+              position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)",
             }} />
             <input
               value={search}
               onChange={e => handleSearchChange(e.target.value)}
               onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
               placeholder="Search articles..."
-              style={{ width: "100%", padding: "7px 28px 7px 30px", fontSize: 12 }}
+              className="amboss-search-input"
             />
             {search && (
               <button type="button" onClick={() => { setSearch(""); setSuggestions([]); setShowSuggestions(false); }}
-                style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", display: "flex" }}>
-                <X size={12} />
+                style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", display: "flex" }}>
+                <X size={14} />
               </button>
             )}
 
             {/* Autocomplete dropdown */}
             {showSuggestions && suggestions.length > 0 && (
-              <div style={{
-                position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0,
-                background: "var(--bg-card)", border: "1px solid var(--border)",
-                borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
-                zIndex: 50, maxHeight: 280, overflowY: "auto",
-              }}>
+              <div className="amboss-autocomplete-dropdown">
                 {suggestions.map(s => (
                   <button
                     key={s.id}
                     type="button"
                     onClick={() => { setSearch(s.title); loadArticle(s.id, s.title); }}
-                    style={{
-                      width: "100%", textAlign: "left", padding: "8px 12px",
-                      background: "none", border: "none", cursor: "pointer",
-                      fontSize: 12, color: "var(--text-secondary)", borderBottom: "1px solid var(--border)",
-                    }}
-                    onMouseEnter={e => (e.currentTarget.style.background = "var(--bg-card-hover)")}
-                    onMouseLeave={e => (e.currentTarget.style.background = "none")}
+                    className="amboss-autocomplete-item"
                   >
+                    <BookOpen size={12} style={{ flexShrink: 0, opacity: 0.5 }} />
                     {s.title}
                   </button>
                 ))}
@@ -271,7 +293,7 @@ export default function AmbossReader() {
         </div>
 
         {/* TOC tree */}
-        <div style={{ flex: 1, overflow: "auto", padding: "8px 8px" }}>
+        <div className="amboss-toc-tree">
           {specialties.map(sp => (
             <TocNode
               key={sp.id} node={sp}
@@ -283,70 +305,126 @@ export default function AmbossReader() {
       </div>
 
       {/* ── Article viewer ──────────────────────────────────────────── */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div className="amboss-article-main">
         {loading && (
-          <div style={{
-            position: "absolute", top: 0, left: 0, right: 0,
-            height: 2, background: "#0DBF8F",
-            animation: "amboss-progress 1.2s ease-in-out infinite",
-            zIndex: 20,
-          }} />
+          <div className="amboss-loading-bar" />
         )}
 
         {article ? (
           <>
             {/* Article toolbar */}
-            <div style={{
-              padding: "10px 16px", borderBottom: "1px solid var(--border)",
-              background: "var(--bg-card)", display: "flex", alignItems: "center", gap: 10,
-              flexShrink: 0,
-            }}>
+            <div className="amboss-article-toolbar">
               <button
-                onClick={() => setArticle(null)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", display: "flex" }}
+                className="amboss-toolbar-btn amboss-back-btn"
+                onClick={handleBack}
+                aria-label="Back to articles"
               >
-                <ArrowLeft size={15} />
+                <ArrowLeft size={18} />
               </button>
-              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", flex: 1 }}>
+              <span className="amboss-toolbar-title">
                 {article.title}
               </span>
-              <span style={{ fontSize: 10, color: "var(--text-muted)", background: "rgba(13,191,143,0.1)", padding: "2px 8px", borderRadius: 10, border: "1px solid rgba(13,191,143,0.2)" }}>
+              <span className="amboss-toolbar-badge">
                 AMBOSS
               </span>
+              {/* TOC toggle button — visible on mobile only */}
+              <button
+                className="amboss-toolbar-btn amboss-toc-toggle"
+                onClick={() => setTocOpen(!tocOpen)}
+                aria-label="Toggle navigation"
+              >
+                <Menu size={18} />
+              </button>
             </div>
 
-            <iframe
-              key={article.id}
-              ref={iframeRef}
-              // Load from the backend so relative URLs inside the decrypted
-              // article (images/fonts/late base64-decoded assets) resolve
-              // against localhost:8000 rather than about:srcdoc.
-              src={`${getBackendUrl()}/amboss/article/${article.id}`}
-              sandbox="allow-scripts allow-same-origin"
-              onLoad={() => setLoading(false)}
-              style={{ flex: 1, border: "none", background: "#fff" }}
-              title={article.title}
-            />
+            <div className="amboss-article-content">
+              <iframe
+                key={article.id}
+                ref={iframeRef}
+                // Load from the backend so relative URLs inside the decrypted
+                // article (images/fonts/late base64-decoded assets) resolve
+                // against localhost:8000 rather than about:srcdoc.
+                src={`${getBackendUrl()}/amboss/article/${article.id}`}
+                sandbox="allow-scripts allow-same-origin"
+                onLoad={() => setLoading(false)}
+                className="amboss-article-iframe"
+                title={article.title}
+              />
+            </div>
           </>
         ) : (
-          /* Welcome / placeholder */
-          <div style={{
-            flex: 1, display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center",
-            color: "var(--text-muted)", gap: 12,
-          }}>
-            <div style={{
-              width: 64, height: 64, borderRadius: 16,
-              background: "rgba(13,191,143,0.1)", border: "1px solid rgba(13,191,143,0.2)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              <BookOpen size={28} color="#0DBF8F" />
+          /* List / Welcome state — on mobile this is the primary view */
+          <div className="amboss-welcome-state">
+            {/* Mobile header with search */}
+            <div className="amboss-mobile-header">
+              <div className="amboss-toc-icon" style={{ width: 36, height: 36, borderRadius: 10 }}>
+                <BookOpen size={18} color="#0DBF8F" />
+              </div>
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 700, color: "var(--text-primary)" }}>AMBOSS</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>6,930 clinical articles</div>
+              </div>
             </div>
-            <div style={{ textAlign: "center" }}>
-              <p style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)", marginBottom: 4 }}>
-                AMBOSS Clinical Knowledge
-              </p>
-              <p style={{ fontSize: 13 }}>Search or browse the TOC to open an article</p>
+
+            {/* Mobile search bar */}
+            <div className="amboss-mobile-search">
+              <form onSubmit={handleSearch} style={{ position: "relative" }}>
+                <Search size={16} color="var(--text-muted)" style={{
+                  position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)",
+                }} />
+                <input
+                  value={search}
+                  onChange={e => handleSearchChange(e.target.value)}
+                  onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+                  placeholder="Search articles..."
+                  className="amboss-search-input amboss-search-input-mobile"
+                />
+                {search && (
+                  <button type="button" onClick={() => { setSearch(""); setSuggestions([]); setShowSuggestions(false); }}
+                    style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", display: "flex" }}>
+                    <X size={16} />
+                  </button>
+                )}
+                {showSuggestions && suggestions.length > 0 && (
+                  <div className="amboss-autocomplete-dropdown">
+                    {suggestions.map(s => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => { setSearch(s.title); loadArticle(s.id, s.title); }}
+                        className="amboss-autocomplete-item"
+                      >
+                        <BookOpen size={12} style={{ flexShrink: 0, opacity: 0.5 }} />
+                        {s.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </form>
+            </div>
+
+            {/* Mobile: browsable specialty list */}
+            <div className="amboss-mobile-toc">
+              {specialties.map(sp => (
+                <TocNode
+                  key={sp.id} node={sp}
+                  selectedId={null}
+                  onSelect={(docId, title) => loadArticle(docId, title)}
+                />
+              ))}
+            </div>
+
+            {/* Desktop: centered welcome */}
+            <div className="amboss-welcome-center">
+              <div className="amboss-welcome-icon">
+                <BookOpen size={32} color="#0DBF8F" />
+              </div>
+              <div style={{ textAlign: "center" }}>
+                <p style={{ fontSize: 17, fontWeight: 600, color: "var(--text-primary)", marginBottom: 6 }}>
+                  AMBOSS Clinical Knowledge
+                </p>
+                <p style={{ fontSize: 14, color: "var(--text-muted)" }}>Search or browse the TOC to open an article</p>
+              </div>
             </div>
           </div>
         )}
@@ -356,6 +434,14 @@ export default function AmbossReader() {
         @keyframes amboss-progress {
           0%   { transform: translateX(-100%); }
           100% { transform: translateX(100vw); }
+        }
+        @keyframes amboss-slide-in {
+          from { transform: translateX(-100%); }
+          to   { transform: translateX(0); }
+        }
+        @keyframes amboss-fade-in {
+          from { opacity: 0; }
+          to   { opacity: 1; }
         }
       `}</style>
     </div>

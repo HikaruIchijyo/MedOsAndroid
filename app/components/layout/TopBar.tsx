@@ -19,7 +19,7 @@ export default function TopBar() {
   }, []);
 
   return (
-    <div style={{
+    <div className="app-topbar" style={{
       gridRow: 1,
       gridColumn: 2,
       display: "flex",
@@ -37,14 +37,14 @@ export default function TopBar() {
       color: "var(--text-muted)",
       zIndex: 9,
     }}>
-      <div>
+      <div className="app-topbar-brand">
         <b style={{ color: "var(--text-primary)", fontWeight: 500 }}>MedOS</b>
         <span style={{ margin: "0 10px", color: "var(--text-muted)" }}>·</span>
         workstation
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div className="app-topbar-actions" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <span className="app-topbar-time" style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <i style={{
             display: "inline-block",
             width: 5, height: 5,
@@ -54,22 +54,22 @@ export default function TopBar() {
           }} />
           {timeStr}
         </span>
-        <Link href="/library" style={{ color: "var(--text-muted)", textDecoration: "none" }}
+        <Link href="/library" className="app-topbar-link" style={{ color: "var(--text-muted)", textDecoration: "none" }}
           onMouseEnter={e => (e.currentTarget.style.color = "var(--text-primary)")}
           onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}>
           Library
         </Link>
-        <Link href="/drugs" style={{ color: "var(--text-muted)", textDecoration: "none" }}
+        <Link href="/drugs" className="app-topbar-link" style={{ color: "var(--text-muted)", textDecoration: "none" }}
           onMouseEnter={e => (e.currentTarget.style.color = "var(--text-primary)")}
           onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}>
           Drug Ref
         </Link>
-        <a href="#" style={{ color: "var(--text-muted)", textDecoration: "none" }}
+        <a href="#" className="app-topbar-link" style={{ color: "var(--text-muted)", textDecoration: "none" }}
           onMouseEnter={e => (e.currentTarget.style.color = "var(--text-primary)")}
           onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}>
           Settings
         </a>
-        <span title="Open command center with g then k" style={{
+        <span className="app-topbar-kbd" title="Open command center with g then k" style={{
           border: "1px solid var(--border)",
           padding: "2px 5px",
           borderRadius: 3,

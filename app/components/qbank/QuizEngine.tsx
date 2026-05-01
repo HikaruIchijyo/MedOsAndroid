@@ -1819,6 +1819,13 @@ export default function QuizEngine() {
               <span className="tag tag-blue">Exam</span>
             )}
             <span className="tag tag-gray">{score}/{Object.keys(active.answers).length}</span>
+            <button
+              className="btn-ghost qbank-mobile-tools-button"
+              onClick={() => setToolOpen(true)}
+              title="Open study tools"
+            >
+              <PanelRightOpen size={14} /> Tools
+            </button>
             <button className="btn-ghost" onClick={() => setShowNavigator(v => !v)} title="Question navigator">
               <ListFilter size={14} /> {active.current + 1}/{active.questions.length}
             </button>
@@ -1830,7 +1837,7 @@ export default function QuizEngine() {
         </div>
 
         {showNavigator && (
-          <div className="card" style={{ position: "fixed", zIndex: 30, right: 18, top: 62, width: 306, padding: 14, boxShadow: "var(--shadow-lg)" }}>
+          <div className="card qbank-tutor-navigator-popover" style={{ position: "fixed", zIndex: 30, right: 18, top: 62, width: 306, padding: 14, boxShadow: "var(--shadow-lg)" }}>
             <div style={{ ...row, justifyContent: "space-between", marginBottom: 10 }}>
               <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Navigator</span>
               <button className="btn-ghost" onClick={() => setShowNavigator(false)} title="Close" style={{ padding: 4 }}><X size={14} /></button>
@@ -1848,7 +1855,7 @@ export default function QuizEngine() {
         )}
 
         <div style={page}>
-          <div style={{ width: "100%", maxWidth: "none", display: "grid", gridTemplateColumns: toolOpen ? `minmax(520px, 1fr) ${toolWidth}px` : "minmax(0, 1fr) 48px", gap: 14 }}>
+          <div className={`qbank-tutor-layout ${toolOpen ? "has-tool" : "is-rail"}`} style={{ width: "100%", maxWidth: "none", display: "grid", gridTemplateColumns: toolOpen ? `minmax(520px, 1fr) ${toolWidth}px` : "minmax(0, 1fr) 48px", gap: 14 }}>
             <main>
               <div style={{ ...row, flexWrap: "wrap", marginBottom: 12 }}>
                 <span className="tag tag-amber">QID {q.id}</span>

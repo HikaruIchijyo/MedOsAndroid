@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Brain, Copy, Check, ChevronLeft, ChevronRight, Send, X,
-  FileText, Link2, Image as ImageIcon,
+  FileText, Link2, Image as ImageIcon, Search, List,
 } from "lucide-react";
 import type { UTDTopic, RelatedTopic, RelatedGraphic } from "./UpToDateReader";
 import { getBackendUrl } from "@/lib/api";
@@ -24,21 +24,35 @@ interface Props {
 export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLink }: Props) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [copied, setCopied] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const lastY = useRef(0);
   const [sideTab, setSideTab] = useState<SideTab>("outline");
   const [sideOpen, setSideOpen] = useState(false);
   const [aiChat, setAiChat] = useState<AiMsg[]>([]);
   const [aiInput, setAiInput] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
+  const [isPhone, setIsPhone] = useState(false);
+  const [outlineSheet, setOutlineSheet] = useState(false);
+  const [findBar, setFindBar] = useState(false);
+  const [findQ, setFindQ] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const sync = () => setIsPhone(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
 
   // Open sidebar & switch to outline when a new topic loads
   useEffect(() => {
     if (topic) {
-      setSideOpen(true);
+      setSideOpen(!isPhone);
       setSideTab("outline");
       setAiChat([]);
     }
-  }, [topic?.topic_id]);
+  }, [topic?.topic_id, isPhone]);
 
   // Scroll AI chat to bottom
   useEffect(() => {
@@ -93,6 +107,13 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
         case "utd-external":
           window.open(d.url, "_blank", "noopener,noreferrer");
           break;
+        case "utd-scroll": {
+          const y = Number(d.y);
+          if (y > 60 && y > lastY.current + 15) setIsScrolled(true);
+          else if (y < lastY.current - 15 || y < 60) setIsScrolled(false);
+          lastY.current = y;
+          break;
+        }
       }
     }
     window.addEventListener("message", onMessage);
@@ -201,7 +222,7 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
             Select a topic to read
           </p>
           <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-            Browse the specialty tree on the left or search for a topic
+            Open Topics to browse or search for a topic
           </p>
         </div>
       </div>
@@ -214,29 +235,33 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
   const SIDE_W = 280;
 
   return (
-    <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+    <div className="utd-article-shell" style={{ flex: 1, display: "flex", overflow: "hidden" }}>
 
       {/* ── Article body ── */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div className="utd-article-main" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
 
         {/* Toolbar */}
-        <div style={{
+        <div className={`utd-article-toolbar ${isPhone && isScrolled ? "is-hidden" : ""}`} style={{
           display: "flex", alignItems: "center", gap: 5,
           padding: "5px 14px", borderBottom: "1px solid var(--border)",
-          background: "var(--bg-base)", flexShrink: 0,
+          background: "var(--bg-base)", flexShrink: 0, overflowX: "auto",
+          transition: "margin-top 0.3s ease",
+          marginTop: isPhone && isScrolled ? "-56px" : "0",
         }}>
-          <button onClick={() => window.history.back()} title="Back"
-            style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: "3px 5px", display: "flex" }}>
+          <button className="utd-history-button" onClick={() => window.history.back()} title="Back"
+            style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: "3px 5px", display: "flex", flexShrink: 0 }}>
             <ChevronLeft size={15} />
           </button>
-          <button onClick={() => window.history.forward()} title="Forward"
-            style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: "3px 5px", display: "flex" }}>
+          <button className="utd-history-button" onClick={() => window.history.forward()} title="Forward"
+            style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: "3px 5px", display: "flex", flexShrink: 0 }}>
             <ChevronRight size={15} />
           </button>
 
-          <div style={{ flex: 1 }} />
+          <div className="utd-mobile-article-title" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "40vw", flexShrink: 0 }}>{topic.title}</div>
+          <div className="utd-article-toolbar-spacer" style={{ flex: 1 }} />
 
-          {/* Sidebar tab toggles */}
+          {/* Sidebar tab toggles (desktop only — mobile uses bottom bar) */}
+          {!isPhone && <>
           {[
             { tab: "outline" as SideTab, icon: <FileText size={11} />, label: "Outline", show: hasOutline },
             { tab: "related" as SideTab, icon: <Link2 size={11} />, label: "Related", show: hasRelated },
@@ -255,7 +280,7 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
                   color: active ? "#00857c" : "var(--text-secondary)",
                 }}
               >
-                {icon}{label}
+                {icon}<span>{label}</span>
               </button>
             );
           })}
@@ -270,24 +295,90 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
             }}
           >
             {copied ? <Check size={11} /> : <Copy size={11} />}
-            {copied ? "Copied!" : "Cite"}
+            <span>{copied ? "Copied!" : "Cite"}</span>
           </button>
+          </>}
         </div>
 
+        {/* Find-in-topic bar (mobile) */}
+        {findBar && isPhone && (
+          <div className="utd-find-bar">
+            <Search size={14} color="var(--text-muted)" />
+            <input
+              autoFocus
+              value={findQ}
+              onChange={e => setFindQ(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Enter" && findQ.trim()) {
+                  iframeRef.current?.contentWindow?.postMessage(
+                    { type: "utd-find", query: findQ.trim() }, "*"
+                  );
+                }
+              }}
+              placeholder="Find in topic…"
+            />
+            <button onClick={() => { setFindBar(false); setFindQ(""); }}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 4 }}>
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
         {/* iframe */}
-        <iframe
-          ref={iframeRef}
-          key={topic.topic_id}
-          src={topic.content_url}
-          style={{ flex: 1, border: "none", width: "100%", height: "100%", background: "#fff" }}
-          sandbox="allow-scripts allow-same-origin"
-          title={topic.title}
-        />
+        <div style={{ flex: 1, position: "relative", overflow: "hidden", WebkitOverflowScrolling: "touch" }}>
+          <iframe
+            ref={iframeRef}
+            key={topic.topic_id}
+            src={topic.content_url}
+            style={{ position: "absolute", top: 0, left: 0, border: "none", width: "100%", height: "100%", background: "#fff" }}
+            sandbox="allow-scripts allow-same-origin"
+            title={topic.title}
+          />
+        </div>
+
+        {/* ── Mobile bottom action bar (matches UTD APK) ── */}
+        {isPhone && (
+          <div className="utd-mobile-bottom-bar">
+            {hasOutline && (
+              <button onClick={() => { setOutlineSheet(v => !v); setSideOpen(false); }}
+                className={outlineSheet ? "is-active" : ""}>
+                <List size={18} />
+                <span>Outline</span>
+              </button>
+            )}
+            <button onClick={() => { setFindBar(v => !v); setOutlineSheet(false); }}>
+              <Search size={18} />
+              <span>Find</span>
+            </button>
+            {hasRelated && (
+              <button onClick={() => { setSideOpen(true); setSideTab("related"); setOutlineSheet(false); }}>
+                <Link2 size={18} />
+                <span>Related</span>
+              </button>
+            )}
+            <button onClick={() => { setSideOpen(true); setSideTab("ai"); setOutlineSheet(false); }}>
+              <Brain size={18} />
+              <span>AI Ask</span>
+            </button>
+            <button onClick={copyCitation}
+              className={copied ? "is-active" : ""}>
+              {copied ? <Check size={18} /> : <Copy size={18} />}
+              <span>{copied ? "Copied" : "Cite"}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Right sidebar ── */}
       {sideOpen && (
-        <div style={{
+        <>
+        <button
+          className="utd-article-side-scrim"
+          type="button"
+          aria-label="Close article tools"
+          onClick={() => setSideOpen(false)}
+        />
+        <div className={`utd-article-sidepanel${isPhone ? " is-open-mobile" : ""}`} style={{
           width: SIDE_W, borderLeft: "1px solid var(--border)",
           display: "flex", flexDirection: "column",
           background: "var(--bg-sidebar)", flexShrink: 0,
@@ -424,6 +515,29 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
             </>
           )}
         </div>
+        </>
+      )}
+
+      {/* ── Mobile outline bottom sheet ── */}
+      {isPhone && outlineSheet && hasOutline && (
+        <>
+          <div onClick={() => setOutlineSheet(false)}
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", zIndex: 39 }} />
+          <div className={`utd-mobile-outline-sheet${outlineSheet ? " is-open" : ""}`}>
+            <div className="sheet-handle" />
+            <div className="sheet-header">
+              <h3>SUMMARY</h3>
+              <button onClick={() => setOutlineSheet(false)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 4 }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="sheet-body"
+              onClick={e => { handleOutlineClick(e); setOutlineSheet(false); }}
+              dangerouslySetInnerHTML={{ __html: topic?.outline_html || "" }}
+            />
+          </div>
+        </>
       )}
 
       <style>{`
@@ -433,13 +547,14 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
         .utdTopicOutline ul { list-style: none; padding: 0; margin: 0; }
         .utdTopicOutline li { margin: 0; }
         .utdTopicOutline a {
-          display: block; padding: 4px 8px; border-radius: 5px;
+          display: block; padding: 6px 10px; border-radius: 5px;
           color: var(--text-secondary); text-decoration: none;
           transition: background 0.1s, color 0.1s;
-          font-size: 12px; line-height: 1.4;
+          font-size: 13px; line-height: 1.5;
+          min-height: 36px; display: flex; align-items: center;
         }
         .utdTopicOutline a:hover { background: var(--bg-card-hover); color: var(--text-primary); }
-        .utdTopicOutline .sr-button > a { font-weight: 600; font-size: 11px; color: var(--text-muted); }
+        .utdTopicOutline .sr-button > a { font-weight: 600; font-size: 12px; color: #00857c; text-transform: uppercase; letter-spacing: 0.5px; }
         @keyframes pulse {
           0%, 100% { opacity: 0.6; }
           50%       { opacity: 0.3; }

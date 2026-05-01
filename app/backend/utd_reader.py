@@ -195,6 +195,18 @@ _NAV_BRIDGE = r"""
         el.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     }
+    if (d.type === "utd-find" && d.query) {
+      // Simple find-in-page: clear previous highlights, find and scroll
+      var prev = document.querySelectorAll(".medos-find-hl");
+      for (var i = 0; i < prev.length; i++) {
+        var p = prev[i];
+        p.outerHTML = p.textContent || "";
+      }
+      if (window.find) {
+        window.getSelection().removeAllRanges();
+        window.find(d.query, false, false, true);
+      }
+    }
   });
 
   function sendReady() {
@@ -211,19 +223,38 @@ _NAV_BRIDGE = r"""
 
 _SIDEBAR_ARTICLE_CSS = r"""
 <style id="medos-utd-sidebar-layout">
-html,
-body {
+html {
   width: 100% !important;
-  max-width: none !important;
+  max-width: 100% !important;
   min-width: 0 !important;
   margin: 0 !important;
   overflow-x: hidden !important;
   background: #ffffff !important;
 }
 body {
+  width: auto !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  overflow-x: hidden !important;
+  background: #ffffff !important;
+  box-sizing: border-box !important;
+  overflow-wrap: break-word !important;
+  word-wrap: break-word !important;
+  word-break: normal !important;
+}
+body {
   padding: 12px 16px 40px !important;
 }
+*,
+*::before,
+*::after {
+  box-sizing: border-box !important;
+}
 body > *,
+#contentBody,
+#contentBody > *,
+#topicContent,
 #topicText,
 #topicText > *,
 .topic,
@@ -235,10 +266,11 @@ body > *,
 article,
 section {
   width: 100% !important;
-  max-width: none !important;
+  max-width: 100% !important;
   min-width: 0 !important;
-  box-sizing: border-box !important;
 }
+#contentBody,
+#topicContent,
 #topicText {
   display: block !important;
   margin: 0 !important;
@@ -248,20 +280,75 @@ section {
 #topicText li,
 #topicText div,
 #topicText span {
-  max-width: none !important;
+  max-width: 100% !important;
+  overflow-wrap: anywhere !important;
+  word-wrap: break-word !important;
 }
 #topicText table,
 table {
   width: 100% !important;
   max-width: 100% !important;
   table-layout: auto !important;
+  display: block !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+#topicText tbody,
+#topicText thead,
+#topicText tfoot,
+#topicText tr {
+  max-width: 100% !important;
+}
+#topicText td,
+#topicText th {
+  min-width: 0 !important;
+  overflow-wrap: anywhere !important;
+  word-break: normal !important;
+}
+#topicText .figure,
+#topicText .FIGURE,
+#topicText .FG,
+#topicText .TB {
+  width: auto !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
 }
 #topicText img,
 #topicText video,
 img,
 video {
+  width: auto !important;
   max-width: 100% !important;
   height: auto !important;
+}
+/* Mobile-optimised reading */
+@media (max-width: 640px) {
+  body {
+    padding: 10px 12px 60px !important;
+    font-size: 15px !important;
+    line-height: 1.65 !important;
+    -webkit-text-size-adjust: 100% !important;
+  }
+  #topicText p,
+  #topicText li {
+    font-size: 15px !important;
+    line-height: 1.65 !important;
+    text-align: left !important;
+    hyphens: auto;
+  }
+  #topicText table {
+    font-size: 13px !important;
+  }
+  p.headingAnchor span.h1 {
+    font-size: 19px !important;
+  }
+  p.headingAnchor span.h2 {
+    font-size: 16px !important;
+  }
+  p.headingAnchor.medos-acc-h {
+    padding: 10px 0 !important;
+    min-height: 44px !important;
+  }
 }
 </style>
 """
@@ -324,9 +411,9 @@ def _render_topic(title: str, body_html: str) -> str:
     hdr = re.sub(r'url\((["\']?)(?!data:|https?://|/)([^)"\']+)(["\']?)\)', r'url(\1/utd/static/\2\3)', hdr)
     ftr = ftr.replace("[year]", str(datetime.date.today().year))
     if "</head>" in hdr:
-        hdr = hdr.replace("</head>", _SIDEBAR_ARTICLE_CSS + "\n</head>", 1)
+        hdr = hdr.replace("</head>", '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">\n' + _SIDEBAR_ARTICLE_CSS + "\n</head>", 1)
     else:
-        hdr += _SIDEBAR_ARTICLE_CSS
+        hdr += '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">\n' + _SIDEBAR_ARTICLE_CSS
     return hdr + body_html + ftr.replace("</body>", _NAV_BRIDGE + _ACCORDION_SCRIPT + "\n</body>")
 
 

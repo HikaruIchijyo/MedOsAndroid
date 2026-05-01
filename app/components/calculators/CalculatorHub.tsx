@@ -1422,6 +1422,7 @@ function CalcComposeWindow({
   if (mode === "minimized") {
     return (
       <button
+        className="calc-compose-minimized"
         onClick={() => onMode("dock")}
         style={{
           position: "fixed",
@@ -1455,6 +1456,7 @@ function CalcComposeWindow({
   const expanded = mode === "expanded";
   return (
     <div
+      className={`calc-compose-window ${expanded ? "is-expanded" : "is-docked"}`}
       role="dialog"
       aria-modal={expanded}
       style={{
@@ -1659,7 +1661,7 @@ export default function CalculatorHub({ initialLexiCalcs = [] }: { initialLexiCa
     const map = new Map<string, CombinedCalc>();
     combinedCalcs.forEach(item => {
       if (item.lexi) map.set(`lexi:${item.lexi.id}`, item);
-      if (!item.lexi && item.native) map.set(`native:${item.native.id}`, item);
+      if (item.native) map.set(`native:${item.native.id}`, item);
     });
     return map;
   }, [combinedCalcs]);

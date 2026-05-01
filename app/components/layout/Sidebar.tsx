@@ -138,7 +138,7 @@ export default function Sidebar() {
   }, []);
 
   return (
-    <aside style={{
+    <aside className="app-sidebar" style={{
       gridRow: "1 / span 3",
       gridColumn: "1",
       borderRight: "1px solid var(--border)",
@@ -153,7 +153,7 @@ export default function Sidebar() {
       zIndex: 10,
     }}>
       {/* Brand mark */}
-      <div style={{
+      <div className="app-sidebar-brand" style={{
         width: 30,
         height: 30,
         display: "flex",
@@ -185,14 +185,15 @@ export default function Sidebar() {
         return (
           <Link
             key={href}
+            className="app-sidebar-link"
             href={href}
             title={label}
             onClick={() => {
               if (href !== "/") recordRecent({ tag, label, href });
             }}
             style={{
-              width: 36,
-              height: 36,
+              width: 44,
+              height: 44,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -257,10 +258,11 @@ export default function Sidebar() {
         );
       })}
 
-      <div style={{ flex: 1 }} />
+      <div className="app-sidebar-spacer" style={{ flex: 1 }} />
 
       {/* Online dot */}
       <div
+        className="app-sidebar-health"
         title={online === null ? "Connecting…" : online ? "Backend online" : "Backend offline"}
         style={{
           width: 5,

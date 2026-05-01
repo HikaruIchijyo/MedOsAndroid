@@ -24,6 +24,17 @@ $BACKEND_ERR  = Join-Path $APP_DIR "backend.err"
 $BACKEND_PID  = Join-Path $APP_DIR "backend.pid"
 $FRONTEND_PID = Join-Path $APP_DIR "frontend.pid"
 
+# ── Detect LAN IP (Wi-Fi preferred, then Ethernet) ────────────────────────
+$lanIP = (Get-NetIPAddress -AddressFamily IPv4 |
+    Where-Object {
+        $_.InterfaceAlias -notmatch 'Loopback|WSL|vEthernet|Bluetooth' -and
+        $_.IPAddress -notlike '169.*' -and $_.IPAddress -ne '127.0.0.1'
+    } |
+    Sort-Object { switch -Wildcard ($_.InterfaceAlias) { 'Wi-Fi*' { 0 } 'Ethernet*' { 1 } default { 2 } } } |
+    Select-Object -First 1).IPAddress
+if (-not $lanIP) { $lanIP = "localhost" }
+$env:MEDOS_LAN_IP = $lanIP
+
 # ── Kill any previous instances ────────────────────────────────────────────
 foreach ($pidFile in @($BACKEND_PID, $FRONTEND_PID)) {
     if (Test-Path $pidFile) {
@@ -59,8 +70,9 @@ if (-not $FrontendOnly) {
 # npm run dev = next dev (Turbopack, HMR, no build required).
 # Slower first load but code changes reflect instantly without rebuilding.
 if (-not $BackendOnly) {
+    $env:NODE_OPTIONS = "--max-old-space-size=4096"
     $fProc = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/k npm run dev" `
+        -ArgumentList "/k npm run dev -- --hostname 0.0.0.0" `
         -WorkingDirectory $APP_DIR `
         -WindowStyle Hidden -PassThru
 
@@ -80,5 +92,5 @@ if (-not $BackendOnly) {
 
 # ── Open browser ───────────────────────────────────────────────────────────
 if (-not $NoBrowser) {
-    Start-Process "http://localhost:3000"
+    Start-Process "http://${lanIP}:3000"
 }

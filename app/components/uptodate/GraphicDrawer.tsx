@@ -108,6 +108,7 @@ export default function GraphicDrawer({ graphicId, onClose }: Props) {
     <>
       {/* Backdrop */}
       <div
+        className="utd-graphic-backdrop"
         onClick={onClose}
         style={{
           position: "fixed", inset: 0,
@@ -117,8 +118,8 @@ export default function GraphicDrawer({ graphicId, onClose }: Props) {
       />
 
       {/* Drawer */}
-      <div style={{
-        position: "fixed", top: 0, right: 0, bottom: 0, width: 440,
+      <div className="utd-graphic-drawer" style={{
+        position: "fixed", top: 0, right: 0, bottom: 0, width: "min(440px, 100vw)",
         background: "var(--bg-card)",
         borderLeft: "1px solid var(--border)",
         boxShadow: "-4px 0 24px rgba(0,0,0,0.15)",

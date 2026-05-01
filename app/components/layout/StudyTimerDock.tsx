@@ -34,7 +34,16 @@ export default function StudyTimerDock() {
   const [display,   setDisplay]   = useState("25:00");
   const [pct,       setPct]       = useState(0);
   const [examActive, setExamActive] = useState(false);
+  const [phoneHidden, setPhoneHidden] = useState(true);
   const mounted = useRef(false);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const sync = () => setPhoneHidden(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -98,14 +107,14 @@ export default function StudyTimerDock() {
   const isActive = timer.running || (effectiveRemaining(timer) < timer.duration && effectiveRemaining(timer) > 0);
   const offset   = (RING_C * (1 - pct)).toFixed(2);
 
-  if (examActive) return null;
+  if (examActive || phoneHidden) return null;
 
   // Inline all styles to avoid any CSS containment issues
   const dockStyle: React.CSSProperties = {
     position: "fixed",
     right: 0,
     top: "50%",
-    transform: collapsed ? `translate(calc(100% - 38px), -50%)` : "translateY(-50%)",
+    transform: collapsed ? `translate(calc(100% - 44px), -50%)` : "translateY(-50%)",
     zIndex: 200,
     display: "flex",
     alignItems: "stretch",
@@ -113,12 +122,13 @@ export default function StudyTimerDock() {
   };
 
   return (
-    <div style={dockStyle}>
+    <div className="study-timer-dock" data-collapsed={collapsed ? "true" : "false"} style={dockStyle}>
       {/* Handle */}
       <button
+        className="study-timer-handle"
         onClick={toggleCollapsed}
         style={{
-          width: 38, background: "#fff",
+          width: 44, minWidth: 44, background: "#fff",
           border: "1px solid var(--border)", borderRight: "none",
           borderRadius: "12px 0 0 12px",
           cursor: "pointer",
@@ -143,7 +153,7 @@ export default function StudyTimerDock() {
       </button>
 
       {/* Body */}
-      <div style={{
+      <div className="study-timer-body" style={{
         background: "#fff", border: "1px solid var(--border)",
         borderRadius: "0 0 0 12px",
         padding: "14px 16px", width: 260,
@@ -176,12 +186,12 @@ export default function StudyTimerDock() {
             {display}
           </div>
           <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
-            <button onClick={toggle} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "#0f766e", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 2px 6px rgba(15,118,110,0.3)" }}>
+            <button onClick={toggle} style={{ width: 44, height: 44, borderRadius: "50%", border: "none", background: "#0f766e", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 2px 6px rgba(15,118,110,0.3)" }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                 {timer.running ? <path d="M6 5h4v14H6zM14 5h4v14h-4z"/> : <path d="M8 5v14l11-7z"/>}
               </svg>
             </button>
-            <button onClick={reset} style={{ width: 32, height: 32, borderRadius: "50%", border: "1px solid var(--border)", background: "transparent", color: "#8d99ad", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} title="Reset">
+            <button onClick={reset} style={{ width: 44, height: 44, borderRadius: "50%", border: "1px solid var(--border)", background: "transparent", color: "#8d99ad", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} title="Reset">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M3 12a9 9 0 1 1 4 7.6M3 12V6M3 12H9"/>
               </svg>
@@ -194,7 +204,7 @@ export default function StudyTimerDock() {
           {[15, 25, 45, 60].map(min => {
             const active = timer.duration === min * 60 * 1000;
             return (
-              <button key={min} onClick={() => setPreset(min)} style={{ flex: 1, fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", padding: "4px 0", borderRadius: 5, border: `1px solid ${active ? "#0f766e" : "var(--border)"}`, background: active ? "rgba(15,118,110,0.1)" : "transparent", color: active ? "#0f766e" : "#8d99ad", cursor: "pointer" }}>
+              <button key={min} onClick={() => setPreset(min)} style={{ flex: 1, minHeight: 44, fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", padding: "4px 0", borderRadius: 5, border: `1px solid ${active ? "#0f766e" : "var(--border)"}`, background: active ? "rgba(15,118,110,0.1)" : "transparent", color: active ? "#0f766e" : "#8d99ad", cursor: "pointer" }}>
                 {min}m
               </button>
             );

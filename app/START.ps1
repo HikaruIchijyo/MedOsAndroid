@@ -1,8 +1,9 @@
 #Requires -Version 5
 <#
 .SYNOPSIS
-    MedOS launcher – backend and frontend both run hidden (no terminal windows).
-    Logs: app\backend.log, app\frontend.log
+    MedOS launcher – starts backend, frontend, and a live status page in the browser.
+    All processes run hidden (no terminal windows).
+    Logs: app\backend.log / backend.err, app\frontend.log / frontend.err
     Stop: run STOP.bat from the MedOS root.
 .EXAMPLE
     .\START.ps1
@@ -21,17 +22,32 @@ $BACKEND_DIR  = Join-Path $APP_DIR "backend"
 $BACKEND_LOG  = Join-Path $APP_DIR "backend.log"
 $BACKEND_ERR  = Join-Path $APP_DIR "backend.err"
 $BACKEND_PID  = Join-Path $APP_DIR "backend.pid"
+$FRONTEND_LOG = Join-Path $APP_DIR "frontend.log"
+$FRONTEND_ERR = Join-Path $APP_DIR "frontend.err"
 $FRONTEND_PID = Join-Path $APP_DIR "frontend.pid"
+$STATUS_PID   = Join-Path $APP_DIR "status.pid"
+$STATUS_PORT  = 4321
+
+# ── Detect LAN IP (Wi-Fi preferred, then Ethernet) ────────────────────────
+$lanIP = (Get-NetIPAddress -AddressFamily IPv4 |
+    Where-Object {
+        $_.InterfaceAlias -notmatch 'Loopback|WSL|vEthernet|Bluetooth' -and
+        $_.IPAddress -notlike '169.*' -and $_.IPAddress -ne '127.0.0.1'
+    } |
+    Sort-Object { switch -Wildcard ($_.InterfaceAlias) { 'Wi-Fi*' { 0 } 'Ethernet*' { 1 } default { 2 } } } |
+    Select-Object -First 1).IPAddress
+if (-not $lanIP) { $lanIP = "localhost" }
+$env:MEDOS_LAN_IP = $lanIP
 
 # ── Kill any previous instances ────────────────────────────────────────────
-foreach ($pidFile in @($BACKEND_PID, $FRONTEND_PID)) {
+foreach ($pidFile in @($BACKEND_PID, $FRONTEND_PID, $STATUS_PID)) {
     if (Test-Path $pidFile) {
         $oldPid = (Get-Content $pidFile -ErrorAction SilentlyContinue) -as [int]
         if ($oldPid) { taskkill /F /T /PID $oldPid 2>$null | Out-Null }
         Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
     }
 }
-foreach ($port in @(8002, 3000)) {
+foreach ($port in @(8002, 3000, $STATUS_PORT)) {
     $lines = & netstat -ano 2>$null | Select-String ":${port}\s+\S+\s+LISTENING"
     foreach ($line in $lines) {
         if ($line -match '(\d+)\s*$') {
@@ -39,7 +55,29 @@ foreach ($port in @(8002, 3000)) {
         }
     }
 }
-Start-Sleep -Milliseconds 500
+Start-Sleep -Milliseconds 400
+
+# ── Start status server ────────────────────────────────────────────────────
+# Opens a live browser status page at http://127.0.0.1:4321 showing backend
+# and frontend startup progress. Auto-redirects to the app once both are up.
+$sProc = Start-Process -FilePath "cmd.exe" `
+    -ArgumentList "/c python status_server.py" `
+    -WorkingDirectory $APP_DIR `
+    -WindowStyle Hidden -PassThru
+$sProc.Id | Set-Content $STATUS_PID
+
+# Wait up to 3 s for the status server to bind, then open the browser to it
+for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Milliseconds 100
+    try {
+        $null = Invoke-WebRequest -Uri "http://127.0.0.1:${STATUS_PORT}" `
+            -UseBasicParsing -TimeoutSec 1 -ErrorAction Stop
+        break
+    } catch { }
+}
+if (-not $NoBrowser) {
+    Start-Process "http://127.0.0.1:${STATUS_PORT}"
+}
 
 # ── Start backend hidden ───────────────────────────────────────────────────
 if (-not $FrontendOnly) {
@@ -50,35 +88,22 @@ if (-not $FrontendOnly) {
         -ArgumentList "/c python main.py > `"$BACKEND_LOG`" 2> `"$BACKEND_ERR`"" `
         -WorkingDirectory $BACKEND_DIR `
         -WindowStyle Hidden -PassThru
-
     $bProc.Id | Set-Content $BACKEND_PID
 }
 
 # ── Start frontend hidden ──────────────────────────────────────────────────
-# Uses pre-built .next output (npm start = next start), not dev mode.
-# Dev mode (npm run dev) triggers on-demand compilation; start serves the build directly.
+# Serves the pre-built .next output (npm start = next start).
+# Run "npm run build" in app\ first if you changed source code.
 if (-not $BackendOnly) {
-    $env:NODE_OPTIONS="--max-old-space-size=4096"
+    "" | Set-Content $FRONTEND_LOG -Encoding UTF8
+    "" | Set-Content $FRONTEND_ERR -Encoding UTF8
+
+    $env:NODE_OPTIONS = "--max-old-space-size=4096"
     $fProc = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/k npm start" `
+        -ArgumentList "/c npm start -- --hostname 0.0.0.0 > `"$FRONTEND_LOG`" 2> `"$FRONTEND_ERR`"" `
         -WorkingDirectory $APP_DIR `
         -WindowStyle Hidden -PassThru
-
     $fProc.Id | Set-Content $FRONTEND_PID
-
-    # Poll HTTP – open browser the moment Next.js serves its first page (max 60 s)
-    for ($i = 0; $i -lt 120; $i++) {
-        Start-Sleep -Milliseconds 500
-        if ($fProc.HasExited) { break }
-        try {
-            $r = Invoke-WebRequest -Uri "http://localhost:3000" `
-                -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
-            if ($r.StatusCode -ge 100) { break }
-        } catch { }
-    }
 }
-
-# ── Open browser ───────────────────────────────────────────────────────────
-if (-not $NoBrowser) {
-    Start-Process "http://localhost:3000"
-}
+# Status server watches ports 8002 + 3000 and handles browser redirect.
+# No polling loop needed here.

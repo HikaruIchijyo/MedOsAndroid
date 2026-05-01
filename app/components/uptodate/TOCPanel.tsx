@@ -19,9 +19,10 @@ interface HistoryItem {
 interface Props {
   onSelectTopic: (topicId: number) => void;
   currentTopicId: number | null;
+  onClose?: () => void;
 }
 
-export default function TOCPanel({ onSelectTopic, currentTopicId }: Props) {
+export default function TOCPanel({ onSelectTopic, currentTopicId, onClose }: Props) {
   const [specialties, setSpecialties] = useState<TocNode[]>([]);
   const [expanded, setExpanded] = useState<Record<number, TocNode[] | "loading">>({});
   const [searchQ, setSearchQ] = useState("");
@@ -137,14 +138,19 @@ export default function TOCPanel({ onSelectTopic, currentTopicId }: Props) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+    <div className="utd-toc-panel" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
       {/* Header */}
       <div style={{ padding: "10px 12px 0", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
           <BookOpen size={13} color="var(--accent)" />
-          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.7px" }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.7px", flex: 1 }}>
             UpToDate
           </span>
+          {onClose && (
+            <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 6 }}>
+              <X size={18} />
+            </button>
+          )}
         </div>
 
         {/* Search */}

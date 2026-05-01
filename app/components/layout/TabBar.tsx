@@ -97,6 +97,7 @@ export default function TabBar() {
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [dragSrc,     setDragSrc]     = useState<string | null>(null);
   const [visible,     setVisible]     = useState(false);
+  const [coarsePointer, setCoarsePointer] = useState(false);
   const pathname = usePathname();
   const router   = useRouter();
 
@@ -108,6 +109,14 @@ export default function TabBar() {
         setVisible(true);
       }
     });
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(pointer: coarse)");
+    const update = () => setCoarsePointer(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
   }, []);
 
   // Persist whenever tabs change
@@ -168,8 +177,12 @@ export default function TabBar() {
   }, [activeTabId, router, pathname]);
 
   // Drag to reorder
-  const onDragStart = (id: string) => setDragSrc(id);
+  const onDragStart = (id: string) => {
+    if (coarsePointer) return;
+    setDragSrc(id);
+  };
   const onDragOver  = (e: React.DragEvent, id: string) => {
+    if (coarsePointer) return;
     e.preventDefault();
     if (!dragSrc || dragSrc === id) return;
     setTabs(prev => {
@@ -186,13 +199,13 @@ export default function TabBar() {
   if (!visible || tabs.length === 0) return null;
 
   return (
-    <div style={{
+    <div className="app-tabbar" style={{
       display: "flex", alignItems: "stretch",
       borderBottom: "1px solid var(--border)",
       background: "rgba(244,247,251,0.9)",
       backdropFilter: "blur(8px)",
       overflowX: "auto",
-      height: 34,
+      height: 44,
       flexShrink: 0,
       zIndex: 8,
     }}>
@@ -201,13 +214,15 @@ export default function TabBar() {
         return (
           <div
             key={tab.id}
-            draggable
+            className="app-tabbar-tab"
+            draggable={!coarsePointer}
             onDragStart={() => onDragStart(tab.id)}
             onDragOver={e => onDragOver(e, tab.id)}
             onDragEnd={() => setDragSrc(null)}
             style={{
               display: "flex", alignItems: "center", gap: 5,
               padding: "0 10px 0 12px",
+              minHeight: 44,
               borderRight: "1px solid var(--border)",
               background: isActive ? "rgba(255,255,255,0.95)" : "transparent",
               borderBottom: isActive ? "2px solid var(--accent)" : "2px solid transparent",
@@ -229,12 +244,13 @@ export default function TabBar() {
               {tab.title}
             </Link>
             <button
+              className="app-tabbar-close"
               type="button"
               onClick={e => { e.preventDefault(); closeTab(tab.id); }}
               title="Close tab (Ctrl+W)"
               style={{
                 background: "none", border: "none", cursor: "pointer",
-                padding: 2, color: "var(--text-muted)", lineHeight: 1,
+                width: 44, height: 44, padding: 0, color: "var(--text-muted)", lineHeight: 1,
                 borderRadius: 3, flexShrink: 0,
                 transition: "background .1s",
               }}
@@ -251,6 +267,7 @@ export default function TabBar() {
 
       {/* New tab button */}
       <button
+        className="app-tabbar-new"
         type="button"
         onClick={() => {
           const tab: Tab = { id: genId(), href: pathname, title: labelFromHref(pathname), created: Date.now() };
@@ -260,7 +277,7 @@ export default function TabBar() {
         title="New tab (Ctrl+T)"
         style={{
           background: "none", border: "none", cursor: "pointer",
-          padding: "0 10px", color: "var(--text-muted)", fontSize: 16, lineHeight: 1,
+          width: 44, minHeight: 44, padding: 0, color: "var(--text-muted)", fontSize: 16, lineHeight: 1,
           flexShrink: 0,
         }}
       >+</button>
