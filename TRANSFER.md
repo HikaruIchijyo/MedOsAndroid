@@ -40,6 +40,8 @@ This creates:
 dist\MedOS_Setup.exe
 ```
 
+The builder uses a local MedOS bootstrapper, not IExpress/MakeCAB.
+
 Copy `MedOS_Setup.exe` to the new PC and double-click it. The wizard shows each
 step visually: folder inspection, Python check/install, Node.js check/install,
 Python packages, Node packages, build, desktop shortcuts, firewall, start, and

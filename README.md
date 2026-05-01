@@ -13,7 +13,7 @@ For the easiest new-PC setup, create a normal Windows installer on the old PC:
 Then copy `dist\MedOS_Setup.exe` to the new PC and double-click it. The setup
 wizard installs/verifies Python and Node.js, builds MedOS, creates shortcuts,
 opens firewall ports, starts the app, and shows exactly which step failed if
-something is missing.
+something is missing. This builder does not use IExpress or MakeCAB.
 
 On the old computer:
 
