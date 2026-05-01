@@ -1,83 +1,132 @@
 #Requires -Version 5
 <#
 .SYNOPSIS
-    MedOS data directory setup.
-    Creates junctions from D:\MedOS\data\* to the real data sources on D:\ML,
-    and copies small files (harrisons_database.json) to the new location.
-    Safe to run multiple times.
+    Configure local MedOS data folders.
+
+.DESCRIPTION
+    The GitHub repo intentionally does not include large licensed/offline data.
+    This script creates the expected data folders under the current repo and,
+    when source paths exist, creates Windows junctions to those source folders.
+
+    Safe to run multiple times. Existing non-empty folders are not replaced.
+
+.EXAMPLE
+    .\SETUP_DATA.ps1
+
+.EXAMPLE
+    .\SETUP_DATA.ps1 -SourceRoot "F:\iMedicalDoctor\files" -BooksSource "F:\books\MED"
 #>
 
-$DATA   = "D:\MedOS\data"
-$ML     = "D:\ML\data\net.imedicaldoctor.imd\files"
-$ML_OLD = "D:\ML\medos"
+[CmdletBinding()]
+param(
+    [string]$MedosRoot = $PSScriptRoot,
+    [string]$SourceRoot = "D:\ML\data\net.imedicaldoctor.imd\files",
+    [string]$BooksSource = "E:\books\MED",
+    [string]$LegacyPublic = "D:\ML\medos\public"
+)
 
-function Make-Junction {
-    param([string]$Link, [string]$Target)
-    if (Test-Path $Target) {
-        if (Test-Path $Link) {
-            $item = Get-Item $Link -Force
-            if ($item.Attributes -match "ReparsePoint") {
-                Write-Host "  [OK] Junction exists: $Link" -ForegroundColor DarkGray
-                return
-            }
-            # Directory exists but is not a junction — remove if empty
-            $contents = Get-ChildItem $Link -Force -ErrorAction SilentlyContinue
-            if ($contents) {
-                Write-Host "  [SKIP] $Link is a non-empty directory, not replacing." -ForegroundColor Yellow
-                return
-            }
-            Remove-Item $Link -Force
+$ErrorActionPreference = "Stop"
+
+$Root = (Resolve-Path $MedosRoot).Path
+$DataRoot = Join-Path $Root "data"
+$ModelsRoot = Join-Path $Root "models"
+$AppRoot = Join-Path $Root "app"
+$BackendRoot = Join-Path $AppRoot "backend"
+$PublicRoot = Join-Path $AppRoot "public"
+
+function Ensure-Dir {
+    param([string]$Path)
+    New-Item -ItemType Directory -Path $Path -Force | Out-Null
+}
+
+function Is-ReparsePoint {
+    param([string]$Path)
+    if (-not (Test-Path $Path)) { return $false }
+    return [bool]((Get-Item $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)
+}
+
+function Link-DataFolder {
+    param(
+        [string]$Name,
+        [string]$Target
+    )
+
+    $link = Join-Path $DataRoot $Name
+
+    if (-not (Test-Path $Target)) {
+        Ensure-Dir $link
+        Write-Host "  [MISSING SOURCE] $Target" -ForegroundColor Yellow
+        Write-Host "    Created empty folder instead: $link" -ForegroundColor DarkGray
+        return
+    }
+
+    if (Test-Path $link) {
+        if (Is-ReparsePoint $link) {
+            Write-Host "  [OK] Junction already exists: $link" -ForegroundColor DarkGray
+            return
         }
-        New-Item -ItemType Junction -Path $Link -Target $Target | Out-Null
-        Write-Host "  [CREATED] $Link  ->  $Target" -ForegroundColor Green
-    } else {
-        Write-Host "  [MISSING SOURCE] $Target — skipping" -ForegroundColor Red
+
+        $contents = Get-ChildItem $link -Force -ErrorAction SilentlyContinue
+        if ($contents) {
+            Write-Host "  [KEEP] Existing non-empty folder: $link" -ForegroundColor Yellow
+            return
+        }
+
+        Remove-Item $link -Force
     }
+
+    New-Item -ItemType Junction -Path $link -Target $Target | Out-Null
+    Write-Host "  [CREATED] $link -> $Target" -ForegroundColor Green
 }
 
-Write-Host "`nMedOS data setup" -ForegroundColor Cyan
-Write-Host "Data root: $DATA" -ForegroundColor DarkGray
+Write-Host ""
+Write-Host "MedOS data setup" -ForegroundColor Cyan
+Write-Host "Repo root: $Root" -ForegroundColor DarkGray
+Write-Host "Data root: $DataRoot" -ForegroundColor DarkGray
 
-# ── Junctions ──────────────────────────────────────────────────────────────
-Write-Host "`nCreating junctions..." -ForegroundColor Cyan
+Ensure-Dir $DataRoot
+Ensure-Dir $ModelsRoot
+Ensure-Dir $PublicRoot
 
-Make-Junction "$DATA\uptodate" "$ML\imduptodate2026-3-5"
-Make-Junction "$DATA\amboss"   "$ML\amboss-2025"
-Make-Junction "$DATA\uworld"   "$ML\STEP2-2026-march"
-Make-Junction "$DATA\books"    "E:\books\MED"
+Write-Host ""
+Write-Host "Creating data links or placeholders..." -ForegroundColor Cyan
+Link-DataFolder "uptodate" (Join-Path $SourceRoot "imduptodate2026-3-5")
+Link-DataFolder "amboss"   (Join-Path $SourceRoot "amboss-2025")
+Link-DataFolder "uworld"   (Join-Path $SourceRoot "STEP2-2026-march")
+Link-DataFolder "books"    $BooksSource
 
-# ── Copy harrisons_database.json to new public folder ─────────────────────
-$src  = "$ML_OLD\public\harrisons_database.json"
-$dst  = "D:\MedOS\app\public\harrisons_database.json"
-New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
-if (Test-Path $src) {
-    if (-not (Test-Path $dst)) {
-        Copy-Item $src $dst
-        Write-Host "  [COPIED] harrisons_database.json" -ForegroundColor Green
-    } else {
-        Write-Host "  [OK] harrisons_database.json already present" -ForegroundColor DarkGray
-    }
+Write-Host ""
+Write-Host "Ensuring generated-data folders..." -ForegroundColor Cyan
+@("faiss", "bm25", "anatomy", "Lexi", "ao") | ForEach-Object {
+    $path = Join-Path $DataRoot $_
+    Ensure-Dir $path
+    Write-Host "  [OK] $path" -ForegroundColor DarkGray
+}
+Write-Host "  [OK] $ModelsRoot" -ForegroundColor DarkGray
+
+Write-Host ""
+Write-Host "Copying optional public database..." -ForegroundColor Cyan
+$harrisonsSrc = Join-Path $LegacyPublic "harrisons_database.json"
+$harrisonsDst = Join-Path $PublicRoot "harrisons_database.json"
+if ((Test-Path $harrisonsSrc) -and -not (Test-Path $harrisonsDst)) {
+    Copy-Item $harrisonsSrc $harrisonsDst
+    Write-Host "  [COPIED] harrisons_database.json" -ForegroundColor Green
+} elseif (Test-Path $harrisonsDst) {
+    Write-Host "  [OK] harrisons_database.json already present" -ForegroundColor DarkGray
 } else {
-    Write-Host "  [MISSING] $src — harrisons will be empty" -ForegroundColor Yellow
+    Write-Host "  [SKIP] $harrisonsSrc not found" -ForegroundColor Yellow
 }
 
-# ── Ensure other required dirs exist ──────────────────────────────────────
-Write-Host "`nEnsuring data subdirs..." -ForegroundColor Cyan
-@("faiss", "bm25", "models", "anatomy") | ForEach-Object {
-    $p = if ($_ -eq "models") { "D:\MedOS\models" } else { "$DATA\$_" }
-    New-Item -ItemType Directory -Path $p -Force | Out-Null
-    Write-Host "  [OK] $p" -ForegroundColor DarkGray
-}
-
-# ── Clear stale library index (auto-rebuilt by backend on next start) ─────
-Write-Host "`nClearing stale library index..." -ForegroundColor Cyan
-$indexPath = "D:\MedOS\app\backend\library_index.sqlite3"
-if (Test-Path $indexPath) {
-    Remove-Item $indexPath -Force
-    Write-Host "  [CLEARED] Library index — will be rebuilt from E:\books\MED on next start" -ForegroundColor Green
+Write-Host ""
+Write-Host "Clearing stale generated indexes..." -ForegroundColor Cyan
+$libraryIndex = Join-Path $BackendRoot "library_index.sqlite3"
+if (Test-Path $libraryIndex) {
+    Remove-Item $libraryIndex -Force
+    Write-Host "  [CLEARED] $libraryIndex" -ForegroundColor Green
 } else {
-    Write-Host "  [OK] No stale index found" -ForegroundColor DarkGray
+    Write-Host "  [OK] No library index found" -ForegroundColor DarkGray
 }
 
-Write-Host "`nSetup complete." -ForegroundColor Green
-Write-Host "Run  .\START.ps1  to launch MedOS." -ForegroundColor Cyan
+Write-Host ""
+Write-Host "Data setup complete." -ForegroundColor Green
+Write-Host "Run .\SETUP_NEW_PC.ps1 for dependencies, then START.bat to launch." -ForegroundColor Cyan

@@ -19,6 +19,9 @@ param(
 
 $APP_DIR      = $PSScriptRoot
 $BACKEND_DIR  = Join-Path $APP_DIR "backend"
+$ROOT_DIR     = Split-Path $APP_DIR -Parent
+$VENV_PYTHON  = Join-Path $ROOT_DIR ".venv\Scripts\python.exe"
+$PYTHON_EXE   = if (Test-Path $VENV_PYTHON) { $VENV_PYTHON } else { "python" }
 $BACKEND_LOG  = Join-Path $APP_DIR "backend.log"
 $BACKEND_ERR  = Join-Path $APP_DIR "backend.err"
 $BACKEND_PID  = Join-Path $APP_DIR "backend.pid"
@@ -58,9 +61,11 @@ if (-not $FrontendOnly) {
     "" | Set-Content $BACKEND_LOG -Encoding UTF8
     "" | Set-Content $BACKEND_ERR -Encoding UTF8
 
-    $bProc = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/c python main.py > `"$BACKEND_LOG`" 2> `"$BACKEND_ERR`"" `
+    $bProc = Start-Process -FilePath $PYTHON_EXE `
+        -ArgumentList "main.py" `
         -WorkingDirectory $BACKEND_DIR `
+        -RedirectStandardOutput $BACKEND_LOG `
+        -RedirectStandardError $BACKEND_ERR `
         -WindowStyle Hidden -PassThru
 
     $bProc.Id | Set-Content $BACKEND_PID
