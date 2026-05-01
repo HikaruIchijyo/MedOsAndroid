@@ -1,7 +1,7 @@
 """
-MedOS LAN Transfer Server
-Run on the OLD computer to serve data/, models/, and .env over HTTP.
-Supports Range requests so interrupted downloads can resume.
+MedOS LAN Transfer Server (Full Repo)
+Run on the OLD computer to serve the entire codebase, data, and models.
+Safely excludes machine-specific folders (.venv, node_modules, etc).
 """
 
 import http.server
@@ -14,11 +14,11 @@ from pathlib import Path
 PORT = 9876
 ROOT = Path(__file__).resolve().parent
 
-TRANSFER_ITEMS = [
-    ("data", ROOT / "data"),
-    ("models", ROOT / "models"),
-    ("app/backend/.env", ROOT / "app" / "backend" / ".env"),
-]
+EXCLUDE_DIRS = {
+    ".git", ".venv", "venv", "node_modules", ".next", 
+    "__pycache__", ".idea", ".claude", "test-results", "archive"
+}
+EXCLUDE_EXTS = {".log", ".pid", ".err", ".pyc", ".pyo"}
 
 
 def get_lan_ip():
@@ -34,17 +34,18 @@ def get_lan_ip():
 
 def build_manifest():
     files = []
-    for prefix, path in TRANSFER_ITEMS:
-        if path.is_file():
-            files.append({"path": prefix, "size": path.stat().st_size})
-        elif path.is_dir():
-            for f in path.rglob("*"):
-                if f.is_file():
-                    rel = f.relative_to(path)
-                    files.append({
-                        "path": f"{prefix}/{rel.as_posix()}",
-                        "size": f.stat().st_size,
-                    })
+    for root, dirs, filenames in os.walk(ROOT):
+        # Prevent traversal into excluded directories
+        dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS and not d.startswith(".chrome-qbank") and not d.startswith(".edge-qbank")]
+        
+        root_path = Path(root)
+        for f in filenames:
+            path = root_path / f
+            if path.suffix in EXCLUDE_EXTS:
+                continue
+            
+            rel = path.relative_to(ROOT).as_posix()
+            files.append({"path": rel, "size": path.stat().st_size})
     return files
 
 
@@ -66,10 +67,12 @@ class TransferHandler(http.server.BaseHTTPRequestHandler):
             self._serve_manifest()
         elif path.startswith("download/"):
             self._serve_file(path[9:])
+        # Shortcut to easily fetch the pull script directly from the root URL
+        elif path == "TRANSFER_PULL.ps1":
+            self._serve_file("TRANSFER_PULL.ps1")
         else:
             self.send_error(404)
 
-    # ── index page ────────────────────────────────────────────────
     def _serve_index(self):
         manifest = build_manifest()
         total = sum(f["size"] for f in manifest)
@@ -93,8 +96,8 @@ th{{color:#00d4ff}}
 <h1>&#128230; MedOS Transfer Server</h1>
 <div class="box">
 <p><strong>{len(manifest)}</strong> files &middot; <strong>{fmt_size(total)}</strong></p>
-<p>On the <em>new</em> computer, run:</p>
-<div class="cmd">powershell -ExecutionPolicy Bypass -File .\\TRANSFER_PULL.ps1 -From {ip}</div>
+<p>On the <em>new</em> computer, create an empty <strong>MedOS</strong> folder, open PowerShell inside it, and run:</p>
+<div class="cmd">Invoke-WebRequest -Uri http://{ip}:{PORT}/TRANSFER_PULL.ps1 -OutFile TRANSFER_PULL.ps1; .\\TRANSFER_PULL.ps1 -From {ip}</div>
 </div>
 <h2>File list</h2>
 <table><tr><th>Path</th><th>Size</th></tr>
@@ -106,7 +109,6 @@ th{{color:#00d4ff}}
         self.end_headers()
         self.wfile.write(body)
 
-    # ── manifest ──────────────────────────────────────────────────
     def _serve_manifest(self):
         body = json.dumps(build_manifest(), indent=2).encode()
         self.send_response(200)
@@ -115,7 +117,6 @@ th{{color:#00d4ff}}
         self.end_headers()
         self.wfile.write(body)
 
-    # ── file download (with Range support) ────────────────────────
     def _serve_file(self, rel_path):
         file_path = self._resolve(rel_path)
         if not file_path:
@@ -159,17 +160,19 @@ th{{color:#00d4ff}}
                 remaining -= len(chunk)
 
     def _resolve(self, rel_path):
-        for prefix, base in TRANSFER_ITEMS:
-            if rel_path == prefix and base.is_file():
-                return base
-            if rel_path.startswith(prefix + "/") and base.is_dir():
-                candidate = base / rel_path[len(prefix) + 1:]
-                if candidate.is_file():
-                    return candidate
+        try:
+            candidate = (ROOT / rel_path).resolve()
+            if ROOT not in candidate.parents and candidate != ROOT / rel_path:
+                return None
+        except Exception:
+            return None
+        
+        if candidate.is_file():
+            return candidate
         return None
 
     def log_message(self, fmt, *args):
-        print(f"  {args[0]}")
+        pass
 
 
 def main():
@@ -179,15 +182,15 @@ def main():
 
     print()
     print("=" * 60)
-    print("  MedOS LAN Transfer Server")
+    print("  MedOS LAN Transfer Server (Full Repo Mode)")
     print("=" * 60)
     print(f"  Files : {len(manifest)}")
     print(f"  Size  : {fmt_size(total)}")
     print()
     print(f"  Status page : http://{ip}:{PORT}")
     print()
-    print(f"  On the NEW computer run:")
-    print(f"  .\\TRANSFER_PULL.ps1 -From {ip}")
+    print(f"  On the NEW computer, create an empty folder, open PowerShell, and run:")
+    print(f"  Invoke-WebRequest -Uri http://{ip}:{PORT}/TRANSFER_PULL.ps1 -OutFile TRANSFER_PULL.ps1; .\\TRANSFER_PULL.ps1 -From {ip}")
     print()
     print("  Ctrl+C to stop.")
     print("=" * 60)
