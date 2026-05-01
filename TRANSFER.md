@@ -57,12 +57,15 @@ Interrupted? Just re-run - it resumes where it left off and skips completed file
 
 When finished, press Ctrl+C on the old computer to stop the server.
 
-On the new computer, install dependencies and launch:
+On the new computer, install dependencies, create desktop shortcuts, and launch:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\SETUP_NEW_PC.ps1
-.\START.bat
+.\INSTALL_NEW_PC.cmd
 ```
+
+`INSTALL_NEW_PC.cmd` installs or verifies Python and Node.js, builds the app,
+creates desktop shortcuts for MedOS, MedOS Stop, and MedOS Dev, opens the local
+firewall ports when run as administrator, and starts the app.
 
 If you really want to include books in the LAN transfer, start the old computer
 with:

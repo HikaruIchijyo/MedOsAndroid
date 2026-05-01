@@ -14,8 +14,7 @@ On the new computer, create an empty `MedOS` folder, open PowerShell inside it,
 and run the command printed by the old computer. After transfer:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\SETUP_NEW_PC.ps1
-.\START.bat
+.\INSTALL_NEW_PC.cmd
 ```
 
 The LAN transfer copies the app, `data\` databases, `models\`, and

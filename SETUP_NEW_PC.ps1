@@ -82,12 +82,19 @@ if (-not $SkipPython) {
     Write-Host "Installing Python backend dependencies..." -ForegroundColor Cyan
 
     if (-not (Test-Path $VenvPython)) {
+        if (Test-Path $VenvRoot) {
+            Write-Host "  [CLEAN] Removing incomplete virtualenv: $VenvRoot" -ForegroundColor Yellow
+            Remove-Item $VenvRoot -Recurse -Force
+        }
         $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
         if ($pyLauncher) {
             & py -3 -m venv $VenvRoot
         } else {
             Require-Command "python" | Out-Null
             & python -m venv $VenvRoot
+        }
+        if (-not (Test-Path $VenvPython)) {
+            throw "Python could not create .venv. Install Python 3.11+ from python.org with 'Add python.exe to PATH', then re-run this script."
         }
         Write-Host "  [CREATED] $VenvRoot" -ForegroundColor Green
     } else {
