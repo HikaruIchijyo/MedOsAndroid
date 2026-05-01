@@ -20,9 +20,9 @@
 [CmdletBinding()]
 param(
     [string]$MedosRoot = $PSScriptRoot,
-    [string]$SourceRoot = "D:\ML\data\net.imedicaldoctor.imd\files",
-    [string]$BooksSource = "E:\books\MED",
-    [string]$LegacyPublic = "D:\ML\medos\public"
+    [string]$SourceRoot = "",
+    [string]$BooksSource = "",
+    [string]$LegacyPublic = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -89,11 +89,22 @@ Ensure-Dir $ModelsRoot
 Ensure-Dir $PublicRoot
 
 Write-Host ""
-Write-Host "Creating data links or placeholders..." -ForegroundColor Cyan
-Link-DataFolder "uptodate" (Join-Path $SourceRoot "imduptodate2026-3-5")
-Link-DataFolder "amboss"   (Join-Path $SourceRoot "amboss-2025")
-Link-DataFolder "uworld"   (Join-Path $SourceRoot "STEP2-2026-march")
-Link-DataFolder "books"    $BooksSource
+if ($SourceRoot) {
+    Write-Host "Creating data links or placeholders..." -ForegroundColor Cyan
+    Link-DataFolder "uptodate" (Join-Path $SourceRoot "imduptodate2026-3-5")
+    Link-DataFolder "amboss"   (Join-Path $SourceRoot "amboss-2025")
+    Link-DataFolder "uworld"   (Join-Path $SourceRoot "STEP2-2026-march")
+    if ($BooksSource) {
+        Link-DataFolder "books" $BooksSource
+    } else {
+        Ensure-Dir (Join-Path $DataRoot "books")
+        Write-Host "  [SKIP] No -BooksSource given, created empty books folder." -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "[SKIP] No -SourceRoot given, skipping junction creation." -ForegroundColor Yellow
+    Write-Host "  To link source data, run:" -ForegroundColor DarkGray
+    Write-Host "  .\SETUP_DATA.ps1 -SourceRoot 'X:\path\to\files' -BooksSource 'Y:\path\to\books'" -ForegroundColor DarkGray
+}
 
 Write-Host ""
 Write-Host "Ensuring generated-data folders..." -ForegroundColor Cyan
@@ -104,17 +115,19 @@ Write-Host "Ensuring generated-data folders..." -ForegroundColor Cyan
 }
 Write-Host "  [OK] $ModelsRoot" -ForegroundColor DarkGray
 
-Write-Host ""
-Write-Host "Copying optional public database..." -ForegroundColor Cyan
-$harrisonsSrc = Join-Path $LegacyPublic "harrisons_database.json"
-$harrisonsDst = Join-Path $PublicRoot "harrisons_database.json"
-if ((Test-Path $harrisonsSrc) -and -not (Test-Path $harrisonsDst)) {
-    Copy-Item $harrisonsSrc $harrisonsDst
-    Write-Host "  [COPIED] harrisons_database.json" -ForegroundColor Green
-} elseif (Test-Path $harrisonsDst) {
-    Write-Host "  [OK] harrisons_database.json already present" -ForegroundColor DarkGray
-} else {
-    Write-Host "  [SKIP] $harrisonsSrc not found" -ForegroundColor Yellow
+if ($LegacyPublic) {
+    Write-Host ""
+    Write-Host "Copying optional public database..." -ForegroundColor Cyan
+    $harrisonsSrc = Join-Path $LegacyPublic "harrisons_database.json"
+    $harrisonsDst = Join-Path $PublicRoot "harrisons_database.json"
+    if ((Test-Path $harrisonsSrc) -and -not (Test-Path $harrisonsDst)) {
+        Copy-Item $harrisonsSrc $harrisonsDst
+        Write-Host "  [COPIED] harrisons_database.json" -ForegroundColor Green
+    } elseif (Test-Path $harrisonsDst) {
+        Write-Host "  [OK] harrisons_database.json already present" -ForegroundColor DarkGray
+    } else {
+        Write-Host "  [SKIP] $harrisonsSrc not found" -ForegroundColor Yellow
+    }
 }
 
 Write-Host ""

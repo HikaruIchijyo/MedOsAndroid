@@ -93,8 +93,12 @@ if (-not $SkipPython) {
         Write-Host "  [OK] Existing virtualenv kept" -ForegroundColor DarkGray
     }
 
+    $reqFile = Join-Path $BackendRoot "requirements.txt"
+    if (-not (Test-Path $reqFile)) {
+        throw "Missing $reqFile — is the repo clone complete?"
+    }
     & $VenvPython -m pip install --upgrade pip
-    & $VenvPython -m pip install -r (Join-Path $BackendRoot "requirements.txt")
+    & $VenvPython -m pip install -r $reqFile
 }
 
 if (-not $SkipNode) {

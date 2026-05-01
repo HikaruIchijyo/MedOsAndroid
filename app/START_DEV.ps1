@@ -25,6 +25,8 @@ $PYTHON_EXE   = if (Test-Path $VENV_PYTHON) { $VENV_PYTHON } else { "python" }
 $BACKEND_LOG  = Join-Path $APP_DIR "backend.log"
 $BACKEND_ERR  = Join-Path $APP_DIR "backend.err"
 $BACKEND_PID  = Join-Path $APP_DIR "backend.pid"
+$FRONTEND_LOG = Join-Path $APP_DIR "frontend.log"
+$FRONTEND_ERR = Join-Path $APP_DIR "frontend.err"
 $FRONTEND_PID = Join-Path $APP_DIR "frontend.pid"
 
 # ── Detect LAN IP (Wi-Fi preferred, then Ethernet) ────────────────────────
@@ -75,9 +77,12 @@ if (-not $FrontendOnly) {
 # npm run dev = next dev (Turbopack, HMR, no build required).
 # Slower first load but code changes reflect instantly without rebuilding.
 if (-not $BackendOnly) {
+    "" | Set-Content $FRONTEND_LOG -Encoding UTF8
+    "" | Set-Content $FRONTEND_ERR -Encoding UTF8
+
     $env:NODE_OPTIONS = "--max-old-space-size=4096"
     $fProc = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/k npm run dev -- --hostname 0.0.0.0" `
+        -ArgumentList "/c npm run dev -- --hostname 0.0.0.0 > `"$FRONTEND_LOG`" 2> `"$FRONTEND_ERR`"" `
         -WorkingDirectory $APP_DIR `
         -WindowStyle Hidden -PassThru
 
