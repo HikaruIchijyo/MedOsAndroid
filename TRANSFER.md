@@ -32,7 +32,7 @@ The transfer intentionally skips these:
 
 Both computers must be on the same Wi-Fi or Ethernet network.
 
-**Old computer** — start the server:
+**Old computer** - start the server:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\TRANSFER_SERVE.ps1
@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File .\TRANSFER_SERVE.ps1
 
 It prints your LAN IP and the exact command to run on the new computer. Leave it running.
 
-**New computer** — create an empty `MedOS` folder, open PowerShell inside it,
+**New computer** - create an empty `MedOS` folder, open PowerShell inside it,
 then run the command printed by the old computer. It looks like this:
 
 ```powershell
@@ -53,7 +53,7 @@ This downloads the app payload, `data\` except books, `models\`, and
 partial downloads, verifies final file sizes, and rewrites local `.env` paths
 for the new folder.
 
-Interrupted? Just re-run — it resumes where it left off and skips completed files.
+Interrupted? Just re-run - it resumes where it left off and skips completed files.
 
 When finished, press Ctrl+C on the old computer to stop the server.
 

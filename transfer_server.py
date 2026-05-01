@@ -191,6 +191,20 @@ th{{color:#00d4ff}}
             self.send_error(404, f"Not found: {rel_path}")
             return
 
+        # Enforce exclusions to prevent auth/permission bypass for sensitive directories
+        if _excluded_file(file_path):
+            self.send_error(403, "Forbidden")
+            return
+
+        curr = file_path.parent
+        while True:
+            if _excluded_dir(curr):
+                self.send_error(403, "Forbidden")
+                return
+            if curr == ROOT:
+                break
+            curr = curr.parent
+
         file_size = file_path.stat().st_size
         start, end = 0, file_size - 1
 

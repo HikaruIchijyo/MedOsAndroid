@@ -96,7 +96,7 @@ if (-not $SkipPython) {
 
     $reqFile = Join-Path $BackendRoot "requirements.txt"
     if (-not (Test-Path $reqFile)) {
-        throw "Missing $reqFile — is the repo clone complete?"
+        throw "Missing $reqFile - is the repo clone complete?"
     }
     & $VenvPython -m pip install --upgrade pip
     & $VenvPython -m pip install -r $reqFile

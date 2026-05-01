@@ -91,7 +91,7 @@ function Normalize-BackendEnvPaths {
     }
 }
 
-# ── Connectivity + manifest ─────────────────────────────────────────────────
+# Connectivity + manifest
 Write-Host ""
 Write-Host "MedOS LAN Transfer" -ForegroundColor Cyan
 Write-Host "Server : $baseUrl" -ForegroundColor DarkGray
@@ -108,15 +108,21 @@ try {
     exit 1
 }
 
-$manifest = @($manifestResponse.Content | ConvertFrom-Json)
+$parsed = $manifestResponse.Content | ConvertFrom-Json
+$manifest = if ($parsed -is [array]) { $parsed } elseif ($null -eq $parsed) { @() } else { @($parsed) }
 
-$totalSize  = ($manifest | Measure-Object -Property size -Sum).Sum
+$totalSize = [long]0
+foreach ($f in $manifest) {
+    if ($null -ne $f.size) {
+        $totalSize += [long]$f.size
+    }
+}
 $totalFiles = $manifest.Count
 
 Write-Host "Found $totalFiles files, $([math]::Round($totalSize / 1GB, 2)) GB total." -ForegroundColor Green
 Write-Host ""
 
-# ── Download loop ──────────────────────────────────────────────────────────
+# Download loop
 $downloaded   = [long]0
 $skipped      = 0
 $transferred  = 0
@@ -126,19 +132,29 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
     $file      = $manifest[$i]
     $relPath   = $file.path -replace '/', '\'
     $localPath = Join-Path $Root $relPath
-    $localDir  = Split-Path $localPath -Parent
+
+    # Prevent path traversal (arbitrary file overwrite)
+    $resolvedLocalPath = [System.IO.Path]::GetFullPath($localPath)
+    $rootWithSlash = if ($Root.EndsWith("\")) { $Root } else { "$Root\" }
+    if (-not $resolvedLocalPath.StartsWith($rootWithSlash, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Write-Host "  [FAIL] Path traversal blocked: $($file.path)" -ForegroundColor Red
+        $failed += $file.path
+        continue
+    }
+
+    $localDir  = Split-Path $resolvedLocalPath -Parent
     $fileSize  = [long]$file.size
     $label     = "[{0,4}/{1}] {2}" -f ($i + 1), $totalFiles, $file.path
 
     # Skip if complete
-    if (Test-Path $localPath) {
-        $existSize = (Get-Item $localPath).Length
+    if (Test-Path $resolvedLocalPath) {
+        $existSize = (Get-Item $resolvedLocalPath).Length
         if ($existSize -eq $fileSize) {
             $downloaded += $fileSize
             $skipped++
             Write-Progress -Id 0 -Activity "MedOS Transfer" `
                 -Status ("{0:N2} GB / {1:N2} GB  ({2} skipped)" -f ($downloaded/1GB), ($totalSize/1GB), $skipped) `
-                -PercentComplete ([math]::Min(100, ($downloaded / [math]::Max(1, $totalSize)) * 100))
+                -PercentComplete ([math]::Min(100, ($downloaded / [math]::Max([long]1, $totalSize)) * 100))
             continue
         }
     }
@@ -161,8 +177,8 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
 
         # Resume support
         $startByte = [long]0
-        if (Test-Path $localPath) {
-            $startByte = (Get-Item $localPath).Length
+        if (Test-Path $resolvedLocalPath) {
+            $startByte = (Get-Item $resolvedLocalPath).Length
             if ($startByte -gt 0 -and $startByte -lt $fileSize) {
                 $request.AddRange([long]$startByte)
             } else {
@@ -178,7 +194,7 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
             $startByte = 0
         }
         $fileMode   = if ($startByte -gt 0) { [IO.FileMode]::Append } else { [IO.FileMode]::Create }
-        $fileStream = [IO.FileStream]::new($localPath, $fileMode)
+        $fileStream = [IO.FileStream]::new($resolvedLocalPath, $fileMode)
         $buffer     = New-Object byte[] 1048576   # 1 MB
         $fileDone   = $startByte
         if ($startByte -gt 0) {
@@ -191,7 +207,7 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
             $downloaded  += $read
 
             $filePct   = if ($fileSize -gt 0) { [math]::Min(100, ($fileDone / $fileSize) * 100) } else { 100 }
-            $totalPct  = [math]::Min(100, ($downloaded / [math]::Max(1, $totalSize)) * 100)
+            $totalPct  = [math]::Min(100, ($downloaded / [math]::Max([long]1, $totalSize)) * 100)
 
             Write-Progress -Id 0 -Activity "MedOS Transfer" `
                 -Status ("{0:N2} GB / {1:N2} GB" -f ($downloaded/1GB), ($totalSize/1GB)) `
@@ -206,7 +222,7 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
         $stream.Close()
         $response.Close()
 
-        $finalSize = (Get-Item $localPath).Length
+        $finalSize = (Get-Item $resolvedLocalPath).Length
         if ($finalSize -ne $fileSize) {
             throw "size mismatch after download (expected $fileSize bytes, got $finalSize bytes)"
         }
@@ -227,7 +243,7 @@ for ($i = 0; $i -lt $totalFiles; $i++) {
 Write-Progress -Id 0 -Activity "MedOS Transfer" -Completed
 Write-Progress -Id 1 -Activity "Done" -Completed
 
-# ── Summary ────────────────────────────────────────────────────────────────
+# Summary
 Write-Host ""
 Write-Host "Transfer complete." -ForegroundColor Green
 Write-Host "  Transferred : $transferred files" -ForegroundColor Cyan
