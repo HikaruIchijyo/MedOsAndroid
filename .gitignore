@@ -55,3 +55,7 @@ desktop.ini
 
 # ── Test output ───────────────────────────────────────────────────────────────
 app/test-results/
+
+# ── Installer build output ───────────────────────────────────────────────────
+dist/
+installer/build/

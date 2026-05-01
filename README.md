@@ -4,6 +4,17 @@ MedOS is a local Windows app with a Next.js frontend and FastAPI backend.
 
 ## Same-Wi-Fi Transfer
 
+For the easiest new-PC setup, create a normal Windows installer on the old PC:
+
+```powershell
+.\BUILD_MEDOS_INSTALLER.cmd
+```
+
+Then copy `dist\MedOS_Setup.exe` to the new PC and double-click it. The setup
+wizard installs/verifies Python and Node.js, builds MedOS, creates shortcuts,
+opens firewall ports, starts the app, and shows exactly which step failed if
+something is missing.
+
 On the old computer:
 
 ```powershell

@@ -26,6 +26,29 @@ The transfer intentionally skips these:
 - `*.log`, `*.pid`, `*.err`
 - browser check/profile folders such as `.chrome-qbank-check*` and `.edge-qbank-*`
 
+## Easiest Installer EXE
+
+On the old computer, build a normal Windows-style setup EXE:
+
+```powershell
+.\BUILD_MEDOS_INSTALLER.cmd
+```
+
+This creates:
+
+```text
+dist\MedOS_Setup.exe
+```
+
+Copy `MedOS_Setup.exe` to the new PC and double-click it. The wizard shows each
+step visually: folder inspection, Python check/install, Node.js check/install,
+Python packages, Node packages, build, desktop shortcuts, firewall, start, and
+health checks.
+
+The EXE contains the MedOS code and installer workarounds. It does not contain
+large private data, books, models, `.venv`, `node_modules`, or `.next`. Put data
+in `C:\MedOS\data` by LAN transfer, USB, or the Books page folder rebuild.
+
 ## New Computer Steps
 
 ## LAN Wi-Fi Transfer
