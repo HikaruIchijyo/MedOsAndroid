@@ -683,9 +683,17 @@ def list_library_books():
 
     return {"books": books}
 
+def _resolve_library_path(rel_path: str) -> Path:
+    try:
+        target = (LIBRARY_PATH / rel_path).resolve()
+        target.relative_to(LIBRARY_PATH.resolve())
+        return target
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Path traversal detected")
+
 @app.get("/library/thumb")
 def get_library_thumb(path: str):
-    full_path = LIBRARY_PATH / path
+    full_path = _resolve_library_path(path)
     if not full_path.exists() or not str(full_path.name).lower().endswith('.pdf'):
         raise HTTPException(status_code=404, detail="PDF not found")
         
@@ -714,7 +722,7 @@ def get_library_thumb(path: str):
 
 @app.get("/library/pdf")
 def get_library_pdf(path: str):
-    full_path = LIBRARY_PATH / path
+    full_path = _resolve_library_path(path)
     if not full_path.exists() or not str(full_path.name).lower().endswith('.pdf'):
         raise HTTPException(status_code=404, detail="PDF not found")
     return FileResponse(full_path, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{full_path.name}"'})
@@ -744,8 +752,8 @@ async def upload_library_pdf(file: UploadFile = File(...), folder: str = Form("G
     if not LIBRARY_PATH.exists():
         LIBRARY_PATH.mkdir(parents=True, exist_ok=True)
     
-    # Ensure folder exists
-    target_dir = LIBRARY_PATH / folder
+    # Ensure folder exists and prevent path traversal
+    target_dir = _resolve_library_path(folder)
     target_dir.mkdir(exist_ok=True)
     
     # Sanitize filename
