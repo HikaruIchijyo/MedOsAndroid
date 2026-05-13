@@ -90,6 +90,19 @@ function labelFromHref(href: string): string {
   }
 }
 
+function pathnameFromHref(href: string): string {
+  try {
+    return new URL(href, "http://x").pathname;
+  } catch {
+    return href.split("?")[0] || href;
+  }
+}
+
+function tabForPath(pathname: string): Pick<Tab, "href" | "title"> | null {
+  if (pathname === "/calculators") return { href: "/calculators", title: "Calculators" };
+  return null;
+}
+
 /* ── Component ────────────────────────────────────────────────────────────── */
 
 export default function TabBar() {
@@ -105,7 +118,13 @@ export default function TabBar() {
   useEffect(() => {
     loadTabs().then(saved => {
       if (saved.length > 0) {
-        setTabs(saved);
+        setTabs(prev => {
+          const merged = [...saved];
+          for (const tab of prev) {
+            if (!merged.some(item => item.href === tab.href)) merged.push(tab);
+          }
+          return merged.sort((a, b) => a.created - b.created);
+        });
         setVisible(true);
       }
     });
@@ -124,24 +143,51 @@ export default function TabBar() {
     saveTabs(tabs);
   }, [tabs]);
 
+  useEffect(() => {
+    const routeTab = tabForPath(pathname);
+    setTabs(prev => {
+      let next = prev;
+      const existing = routeTab ? prev.find(t => t.href === routeTab.href) : undefined;
+      if (routeTab && !existing) {
+        next = [...prev, { id: genId(), ...routeTab, created: Date.now() }];
+      }
+      const active = next.find(t => pathnameFromHref(t.href) === pathname);
+      setActiveTabId(active?.id ?? null);
+      if (next.length > 0) setVisible(true);
+      return next;
+    });
+  }, [pathname]);
+
   // Listen for TabBar:open events from reader views / result clicks
   useEffect(() => {
     const handler = (e: Event) => {
-      const { href, title } = (e as CustomEvent<{ href: string; title?: string }>).detail;
+      const { href, title, navigate = true } = (e as CustomEvent<{ href: string; title?: string; navigate?: boolean }>).detail;
       if (!href) return;
       setTabs(prev => {
         const existing = prev.find(t => t.href === href);
-        if (existing) { setActiveTabId(existing.id); return prev; }
+        if (existing) return prev;
         const tab: Tab = { id: genId(), href, title: title || labelFromHref(href), created: Date.now() };
-        setActiveTabId(tab.id);
         setVisible(true);
         return [...prev, tab];
       });
-      router.push(href);
+      if (navigate) router.push(href);
     };
     window.addEventListener("TabBar:open", handler);
     return () => window.removeEventListener("TabBar:open", handler);
   }, [router]);
+
+  const closeTab = useCallback((id: string) => {
+    setTabs(prev => {
+      const filtered = prev.filter(t => t.id !== id);
+      if (filtered.length === 0) setVisible(false);
+      if (activeTabId === id && filtered.length > 0) {
+        const idx = Math.min(prev.findIndex(t => t.id === id), filtered.length - 1);
+        setActiveTabId(filtered[idx]?.id ?? null);
+        router.push(filtered[idx]?.href ?? pathname);
+      }
+      return filtered;
+    });
+  }, [activeTabId, router, pathname]);
 
   // Keyboard: Ctrl+T → new tab, Ctrl+W → close
   useEffect(() => {
@@ -161,20 +207,7 @@ export default function TabBar() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [pathname, activeTabId]);
-
-  const closeTab = useCallback((id: string) => {
-    setTabs(prev => {
-      const filtered = prev.filter(t => t.id !== id);
-      if (filtered.length === 0) setVisible(false);
-      if (activeTabId === id && filtered.length > 0) {
-        const idx = Math.min(prev.findIndex(t => t.id === id), filtered.length - 1);
-        setActiveTabId(filtered[idx]?.id ?? null);
-        router.push(filtered[idx]?.href ?? pathname);
-      }
-      return filtered;
-    });
-  }, [activeTabId, router, pathname]);
+  }, [pathname, activeTabId, closeTab]);
 
   // Drag to reorder
   const onDragStart = (id: string) => {
