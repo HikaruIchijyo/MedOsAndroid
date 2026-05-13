@@ -350,20 +350,61 @@ a:hover, a:active {
   cursor: pointer !important;
   user-select: none !important;
   -webkit-tap-highlight-color: transparent;
-  padding: 8px 0 !important;
+  position: relative !important;
+  padding: 8px 34px 8px 0 !important;
+  border-radius: 7px 7px 0 0;
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.medos-acc-hdr:hover {
+  background: linear-gradient(90deg, rgba(13,191,143,0.08), rgba(255,255,255,0) 78%);
+}
+.medos-acc-hdr.medos-closed {
+  box-shadow: 0 1px 0 rgba(13,191,143,0.08);
 }
 .medos-acc-hdr:active {
   opacity: 0.7;
 }
 .medos-ch {
-  float: right;
-  font-size: 14px;
-  opacity: 0.5;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(13,191,143,0.1);
+  color: #078966;
+  font-size: 12px;
+  opacity: 1;
   margin-left: 8px;
-  transition: transform 0.2s;
+  transition: transform 0.22s ease, background 0.2s ease;
+}
+.medos-acc-body {
+  display: block !important;
+  overflow: hidden !important;
+  max-height: none;
+  opacity: 1;
+  transform: translateY(0);
+  -webkit-mask-image: none;
+  mask-image: none;
+  transition: max-height 0.4s cubic-bezier(0.22,0.61,0.36,1), opacity 0.24s ease, transform 0.24s ease, -webkit-mask-image 0.2s ease, mask-image 0.2s ease;
+  will-change: max-height, opacity, transform;
 }
 .medos-acc-body.medos-closed {
-  display: none !important;
+  display: block !important;
+  max-height: 128px;
+  opacity: 1;
+  transform: translateY(-1px);
+  cursor: pointer;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, rgba(0,0,0,0.72) 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, rgba(0,0,0,0.72) 68%, transparent 100%);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 /* ── Safe area padding for notched devices ─────────────────── */
@@ -405,6 +446,9 @@ a:hover, a:active {
     min-height: 48px !important;
     display: flex !important;
     align-items: center !important;
+  }
+  .medos-acc-body.medos-closed {
+    max-height: 116px;
   }
   a[data-learningcard-id],
   [data-content] {
@@ -612,6 +656,47 @@ a:hover, a:active {
 <script>
 (function(){
   var done=false;
+  function closedHeight(){
+    return window.matchMedia&&window.matchMedia('(max-width:640px)').matches?116:128;
+  }
+
+  function setState(header,body,ch,open,instant){
+    header.classList.toggle('medos-closed',!open);
+    header.setAttribute('aria-expanded',open?'true':'false');
+    if(ch) ch.textContent=open?'\u25BE':'\u25B8';
+    if(instant){
+      body.classList.toggle('medos-open',open);
+      body.classList.toggle('medos-closed',!open);
+      body.style.maxHeight=open?'none':'';
+      return;
+    }
+    var targetClosed=closedHeight();
+    var start=body.getBoundingClientRect().height||targetClosed;
+    body.style.maxHeight=start+'px';
+    body.offsetHeight;
+    if(open){
+      body.classList.remove('medos-closed');
+      body.classList.add('medos-open');
+      requestAnimationFrame(function(){
+        body.style.maxHeight=body.scrollHeight+'px';
+      });
+      var doneTransition=function(ev){
+        if(ev.propertyName!=='max-height') return;
+        body.style.maxHeight='none';
+        body.removeEventListener('transitionend',doneTransition);
+      };
+      body.addEventListener('transitionend',doneTransition);
+    }else{
+      body.style.maxHeight=body.scrollHeight+'px';
+      body.offsetHeight;
+      requestAnimationFrame(function(){
+        body.classList.add('medos-closed');
+        body.classList.remove('medos-open');
+        body.style.maxHeight=targetClosed+'px';
+      });
+    }
+  }
+
   function run(){
     if(done) return;
     var article=document.querySelector('article');
@@ -637,15 +722,38 @@ a:hover, a:active {
       sec.appendChild(body);
       // Chevron inline inside h2
       var ch=document.createElement('span');
-      ch.className='medos-ch';ch.textContent=idx===0?'▼':'▶';
+      ch.className='medos-ch';ch.textContent=idx===0?'\u25BE':'\u25B8';
       h2.appendChild(ch);
       hdrDiv.classList.add('medos-acc-hdr');
       if(idx>0) hdrDiv.classList.add('medos-closed');
+      hdrDiv.setAttribute('role','button');
+      hdrDiv.setAttribute('tabindex','0');
+      setState(hdrDiv,body,ch,idx===0,true);
       hdrDiv.addEventListener('click',function(){
         var closing=!body.classList.contains('medos-closed');
-        body.classList.toggle('medos-closed',closing);
-        hdrDiv.classList.toggle('medos-closed',closing);
-        ch.textContent=closing?'▶':'▼';
+        setState(hdrDiv,body,ch,!closing,false);
+      });
+      hdrDiv.addEventListener('keydown',function(e){
+        if(e.key==='Enter'||e.key===' '){
+          e.preventDefault();
+          var closing=!body.classList.contains('medos-closed');
+          setState(hdrDiv,body,ch,!closing,false);
+        }
+      });
+      body.addEventListener('click',function(e){
+        if(!body.classList.contains('medos-closed')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setState(hdrDiv,body,ch,true,false);
+      },true);
+      hdrDiv.medosAccBody=body;
+      hdrDiv.medosSetAccordionState=function(open,instant){setState(hdrDiv,body,ch,open,instant);};
+    });
+    window.addEventListener('resize',function(){
+      sections.forEach(function(sec){
+        var hdr=sec.querySelector('.medos-acc-hdr');
+        var body=hdr&&hdr.medosAccBody;
+        if(body&&body.classList.contains('medos-closed')) body.style.maxHeight='';
       });
     });
   }
@@ -673,7 +781,7 @@ a:hover, a:active {
 
     # Inject our nav bridge just before </body>
     if _RE_BODY_CLOSE.search(html):
-        html = _RE_BODY_CLOSE.sub(nav_script + "</body>", html, count=1)
+        html = _RE_BODY_CLOSE.sub(lambda _m: nav_script + "</body>", html, count=1)
     else:
         html = html + nav_script
 

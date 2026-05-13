@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ReferenceLayer } from "@/components/common/ReferenceLayer";
 import { sanitizeHtml } from "@/lib/sanitizeHtml";
 import type { DrugSection } from "@/types/drugs";
 
@@ -15,20 +16,28 @@ const SourceBadge = ({ source }: { source: "mm" | "utd" }) => (
   </span>
 );
 
+function textToHtml(value?: string) {
+  return (value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/\n{2,}/g, "</p><p>")
+    .replace(/\n/g, "<br />")
+    .replace(/^(.+)$/, "<p>$1</p>");
+}
+
 export function DrugSectionContent({ section }: { section: DrugSection }) {
+  const html = section.html ? sanitizeHtml(section.html) : textToHtml(section.text);
   return (
     <div>
-      {section.html ? (
-        <div
-          className="drug-content"
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(section.html) }}
-          style={{ fontSize: 13, lineHeight: 1.7, color: "var(--text-secondary)" }}
-        />
-      ) : (
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.7 }}>
-          {section.text}
-        </p>
-      )}
+      <div
+        className="drug-content"
+        style={{ fontSize: 13, lineHeight: 1.7, color: "var(--text-secondary)" }}
+      >
+        <ReferenceLayer html={html} />
+      </div>
       <div style={{ marginTop: 8 }}>
         <SourceBadge source={section.source} />
       </div>

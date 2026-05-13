@@ -4,6 +4,7 @@ import { Search, ChevronRight, BookOpen, Activity, X, Image as ImageIcon, Tags }
 import type { Disease } from "@/types/medical";
 import { useSearchParams } from "next/navigation";
 import { AmbossAutoText } from "@/components/amboss/AmbossTerm";
+import { recordRecent } from "@/lib/useRecent";
 
 const ORGAN_COLORS: Record<string, string> = {
   Heart: "tag-red", Lung: "tag-blue", Kidney: "tag-amber",
@@ -280,6 +281,18 @@ export default function DiseaseReference() {
       setSelected(match);
     }
   }, [searchParams, diseases, selected?.disease_name]);
+
+  useEffect(() => {
+    if (!selected?.disease_name) return;
+    recordRecent({
+      tag: "DIS",
+      label: selected.disease_name,
+      href: `/diseases?disease=${encodeURIComponent(selected.disease_name)}`,
+      source: "diseases",
+      kind: "article",
+      detail: selected.primary_system || selected.primary_organ,
+    });
+  }, [selected?.disease_name, selected?.primary_organ, selected?.primary_system]);
 
   const organs = useMemo(() => {
     const set = new Set<string>(diseases.map(d => d.primary_organ));

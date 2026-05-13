@@ -493,5 +493,38 @@ See https://github.com/adobe-type-tools/cmap-resources
     <div id="printContainer"></div>
 
     <input type="file" id="fileInput" class="hidden">
+    <script>
+      (() => {
+        const isTypingTarget = target => {
+          if (!(target instanceof Element)) {
+            return false;
+          }
+          const tag = target.tagName.toLowerCase();
+          return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable || Boolean(target.closest("[contenteditable='true']"));
+        };
+
+        window.addEventListener("keydown", event => {
+          if (
+            event.defaultPrevented ||
+            event.repeat ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey ||
+            event.shiftKey ||
+            event.key.toLowerCase() !== "f" ||
+            isTypingTarget(event.target)
+          ) {
+            return;
+          }
+
+          event.preventDefault();
+          if (document.fullscreenElement) {
+            document.exitFullscreen?.();
+            return;
+          }
+          document.documentElement.requestFullscreen?.();
+        });
+      })();
+    </script>
   </body>
 </html>

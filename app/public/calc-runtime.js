@@ -1,5 +1,5 @@
 (function () {
-  const runtimeVersion = "20260429-single-station-v5";
+  const runtimeVersion = "20260512-mdcalc-live-v5";
   if (window.__medosCalcRuntimeVersion === runtimeVersion) return;
   if (window.__medosCalcRuntimeAbort) {
     try { window.__medosCalcRuntimeAbort.abort(); } catch {}
@@ -49,17 +49,44 @@
     },
     egfr: {
       name: "eGFR (CKD-EPI)",
-      desc: "2021 CKD-EPI",
+      desc: "CKD-EPI equations for GFR",
       fields: [
-        { id: "creatinine", label: "Serum Creatinine", unit: "mg/dL", type: "number" },
-        { id: "age", label: "Age", unit: "years", type: "number" },
+        { id: "calc", label: "Equation", type: "select", options: [["3", "2021 CKD-EPI Creatinine"], ["4", "2021 CKD-EPI Creatinine-Cystatin C"], ["0", "2009 CKD-EPI Creatinine"], ["1", "2012 CKD-EPI Cystatin C"], ["2", "2012 CKD-EPI Creatinine-Cystatin C"]] },
         { id: "sex", label: "Sex", type: "select", options: [["0", "Female"], ["1", "Male"]] },
+        { id: "age", label: "Age", unit: "years", type: "number" },
+        { id: "creatinine", label: "Serum creatinine", unit: "mg/dL", type: "number", optional: true },
+        { id: "cystatin", label: "Serum cystatin C", unit: "mg/L", type: "number", optional: true },
+        { id: "race", label: "Race for older equations", type: "select", options: [["2", "Non-black / not used"], ["1", "Black"]] },
       ],
       compute: v => {
+        const calc = v.calc;
+        const cr = v.creatinine;
+        const cys = v.cystatin;
+        const needsCr = calc === 0 || calc === 2 || calc === 3 || calc === 4;
+        const needsCys = calc === 1 || calc === 2 || calc === 4;
+        if ((needsCr && !cr) || (needsCys && !cys)) return ["Enter required lab values", "", needsCr && needsCys ? "Creatinine and cystatin C required" : needsCr ? "Creatinine required" : "Cystatin C required"];
         const k = v.sex === 1 ? 0.9 : 0.7;
-        const a = v.sex === 1 ? -0.302 : -0.241;
-        const x = v.creatinine / k;
-        return [Math.round(142 * Math.pow(Math.min(x, 1), a) * Math.pow(Math.max(x, 1), -1.2) * Math.pow(0.9938, v.age)), "mL/min/1.73m²"];
+        const black = v.race === 1;
+        let egfr = 0;
+        let label = "2021 CKD-EPI Creatinine";
+        if (calc === 3) {
+          const a = v.sex === 1 ? -0.302 : -0.241;
+          const x = cr / k;
+          egfr = 142 * Math.pow(Math.min(x, 1), a) * Math.pow(Math.max(x, 1), -1.2) * Math.pow(0.9938, v.age) * (v.sex === 0 ? 1.012 : 1);
+        } else if (calc === 4) {
+          egfr = 135 * Math.pow(cr / k, v.sex === 1 ? (cr <= 0.9 ? -0.144 : -0.544) : (cr <= 0.7 ? -0.219 : -0.544)) * Math.pow(cys / 0.8, cys <= 0.8 ? -0.323 : -0.778) * Math.pow(0.9961, v.age) * (v.sex === 0 ? 0.963 : 1);
+          label = "2021 CKD-EPI Creatinine-Cystatin C";
+        } else if (calc === 0) {
+          egfr = (v.sex === 1 ? 141 : 144) * Math.pow(cr / k, v.sex === 1 ? (cr <= 0.9 ? -0.411 : -1.209) : (cr <= 0.7 ? -0.329 : -1.209)) * Math.pow(0.993, v.age) * (black ? 1.159 : 1);
+          label = "2009 CKD-EPI Creatinine";
+        } else if (calc === 1) {
+          egfr = 133 * Math.pow(cys / 0.8, cys <= 0.8 ? -0.499 : -1.328) * Math.pow(0.996, v.age) * (v.sex === 0 ? 0.932 : 1);
+          label = "2012 CKD-EPI Cystatin C";
+        } else {
+          egfr = (v.sex === 1 ? 135 : 130) * Math.pow(cr / k, v.sex === 1 ? (cr <= 0.9 ? -0.207 : -0.601) : (cr <= 0.7 ? -0.248 : -0.601)) * Math.pow(cys / 0.8, cys <= 0.8 ? -0.375 : -0.711) * Math.pow(0.995, v.age) * (black ? 1.08 : 1);
+          label = "2012 CKD-EPI Creatinine-Cystatin C";
+        }
+        return [Math.round(egfr), "mL/min/1.73m²", label];
       },
       bands: [[90, null, "G1 - normal kidney function"], [60, 90, "G2 - mildly decreased"], [45, 60, "G3a - mild to moderate decrease"], [30, 45, "G3b - moderate to severe decrease"], [15, 30, "G4 - severely decreased"], [null, 15, "G5 - kidney failure"]],
     },
@@ -109,13 +136,72 @@
     },
     qtc: {
       name: "Corrected QT (QTc)",
-      desc: "Bazett formula",
+      desc: "QT interval corrected for heart rate",
       fields: [
+        { id: "formula", label: "Formula", type: "select", options: [["0", "Bazett"], ["1", "Fridericia"], ["2", "Framingham"], ["3", "Hodges"], ["4", "Rautaharju"]] },
+        { id: "heart_rate", label: "Heart rate / pulse", unit: "bpm", type: "number" },
         { id: "qt", label: "QT interval", unit: "ms", type: "number" },
-        { id: "rr", label: "RR interval", unit: "ms", type: "number" },
       ],
-      compute: v => [Math.round(v.qt / Math.sqrt(v.rr / 1000)), "ms"],
+      compute: v => {
+        const rr = 60 / v.heart_rate;
+        const results = [
+          v.qt / Math.sqrt(rr),
+          v.qt / Math.pow(rr, 1 / 3),
+          v.qt + 154 * (1 - rr),
+          v.qt + 1.75 * (v.heart_rate - 60),
+          v.qt * (120 + v.heart_rate) / 180,
+        ];
+        const names = ["Bazett", "Fridericia", "Framingham", "Hodges", "Rautaharju"];
+        return [Math.round(results[v.formula]), "ms", names[v.formula] + " formula; RR " + round(rr, 2) + " sec"];
+      },
       bands: [[null, 440, "Normal range for men"], [440, 460, "Borderline prolonged"], [460, null, "Prolonged — higher torsades risk"]],
+    },
+    framingham: {
+      name: "Framingham Risk Score",
+      desc: "10-year hard coronary heart disease risk",
+      fields: [
+        { id: "age", label: "Age", unit: "years", type: "number" },
+        { id: "sex", label: "Sex", type: "select", options: [["0", "Female"], ["1", "Male"]] },
+        { id: "tc", label: "Total cholesterol", unit: "mg/dL", type: "number" },
+        { id: "hdl", label: "HDL cholesterol", unit: "mg/dL", type: "number" },
+        { id: "sbp", label: "Systolic BP", unit: "mmHg", type: "number" },
+        { id: "smoker", label: "Current smoker", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "tx_bp", label: "On BP treatment", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+      ],
+      compute: v => {
+        if (v.age < 30 || v.age > 79) return ["N/A", "", "Framingham hard CHD equation is for ages 30-79"];
+        const lnAge = Math.log(v.age), lnTc = Math.log(v.tc), lnHdl = Math.log(v.hdl), lnSbp = Math.log(v.sbp);
+        const smokerAge = v.smoker ? Math.log(Math.min(v.age, v.sex === 1 ? 70 : 78)) : 0;
+        const male = v.sex === 1;
+        const sum = male
+          ? 52.00961 * lnAge + 20.014077 * lnTc - 0.905964 * lnHdl + 1.305784 * lnSbp + 0.241549 * v.tx_bp + 12.096316 * v.smoker - 4.605038 * lnAge * lnTc - 2.84367 * smokerAge - 2.93323 * lnAge * lnAge - 172.300168
+          : 31.764001 * lnAge + 22.465206 * lnTc - 1.187731 * lnHdl + 2.552905 * lnSbp + 0.420251 * v.tx_bp + 13.07543 * v.smoker - 5.060998 * lnAge * lnTc - 2.996945 * smokerAge - 146.5933061;
+        const risk = (1 - Math.pow(male ? 0.9402 : 0.98767, Math.exp(sum))) * 100;
+        return [round(risk, 1), "% (10-yr hard CHD risk)"];
+      },
+      bands: [[null, 10, "Low risk"], [10, 20, "Intermediate risk"], [20, null, "High risk"]],
+    },
+    glasgow_blatchford: {
+      name: "Glasgow-Blatchford Score",
+      desc: "Upper GI bleed risk",
+      fields: [
+        { id: "bun", label: "BUN", unit: "mg/dL", type: "number" },
+        { id: "sex", label: "Sex", type: "select", options: [["0", "Female"], ["1", "Male"]] },
+        { id: "hgb", label: "Hemoglobin", unit: "g/dL", type: "number" },
+        { id: "sbp", label: "Initial systolic BP", unit: "mmHg", type: "number" },
+        { id: "pulse", label: "Heart rate >=100", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "melaena", label: "Melena present", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "syncope", label: "Recent syncope", type: "select", options: [["0", "No"], ["2", "Yes"]] },
+        { id: "liver", label: "Hepatic disease history", type: "select", options: [["0", "No"], ["2", "Yes"]] },
+        { id: "chf", label: "Cardiac failure present", type: "select", options: [["0", "No"], ["2", "Yes"]] },
+      ],
+      compute: v => {
+        const bun = v.bun >= 70 ? 6 : v.bun >= 28 ? 4 : v.bun >= 22.4 ? 3 : v.bun >= 18.2 ? 2 : 0;
+        const hgb = v.sex === 1 ? (v.hgb < 10 ? 6 : v.hgb < 12 ? 3 : v.hgb < 13 ? 1 : 0) : (v.hgb < 10 ? 6 : v.hgb < 12 ? 1 : 0);
+        const sbp = v.sbp < 90 ? 3 : v.sbp < 100 ? 2 : v.sbp < 110 ? 1 : 0;
+        return [bun + hgb + sbp + v.pulse + v.melaena + v.syncope + v.liver + v.chf, "points", "Hemoglobin contributes " + hgb + " point(s)"];
+      },
+      bands: [[null, 2, "Score 0-1 — very low risk"], [2, 6, "2-5 — increased risk"], [6, null, "High risk — urgent endoscopy"]],
     },
     meld: {
       name: "MELD Score",
@@ -175,6 +261,242 @@
         return [lines[v.scenario] || lines[0], "", "Verify against local ACLS protocol and patient context."];
       },
     },
+    meld_na: {
+      name: "MELD-Na Score",
+      desc: "MELD with sodium correction",
+      fields: [
+        { id: "creatinine", label: "Creatinine", unit: "mg/dL", type: "number" },
+        { id: "bilirubin", label: "Bilirubin", unit: "mg/dL", type: "number" },
+        { id: "inr", label: "INR", type: "number" },
+        { id: "sodium", label: "Sodium", unit: "mEq/L", type: "number" },
+        { id: "dialysis", label: "On dialysis", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+      ],
+      compute: v => {
+        const cr = v.dialysis ? 4 : Math.max(1, Math.min(v.creatinine, 4));
+        const bil = Math.max(1, v.bilirubin);
+        const meld = 3.78 * Math.log(bil) + 11.2 * Math.log(Math.max(1, v.inr)) + 9.57 * Math.log(cr) + 6.43;
+        const na = Math.max(125, Math.min(140, v.sodium));
+        const meldNa = Math.max(6, Math.min(40, meld - na - 0.025 * meld * (140 - na) + 140));
+        return [Math.round(meldNa), "points", "MELD component " + Math.round(meld) + "; sodium capped to " + na + " mEq/L"];
+      },
+      bands: [[null, 10, "<10 — lower short-term mortality"], [10, 20, "10-19 — moderate risk"], [20, 30, "20-29 — high risk"], [30, null, ">=30 — very high risk"]],
+    },
+    steroid_conversion: {
+      name: "Steroid Conversion",
+      desc: "Prednisone-equivalent systemic corticosteroid dose",
+      fields: [
+        { id: "dose", label: "Current steroid dose", unit: "mg", type: "number" },
+        { id: "equivalent", label: "Steroid", type: "select", options: [["20", "Hydrocortisone"], ["25", "Cortisone"], ["5", "Prednisone / prednisolone"], ["4", "Methylprednisolone / triamcinolone"], ["0.75", "Dexamethasone"], ["0.6", "Betamethasone"]] },
+      ],
+      compute: v => [round(v.dose * (5 / v.equivalent), 2), "mg prednisone equivalent"],
+    },
+    opioid_mme: {
+      name: "Morphine Milligram Equivalents",
+      desc: "Total daily oral morphine equivalent dose",
+      fields: [
+        { id: "dailyDose", label: "Total daily dose", unit: "mg/day or mcg/hr patch", type: "number" },
+        { id: "factor", label: "Opioid", type: "select", options: [["1", "Morphine PO / hydrocodone PO"], ["1.5", "Oxycodone PO"], ["4", "Hydromorphone PO"], ["3", "Oxymorphone PO"], ["0.15", "Codeine PO"], ["0.1", "Tramadol PO"], ["0.4", "Tapentadol PO"], ["2.4", "Fentanyl transdermal mcg/hr"]] },
+      ],
+      compute: v => [round(v.dailyDose * v.factor, 1), "MME/day", "Use as a safety screen; conversion tables vary by opioid and route."],
+    },
+    calvert_carboplatin: {
+      name: "Carboplatin Dose (Calvert)",
+      desc: "Dose from target AUC and GFR/CrCl",
+      fields: [
+        { id: "auc", label: "Target AUC", unit: "mg/mL/min", type: "number" },
+        { id: "gfr", label: "GFR or CrCl", unit: "mL/min", type: "number" },
+      ],
+      compute: v => [Math.round(v.auc * (v.gfr + 25)), "mg", "Dose = target AUC x (GFR + 25)."],
+    },
+    maintenance_fluids: {
+      name: "Maintenance Fluids",
+      desc: "4-2-1 hourly maintenance fluid estimate",
+      fields: [{ id: "weight", label: "Weight", unit: "kg", type: "number" }],
+      compute: v => {
+        const hourly = v.weight <= 10 ? 4 * v.weight : v.weight <= 20 ? 40 + 2 * (v.weight - 10) : 60 + v.weight - 20;
+        return [Math.round(hourly), "mL/hr", Math.round(hourly * 24) + " mL/day by 4-2-1 rule"];
+      },
+    },
+    corrected_calcium: {
+      name: "Corrected Calcium",
+      desc: "Albumin-corrected serum calcium",
+      fields: [
+        { id: "calcium", label: "Measured calcium", unit: "mg/dL", type: "number" },
+        { id: "albumin", label: "Albumin", unit: "g/dL", type: "number" },
+      ],
+      compute: v => [round(v.calcium + 0.8 * (4 - v.albumin), 2), "mg/dL"],
+    },
+    corrected_sodium: {
+      name: "Corrected Sodium",
+      desc: "Sodium correction for hyperglycemia",
+      fields: [
+        { id: "sodium", label: "Measured sodium", unit: "mEq/L", type: "number" },
+        { id: "glucose", label: "Glucose", unit: "mg/dL", type: "number" },
+        { id: "factor", label: "Correction factor", type: "select", options: [["1.6", "1.6 mEq/L"], ["2.4", "2.4 mEq/L"]] },
+      ],
+      compute: v => [round(v.sodium + v.factor * (Math.max(0, v.glucose - 100) / 100), 1), "mEq/L"],
+    },
+    serum_osmolality: {
+      name: "Serum Osmolality",
+      desc: "Calculated osmolality with optional osmolar gap",
+      fields: [
+        { id: "sodium", label: "Sodium", unit: "mEq/L", type: "number" },
+        { id: "glucose", label: "Glucose", unit: "mg/dL", type: "number" },
+        { id: "bun", label: "BUN", unit: "mg/dL", type: "number" },
+        { id: "ethanol", label: "Ethanol", unit: "mg/dL", type: "number", value: 0, optional: true },
+        { id: "measured", label: "Measured osmolality", unit: "mOsm/kg", type: "number", value: 0, optional: true },
+      ],
+      compute: v => {
+        const calculated = 2 * v.sodium + v.glucose / 18 + v.bun / 2.8 + (v.ethanol || 0) / 3.7;
+        return v.measured ? [round(v.measured - calculated, 1), "mOsm/kg gap", "Calculated osmolality " + round(calculated, 1)] : [round(calculated, 1), "mOsm/kg"];
+      },
+    },
+    fena: {
+      name: "Fractional Excretion of Sodium",
+      desc: "FENa from urine/plasma sodium and creatinine",
+      fields: [
+        { id: "una", label: "Urine sodium", unit: "mEq/L", type: "number" },
+        { id: "pna", label: "Plasma sodium", unit: "mEq/L", type: "number" },
+        { id: "ucr", label: "Urine creatinine", type: "number" },
+        { id: "pcr", label: "Plasma creatinine", type: "number" },
+      ],
+      compute: v => [round(((v.una * v.pcr) / (v.pna * v.ucr)) * 100, 2), "%"],
+      bands: [[null, 1, "<1% — often prerenal physiology"], [1, 2, "1-2% — indeterminate"], [2, null, ">2% — often intrinsic renal injury"]],
+    },
+    mdrd: {
+      name: "MDRD GFR",
+      desc: "IDMS-traceable MDRD estimated GFR",
+      fields: [
+        { id: "creatinine", label: "Serum creatinine", unit: "mg/dL", type: "number" },
+        { id: "age", label: "Age", unit: "years", type: "number" },
+        { id: "sex", label: "Sex", type: "select", options: [["0", "Female"], ["1", "Male"]] },
+        { id: "black", label: "Black race coefficient", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+      ],
+      compute: v => [Math.round(175 * Math.pow(v.creatinine, -1.154) * Math.pow(v.age, -0.203) * (v.sex === 0 ? 0.742 : 1) * (v.black ? 1.212 : 1)), "mL/min/1.73m²"],
+    },
+    schwartz: {
+      name: "Schwartz GFR",
+      desc: "Pediatric bedside Schwartz estimated GFR",
+      fields: [
+        { id: "height", label: "Height", unit: "cm", type: "number" },
+        { id: "creatinine", label: "Serum creatinine", unit: "mg/dL", type: "number" },
+        { id: "k", label: "Schwartz constant", type: "select", options: [["0.413", "0.413 bedside Schwartz"], ["0.55", "0.55 child/adolescent female"], ["0.7", "0.70 adolescent male"]] },
+      ],
+      compute: v => [Math.round((v.k * v.height) / v.creatinine), "mL/min/1.73m²"],
+    },
+    mean_arterial_pressure: {
+      name: "Mean Arterial Pressure",
+      desc: "MAP from systolic and diastolic blood pressure",
+      fields: [
+        { id: "sbp", label: "Systolic BP", unit: "mmHg", type: "number" },
+        { id: "dbp", label: "Diastolic BP", unit: "mmHg", type: "number" },
+      ],
+      compute: v => [Math.round((v.sbp + 2 * v.dbp) / 3), "mmHg"],
+      bands: [[null, 65, "<65 mmHg — low perfusion pressure"], [65, 105, "Typical target range"], [105, null, "Elevated MAP"]],
+    },
+    shock_index: {
+      name: "Shock Index",
+      desc: "Heart rate divided by systolic blood pressure",
+      fields: [
+        { id: "hr", label: "Heart rate", unit: "bpm", type: "number" },
+        { id: "sbp", label: "Systolic BP", unit: "mmHg", type: "number" },
+      ],
+      compute: v => [round(v.hr / v.sbp, 2), ""],
+      bands: [[null, 0.7, "Lower shock index"], [0.7, 0.9, "Borderline"], [0.9, null, "Elevated — consider shock physiology"]],
+    },
+    parkland: {
+      name: "Parkland Formula",
+      desc: "Initial burn resuscitation crystalloid estimate",
+      fields: [
+        { id: "weight", label: "Weight", unit: "kg", type: "number" },
+        { id: "tbsa", label: "Burn size", unit: "% TBSA", type: "number" },
+      ],
+      compute: v => {
+        const total = 4 * v.weight * v.tbsa;
+        return [Math.round(total), "mL in first 24 h", Math.round(total / 2) + " mL first 8 h, " + Math.round(total / 2) + " mL next 16 h"];
+      },
+    },
+    bicarbonate_deficit: {
+      name: "Bicarbonate Deficit",
+      desc: "Estimated bicarbonate replacement deficit",
+      fields: [
+        { id: "weight", label: "Weight", unit: "kg", type: "number" },
+        { id: "current", label: "Current bicarbonate", unit: "mEq/L", type: "number" },
+        { id: "target", label: "Target bicarbonate", unit: "mEq/L", type: "number", value: 24, optional: true },
+        { id: "volume", label: "Distribution volume", type: "select", options: [["0.5", "0.5 x weight"], ["0.4", "0.4 x weight"], ["0.6", "0.6 x weight"]] },
+      ],
+      compute: v => [Math.max(0, Math.round(v.volume * v.weight * ((v.target || 24) - v.current))), "mEq", "Estimate only; reassess with serial blood gases/chemistry."],
+    },
+    perc: {
+      name: "PERC Rule",
+      desc: "Pulmonary Embolism Rule-out Criteria for very low-risk patients",
+      fields: [
+        { id: "age50", label: "Age >=50", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "hr100", label: "Heart rate >=100", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "spo2", label: "O2 saturation <95%", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "leg", label: "Unilateral leg swelling", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "hemoptysis", label: "Hemoptysis", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "surgery", label: "Recent surgery or trauma", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "prior", label: "Prior PE or DVT", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+        { id: "hormone", label: "Hormone use", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+      ],
+      compute: v => {
+        const count = Object.keys(v).reduce((s, k) => s + Number(v[k] || 0), 0);
+        return [count === 0 ? "PERC negative" : "PERC positive", "", count + " criteria present"];
+      },
+    },
+    ldl_calculated: {
+      name: "LDL Calculated",
+      desc: "Friedewald estimated LDL cholesterol",
+      fields: [
+        { id: "tc", label: "Total cholesterol", unit: "mg/dL", type: "number" },
+        { id: "hdl", label: "HDL cholesterol", unit: "mg/dL", type: "number" },
+        { id: "tg", label: "Triglycerides", unit: "mg/dL", type: "number" },
+      ],
+      compute: v => [round(v.tc - v.hdl - v.tg / 5, 1), "mg/dL", v.tg >= 400 ? "Friedewald estimate is unreliable when triglycerides are >=400 mg/dL." : "Friedewald equation."],
+    },
+    free_water_deficit: {
+      name: "Free Water Deficit",
+      desc: "Estimated free water deficit in hypernatremia",
+      fields: [
+        { id: "weight", label: "Weight", unit: "kg", type: "number" },
+        { id: "sodium", label: "Current sodium", unit: "mEq/L", type: "number" },
+        { id: "target", label: "Target sodium", unit: "mEq/L", type: "number", value: 140, optional: true },
+        { id: "tbw", label: "TBW fraction", type: "select", options: [["0.6", "0.6 adult male / child"], ["0.5", "0.5 adult female / older male"], ["0.45", "0.45 older female"]] },
+      ],
+      compute: v => [Math.max(0, round(v.tbw * v.weight * ((v.sodium / (v.target || 140)) - 1), 2)), "L"],
+    },
+    sodium_deficit: {
+      name: "Sodium Deficit",
+      desc: "Estimated sodium deficit in hyponatremia",
+      fields: [
+        { id: "weight", label: "Weight", unit: "kg", type: "number" },
+        { id: "current", label: "Current sodium", unit: "mEq/L", type: "number" },
+        { id: "target", label: "Target sodium", unit: "mEq/L", type: "number", value: 135, optional: true },
+        { id: "tbw", label: "TBW fraction", type: "select", options: [["0.6", "0.6 adult male / child"], ["0.5", "0.5 adult female / older male"], ["0.45", "0.45 older female"]] },
+      ],
+      compute: v => [Math.max(0, Math.round(((v.target || 135) - v.current) * v.weight * v.tbw)), "mEq Na"],
+    },
+    fib4: {
+      name: "FIB-4 Index",
+      desc: "Noninvasive estimate of liver fibrosis using age, AST, ALT, and platelet count",
+      fields: [
+        { id: "age", label: "Age", unit: "years", type: "number" },
+        { id: "ast", label: "AST", unit: "U/L", type: "number" },
+        { id: "alt", label: "ALT", unit: "U/L", type: "number" },
+        { id: "platelets", label: "Platelet count", unit: "10^3/uL", type: "number", unitOptions: [["10^3/uL", "10^3/uL", 1], ["10^9/L", "10^9/L", 1]] },
+      ],
+      compute: v => {
+        const score = (v.age * v.ast) / (v.platelets * Math.sqrt(v.alt));
+        const label = v.age <= 35
+          ? "Use alternative fibrosis assessment; less reliable at age <=35"
+          : v.age < 65
+            ? score < 1.3 ? "Advanced fibrosis excluded" : score <= 2.67 ? "Further investigation needed" : "Advanced fibrosis likely"
+            : score < 2.0 ? "Advanced fibrosis excluded" : score <= 2.67 ? "Further investigation needed" : "Advanced fibrosis likely";
+        return [round(score, 2), "points", label];
+      },
+      bands: [[null, 1.45, "<1.45 — approximate Ishak 0-1"], [1.45, 3.25, "1.45-3.25 — indeterminate by original validation"], [3.25, null, ">3.25 — approximate Ishak 4-6"]],
+    },
   };
 
   addScore("cha2ds2", "CHA₂DS₂-VASc", "AF stroke risk", [
@@ -182,6 +504,61 @@
     ["dm", "Diabetes mellitus", 1], ["stroke", "Prior stroke / TIA", 2], ["vasc", "Vascular disease", 1],
     ["age65", "Age 65–74", 1], ["female", "Female sex", 1],
   ], [[null, 1, "Low — anticoagulation usually not recommended"], [1, 2, "Intermediate — consider anticoagulation"], [2, null, "High — anticoagulation generally recommended"]]);
+  addScore("chads2", "CHADS2 Score", "AF stroke risk", [
+    ["chf", "Congestive heart failure", 1], ["htn", "Hypertension", 1], ["age", "Age >=75", 1],
+    ["dm", "Diabetes mellitus", 1], ["stroke", "Prior stroke / TIA", 2],
+  ], [[null, 1, "0 — low annual stroke risk"], [1, 2, "1 — intermediate risk"], [2, null, ">=2 — higher risk"]]);
+  addScore("has_bled", "HAS-BLED", "Major bleeding risk", [
+    ["htn", "Uncontrolled hypertension", 1], ["renal", "Abnormal renal function", 1], ["liver", "Abnormal liver function", 1],
+    ["stroke", "Prior stroke", 1], ["bleeding", "Bleeding history or predisposition", 1], ["inr", "Labile INR", 1],
+    ["elderly", "Age >65", 1], ["drugs", "Drugs predisposing to bleeding", 1], ["alcohol", "Alcohol use", 1],
+  ], [[null, 3, "0-2 — lower bleeding risk"], [3, null, ">=3 — high bleeding risk; review modifiable factors"]]);
+  addScore("heart_score", "HEART Score", "Major adverse cardiac event risk", [
+    ["history", "History", [[0, "Slightly suspicious"], [1, "Moderately suspicious"], [2, "Highly suspicious"]]],
+    ["ecg", "ECG", [[0, "Normal"], [1, "Nonspecific repolarization disturbance"], [2, "Significant ST depression"]]],
+    ["age", "Age", [[0, "<45"], [1, "45-64"], [2, ">=65"]]],
+    ["risk", "Risk factors", [[0, "None"], [1, "1-2 risk factors"], [2, ">=3 risk factors or atherosclerotic disease"]]],
+    ["troponin", "Troponin", [[0, "Normal"], [1, "1-3x normal limit"], [2, ">3x normal limit"]]],
+  ], [[null, 4, "0-3 — low risk"], [4, 7, "4-6 — moderate risk"], [7, null, "7-10 — high risk"]]);
+  addScore("geneva_pe", "Revised Geneva Score", "Objective PE pretest probability", [
+    ["age65", "Age >65", 1], ["prior", "Previous DVT or PE", 3], ["surgery", "Surgery/fracture within 1 month", 2],
+    ["cancer", "Active malignancy", 2], ["leg_pain", "Unilateral lower limb pain", 3], ["hemoptysis", "Hemoptysis", 2],
+    ["heart_rate", "Heart rate", [[0, "<75"], [3, "75-94"], [5, ">=95"]]], ["edema", "Pain on palpation and unilateral edema", 4],
+  ], [[null, 4, "Low PE probability"], [4, 11, "Intermediate PE probability"], [11, null, "High PE probability"]]);
+  addScore("qsofa", "qSOFA", "Quick sepsis-associated organ dysfunction screen", [
+    ["rr", "Respiratory rate >=22/min", 1], ["mental", "Altered mentation", 1], ["sbp", "Systolic BP <=100 mmHg", 1],
+  ], [[null, 2, "0-1 — lower qSOFA risk"], [2, null, ">=2 — higher risk; evaluate for sepsis/organ dysfunction"]]);
+  addScore("sirs", "SIRS Criteria", "Systemic inflammatory response screen", [
+    ["temp", "Temp >38 C or <36 C", 1], ["hr", "Heart rate >90/min", 1], ["resp", "RR >20/min or PaCO2 <32", 1], ["wbc", "WBC >12k, <4k, or bands >10%", 1],
+  ], [[null, 2, "0-1 — SIRS not met"], [2, null, ">=2 — SIRS met"]]);
+  addScore("centor_mcisaac", "Centor / McIsaac Score", "Strep pharyngitis prediction score", [
+    ["fever", "Fever history or temp >38 C", 1], ["cough", "Absence of cough", 1], ["nodes", "Tender anterior cervical adenopathy", 1],
+    ["exudate", "Tonsillar swelling or exudate", 1], ["age", "Age adjustment", [[1, "3-14 years"], [0, "15-44 years"], [-1, ">=45 years"]]],
+  ], [[null, 2, "Low probability"], [2, 4, "Intermediate probability"], [4, null, "Higher probability"]]);
+  addScore("stop_bang", "STOP-BANG", "Obstructive sleep apnea screening score", [
+    ["snore", "Snoring", 1], ["tired", "Tired/daytime sleepiness", 1], ["observed", "Observed apnea", 1], ["pressure", "Hypertension", 1],
+    ["bmi", "BMI >35", 1], ["age", "Age >50", 1], ["neck", "Neck circumference >40 cm", 1], ["sex", "Male sex", 1],
+  ], [[null, 3, "0-2 — low OSA risk"], [3, 5, "3-4 — intermediate OSA risk"], [5, null, "5-8 — high OSA risk"]]);
+  addScore("rcri", "Revised Cardiac Risk Index", "Preoperative cardiac risk estimate", [
+    ["surgery", "High-risk surgery", 1], ["ihd", "Ischemic heart disease", 1], ["chf", "Congestive heart failure", 1],
+    ["stroke", "Cerebrovascular disease", 1], ["insulin", "Diabetes on insulin", 1], ["creatinine", "Creatinine >2 mg/dL", 1],
+  ], [[null, 1, "0 — lowest RCRI class"], [1, 2, "1 — elevated risk"], [2, null, ">=2 — higher perioperative cardiac risk"]]);
+  addScore("bisap", "BISAP Score", "Early pancreatitis mortality risk score", [
+    ["bun", "BUN >25 mg/dL", 1], ["mental", "Impaired mental status", 1], ["sirs", "SIRS present", 1], ["age", "Age >60", 1], ["effusion", "Pleural effusion", 1],
+  ], [[null, 3, "0-2 — lower mortality risk"], [3, null, ">=3 — higher mortality risk"]]);
+  addScore("cage", "CAGE Questions", "Alcohol use disorder screening questions", [
+    ["cut", "Need to Cut down", 1], ["annoyed", "Annoyed by criticism", 1], ["guilty", "Guilty about drinking", 1], ["eye", "Eye-opener drink", 1],
+  ], [[null, 2, "0-1 — screen negative"], [2, null, ">=2 — screen positive"]]);
+  addScore("audit_c", "AUDIT-C", "Brief alcohol use screen", [
+    ["frequency", "How often drink alcohol", [[0, "Never"], [1, "Monthly or less"], [2, "2-4 times/month"], [3, "2-3 times/week"], [4, ">=4 times/week"]]],
+    ["quantity", "Typical drinks per drinking day", [[0, "1-2"], [1, "3-4"], [2, "5-6"], [3, "7-9"], [4, ">=10"]]],
+    ["binge", "Six or more drinks on one occasion", [[0, "Never"], [1, "Less than monthly"], [2, "Monthly"], [3, "Weekly"], [4, "Daily or almost daily"]]],
+  ], [[null, 3, "0-2 — normal alcohol consumption"], [3, 4, "3 — alcohol misuse for females only"], [4, 5, "4 — alcohol misuse"], [5, null, ">=5 — alcohol misuse and possible liver damage"]]);
+  defs.audit_c.compute = v => {
+    const score = v.frequency + v.quantity + v.binge;
+    const msg = score < 3 ? "Normal alcohol consumption" : score === 3 ? "Alcohol misuse for females only" : score === 4 ? "Alcohol misuse" : "Alcohol misuse and possible liver damage";
+    return [score, "points", msg + (v.quantity + v.binge === 0 && v.frequency > 0 ? "; review intake if points only come from question 1" : "")];
+  };
   addScore("gcs", "Glasgow Coma Scale", "Eye + Verbal + Motor", [
     ["eye", "Eye opening", [[4, "Spontaneous"], [3, "To voice"], [2, "To pain"], [1, "None"]]],
     ["verbal", "Verbal response", [[5, "Oriented"], [4, "Confused"], [3, "Words"], [2, "Sounds"], [1, "None"]]],
@@ -241,34 +618,69 @@
   ], [[7, null, "Normal transition"], [4, 7, "Moderate concern — stimulate/support"], [null, 4, "Severely depressed — resuscitation likely needed"]]);
   addScore("news2", "NEWS2 Score", "Clinical deterioration", [
     ["rr", "Resp rate", [[3, "≤8"], [1, "9–11"], [0, "12–20"], [2, "21–24"], [3, "≥25"]]],
-    ["spo2", "SpO₂", [[3, "≤91"], [2, "92–93"], [1, "94–95"], [0, "≥96"]]],
+    ["failure", "Hypercapnic respiratory failure", [[0, "No"], [1, "Yes"]]],
+    ["spo2", "SpO2 scale 1", [[3, "≤91"], [2, "92–93"], [1, "94–95"], [0, "≥96"]]],
+    ["spo2_scale2", "SpO2 scale 2", [[3, "≤83"], [2, "84-85"], [1, "86-87"], [0, "88-92 or ≥93 on room air"], [1, "93-94 on O2"], [2, "95-96 on O2"], [3, "≥97 on O2"]]],
+    ["oxygen", "Room air or supplemental O2", [[0, "Room air"], [2, "Supplemental O2"]]],
     ["sbp", "SBP", [[3, "≤90"], [2, "91–100"], [1, "101–110"], [0, "111–219"], [3, "≥220"]]],
     ["pulse", "Pulse", [[3, "≤40"], [1, "41–50"], [0, "51–90"], [1, "91–110"], [2, "111–130"], [3, "≥131"]]],
     ["temp", "Temp", [[3, "≤35"], [1, "35.1–36"], [0, "36.1–38"], [1, "38.1–39"], [2, "≥39.1"]]],
     ["acvpu", "ACVPU", [[0, "Alert"], [3, "Confusion / V / P / U"]]],
   ], [[null, 1, "Low risk — routine observations"], [1, 5, "Low-medium risk — increase observation frequency"], [5, 7, "Medium risk — urgent clinical review"], [7, null, "High risk — emergency response"]]);
+  defs.news2.compute = v => [
+    v.rr + (v.failure ? v.spo2_scale2 : v.spo2) + v.oxygen + v.sbp + v.pulse + v.temp + v.acvpu,
+    "points",
+    v.failure ? "Using NEWS2 SpO2 scale 2" : "Using NEWS2 SpO2 scale 1",
+  ];
   addScore("four_t", "4T Score", "Pretest probability of heparin-induced thrombocytopenia", [
     ["thrombocytopenia", "Thrombocytopenia", [[0, "Platelet fall <30% or nadir <10"], [1, "Fall 30-50% or nadir 10-19"], [2, "Fall >50% and nadir >=20"]]],
     ["timing", "Timing of platelet fall", [[0, "<4 days without recent heparin"], [1, "Unclear or >10 days"], [2, "Days 5-10 or <=1 day with recent exposure"]]],
     ["thrombosis", "Thrombosis or sequelae", [[0, "None"], [1, "Progressive/recurrent thrombosis or skin lesions"], [2, "New thrombosis, skin necrosis, or acute systemic reaction"]]],
     ["other", "Other causes of thrombocytopenia", [[0, "Definite other cause"], [1, "Possible other cause"], [2, "No apparent other cause"]]],
   ], [[null, 4, "Low probability of HIT"], [4, 6, "Intermediate probability of HIT"], [6, null, "High probability of HIT"]]);
-  addScore("apache2", "APACHE II Score", "Critical illness severity score", [
-    ["temperature", "Temperature", [[0, "36-38.4 C"], [1, "34-35.9 or 38.5-38.9"], [2, "32-33.9"], [3, "30-31.9 or 39-40.9"], [4, "<30 or >=41"]]],
-    ["map", "Mean arterial pressure", [[0, "70-109"], [2, "50-69 or 110-129"], [3, "130-159"], [4, "<50 or >=160"]]],
-    ["heart", "Heart rate", [[0, "70-109"], [2, "55-69 or 110-139"], [3, "40-54 or 140-179"], [4, "<40 or >=180"]]],
-    ["resp", "Respiratory rate", [[0, "12-24"], [1, "10-11"], [2, "6-9 or 25-34"], [3, "35-49"], [4, "<6 or >=50"]]],
-    ["oxygenation", "Oxygenation abnormality", [[0, "None/mild"], [1, "Mild"], [2, "Moderate"], [3, "Severe"], [4, "Very severe"]]],
-    ["arterial_ph", "Arterial pH", [[0, "7.33-7.49"], [1, "7.50-7.59"], [2, "7.25-7.32"], [3, "7.15-7.24 or 7.60-7.69"], [4, "<7.15 or >=7.70"]]],
-    ["sodium", "Serum sodium", [[0, "130-149"], [1, "150-154"], [2, "120-129 or 155-159"], [3, "111-119 or 160-179"], [4, "<111 or >=180"]]],
-    ["potassium", "Serum potassium", [[0, "3.5-5.4"], [1, "3.0-3.4 or 5.5-5.9"], [2, "2.5-2.9"], [3, "6.0-6.9"], [4, "<2.5 or >=7.0"]]],
-    ["creatinine", "Creatinine / renal failure", [[0, "0.6-1.4"], [2, "1.5-1.9"], [3, "2.0-3.4"], [4, "<0.6 or >=3.5"]]],
-    ["hematocrit", "Hematocrit", [[0, "30-45.9"], [1, "46-49.9"], [2, "20-29.9 or 50-59.9"], [4, "<20 or >=60"]]],
-    ["wbc", "WBC", [[0, "3-14.9"], [1, "15-19.9"], [2, "1-2.9 or 20-39.9"], [4, "<1 or >=40"]]],
-    ["gcs_deficit", "GCS deficit", [[0, "GCS 15"], [3, "GCS 12"], [6, "GCS 9"], [9, "GCS 6"], [12, "GCS 3"]]],
-    ["age", "Age points", [[0, "<45"], [2, "45-54"], [3, "55-64"], [5, "65-74"], [6, ">=75"]]],
-    ["chronic", "Severe chronic organ insufficiency/immunocompromised", [[0, "No"], [2, "Elective postoperative"], [5, "Nonoperative or emergency postoperative"]]],
-  ], [[null, 10, "Lower APACHE II severity"], [10, 20, "Moderate APACHE II severity"], [20, 30, "High APACHE II severity"], [30, null, "Very high APACHE II severity"]]);
+  defs.apache2 = {
+    name: "APACHE II Score",
+    desc: "Critical illness severity score",
+    fields: [
+      { id: "organ_insufficiency", label: "Severe organ failure or immunocompromise", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+      { id: "surgery", label: "Type of surgery", type: "select", options: [["0", "Emergency"], ["1", "Elective"], ["2", "Nonoperative"]] },
+      { id: "age", label: "Age", unit: "years", type: "number" },
+      { id: "temperature", label: "Temperature", unit: "C", type: "number" },
+      { id: "map", label: "Mean arterial pressure", unit: "mmHg", type: "number" },
+      { id: "ph", label: "Arterial pH", type: "number" },
+      { id: "heart_rate", label: "Heart rate", unit: "bpm", type: "number" },
+      { id: "respiratory_rate", label: "Respiratory rate", unit: "/min", type: "number" },
+      { id: "sodium", label: "Sodium", unit: "mEq/L", type: "number" },
+      { id: "potassium", label: "Potassium", unit: "mEq/L", type: "number" },
+      { id: "creatinine", label: "Creatinine", unit: "mg/dL", type: "number" },
+      { id: "acute_renal_failure", label: "Acute renal failure", type: "select", options: [["0", "No"], ["1", "Yes"]] },
+      { id: "hematocrit", label: "Hematocrit", unit: "%", type: "number" },
+      { id: "wbc", label: "White blood cell count", unit: "10^3/uL", type: "number" },
+      { id: "gcs", label: "Glasgow Coma Scale", type: "number" },
+      { id: "fio2", label: "FiO2", type: "select", options: [["0", "<50% or non-intubated"], ["1", ">=50%"]] },
+      { id: "pao2", label: "PaO2 if FiO2 <50%", type: "select", options: [["0", ">70"], ["1", "61-70"], ["3", "55-60"], ["4", "<55"]] },
+      { id: "aa_grad", label: "A-a gradient if FiO2 >=50%", type: "select", options: [["0", "<200"], ["2", "200-349"], ["3", "350-499"], ["4", ">499"]] },
+    ],
+    compute: v => {
+      const tempPts = v.temperature >= 41 ? 4 : v.temperature >= 39 ? 3 : v.temperature >= 38.5 ? 1 : v.temperature >= 36 ? 0 : v.temperature >= 34 ? 1 : v.temperature >= 32 ? 2 : v.temperature >= 30 ? 3 : 4;
+      const mapPts = v.map >= 160 ? 4 : v.map >= 130 ? 3 : v.map >= 110 ? 2 : v.map >= 70 ? 0 : v.map >= 50 ? 2 : 4;
+      const phPts = v.ph >= 7.7 ? 4 : v.ph >= 7.6 ? 3 : v.ph >= 7.5 ? 1 : v.ph >= 7.33 ? 0 : v.ph >= 7.25 ? 2 : v.ph >= 7.15 ? 3 : 4;
+      const hrPts = v.heart_rate >= 180 ? 4 : v.heart_rate >= 140 ? 3 : v.heart_rate >= 110 ? 2 : v.heart_rate >= 70 ? 0 : v.heart_rate >= 55 ? 2 : v.heart_rate >= 40 ? 3 : 4;
+      const rrPts = v.respiratory_rate >= 50 ? 4 : v.respiratory_rate >= 35 ? 3 : v.respiratory_rate >= 25 ? 1 : v.respiratory_rate >= 12 ? 0 : v.respiratory_rate >= 10 ? 1 : v.respiratory_rate >= 6 ? 2 : 4;
+      const naPts = v.sodium >= 180 ? 4 : v.sodium >= 160 ? 3 : v.sodium >= 155 ? 2 : v.sodium >= 150 ? 1 : v.sodium >= 130 ? 0 : v.sodium >= 120 ? 2 : v.sodium >= 111 ? 3 : 4;
+      const kPts = v.potassium >= 7 ? 4 : v.potassium >= 6 ? 3 : v.potassium >= 5.5 ? 1 : v.potassium >= 3.5 ? 0 : v.potassium >= 3 ? 1 : v.potassium >= 2.5 ? 2 : 4;
+      let crPts = v.creatinine >= 3.5 ? 4 : v.creatinine >= 2 ? 3 : v.creatinine >= 1.5 ? 2 : v.creatinine >= 0.6 ? 0 : 2;
+      if (v.acute_renal_failure && v.creatinine >= 1.5) crPts *= 2;
+      const hctPts = v.hematocrit >= 60 ? 4 : v.hematocrit >= 50 ? 2 : v.hematocrit >= 46 ? 1 : v.hematocrit >= 30 ? 0 : v.hematocrit >= 20 ? 2 : 4;
+      const wbcPts = v.wbc >= 40 ? 4 : v.wbc >= 20 ? 2 : v.wbc >= 15 ? 1 : v.wbc >= 3 ? 0 : v.wbc >= 1 ? 2 : 4;
+      const agePts = v.age >= 75 ? 6 : v.age >= 65 ? 5 : v.age >= 55 ? 3 : v.age >= 45 ? 2 : 0;
+      const chronicPts = v.organ_insufficiency ? (v.surgery === 1 ? 2 : 5) : 0;
+      const oxygenPts = v.fio2 === 0 ? v.pao2 : v.aa_grad;
+      const value = tempPts + mapPts + phPts + hrPts + rrPts + naPts + kPts + crPts + hctPts + wbcPts + Math.max(0, 15 - v.gcs) + agePts + chronicPts + oxygenPts;
+      return [value, "points", "Physiology " + (value - agePts - chronicPts) + "; age " + agePts + "; chronic health " + chronicPts];
+    },
+    bands: [[null, 10, "Lower APACHE II severity"], [10, 20, "Moderate APACHE II severity"], [20, 30, "High APACHE II severity"], [30, null, "Very high APACHE II severity"]],
+  };
   addScore("fracture_index_no_bmd", "Fracture Index without known BMD", "Estimates fracture risk when BMD is unavailable", [
     ["age", "Age", [[0, "<65"], [1, "65-69"], [2, "70-74"], [3, "75-79"], [4, ">=80"]]],
     ["prior", "Prior fracture after age 50", 1],
@@ -358,13 +770,47 @@
     ["als_adult", ["advanced life support adult", "advanced life support"]],
     ["apache2", ["apache ii", "apache 2"]],
     ["fracture_index_no_bmd", ["fracture index without known bone mineral density"]],
+    ["calvert_carboplatin", ["calvert", "carboplatin"]],
+    ["steroid_conversion", ["steroid conversion", "corticosteroid conversion"]],
+    ["opioid_mme", ["morphine milligram", "mme calculator"]],
+    ["maintenance_fluids", ["maintenance fluids", "maintenance fluid"]],
+    ["corrected_calcium", ["calcium correction", "corrected calcium"]],
+    ["corrected_sodium", ["sodium correction hyperglycemia", "corrected sodium hyperglycemia"]],
+    ["serum_osmolality", ["serum osmolality", "serum osmolarity"]],
+    ["fena", ["fractional excretion of sodium", "fena"]],
+    ["mdrd", ["mdrd"]],
+    ["schwartz", ["schwartz gfr", "revised schwartz"]],
+    ["mean_arterial_pressure", ["mean arterial pressure", "map"]],
+    ["shock_index", ["shock index"]],
+    ["parkland", ["parkland"]],
+    ["bicarbonate_deficit", ["bicarbonate deficit"]],
+    ["heart_score", ["heart score", "heart pathway"]],
+    ["perc", ["perc rule"]],
+    ["geneva_pe", ["geneva pulmonary embolism", "revised geneva"]],
+    ["qsofa", ["qsofa", "quick sofa"]],
+    ["sirs", ["sirs sepsis", "sirs criteria"]],
+    ["centor_mcisaac", ["centor", "mcisaac"]],
+    ["stop_bang", ["stop bang", "stop-bang"]],
+    ["rcri", ["revised cardiac risk", "rcri"]],
+    ["bisap", ["bisap"]],
+    ["cage", ["cage questions"]],
+    ["audit_c", ["audit c", "audit-c"]],
+    ["ldl_calculated", ["ldl calculated"]],
+    ["free_water_deficit", ["free water deficit", "water deficit"]],
+    ["sodium_deficit", ["sodium deficit"]],
+    ["fib4", ["fib 4", "fibrosis 4", "fib-4"]],
     ["egfr", ["egfr", "glomerular filtration", "ckd epi"]],
+    ["framingham", ["framingham risk", "hard coronary heart disease"]],
+    ["glasgow_blatchford", ["glasgow blatchford", "blatchford bleeding", "gbs score"]],
     ["cockcroft", ["cockcroft", "creatinine clearance"]],
     ["anion_gap", ["anion gap", "anion gap in hypoalbumin"]],
     ["winters", ["winter", "expected pco2"]],
     ["aa_gradient", ["a a gradient", "alveolar arterial"]],
     ["qtc", ["corrected qt", "qtc", "qt interval"]],
-    ["meld", ["meld score"]],
+    ["meld_na", ["meldna", "meld na", "combined meld"]],
+    ["meld", ["meld score original", "meld score"]],
+    ["has_bled", ["has bled"]],
+    ["chads2", ["chads2", "chads 2"]],
     ["cha2ds2", ["cha2ds2", "cha2ds2 vasc", "chads vasc"]],
     ["gcs", ["glasgow coma", "gcs"]],
     ["nihss", ["nih stroke", "nihss", "nih stroke scale", "nih stroke score"]],
@@ -399,9 +845,13 @@
   }
 
   function values(panel) {
-    const out = {};
+    const out = rawValues(panel);
     panel.querySelectorAll("[data-calc-field]").forEach(el => {
-      out[el.dataset.calcField] = el.value === "" ? null : Number(el.value);
+      const id = el.dataset.calcField;
+      const unitSelect = panel.querySelector(`[data-calc-unit="${id}"]`);
+      const selected = unitSelect ? unitSelect.options[unitSelect.selectedIndex] : null;
+      const factor = selected ? Number(selected.getAttribute("data-factor") || 1) : 1;
+      if (out[id] != null && Number.isFinite(Number(out[id]))) out[id] = Number(out[id]) * factor;
     });
     return out;
   }
@@ -419,7 +869,8 @@
       sessionStorage.setItem(stateKey, JSON.stringify({
         kind: "native",
         id,
-        values: values(panel),
+        values: rawValues(panel),
+        units: selectedUnits(panel),
         min: panel.classList.contains("is-min"),
         max: panel.classList.contains("is-max"),
       }));
@@ -438,7 +889,236 @@
   }
 
   function norm(s) {
-    return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+    return String(s || "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function cleanText(s) {
+    return String(s || "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&amp;/gi, "&")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&le;/gi, "<=")
+      .replace(/&ge;/gi, ">=")
+      .replace(/&ndash;|&mdash;/gi, "-")
+      .replace(/&plusmn;/gi, "+/-")
+      .replace(/&times;/gi, "x")
+      .replace(/&radic;/gi, "sqrt")
+      .replace(/&rsquo;|&lsquo;/gi, "'")
+      .replace(/&ldquo;|&rdquo;/gi, '"')
+      .replace(/<calculator\b[^>]*>(.*?)<\/calculator>/gi, "$1")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normalizeUnitText(s) {
+    return cleanText(s).toLowerCase().replace(/[µμ]/g, "u").replace(/[×x]/g, "x").replace(/\s+/g, "");
+  }
+
+  function liveUnitFactor(input, label, fromUnit, toUnit) {
+    const from = normalizeUnitText(fromUnit);
+    const to = normalizeUnitText(toUnit);
+    if (!from || !to || from === to) return 1;
+    const text = norm([input.name, label, fromUnit, toUnit].join(" "));
+    if (from.includes("umol/l") && to.includes("mg/dl") && text.includes("creatinine")) return 1 / 88.4;
+    if (from.includes("umol/l") && to.includes("mg/dl") && text.includes("bilirubin")) return 1 / 17.104;
+    if (from.includes("mmol/l") && to.includes("mg/dl") && text.includes("glucose")) return 18.0182;
+    if (from.includes("mmol/l") && to.includes("mg/dl") && text.includes("bun")) return 2.8;
+    if (from.includes("g/l") && to.includes("g/dl")) return 0.1;
+    if (from.includes("mmol/l") && to.includes("mg/dl") && text.includes("cholesterol")) return 38.67;
+    if (from.includes("mmol/l") && to.includes("mg/dl") && text.includes("triglyceride")) return 88.57;
+    if ((from.includes("10^9/l") || from.includes("10⁹/l")) && (to.includes("10^3/ul") || to.includes("10³/ul"))) return 1;
+    return 1;
+  }
+
+  function liveUnitOptions(input, label) {
+    const us = cleanText(input.unitUs || input.unit);
+    const si = cleanText(input.unitSi);
+    const base = us || cleanText(input.unit) || si;
+    if (!base || !si || normalizeUnitText(base) === normalizeUnitText(si)) return null;
+    return [[base, base, 1], [si, si, liveUnitFactor(input, label, si, base)]];
+  }
+
+  function liveFieldsFromInputs(inputs, title) {
+    let section = "";
+    let sectionIndex = -1;
+    const titleNorm = norm(title);
+    const sectionName = index => {
+      if (titleNorm.includes("framingham heart failure")) return index === 0 ? "Major Criteria" : "Minor Criteria";
+      if (titleNorm.includes("jones criteria")) return ["Evidence of Preceding GAS Infection", "Major Criteria", "Minor Criteria"][index] || "Criteria";
+      if (titleNorm.includes("duke") && titleNorm.includes("criteria")) return ["Pathologic Criteria", "Major Criteria", "Minor Criteria"][index] || "Criteria";
+      return "Criteria";
+    };
+    const out = [];
+    (Array.isArray(inputs) ? inputs : []).slice(0, 40).forEach(input => {
+      if (!input) return;
+      if (input.type === "subheading") {
+        sectionIndex += 1;
+        section = cleanText(input.label) || sectionName(sectionIndex);
+        return;
+      }
+      if (!input.name || !input.label) return;
+      const id = String(input.name || input.label || "field").replace(/[^a-z0-9_]/gi, "_");
+      const label = cleanText(input.label) || String(input.name || id);
+      if (Array.isArray(input.options) && input.options.length) {
+        out.push({
+          id,
+          label,
+          type: "select",
+          options: input.options.map(option => [String(option.value || 0), String(option.value || 0) + " - " + (cleanText(option.label) || String(option.value || ""))]),
+          optional: !!input.optional,
+          hint: cleanText(input.hint) || "",
+          conditionality: input.conditionality || "",
+          section: section || (titleNorm.includes("criteria") ? "Criteria" : ""),
+        });
+        return;
+      }
+      const normalRange = input.normalMin != null && input.normalMax != null && (Number(input.normalMin) > 0 || Number(input.normalMax) > 0)
+        ? Number(input.normalMin).toFixed(1) + " - " + Number(input.normalMax).toFixed(1)
+        : "";
+      const unitOptions = liveUnitOptions(input, label);
+      out.push({
+        id,
+        label,
+        unit: cleanText(input.unitUs || input.unit) || "",
+        type: "number",
+        optional: !!input.optional,
+        hint: cleanText(input.hint) || "",
+        placeholder: normalRange,
+        conditionality: input.conditionality || "",
+        section: section || (titleNorm.includes("criteria") ? "Criteria" : ""),
+        unitOptions: unitOptions || undefined,
+      });
+    });
+    return out;
+  }
+
+  function fieldVisibleRuntime(field, def, v) {
+    const expr = String(field.conditionality || "").trim();
+    if (!expr) return true;
+    if (!/^[\w\s.$=!<>&|()+\-*/%?:'"]+$/.test(expr)) return true;
+    const names = def.fields.map(f => f.id).filter(id => /^[A-Za-z_$][\w$]*$/.test(id));
+    try {
+      const fn = new Function(...names, "return Boolean(" + expr + ");");
+      return !!fn(...names.map(name => v[name] ?? 0));
+    } catch {
+      return true;
+    }
+  }
+
+  function splitMdCalcText(value) {
+    const cleaned = cleanText(value);
+    if (!cleaned) return [];
+    return cleaned.split(/(?:\n|•|;\s+(?=[A-Z]))/).map(item => item.trim()).filter(Boolean).slice(0, 6);
+  }
+
+  function mdcalcDetails(item, description) {
+    const details = item && item.details ? item.details : {};
+    const when = cleanText(details.whenToUse || details.beforeUse || details.instructions || description);
+    const pitfalls = splitMdCalcText(details.pearlsPitfalls);
+    const why = cleanText(details.management || details.advice || details.criticalActions || details.moreInfo || item.formula);
+    return { when, pitfalls, why };
+  }
+
+  function executeMdCalcLogic(item, fields, v) {
+    const logic = item && item.equationLogicText;
+    if (!logic) return null;
+    const params = [];
+    const args = [];
+    (Array.isArray(item.inputs) ? item.inputs : []).forEach(input => {
+      const name = String(input.name || "");
+      if (!/^[A-Za-z_$][\w$]*$/.test(name) || params.includes(name)) return;
+      const id = name.replace(/[^a-z0-9_]/gi, "_");
+      params.push(name);
+      args.push(v[id] ?? input.default ?? 0);
+    });
+    try {
+      const fn = new Function(...params, "UOMSYSTEM", logic + "\nreturn typeof calc_output !== \"undefined\" ? calc_output : [];");
+      const output = fn(...args, true);
+      if (!Array.isArray(output) || !output.length) return null;
+      const mini = output.find(row => String(row && row.name || "").toLowerCase() === "mini") || output[0];
+      const valueRaw = mini && mini.value != null ? mini.value : "";
+      const numeric = typeof valueRaw === "number" ? valueRaw : Number(String(valueRaw).replace(/,/g, ""));
+      const value = Number.isFinite(numeric) && String(valueRaw).trim() !== "" ? round(numeric, Number.isInteger(numeric) ? 0 : 2) : String(valueRaw || "Calculated");
+      const notes = output.map(row => cleanText([row && row.message, row && row !== mini ? row.value : ""].filter(Boolean).join(" "))).filter(Boolean);
+      return [value, cleanText(mini && mini.value_text) || "", notes.slice(0, 3).join(" ")];
+    } catch {
+      const entered = fields.filter(field => v[field.id] != null).map(field => field.label + ": " + v[field.id]).join("; ");
+      return [fields.length, "inputs captured", entered || "MDCalc equation logic is present but could not be evaluated for this input combination."];
+    }
+  }
+
+  const unitSets = {
+    weightKg: [["kg", "kg", 1], ["lb", "lb", 0.45359237]],
+    heightCm: [["cm", "cm", 1], ["in", "in", 2.54]],
+    creatinine: [["mg/dL", "mg/dL", 1], ["umol/L", "umol/L", 1 / 88.4]],
+    bilirubin: [["mg/dL", "mg/dL", 1], ["umol/L", "umol/L", 1 / 17.1]],
+    glucose: [["mg/dL", "mg/dL", 1], ["mmol/L", "mmol/L", 18.0182]],
+    bun: [["mg/dL", "mg/dL", 1], ["mmol/L urea", "mmol/L", 2.8]],
+    calcium: [["mg/dL", "mg/dL", 1], ["mmol/L", "mmol/L", 4.008]],
+    albumin: [["g/dL", "g/dL", 1], ["g/L", "g/L", 0.1]],
+    cholesterol: [["mg/dL", "mg/dL", 1], ["mmol/L", "mmol/L", 38.67]],
+    triglycerides: [["mg/dL", "mg/dL", 1], ["mmol/L", "mmol/L", 88.57]],
+    electrolytes: [["mEq/L", "mEq/L", 1], ["mmol/L", "mmol/L", 1]],
+  };
+
+  function fieldText(f) {
+    return norm([f.id, f.label, f.unit].join(" "));
+  }
+
+  function unitOptionsForField(f) {
+    if (!f || f.type !== "number") return [];
+    if (Array.isArray(f.unitOptions)) return f.unitOptions;
+    const text = fieldText(f);
+    if (f.unit === "kg" || text.includes("weight")) return unitSets.weightKg;
+    if (f.unit === "cm" || text.includes("height") || text.includes("neck")) return unitSets.heightCm;
+    if (text.includes("creatinine")) return unitSets.creatinine;
+    if (text.includes("bilirubin")) return unitSets.bilirubin;
+    if (text.includes("glucose")) return unitSets.glucose;
+    if (text.includes("bun")) return unitSets.bun;
+    if (text.includes("calcium")) return unitSets.calcium;
+    if (text.includes("albumin")) return unitSets.albumin;
+    if (text.includes("triglyceride")) return unitSets.triglycerides;
+    if (text.includes("cholesterol") || f.id === "tc" || f.id === "hdl") return unitSets.cholesterol;
+    if (f.unit === "mEq/L" && /(sodium|chloride|hco|bicarbonate|potassium|infusate)/.test(text)) return unitSets.electrolytes;
+    return [];
+  }
+
+  function normalGuideForField(f) {
+    if (!f || f.type !== "number") return "";
+    const text = fieldText(f);
+    if (text.includes("bun")) return "8.0 - 20.0";
+    if (text.includes("hemoglobin") || text.includes("hgb")) return "12.0 - 17.0";
+    if (text.includes("systolic") || text.includes("sbp")) return "100.0 - 120.0";
+    if (text.includes("creatinine")) return "0.7 - 1.3";
+    if (text.includes("cystatin")) return "0.51 - 0.98";
+    if (text.includes("ast")) return "15.0 - 41.0";
+    if (text.includes("alt")) return "1.0 - 35.0";
+    if (text.includes("platelet")) return "150.0 - 350.0";
+    if (text.includes("glucose")) return "70.0 - 100.0";
+    if (text.includes("albumin")) return "3.5 - 5.0";
+    if (text.includes("sodium")) return "135.0 - 145.0";
+    if (text.includes("potassium")) return "3.5 - 5.0";
+    if (text.includes("calcium")) return "8.5 - 10.5";
+    if (text.includes("heart rate") || text.includes("pulse")) return "60.0 - 100.0";
+    if (text.includes("respiratory rate") || text.includes("resp rate")) return "12.0 - 20.0";
+    if (text.includes("temperature")) return "36.1 - 38.0";
+    return "";
+  }
+
+  function fieldPlaceholder(f) {
+    return f.placeholder || normalGuideForField(f) || (f.value != null ? String(f.value) : "Enter value");
+  }
+
+  function compactNumber(n) {
+    const value = Number(n);
+    if (!Number.isFinite(value)) return "";
+    if (Math.abs(value) >= 100) return String(Math.round(value));
+    if (Math.abs(value) >= 10) return String(Math.round(value * 10) / 10);
+    return String(Math.round(value * 100) / 100);
   }
 
   function nativeForLexi(item) {
@@ -448,7 +1128,6 @@
     if (title.includes("delta")) return "";
     if (title.includes("fracture index") && !title.includes("without")) return "";
     if (title.includes("framingham") && title.includes("stroke")) return "";
-    if (title.includes("meldna")) return "";
     if (title.includes("cockcroft") && title.includes("with ibw")) return "";
     if (title.includes("apache ii") && title.includes("by diagnosis")) return "";
     if (title.includes("acc aha")) return "";
@@ -461,8 +1140,20 @@
     const title = item.title || "Lexi calculator";
     const key = "lexi_" + String(item.id || norm(title)).replace(/[^a-z0-9_]/gi, "_");
     const category = item.category || "Lexi calculator";
-    const description = item.description || "Executable Lexi worksheet";
+    const description = cleanText(item.description) || "Executable Lexi worksheet";
     const titleNorm = norm(title);
+    const liveFields = liveFieldsFromInputs(item.inputs, title);
+    if (item.equationLogicText && liveFields.length) {
+      const def = {
+        id: key,
+        name: title,
+        desc: description,
+        details: mdcalcDetails(item, description),
+        fields: liveFields,
+        compute: v => executeMdCalcLogic(item, liveFields, v) || [liveFields.length, "inputs captured", "MDCalc equation logic is present but did not return a display result."],
+      };
+      return [key, def];
+    }
     const bySum = (name, fields, note) => ({
       name, desc: description,
       fields: fields.map((label, index) => ({ id: "f" + index, label, type: "select", options: [["0", "No"], ["1", "Yes"]] })),
@@ -527,7 +1218,7 @@
           { id: "glucose", label: "Glucose", unit: "mg/dL", type: "number" },
           { id: "factor", label: "Correction factor", type: "select", options: [["1.6", "1.6 mEq/L"], ["2.4", "2.4 mEq/L"]] },
         ],
-        compute: v => [round(v.sodium + v.factor * ((v.glucose - 100) / 100), 1), "mEq/L", "Corrected sodium in hyperglycemia"],
+        compute: v => [round(v.sodium + v.factor * (Math.max(0, v.glucose - 100) / 100), 1), "mEq/L", "Corrected sodium in hyperglycemia"],
       };
     } else if (titleNorm.includes("sodium deficit")) {
       def = {
@@ -794,6 +1485,13 @@
       def = bySum(title, ["CHF", "Hypertension", "Age >=75", "Diabetes", "Prior stroke/TIA"], "CHADS2 stroke risk score; prior stroke/TIA counts as 2 in the full score.");
     } else if (titleNorm.includes("has bled")) {
       def = bySum(title, ["Hypertension", "Abnormal renal/liver function", "Stroke", "Bleeding", "Labile INR", "Elderly", "Drugs/alcohol"], "Higher scores indicate higher bleeding risk.");
+    } else if (liveFields.length) {
+      def = {
+        name: title, desc: description,
+        details: mdcalcDetails(item, description),
+        fields: liveFields,
+        compute: v => [Object.keys(v).filter(k => v[k] != null).length, "inputs captured", "Live catalog input fields are available; native equation is not implemented yet."],
+      };
     } else {
       def = {
         name: title, desc: description,
@@ -873,9 +1571,120 @@
     }
   }
 
+  function calculatorQueryFromHref(href) {
+    try {
+      const url = new URL(String(href || ""), window.location.origin);
+      if (!url.pathname.startsWith("/calculators")) return "";
+      return url.searchParams.get("q") || url.searchParams.get("calc") || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function catalogIdFromSearchResult(item) {
+    const raw = String(item?.id || "");
+    if (!raw) return "";
+    if (raw.startsWith("lexi-calc:")) return raw.slice("lexi-calc:".length);
+    if (/^(mdcalc_|lexi_)/i.test(raw)) return raw;
+    return "";
+  }
+
+  function nativeIdFromSearchResult(item) {
+    const raw = String(item?.id || "");
+    const compact = raw.replace(/^native:/, "").replace(/^calculator:/, "").replace(/-/g, "_");
+    if (defs[compact]) return compact;
+    const fromHref = calculatorQueryFromHref(item?.href || "");
+    if (fromHref && defs[fromHref]) return fromHref;
+    if (fromHref && defs[fromHref.replace(/-/g, "_")]) return fromHref.replace(/-/g, "_");
+    return "";
+  }
+
+  function rememberCatalogItem(item) {
+    if (!item || item.id == null) return;
+    const index = lexiCatalog.findIndex(calc => String(calc.id) === String(item.id));
+    if (index >= 0) lexiCatalog[index] = item;
+    else lexiCatalog.push(item);
+    renderShortcutGrid();
+    renderShortcutEditor();
+    renderLexiCatalog();
+  }
+
+  async function fetchCatalogSearch(query) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const urls = [
+      "/api/lexi-calc/list?limit=30&q=" + encodeURIComponent(q),
+      backendUrl() + "/lexi/calc/list?limit=30&q=" + encodeURIComponent(q),
+    ];
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const list = Array.isArray(data.results) ? data.results : [];
+        if (list.length) return list;
+      } catch {}
+    }
+    return [];
+  }
+
+  async function catalogItemFromSearchResult(item) {
+    if (item && (Array.isArray(item.inputs) || item.equationLogicText || item.source === "mdcalc-live")) {
+      rememberCatalogItem(item);
+      return item;
+    }
+    const wantedId = catalogIdFromSearchResult(item);
+    const title = String(item?.title || calculatorQueryFromHref(item?.href || "") || "").trim();
+    const titleNorm = norm(title);
+    if (wantedId) {
+      const cached = lexiCatalog.find(calc => String(calc.id) === wantedId);
+      if (cached) return cached;
+    }
+    if (titleNorm) {
+      const cached = lexiCatalog.find(calc => norm(calc.title) === titleNorm);
+      if (cached) return cached;
+    }
+    const fetched = await fetchCatalogSearch(title || wantedId);
+    const found = fetched.find(calc => wantedId && String(calc.id) === wantedId)
+      || fetched.find(calc => titleNorm && norm(calc.title) === titleNorm)
+      || fetched[0];
+    if (found) {
+      rememberCatalogItem(found);
+      return found;
+    }
+    if (!lexiLoaded && (wantedId || titleNorm)) {
+      const list = await loadLexiCatalog();
+      return list.find(calc => wantedId && String(calc.id) === wantedId)
+        || list.find(calc => titleNorm && norm(calc.title) === titleNorm)
+        || null;
+    }
+    return null;
+  }
+
+  async function openSearchResult(item) {
+    const nativeId = nativeIdFromSearchResult(item);
+    if (nativeId) {
+      open(nativeId);
+      return true;
+    }
+    const catalogItem = await catalogItemFromSearchResult(item);
+    if (catalogItem) {
+      openLexi(catalogItem);
+      return true;
+    }
+    const queryTitle = String(item?.title || calculatorQueryFromHref(item?.href || "") || "").trim();
+    const aliasNative = queryTitle ? nativeForLexi({ title: queryTitle, subtitle: item?.subtitle || "", categories: [] }) : "";
+    if (aliasNative && defs[aliasNative]) {
+      open(aliasNative);
+      return true;
+    }
+    return false;
+  }
+
   function publishCalcApi() {
     window.medosCalc = {
       openTarget,
+      openSearchResult,
       readShortcutTargets,
       targetLabel,
       refreshShortcuts: () => {
@@ -1124,8 +1933,8 @@
     const status = document.querySelector("[data-mcalc-lexi-status]");
     if (status) status.textContent = "Loading Lexi calculators...";
     try {
-      let res = await fetch("/api/lexi-calc/list?limit=250", { cache: "no-store" });
-      if (!res.ok) res = await fetch(backendUrl() + "/lexi/calc/list?limit=250", { cache: "no-store" });
+      let res = await fetch("/api/lexi-calc/list?limit=1500", { cache: "no-store" });
+      if (!res.ok) res = await fetch(backendUrl() + "/lexi/calc/list?limit=1000", { cache: "no-store" });
       const data = await res.json();
       lexiCatalog = Array.isArray(data.results) ? data.results : [];
     } catch {
@@ -1140,15 +1949,43 @@
     return lexiCatalog;
   }
 
-  function renderFields(def, initialValues) {
+  function renderFields(def, initialValues, initialUnits) {
     return def.fields.map(f => {
-      const label = escapeHtml(f.label + (f.unit ? " (" + f.unit + ")" : ""));
+      const unitOptions = unitOptionsForField(f);
+      const label = escapeHtml(f.label + (!unitOptions.length && f.unit ? " (" + f.unit + ")" : ""));
+      const hint = f.hint ? `<small>${escapeHtml(f.hint)}</small>` : "";
       const current = initialValues && initialValues[f.id] != null ? initialValues[f.id] : (f.value || "");
       if (f.type === "select") {
-        return `<label class="mcalc-field"><span>${label}</span><select data-calc-field="${f.id}">${f.options.map(o => `<option value="${o[0]}"${String(current) === String(o[0]) ? " selected" : ""}>${escapeHtml(o[1])}</option>`).join("")}</select></label>`;
+        return `<label class="mcalc-field" data-calc-wrap="${f.id}"><span>${label}</span>${hint}<select data-calc-field="${f.id}">${f.options.map(o => `<option value="${o[0]}"${String(current) === String(o[0]) ? " selected" : ""}>${escapeHtml(o[1])}</option>`).join("")}</select></label>`;
       }
-      return `<label class="mcalc-field"><span>${label}</span><input data-calc-field="${f.id}" type="number" step="any" value="${escapeHtml(current)}" placeholder="required"></label>`;
+      const unitValue = initialUnits && initialUnits[f.id] ? initialUnits[f.id] : unitOptions[0]?.[0];
+      const unitSelect = unitOptions.length
+        ? `<select data-calc-unit="${f.id}">${unitOptions.map(o => `<option value="${escapeHtml(o[0])}" data-factor="${o[2]}"${String(unitValue) === String(o[0]) ? " selected" : ""}>${escapeHtml(o[1])}</option>`).join("")}</select>`
+        : "";
+      return `<label class="mcalc-field" data-calc-wrap="${f.id}"><span>${label}</span>${hint}<div class="${unitOptions.length ? "mcalc-unit-row" : ""}"><input data-calc-field="${f.id}" type="number" step="any" value="${escapeHtml(current)}" placeholder="${escapeHtml(fieldPlaceholder(f))}">${unitSelect}</div></label>`;
     }).join("");
+  }
+
+  function renderCalcDetails(def) {
+    const details = def.details || {};
+    const when = cleanText(details.when || def.desc || def.name || "Clinical decision support calculator.");
+    const pitfalls = Array.isArray(details.pitfalls) && details.pitfalls.length
+      ? details.pitfalls
+      : ["Confirm units, timing, and patient population before acting.", "Decision support only; use local clinical protocol."];
+    const why = cleanText(details.why);
+    const bands = Array.isArray(def.bands) && def.bands.length
+      ? def.bands.map(([min, max, label]) => `${min == null ? "<" : min}${max == null ? "+" : "-" + max}: ${label}`).join("; ")
+      : "Interpret with the clinical context, trend, and local protocol.";
+    return `<div class="mcalc-details" data-mcalc-details>
+      <div class="mcalc-detail-tabs">
+        <button type="button" class="is-active" data-mcalc-detail-tab="when">When</button>
+        <button type="button" data-mcalc-detail-tab="pitfalls">Pitfalls</button>
+        <button type="button" data-mcalc-detail-tab="why">Why</button>
+      </div>
+      <div class="mcalc-detail-panel is-active" data-mcalc-detail-panel="when">${escapeHtml(when)}</div>
+      <div class="mcalc-detail-panel" data-mcalc-detail-panel="pitfalls"><ul>${pitfalls.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>
+      <div class="mcalc-detail-panel" data-mcalc-detail-panel="why">${escapeHtml(why || bands)}</div>
+    </div>`;
   }
 
   function open(id, options) {
@@ -1169,7 +2006,8 @@
       </div>
       <div class="mcalc-body">
         <p>${escapeHtml(def.desc || "")}</p>
-        ${renderFields(def, restored.values || {})}
+        ${renderCalcDetails(def)}
+        ${renderFields(def, restored.values || {}, restored.units || {})}
         <div class="mcalc-result"><span data-mcalc-value>Enter values</span><small data-mcalc-unit></small><em data-mcalc-note></em><button type="button" data-mcalc-copy>Copy note</button></div>
       </div>`;
     document.body.appendChild(panel);
@@ -1177,13 +2015,20 @@
     if (restored.max) panel.classList.add("is-max");
     update(panel, def);
     writeState(id, panel);
-    panel.querySelectorAll("[data-calc-field]").forEach(el => {
+    panel.querySelectorAll("[data-calc-field],[data-calc-unit]").forEach(el => {
       const handle = () => {
         update(panel, def);
         writeState(id, panel);
       };
       el.addEventListener("input", handle);
       el.addEventListener("change", handle);
+    });
+    panel.querySelectorAll("[data-mcalc-detail-tab]").forEach(tab => {
+      tab.addEventListener("click", () => {
+        const target = tab.getAttribute("data-mcalc-detail-tab");
+        panel.querySelectorAll("[data-mcalc-detail-tab]").forEach(item => item.classList.toggle("is-active", item === tab));
+        panel.querySelectorAll("[data-mcalc-detail-panel]").forEach(item => item.classList.toggle("is-active", item.getAttribute("data-mcalc-detail-panel") === target));
+      });
     });
     panel.querySelector("[data-mcalc-close]").onclick = () => {
       panel.remove();
@@ -1201,7 +2046,8 @@
   }
 
   function openLexi(item, options) {
-    const nativeId = nativeForLexi(item);
+    const preferLiveMdCalc = item.source === "mdcalc-live" && item.equationLogicText;
+    const nativeId = preferLiveMdCalc ? "" : nativeForLexi(item);
     if (nativeId && defs[nativeId]) {
       open(nativeId, options);
       return;
@@ -1231,9 +2077,31 @@
     openLexi(item, { state: active });
   }
 
+  function rawValues(panel) {
+    const out = {};
+    panel.querySelectorAll("[data-calc-field]").forEach(el => {
+      out[el.dataset.calcField] = el.value === "" ? null : Number(el.value);
+    });
+    return out;
+  }
+
+  function selectedUnits(panel) {
+    const out = {};
+    panel.querySelectorAll("[data-calc-unit]").forEach(el => {
+      out[el.dataset.calcUnit] = el.value;
+    });
+    return out;
+  }
+
   function update(panel, def) {
     const v = values(panel);
-    const needed = def.fields.filter(f => f.type !== "select" && !f.optional).every(f => Number.isFinite(v[f.id]) && v[f.id] > 0);
+    def.fields.forEach(field => {
+      const visible = fieldVisibleRuntime(field, def, v);
+      const wrap = panel.querySelector(`[data-calc-wrap="${field.id}"]`);
+      if (wrap) wrap.style.display = visible ? "" : "none";
+      if (!visible) v[field.id] = 0;
+    });
+    const needed = def.fields.filter(f => fieldVisibleRuntime(f, def, v) && f.type !== "select" && !f.optional).every(f => Number.isFinite(v[f.id]) && v[f.id] > 0);
     if (!needed) return;
     try {
       const [value, unit, note] = def.compute(v);
@@ -1254,13 +2122,24 @@
   }
 
   function nativeNoteText(panel, def) {
-    const v = values(panel);
+    const v = rawValues(panel);
+    const converted = values(panel);
+    const units = selectedUnits(panel);
     const value = panel.querySelector("[data-mcalc-value]").textContent.trim();
     const unit = panel.querySelector("[data-mcalc-unit]").textContent.trim();
     const note = panel.querySelector("[data-mcalc-note]").textContent.trim();
     const lines = [
       def.name,
-      ...def.fields.map(field => field.label + ": " + fieldNoteValue(def, field, v[field.id])),
+      "Used for: " + (def.desc || def.name),
+      ...def.fields.map(field => {
+        const unitOptions = unitOptionsForField(field);
+        if (field.type === "number" && unitOptions.length && v[field.id] != null) {
+          const selected = unitOptions.find(o => o[0] === units[field.id]) || unitOptions[0];
+          const base = field.unit && selected[0] !== field.unit ? " (" + compactNumber(converted[field.id]) + " " + field.unit + ")" : "";
+          return field.label + ": " + v[field.id] + " " + selected[1] + base;
+        }
+        return field.label + ": " + fieldNoteValue(def, field, v[field.id]);
+      }),
       "Result: " + [value, unit].filter(Boolean).join(" "),
     ];
     if (note) lines.push("Interpretation: " + note);
@@ -1511,6 +2390,10 @@
     renderShortcutEditor();
   }, { signal: runtimeSignal });
 
+  window.addEventListener("medos:open-calculator-result", event => {
+    openSearchResult(event.detail || {});
+  }, { signal: runtimeSignal });
+
   function boot() {
     document.getElementById("medos-calc-launcher")?.remove();
     publishCalcApi();
@@ -1522,18 +2405,28 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    .mcalc-window{position:fixed;right:22px;bottom:0;z-index:9999;width:min(520px,calc(100vw - 92px));max-height:calc(100vh - 64px);background:var(--bg-base,#f8fafc);border:1px solid var(--border,#d8dee8);border-radius:10px 10px 0 0;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-family:inherit}
-    .mcalc-window.is-max{right:18px;bottom:18px;width:min(920px,calc(100vw - 92px));height:min(760px,calc(100vh - 58px));border-radius:10px}
+    .mcalc-window{position:fixed;right:84px;bottom:18px;z-index:9999;width:min(460px,calc(100vw - 120px));max-height:calc(100vh - 64px);background:var(--bg-base,#f8fafc);border:1px solid var(--border,#d8dee8);border-radius:10px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-family:inherit}
+    .mcalc-window.is-max{right:84px;bottom:18px;width:min(920px,calc(100vw - 120px));height:min(760px,calc(100vh - 58px));border-radius:10px}
     .mcalc-titlebar{height:44px;background:var(--text-primary,#172033);color:var(--bg-base,#fff);display:flex;align-items:center;gap:8px;padding:0 12px}
     .mcalc-titlebar strong{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
     .mcalc-titlebar button{width:28px;height:28px;border:0;background:transparent;color:inherit;border-radius:6px;cursor:pointer;font-size:16px}
     .mcalc-titlebar button:hover{background:rgba(255,255,255,.12)}
-    .mcalc-body{padding:16px 18px;overflow:auto;max-height:calc(100vh - 112px)}
+    .mcalc-body{padding:12px 14px;overflow:auto;max-height:calc(100vh - 112px)}
     .mcalc-window.is-min{width:min(360px,calc(100vw - 92px));height:42px}
     .mcalc-window.is-min .mcalc-body{display:none}
     .mcalc-field{display:block;margin:0 0 12px}
-    .mcalc-field span{display:block;font-size:12px;color:var(--text-secondary,#48566a);margin-bottom:5px}
+    .mcalc-field span{display:block;font-size:13px;color:var(--text-primary,#172033);font-weight:800;line-height:1.35;margin-bottom:4px}
+    .mcalc-field small{display:block;font-size:12px;color:var(--text-muted,#667085);font-style:italic;line-height:1.4;margin:0 0 6px}
     .mcalc-field input,.mcalc-field select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border,#d8dee8);border-radius:6px;background:var(--bg-card,#fff);font-size:13px}
+    .mcalc-unit-row{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px}
+    .mcalc-field input::placeholder{color:rgba(100,116,139,.42)}
+    .mcalc-details{margin:0 0 12px;border:1px solid var(--border,#d8dee8);border-radius:8px;background:var(--bg-card,#fff);font-size:12px;color:var(--text-muted,#667085);overflow:hidden}
+    .mcalc-detail-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--border,#d8dee8)}
+    .mcalc-detail-tabs button{height:34px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-muted,#667085);font-size:11px;font-weight:800;cursor:pointer}
+    .mcalc-detail-tabs button.is-active{border-bottom-color:var(--accent,#3282e3);background:rgba(59,130,246,.06);color:var(--text-primary,#172033)}
+    .mcalc-detail-panel{display:none;padding:10px 12px;line-height:1.45}
+    .mcalc-detail-panel.is-active{display:block}
+    .mcalc-detail-panel ul{margin:0;padding-left:17px}
     .mcalc-result{margin-top:14px;padding:14px 16px;border:1px solid var(--border,#d8dee8);border-radius:8px;background:var(--bg-card,#fff)}
     .mcalc-result span{font-size:28px;font-weight:800;color:var(--text-primary,#172033)}
     .mcalc-result small{margin-left:8px;color:var(--text-secondary,#48566a)}
@@ -1541,7 +2434,8 @@
     .mcalc-result button{margin-top:12px;padding:7px 10px;border:1px solid var(--border,#d8dee8);border-radius:6px;background:var(--bg-card,#fff);color:var(--text-secondary,#48566a);font-size:12px;font-weight:700;cursor:pointer}
     .mcalc-result button:hover{background:rgba(59,130,246,.08);border-color:rgba(59,130,246,.35)}
     .mcalc-launcher{display:none;position:fixed;left:18px;bottom:18px;z-index:9998;font-family:inherit}
-    .mcalc-launcher-main{height:38px;padding:0 14px;border:1px solid var(--border,#d8dee8);border-radius:8px;background:var(--text-primary,#172033);color:var(--bg-base,#fff);font-size:12px;font-weight:800;box-shadow:0 14px 34px rgba(15,23,42,.2);cursor:pointer}
+    .mcalc-launcher-main{width:42px;height:42px;padding:0;border:1px solid rgba(148,163,184,.55);border-radius:999px;background:rgba(15,23,42,.66);color:var(--bg-base,#fff);font-size:0;font-weight:800;box-shadow:0 14px 34px rgba(15,23,42,.18);cursor:pointer;opacity:.62;backdrop-filter:blur(8px)}
+    .mcalc-launcher-main::before{content:'⌘';font-size:18px}
     .mcalc-launcher-menu{position:absolute;left:0;bottom:48px;width:min(520px,calc(100vw - 36px));display:none;gap:8px;padding:8px;border:1px solid var(--border,#d8dee8);border-radius:8px;background:var(--bg-base,#f8fafc);box-shadow:0 18px 46px rgba(15,23,42,.22)}
     .mcalc-launcher:hover .mcalc-launcher-menu,.mcalc-launcher:focus-within .mcalc-launcher-menu,.mcalc-launcher.is-open .mcalc-launcher-menu{display:block}
     .mcalc-shortcut-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}

@@ -48,7 +48,7 @@ def glossary_lookup(term: str = Query(..., min_length=1, max_length=120)):
             SELECT term, expansion, definition, source, source_id
             FROM glossary
             WHERE lower(term) = lower(?)
-            ORDER BY source_rank ASC
+            ORDER BY source_rank ASC, CASE lower(source) WHEN 'seslhdpr' THEN 0 ELSE 1 END
             LIMIT 1
             """,
             (term.strip(),),
@@ -72,10 +72,10 @@ def glossary_search(q: str = Query(..., min_length=1, max_length=120), limit: in
     try:
         rows = c.execute(
             """
-            SELECT term, expansion, definition, source
+            SELECT term, expansion, definition, source, source_id
             FROM glossary
             WHERE lower(term) LIKE lower(?)
-            ORDER BY source_rank ASC, length(term) ASC
+            ORDER BY source_rank ASC, CASE lower(source) WHEN 'seslhdpr' THEN 0 ELSE 1 END, length(term) ASC
             LIMIT ?
             """,
             (f"{q.strip()}%", limit),

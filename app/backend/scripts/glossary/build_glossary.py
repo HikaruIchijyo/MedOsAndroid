@@ -3,6 +3,7 @@ Build the MedOS glossary database.
 
 Sources (in precedence order, lowest source_rank wins):
   0 — SESLHDPR 282 clinical abbreviations XLSX (definitive)
+  0 — First Aid indexed headings + snippet summaries
   1 — AMBOSS article titles + first-sentence descriptions
   2 — UpToDate topic titles + first paragraph
 
@@ -28,7 +29,8 @@ from pathlib import Path
 # Locate config from any working directory
 _BACKEND = Path(__file__).parents[2]
 sys.path.insert(0, str(_BACKEND))
-from config import AMBOSS_DIR, GLOSSARY_DB, UTD_DB_PATH
+from config import AMBOSS_DIR, FIRSTAID_INDEX_DB, GLOSSARY_DB, UTD_DB_PATH
+import firstaid  # noqa: E402
 
 
 # ── Schema ─────────────────────────────────────────────────────────────────
@@ -177,6 +179,50 @@ def _load_amboss(db_dir: Path, limit: int = 8000) -> list[tuple]:
     return out
 
 
+def _load_firstaid(index_path: Path, limit: int = 12000) -> list[tuple]:
+    """
+    Pull First Aid indexed headings as glossary terms.
+    Expansion = heading title. Definition = first 340 chars of extracted body text.
+    """
+    if not index_path.exists():
+        print(f"  [WARN] First Aid index not found at {index_path} — skipping First Aid glossary source.")
+        return []
+
+    c = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
+    c.row_factory = sqlite3.Row
+    try:
+        rows = c.execute(
+            """
+            SELECT heading_id, title, hierarchy, body_text, keywords
+            FROM firstaid_regions
+            WHERE title IS NOT NULL AND title != ''
+            ORDER BY page, title
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    finally:
+        c.close()
+
+    out: list[tuple] = []
+    seen: set[str] = set()
+    for r in rows:
+        title = (r["title"] or "").strip()
+        if not title:
+            continue
+        terms = firstaid.scan_terms_for_region(title, r["hierarchy"], r["body_text"], r["keywords"])
+        definition = " ".join((r["body_text"] or "").split())[:340]
+        for term in terms:
+            key = firstaid.normalize(term)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((term, title, definition, "firstaid", str(r["heading_id"]), 0))
+
+    print(f"  First Aid: {len(out)} terms")
+    return out
+
+
 def _load_utd(db_dir: Path, limit: int = 25000) -> list[tuple]:
     """
     Pull UpToDate topic titles as glossary terms.
@@ -214,6 +260,7 @@ def build(
     out_path: Path,
     include_amboss: bool = True,
     include_utd: bool    = True,
+    include_firstaid: bool = True,
 ) -> None:
     print(f"Building glossary DB -> {out_path}")
 
@@ -221,6 +268,9 @@ def build(
 
     rows: list[tuple] = []
     rows.extend(_load_seslhdpr(xlsx_path))
+
+    if include_firstaid:
+        rows.extend(_load_firstaid(FIRSTAID_INDEX_DB))
 
     if include_amboss and AMBOSS_DIR:
         rows.extend(_load_amboss(AMBOSS_DIR))
@@ -253,6 +303,7 @@ def main() -> None:
     )
     parser.add_argument("--no-amboss", action="store_true", help="Skip AMBOSS terms")
     parser.add_argument("--no-utd",    action="store_true", help="Skip UTD terms")
+    parser.add_argument("--no-firstaid", action="store_true", help="Skip First Aid indexed terms")
     args = parser.parse_args()
 
     build(
@@ -260,6 +311,7 @@ def main() -> None:
         out_path=Path(args.out),
         include_amboss=not args.no_amboss,
         include_utd=not args.no_utd,
+        include_firstaid=not args.no_firstaid,
     )
 
 

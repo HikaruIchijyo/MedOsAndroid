@@ -187,10 +187,14 @@ _NAV_BRIDGE = r"""
         // Auto-expand if the section body is collapsed
         var bodyEl = el.nextElementSibling;
         if (bodyEl && bodyEl.classList && bodyEl.classList.contains("medos-closed")) {
-          bodyEl.classList.remove("medos-closed");
-          el.classList.remove("medos-closed");
-          var chEl = el.querySelector(".medos-ch");
-          if (chEl) chEl.textContent = "▼";
+          if (window.medosOpenAccordion) {
+            window.medosOpenAccordion(el, true);
+          } else {
+            bodyEl.classList.remove("medos-closed");
+            el.classList.remove("medos-closed");
+            var chEl = el.querySelector(".medos-ch");
+            if (chEl) chEl.textContent = "\u25BE";
+          }
         }
         el.scrollIntoView({ behavior: "smooth", block: "start" });
       }
@@ -357,13 +361,148 @@ video {
 _ACCORDION_SCRIPT = r"""
 <style>
 /* UTD accordion */
-p.headingAnchor.medos-acc-h{cursor:pointer!important;user-select:none!important;}
-/* Chevron sits inline just after the title text — no float (span.h1 is display:block so float would hit far edge) */
-span.h1 .medos-ch{display:inline;font-size:11px;opacity:.6;margin-left:8px;font-weight:normal;}
-.medos-acc-body.medos-closed{display:none!important;}
+p.headingAnchor.medos-acc-h{
+  cursor:pointer!important;
+  user-select:none!important;
+  -webkit-tap-highlight-color:transparent;
+  position:relative!important;
+  padding:10px 34px 9px 12px!important;
+  margin:18px 0 8px!important;
+  border:0!important;
+  border-left:3px solid rgba(0,133,124,.72)!important;
+  border-radius:7px!important;
+  background:linear-gradient(90deg,rgba(0,133,124,.07),rgba(255,255,255,0) 72%)!important;
+  transition:background .22s ease,border-color .22s ease,box-shadow .22s ease!important;
+}
+p.headingAnchor.medos-acc-h:hover{
+  background:linear-gradient(90deg,rgba(0,133,124,.11),rgba(255,255,255,0) 78%)!important;
+  border-left-color:rgba(0,133,124,.9)!important;
+}
+p.headingAnchor.medos-acc-h.medos-closed{
+  border-left-color:rgba(0,133,124,.42)!important;
+  box-shadow:0 1px 0 rgba(0,133,124,.08)!important;
+}
+p.headingAnchor.medos-acc-h .headingEndMark{
+  display:none!important;
+}
+p.headingAnchor.medos-acc-h span.h1 .medos-ch{
+  position:absolute;
+  right:12px;
+  top:50%;
+  transform:translateY(-50%);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:20px;
+  height:20px;
+  border-radius:999px;
+  background:rgba(0,133,124,.1);
+  color:#00756e;
+  font-size:11px;
+  line-height:1;
+  opacity:1;
+  font-weight:normal;
+  transition:transform .25s ease,background .2s ease;
+}
+.medos-acc-body{
+  display:block!important;
+  overflow:hidden!important;
+  position:relative!important;
+  max-height:none;
+  opacity:1;
+  transform:translateY(0);
+  -webkit-mask-image:none;
+  mask-image:none;
+  transition:max-height .4s cubic-bezier(.22,.61,.36,1),opacity .24s ease,transform .24s ease,-webkit-mask-image .2s ease,mask-image .2s ease;
+  will-change:max-height,opacity,transform;
+}
+.medos-acc-body.medos-closed{
+  max-height:128px;
+  opacity:1;
+  transform:translateY(-1px);
+  cursor:pointer;
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 46%,rgba(0,0,0,.72) 68%,transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 46%,rgba(0,0,0,.72) 68%,transparent 100%);
+  -webkit-mask-size:100% 100%;
+  mask-size:100% 100%;
+  -webkit-mask-repeat:no-repeat;
+  mask-repeat:no-repeat;
+}
+.medos-acc-body.medos-closed::after{
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:56px;
+  pointer-events:none;
+  background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 82%);
+}
+.medos-acc-body .medos-empty-leader{
+  display:none!important;
+}
+@media (max-width:640px){
+  .medos-acc-body.medos-closed{max-height:116px;}
+}
 </style>
 <script>
 (function(){
+  function closedHeight(){
+    return window.matchMedia&&window.matchMedia("(max-width:640px)").matches?116:128;
+  }
+
+  function hideEmptyLeaders(body){
+    var el=body.firstElementChild;
+    var guard=0;
+    while(el&&guard<4){
+      var text=(el.textContent||"").replace(/\s+/g," ").trim();
+      if(text&&/^[\u2010-\u2015\-\u2212\/\\|]+$/.test(text)){
+        el.classList.add("medos-empty-leader");
+        el=el.nextElementSibling;
+        guard++;
+        continue;
+      }
+      break;
+    }
+  }
+
+  function setState(header,body,ch,open,instant){
+    header.classList.toggle("medos-closed",!open);
+    header.setAttribute("aria-expanded",open?"true":"false");
+    if(ch) ch.textContent=open?"\u25BE":"\u25B8";
+    if(instant){
+      body.classList.toggle("medos-open",open);
+      body.classList.toggle("medos-closed",!open);
+      body.style.maxHeight=open?"none":"";
+      return;
+    }
+    var targetClosed=closedHeight();
+    var start=body.getBoundingClientRect().height||targetClosed;
+    body.style.maxHeight=start+"px";
+    body.offsetHeight;
+    if(open){
+      body.classList.remove("medos-closed");
+      body.classList.add("medos-open");
+      requestAnimationFrame(function(){
+        body.style.maxHeight=body.scrollHeight+"px";
+      });
+      var done=function(e){
+        if(e.propertyName!=="max-height") return;
+        body.style.maxHeight="none";
+        body.removeEventListener("transitionend",done);
+      };
+      body.addEventListener("transitionend",done);
+    }else{
+      body.style.maxHeight=body.scrollHeight+"px";
+      body.offsetHeight;
+      requestAnimationFrame(function(){
+        body.classList.add("medos-closed");
+        body.classList.remove("medos-open");
+        body.style.maxHeight=targetClosed+"px";
+      });
+    }
+  }
+
   function run(){
     var root=document.getElementById('topicText');
     if(!root) return;
@@ -382,18 +521,47 @@ span.h1 .medos-ch{display:inline;font-size:11px;opacity:.6;margin-left:8px;font-
       body.className='medos-acc-body'+(idx>0?' medos-closed':'');
       p.parentNode.insertBefore(body,sib[0]);
       sib.forEach(function(s){body.appendChild(s);});
+      hideEmptyLeaders(body);
       // Place chevron inside span.h1 (display:block) so it floats right on the title line
       var titleSpan=p.querySelector('span.h1');
+      var endMark=p.querySelector('.headingEndMark');
+      if(endMark) endMark.remove();
       var ch=document.createElement('span');
-      ch.className='medos-ch';ch.textContent=idx===0?'▼':'▶';
+      ch.className='medos-ch';ch.textContent=idx===0?'\u25BE':'\u25B8';
       if(titleSpan) titleSpan.appendChild(ch); else p.appendChild(ch);
       p.classList.add('medos-acc-h');
       if(idx>0) p.classList.add('medos-closed');
+      p.setAttribute('role','button');
+      p.setAttribute('tabindex','0');
+      setState(p,body,ch,idx===0,true);
       p.addEventListener('click',function(){
         var closing=!body.classList.contains('medos-closed');
-        body.classList.toggle('medos-closed',closing);
-        p.classList.toggle('medos-closed',closing);
-        ch.textContent=closing?'▶':'▼';
+        setState(p,body,ch,!closing,false);
+      });
+      p.addEventListener('keydown',function(e){
+        if(e.key==='Enter'||e.key===' '){
+          e.preventDefault();
+          var closing=!body.classList.contains('medos-closed');
+          setState(p,body,ch,!closing,false);
+        }
+      });
+      body.addEventListener('click',function(e){
+        if(!body.classList.contains('medos-closed')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setState(p,body,ch,true,false);
+      },true);
+      p.medosAccBody=body;
+      p.medosAccChevron=ch;
+      p.medosSetAccordionState=function(open,instant){setState(p,body,ch,open,instant);};
+    });
+    window.medosOpenAccordion=function(header,instant){
+      if(header&&header.medosSetAccordionState) header.medosSetAccordionState(true,!!instant);
+    };
+    window.addEventListener('resize',function(){
+      tops.forEach(function(p){
+        var body=p.medosAccBody;
+        if(body&&body.classList.contains('medos-closed')) body.style.maxHeight='';
       });
     });
   }

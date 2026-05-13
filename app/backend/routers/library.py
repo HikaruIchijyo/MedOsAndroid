@@ -23,15 +23,15 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Literal, Optional
-from urllib.parse import unquote
+from typing import Any, Literal, Optional
+from urllib.parse import quote, unquote
 
 import fitz  # PyMuPDF
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from config import LIBRARY_INDEX_DB, LIBRARY_PATH, THUMB_DIR, THUMB_SIZE
+from config import BOOK_CHAPTER_INDEX_DB, LIBRARY_INDEX_DB, LIBRARY_PATH, THUMB_DIR, THUMB_SIZE
 
 router = APIRouter(prefix="/library", tags=["library"])
 
@@ -160,6 +160,7 @@ def _reindex_bg(force: bool = False) -> None:
                 books = _load_books_from_db()
                 if books:
                     _books_cache = books
+                    _clear_search_caches()
                     print(f"[library] Cache refreshed: {len(books)} books.")
             except Exception as e:
                 print(f"[library] background reindex error: {e}")
@@ -394,6 +395,180 @@ def _thumb_path(rel: str) -> Path:
     return THUMB_DIR / (safe + ".webp")
 
 
+def _library_book_path(raw_path: str, action: str = "accessed") -> tuple[str, Path]:
+    rel = unquote(raw_path or "").replace("\\", "/").lstrip("/")
+    if not rel:
+        raise HTTPException(status_code=422, detail="Book path is required")
+    if Path(rel).suffix.lower() != ".pdf":
+        raise HTTPException(status_code=422, detail=f"Only PDF books can be {action}")
+    full_path = (LIBRARY_PATH / rel).resolve()
+    if not _is_relative_to(full_path, LIBRARY_PATH):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return rel, full_path
+
+
+def _content_disposition(filename: str) -> str:
+    """
+    Starlette encodes headers as latin-1. Keep the legacy filename parameter
+    ASCII-only and put the real Unicode filename in RFC 5987 filename*.
+    """
+    fallback = filename.encode("ascii", "ignore").decode("ascii")
+    fallback = fallback.replace("\\", "_").replace("/", "_").replace('"', "'")
+    fallback = "".join(ch if 32 <= ord(ch) < 127 else "_" for ch in fallback).strip(" .")
+    if not fallback:
+        fallback = "book.pdf"
+    elif filename.lower().endswith(".pdf") and not fallback.lower().endswith(".pdf"):
+        fallback += ".pdf"
+    return f"inline; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+def _heading_fts_has_content_mismatch(c: sqlite3.Connection) -> bool:
+    row = c.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='heading_fts'"
+    ).fetchone()
+    sql = str(row[0] if row else "").lower()
+    if "content='headings'" not in sql and 'content="headings"' not in sql:
+        return False
+
+    heading_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(headings)").fetchall()}
+    fts_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(heading_fts)").fetchall()}
+    return any(col not in heading_cols for col in fts_cols)
+
+
+def _delete_thumb_files(rel: str) -> list[str]:
+    candidates = {
+        _thumb_path(rel),
+        _thumb_path(rel).with_suffix(".jpg"),
+        _thumb_path(rel).with_suffix(".jpeg"),
+    }
+    legacy_safe = rel.replace("/", "_").replace("\\", "_")
+    candidates.add(LIBRARY_PATH / ".thumbnails" / f"{legacy_safe}.jpg")
+
+    deleted: list[str] = []
+    for thumb in candidates:
+        try:
+            if thumb.exists() and thumb.is_file():
+                thumb.unlink()
+                deleted.append(str(thumb))
+        except Exception as exc:
+            print(f"[library] thumbnail delete failed for {thumb}: {exc}")
+    return deleted
+
+
+def _delete_from_library_index(rel: str) -> dict[str, int]:
+    _library_index_init()
+    c = _library_index_conn()
+    try:
+        c.execute("BEGIN")
+        books_deleted = c.execute("DELETE FROM books WHERE id=?", (rel,)).rowcount
+        chapters_deleted = c.execute(
+            "DELETE FROM chapters WHERE id=? OR id LIKE ?",
+            (rel, f"{rel}:%"),
+        ).rowcount
+        c.commit()
+        return {"books": max(books_deleted, 0), "chapters": max(chapters_deleted, 0)}
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+def _delete_from_chapter_index(rel: str) -> dict[str, int]:
+    if not BOOK_CHAPTER_INDEX_DB.exists():
+        return {"books": 0, "headings": 0}
+
+    c = sqlite3.connect(str(BOOK_CHAPTER_INDEX_DB), timeout=10)
+    c.row_factory = sqlite3.Row
+    try:
+        book = c.execute("SELECT id FROM books WHERE id=?", (rel,)).fetchone()
+        if not book:
+            return {"books": 0, "headings": 0}
+
+        heading_ids = [
+            int(r["id"])
+            for r in c.execute("SELECT id FROM headings WHERE book_id=?", (rel,)).fetchall()
+        ]
+        skip_fts_delete = _heading_fts_has_content_mismatch(c)
+        c.execute("BEGIN")
+        if heading_ids and not skip_fts_delete:
+            c.executemany("DELETE FROM heading_fts WHERE rowid=?", [(hid,) for hid in heading_ids])
+        headings_deleted = c.execute("DELETE FROM headings WHERE book_id=?", (rel,)).rowcount
+        books_deleted = c.execute("DELETE FROM books WHERE id=?", (rel,)).rowcount
+        c.commit()
+        return {"books": max(books_deleted, 0), "headings": max(headings_deleted, 0)}
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+def _chapter_index_counts() -> dict[str, int | str]:
+    if not BOOK_CHAPTER_INDEX_DB.exists():
+        return {"books": 0, "headings": 0, "path": str(BOOK_CHAPTER_INDEX_DB)}
+
+    c = sqlite3.connect(f"file:{BOOK_CHAPTER_INDEX_DB}?mode=ro", uri=True, timeout=5)
+    try:
+        books = c.execute("SELECT count(*) FROM books").fetchone()[0]
+        headings = c.execute("SELECT count(*) FROM headings").fetchone()[0]
+        return {
+            "books": int(books or 0),
+            "headings": int(headings or 0),
+            "path": str(BOOK_CHAPTER_INDEX_DB),
+        }
+    except Exception:
+        return {"books": 0, "headings": 0, "path": str(BOOK_CHAPTER_INDEX_DB)}
+    finally:
+        c.close()
+
+
+def _remove_book_from_state(rel: str) -> bool:
+    state_file = LIBRARY_PATH / "library_state.json"
+    if not state_file.exists():
+        return False
+    try:
+        state: Any = json.loads(state_file.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if not isinstance(state, dict):
+        return False
+
+    changed = False
+    books = state.get("books")
+    if isinstance(books, dict) and rel in books:
+        books.pop(rel, None)
+        changed = True
+    elif isinstance(books, list):
+        next_books = [
+            item for item in books
+            if not (
+                item == rel
+                or (isinstance(item, dict) and item.get("id") == rel)
+            )
+        ]
+        if len(next_books) != len(books):
+            state["books"] = next_books
+            changed = True
+
+    if changed:
+        state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    return changed
+
+
+def _clear_search_caches() -> None:
+    try:
+        import importlib
+
+        search_router = importlib.import_module("routers.search")
+        for name in ("_query_books", "_query_book_chapters", "_ensure_book_chapter_search_indexes"):
+            fn = getattr(search_router, name, None)
+            if hasattr(fn, "cache_clear"):
+                fn.cache_clear()
+    except Exception as exc:
+        print(f"[library] search cache clear skipped: {exc}")
+
+
 def _generate_thumb(full_path: Path, thumb: Path) -> None:
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(full_path)
@@ -429,7 +604,7 @@ def list_library_books():
 
 @router.get("/thumb")
 def get_library_thumb(path: str, request: Request):
-    rel = path.replace("\\", "/").lstrip("/")
+    rel, _ = _library_book_path(path, action="previewed")
 
     # Check cheap local thumbnail paths ONLY — never hit E: drive here.
     # Thumbnails are pre-generated at boot by _pregen_thumbs_bg().
@@ -466,16 +641,9 @@ def get_library_pdf(path: str, request: Request):
 
     Returns 206 Partial Content for Range requests, 200 for full downloads.
     """
-    rel = path.replace("\\", "/").lstrip("/")
-    full_path = LIBRARY_PATH / rel
+    _rel, full_path = _library_book_path(path, action="opened")
     if not full_path.exists() or full_path.suffix.lower() != ".pdf":
         raise HTTPException(status_code=404, detail="PDF not found")
-
-    # Prevent path traversal
-    try:
-        full_path.relative_to(LIBRARY_PATH)
-    except ValueError:
-        raise HTTPException(status_code=403, detail="Access denied")
 
     file_size = full_path.stat().st_size
     etag = _etag(full_path)
@@ -491,7 +659,7 @@ def get_library_pdf(path: str, request: Request):
         "Accept-Ranges": "bytes",
         "ETag": etag,
         "Cache-Control": "public, max-age=86400, immutable",
-        "Content-Disposition": f'inline; filename="{fname}"',
+        "Content-Disposition": _content_disposition(fname),
     }
 
     CHUNK = 1 << 20  # 1 MB streaming chunks
@@ -552,11 +720,54 @@ def get_library_pdf(path: str, request: Request):
     )
 
 
+@router.delete("/book")
+def delete_library_book(path: str = Query(..., min_length=1)):
+    """
+    Delete a PDF from the local bookshelf and remove its searchable rows.
+
+    This intentionally accepts a query parameter rather than a path segment so
+    nested relative paths such as "Cardiology/foo.pdf" do not fight routing.
+    """
+    global _books_cache
+
+    rel, full_path = _library_book_path(path, action="deleted")
+    file_deleted = False
+
+    if full_path.exists():
+        if not full_path.is_file():
+            raise HTTPException(status_code=422, detail="Book path is not a file")
+        full_path.unlink()
+        file_deleted = True
+
+    thumbs_deleted = _delete_thumb_files(rel)
+    library_rows = _delete_from_library_index(rel)
+    chapter_rows = _delete_from_chapter_index(rel)
+    state_changed = _remove_book_from_state(rel)
+
+    if not file_deleted and not any(library_rows.values()) and not any(chapter_rows.values()):
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    _ensure_library_index(force=True)
+    _books_cache = _load_books_from_db()
+    _clear_search_caches()
+
+    return {
+        "status": "ok",
+        "deleted": rel,
+        "file_deleted": file_deleted,
+        "thumbnails_deleted": len(thumbs_deleted),
+        "library_index": library_rows,
+        "chapter_index": chapter_rows,
+        "state_changed": state_changed,
+        "books": len(_books_cache),
+    }
+
+
 # ── State persistence ──────────────────────────────────────────────────────
 
 class ShelfState(BaseModel):
-    shelves: list
-    books: list
+    shelves: list = Field(default_factory=list)
+    books: dict | list = Field(default_factory=dict)
 
 
 @router.get("/state")
@@ -646,6 +857,7 @@ async def upload_library_pdf(file: UploadFile = File(...), folder: str = Form("G
 @router.post("/reindex")
 def reindex_library(force: bool = Query(default=True)):
     _ensure_library_index(force=force)
+    _clear_search_caches()
     c = _library_index_conn()
     try:
         b = c.execute("SELECT count(*) AS n FROM books").fetchone()["n"]
@@ -657,17 +869,19 @@ def reindex_library(force: bool = Query(default=True)):
 @router.get("/index-status")
 def library_index_status():
     _library_index_init()
+    chapter_index = _chapter_index_counts()
     c = _library_index_conn()
     try:
         b  = c.execute("SELECT count(*) AS n FROM books").fetchone()["n"]
-        ch = c.execute("SELECT count(*) AS n FROM chapters").fetchone()["n"]
+        legacy_ch = c.execute("SELECT count(*) AS n FROM chapters").fetchone()["n"]
         sig = c.execute("SELECT value FROM meta WHERE key='library_signature'").fetchone()
         upd = c.execute("SELECT value FROM meta WHERE key='library_index_updated_at'").fetchone()
     finally:
         c.close()
     return {
         "books": int(b or 0),
-        "chapters": int(ch or 0),
+        "chapters": int(chapter_index.get("headings") or legacy_ch or 0),
+        "book_chapter_index": chapter_index,
         "signature": sig["value"] if sig else "",
         "updated_at": int(upd["value"]) if upd and str(upd["value"]).isdigit() else None,
         "library_path": str(LIBRARY_PATH),

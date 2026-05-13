@@ -52,31 +52,78 @@ export function AmbossTerm({ term, children, className }: AmbossTermProps) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const touchPinnedRef = useRef(false);
+  const suppressClickUntilRef = useRef(0);
 
-  const showAt = useCallback(async () => {
+  const closeTooltip = useCallback(() => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    touchPinnedRef.current = false;
+    setOpen(false);
+  }, []);
+
+  const showAt = useCallback(async (pinByTouch = false) => {
     if (!anchorRef.current) return;
     const rect = anchorRef.current.getBoundingClientRect();
+    touchPinnedRef.current = pinByTouch;
     setPos({ top: rect.bottom + window.scrollY + 6, left: rect.left + window.scrollX });
     setOpen(true);
     if (!data) {
       const d = await fetchTooltip(term);
       if (d && d.matches.length > 0) setData(d);
-      else setOpen(false);
+      else closeTooltip();
     }
-  }, [data, term]);
+  }, [closeTooltip, data, term]);
+
+  useEffect(() => {
+    if (!open || !touchPinnedRef.current) return;
+    const closeFromOutsideTouch = (event: PointerEvent | TouchEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (anchorRef.current?.contains(target) || tooltipRef.current?.contains(target)) return;
+      closeTooltip();
+    };
+    document.addEventListener("pointerdown", closeFromOutsideTouch);
+    document.addEventListener("touchstart", closeFromOutsideTouch, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", closeFromOutsideTouch);
+      document.removeEventListener("touchstart", closeFromOutsideTouch);
+    };
+  }, [closeTooltip, open]);
 
   const handleEnter = useCallback(() => {
     if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    touchPinnedRef.current = false;
     hoverTimer.current = window.setTimeout(showAt, 200);
   }, [showAt]);
 
   const handleLeave = useCallback(() => {
     if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    if (touchPinnedRef.current) return;
     hoverTimer.current = window.setTimeout(() => setOpen(false), 220);
   }, []);
 
+  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLSpanElement>) => {
+    if (e.pointerType !== "touch") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    suppressClickUntilRef.current = Date.now() + 900;
+    void showAt(true);
+  }, [showAt]);
+
+  const handleTouchStart = useCallback((e: React.TouchEvent<HTMLSpanElement>) => {
+    if (typeof globalThis.PointerEvent !== "undefined") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (hoverTimer.current) globalThis.clearTimeout(hoverTimer.current);
+    suppressClickUntilRef.current = Date.now() + 900;
+    void showAt(true);
+  }, [showAt]);
+
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
+    if (Date.now() < suppressClickUntilRef.current) return;
     if (!data) {
       fetchTooltip(term).then(d => {
         if (d && d.matches[0]) router.push(d.matches[0].href);
@@ -90,8 +137,10 @@ export function AmbossTerm({ term, children, className }: AmbossTermProps) {
     <>
       <span
         ref={anchorRef}
+        onPointerDown={handlePointerDown}
         onMouseEnter={handleEnter}
         onMouseLeave={handleLeave}
+        onTouchStart={handleTouchStart}
         onClick={handleClick}
         className={className}
         style={{
@@ -105,6 +154,7 @@ export function AmbossTerm({ term, children, className }: AmbossTermProps) {
       </span>
       {open && pos && data && (
         <div
+          ref={tooltipRef}
           onMouseEnter={handleEnter}
           onMouseLeave={handleLeave}
           style={{

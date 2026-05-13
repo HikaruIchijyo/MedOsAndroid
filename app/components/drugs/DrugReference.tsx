@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getBackendUrl } from "@/lib/api";
+import { recordRecent } from "@/lib/useRecent";
 import type { DrugClassSummary, DrugHealth, DrugProfile, DrugQuickInfo } from "@/types/drugs";
 import DrugSearchBar   from "./DrugSearchBar";
 import DrugResultCard  from "./DrugResultCard";
@@ -104,6 +105,14 @@ export default function DrugReference() {
     if (!selectedDrug) return;
     const name = selectedDrug.brand_names?.[0] || selectedDrug.generic_name || "";
     if (!name) return;
+    recordRecent({
+      tag: "DRUG",
+      label: name,
+      href: `/drugs?id=${selectedDrug.drug_id}`,
+      source: "drugs",
+      kind: "article",
+      detail: selectedDrug.drug_class?.[0] || selectedDrug.generic_name,
+    });
     fetch(`${getBackendUrl()}/session/state`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

@@ -22,16 +22,18 @@ from pydantic import BaseModel, Field
 
 import amboss_reader
 import cliniccons_reader
+import firstaid
 import qbank_reader
 import utd_reader
 from config import DRUG_REF_DB
+from config import REFERENCE_ENTITIES_DB, REFERENCE_LOOKUP_DB
 
 
 router = APIRouter(prefix="/reference", tags=["Reference Hover"])
 
 QBankDb = Literal["step1", "step2", "step3"]
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE_DB = ROOT / "data" / "reference_entities.sqlite"
+REFERENCE_DB = REFERENCE_ENTITIES_DB
 
 
 class ScanRequest(BaseModel):
@@ -40,6 +42,8 @@ class ScanRequest(BaseModel):
 
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9À-ÖØ-öø-ÿ]+")
+_NON_KEY_CHARS_RE = re.compile(r"[^a-z0-9]+")
+_WHITESPACE_RE = re.compile(r"\s+")
 _SCAN_STOP_TERMS = {
     "algorithm", "article", "choice", "current", "diagnosis", "disease",
     "disorder", "evaluation", "exposure", "factor", "factors", "image",
@@ -56,16 +60,19 @@ _ABBREVIATION_EXPANSIONS = {
 }
 
 
+@lru_cache(maxsize=262144)
 def _fold(value: str) -> str:
     value = unicodedata.normalize("NFKD", value or "")
     value = value.encode("ascii", "ignore").decode("ascii")
     return value.lower()
 
 
+@lru_cache(maxsize=262144)
 def _norm_key(value: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", _fold(value))).strip()
+    return _WHITESPACE_RE.sub(" ", _NON_KEY_CHARS_RE.sub(" ", _fold(value))).strip()
 
 
+@lru_cache(maxsize=262144)
 def _term_tokens(value: str) -> tuple[str, ...]:
     return tuple(_norm_key(match.group(0)) for match in _TOKEN_RE.finditer(value or "") if _norm_key(match.group(0)))
 
@@ -85,12 +92,14 @@ def _priority(entry: dict) -> int:
         return 1
     if entry["source"] == "amboss":
         return 2
-    if entry["source"] == "qbank":
+    if entry["source"] == "firstaid":
         return 3
-    if entry["source"] == "cliniccons":
+    if entry["source"] == "qbank":
         return 4
-    if entry["source"] == "utd":
+    if entry["source"] == "cliniccons":
         return 5
+    if entry["source"] == "utd":
+        return 6
     return 9
 
 
@@ -110,6 +119,25 @@ def _drug_conn() -> sqlite3.Connection | None:
     return c
 
 
+def _lookup_conn() -> sqlite3.Connection | None:
+    if not REFERENCE_LOOKUP_DB.exists():
+        return None
+    c = sqlite3.connect(f"file:{REFERENCE_LOOKUP_DB}?mode=ro", uri=True)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def _json_list(value: str | None) -> list:
+    if not value:
+        return []
+    try:
+        data = json.loads(value)
+    except Exception:
+        return []
+    return data if isinstance(data, list) else []
+
+
+@lru_cache(maxsize=262144)
 def _scan_term_ok(term: str, case_sensitive: bool = False) -> bool:
     if re.search(r"\([^)]{1,30}\)", term or ""):
         return False
@@ -405,6 +433,9 @@ def _reference_entries(db: QBankDb) -> tuple[dict, ...]:
     for item in _drug_scan_entries():
         _add_entry(entries, item.get("term") or "", "drug", item.get("kind") or "drug")
 
+    for item in firstaid.scan_entries():
+        _add_entry(entries, item.get("term") or "", "firstaid", item.get("kind") or "region")
+
     for item in _central_scan_entries(db):
         _add_entry(entries, item.get("term") or "", item.get("source") or "amboss", item.get("kind") or "article", bool(item.get("case_sensitive")))
 
@@ -682,6 +713,119 @@ def _drug_tooltip(term: str, limit: int) -> dict | None:
     }
 
 
+def _firstaid_match(region: dict) -> dict:
+    heading_id = int(region["heading_id"])
+    return {
+        "id": heading_id,
+        "title": region.get("title") or "First Aid",
+        "href": f"#firstaid-{heading_id}",
+        "source": "firstaid",
+        "kind": "region",
+    }
+
+
+def _firstaid_tooltip(term: str, limit: int) -> dict | None:
+    regions = list(firstaid.search_regions(term, max(1, min(limit, 8))))
+    if not regions:
+        return None
+    primary = regions[0]
+    abstract = re.sub(r"\s+", " ", primary.get("body_text") or "").strip()
+    page = int(primary.get("page") or 1)
+    return {
+        "term": term,
+        "title": primary.get("title") or term,
+        "source": "firstaid",
+        "kind": "region",
+        "matches": [_firstaid_match(region) for region in regions[:limit]],
+        "abstract": (abstract[:420] + "...") if len(abstract) > 420 else abstract,
+        "media": [],
+    }
+
+
+@lru_cache(maxsize=8192)
+def _lookup_tooltip(term: str, db: QBankDb, limit: int) -> dict | None:
+    key = _norm_key(term)
+    if not key:
+        return None
+    c = _lookup_conn()
+    if c is None:
+        return None
+    try:
+        row = c.execute(
+            """
+            SELECT term, title, primary_source, primary_kind, primary_id, primary_href,
+                   primary_def, expansions_json, source_links_json, image_urls_json,
+                   related_ids_json
+            FROM lookup
+            WHERE term_key=?
+            LIMIT 1
+            """,
+            (key,),
+        ).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None
+
+    raw_source_links = _json_list(row["source_links_json"])
+    source_links: list[dict] = []
+    seen_sources: set[str] = set()
+    for item in raw_source_links:
+        if not isinstance(item, dict):
+            continue
+        source_name = str(item.get("source") or "")
+        dedupe_key = source_name or str(item.get("href") or item.get("title") or "")
+        if dedupe_key in seen_sources:
+            continue
+        seen_sources.add(dedupe_key)
+        source_links.append(item)
+    matches = [
+        {
+            "id": _row_id(item.get("id") or item.get("source_id") or item.get("href")),
+            "title": item.get("title") or "",
+            "href": item.get("href") or "",
+            "source": item.get("source") or "",
+            "kind": item.get("kind") or "",
+        }
+        for item in source_links
+        if isinstance(item, dict) and (item.get("href") or item.get("title"))
+    ][:limit]
+
+    primary_href = row["primary_href"] or ""
+    primary_source = row["primary_source"] or "amboss"
+    if primary_href and not any(match.get("href") == primary_href for match in matches):
+        matches.insert(0, {
+            "id": _row_id(row["primary_id"] or primary_href),
+            "title": row["title"] or row["term"] or term,
+            "href": primary_href,
+            "source": primary_source,
+            "kind": row["primary_kind"] or "article",
+        })
+
+    media = [
+        {"title": item.get("title") or "", "url": item.get("url") or ""}
+        for item in _json_list(row["image_urls_json"])
+        if isinstance(item, dict) and item.get("url")
+    ]
+    expansions = [str(item) for item in _json_list(row["expansions_json"]) if str(item).strip()]
+    abstract = row["primary_def"] or ""
+    return {
+        "term": term,
+        "title": row["title"] or row["term"] or term,
+        "source": primary_source,
+        "kind": row["primary_kind"] or "article",
+        "matches": matches[:limit],
+        "abstract": abstract,
+        "expansions": expansions,
+        "media": media,
+        "source_links": source_links[:limit],
+        "image_urls": [item["url"] for item in media],
+        "primary_source": primary_source,
+        "primary_def": abstract,
+        "related_ids": _json_list(row["related_ids_json"]),
+    }
+
+
 def _entity_candidates(term: str, max_entities: int = 8) -> list[dict]:
     c = _reference_conn()
     if c is None:
@@ -885,7 +1029,7 @@ def _entity_links(entities: list[dict], term: str, db: QBankDb) -> list[dict]:
 
 
 def _balanced_matches(links: list[dict], limit: int) -> list[dict]:
-    source_order = ["drug", "qbank", "amboss", "cliniccons", "utd"]
+    source_order = ["drug", "qbank", "amboss", "firstaid", "cliniccons", "utd"]
     chosen: list[dict] = []
     used: set[int] = set()
     for source in source_order:
@@ -988,30 +1132,39 @@ def tooltip(
     if drug_payload:
         return drug_payload
 
+    lookup_payload = _lookup_tooltip(term, db, limit)
+    if lookup_payload:
+        return lookup_payload
+
     entities = _entity_candidates(term, 8)
-    if not entities:
-        return {"term": term, "source": source or "amboss", "matches": []}
-    links = _entity_links(entities, term, db)
-    matches = _balanced_matches(links, limit)
-    primary = matches[0] if matches else None
-    best_entity = entities[0]
-    return {
-        "term": term,
-        "title": best_entity["canonical"],
-        "source": (source if source in {"amboss", "qbank", "utd", "cliniccons", "drug"} else (primary or {}).get("source") or "amboss"),
-        "kind": (primary or {}).get("kind") or "article",
-        "expansions": _ABBREVIATION_EXPANSIONS.get(_norm_key(term), []),
-        "matches": matches,
-        "abstract": best_entity.get("abstract") or "",
-        "media": _entity_media(entities, term, db),
-    }
+    if entities:
+        links = _entity_links(entities, term, db)
+        matches = _balanced_matches(links, limit)
+        primary = matches[0] if matches else None
+        best_entity = entities[0]
+        return {
+            "term": term,
+            "title": best_entity["canonical"],
+            "source": (primary or {}).get("source") or best_entity.get("primary_source") or source or "amboss",
+            "kind": (primary or {}).get("kind") or "article",
+            "expansions": _ABBREVIATION_EXPANSIONS.get(_norm_key(term), []),
+            "matches": matches,
+            "abstract": best_entity.get("abstract") or "",
+            "media": _entity_media(entities, term, db),
+        }
+
+    firstaid_payload = _firstaid_tooltip(term, limit)
+    if firstaid_payload and source in {None, "", "firstaid", "amboss", "qbank", "utd", "cliniccons"}:
+        return firstaid_payload
+
+    return {"term": term, "source": source or "amboss", "matches": []}
 
 
-@router.post("/scan")
-def scan(req: ScanRequest, db: QBankDb = Query(default="step2")):
-    tokens = _text_tokens(req.text)
+@lru_cache(maxsize=128)
+def _scan_text_cached(db: QBankDb, text: str, limit: int) -> tuple[tuple[int, int, str, str, str], ...]:
+    tokens = _text_tokens(text)
     if not tokens:
-        return {"matches": []}
+        return ()
 
     grouped = _entries_by_first_token(db)
     raw: list[dict] = []
@@ -1027,7 +1180,7 @@ def scan(req: ScanRequest, db: QBankDb = Query(default="step2")):
                 continue
             if tuple(item["norm"] for item in tokens[idx:end_idx]) != term_tokens:
                 continue
-            raw_text = req.text[tokens[idx]["start"]:tokens[end_idx - 1]["end"]]
+            raw_text = text[tokens[idx]["start"]:tokens[end_idx - 1]["end"]]
             if entry.get("case_sensitive") and raw_text != entry["term"]:
                 continue
             raw.append({
@@ -1047,8 +1200,21 @@ def scan(req: ScanRequest, db: QBankDb = Query(default="step2")):
             continue
         occupied.append((hit["start"], hit["end"]))
         matches.append(hit)
-        if len(matches) >= req.limit:
+        if len(matches) >= limit:
             break
 
     matches.sort(key=lambda hit: (hit["start"], -(hit["end"] - hit["start"])))
-    return {"matches": matches}
+    return tuple(
+        (hit["start"], hit["end"], hit["term"], hit["source"], hit["kind"])
+        for hit in matches
+    )
+
+
+@router.post("/scan")
+def scan(req: ScanRequest, db: QBankDb = Query(default="step2")):
+    return {
+        "matches": [
+            {"start": start, "end": end, "term": term, "source": source, "kind": kind}
+            for start, end, term, source, kind in _scan_text_cached(db, req.text, req.limit)
+        ]
+    }

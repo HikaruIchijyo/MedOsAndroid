@@ -7,6 +7,8 @@ import StatusBar from "@/components/layout/StatusBar";
 import TabBarClient from "@/components/layout/TabBarClient";
 import GlobalCommandCenter from "@/components/layout/GlobalCommandCenter";
 import StudyTimerDock from "@/components/layout/StudyTimerDock";
+import GlobalCardCreator from "@/components/layout/GlobalCardCreator";
+import FirstAidSnippet from "@/components/firstaid/FirstAidSnippet";
 
 export const metadata: Metadata = {
   title: "MedOS — Clinical Intelligence Platform",
@@ -42,7 +44,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <GlobalCommandCenter />
         </div>
         <StudyTimerDock />
-        <script src="/calc-runtime.js?v=20260429-single-station-v5" defer />
+        <GlobalCardCreator />
+        <FirstAidSnippet />
+        <script src="/calc-runtime.js?v=20260512-mdcalc-live-v5" defer />
       </body>
     </html>
   );

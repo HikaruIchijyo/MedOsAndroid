@@ -6,7 +6,7 @@ import { ExternalLink, X } from "lucide-react";
 import { getBackendUrl } from "@/lib/api";
 
 type QBankDb = "step1" | "step2" | "step3";
-type HoverSource = "amboss" | "qbank" | "utd" | "cliniccons" | "drug";
+type HoverSource = "amboss" | "qbank" | "utd" | "cliniccons" | "drug" | "firstaid";
 
 interface TooltipMatch {
   id: number;
@@ -51,7 +51,14 @@ interface TextNodeRange {
 
 const tooltipCache = new Map<string, TooltipData>();
 const emptyTooltipCache = new Set<string>();
-const TOOLTIP_CACHE_VERSION = "smart-cards-v6";
+const tooltipInflight = new Map<string, Promise<TooltipData | null>>();
+const relatedTooltipInflight = new Map<string, Promise<TooltipData>>();
+const scanCache = new Map<string, ScanMatch[]>();
+const scanInflight = new Map<string, Promise<ScanMatch[]>>();
+const warmedTooltipKeys = new Set<string>();
+const TOOLTIP_CACHE_VERSION = "smart-cards-v7";
+const SCAN_CACHE_VERSION = "reference-scan-v2";
+const MAX_SCAN_CACHE = 128;
 const TOOLTIP_MARGIN = 12;
 const TOOLTIP_DEFAULT_WIDTH = 360;
 const TOOLTIP_MIN_WIDTH = 300;
@@ -146,8 +153,33 @@ function tooltipPosition(anchorX: number, anchorY: number, metrics: TooltipMetri
   return { x, y, placement };
 }
 
+function isTouchPointer(event: React.PointerEvent<HTMLElement>) {
+  return event.pointerType === "touch";
+}
+
 function tooltipCacheKey(source: string, term: string) {
   return `${TOOLTIP_CACHE_VERSION}:${source}:${term.trim().toLowerCase()}`;
+}
+
+function hashText(value: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function scanCacheKey(db: QBankDb, text: string) {
+  return `${SCAN_CACHE_VERSION}:${db}:${text.length}:${hashText(text)}`;
+}
+
+function rememberScan(key: string, matches: ScanMatch[]) {
+  if (scanCache.size >= MAX_SCAN_CACHE) {
+    const first = scanCache.keys().next().value;
+    if (first) scanCache.delete(first);
+  }
+  scanCache.set(key, matches);
 }
 
 async function fetchJsonWithTimeout(url: string, options: RequestInit, timeoutMs: number) {
@@ -163,14 +195,43 @@ async function fetchJsonWithTimeout(url: string, options: RequestInit, timeoutMs
   }
 }
 
+async function loadScanMatches(db: QBankDb, text: string): Promise<ScanMatch[]> {
+  const key = scanCacheKey(db, text);
+  const cached = scanCache.get(key);
+  if (cached) return cached;
+  const pending = scanInflight.get(key);
+  if (pending) return pending;
+  const request = (async () => {
+    const base = getBackendUrl();
+    const body = JSON.stringify({ text, limit: 250 });
+    const scanData = await fetchJsonWithTimeout(
+      `${base}/reference/scan?db=${db}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body },
+      8000
+    ) as { matches?: ScanMatch[] };
+    const matches = (scanData.matches || []).sort((a, b) => (
+      ((b.end - b.start) - (a.end - a.start)) ||
+      scanPriority(a) - scanPriority(b) ||
+      a.start - b.start
+    ));
+    rememberScan(key, matches);
+    return matches;
+  })().finally(() => {
+    scanInflight.delete(key);
+  });
+  scanInflight.set(key, request);
+  return request;
+}
+
 function scanPriority(match: ScanMatch) {
   if (match.source === "drug") return 0;
   if (match.source === "qbank" && match.kind === "exhibit") return 1;
-  if (match.source === "amboss") return 1;
-  if (match.source === "qbank" && match.kind === "image") return 2;
-  if (match.source === "cliniccons") return 3;
-  if (match.source === "utd") return 4;
-  if (match.source === "qbank") return 2;
+  if (match.source === "amboss") return 2;
+  if (match.source === "firstaid") return 3;
+  if (match.source === "qbank" && match.kind === "image") return 4;
+  if (match.source === "qbank") return 4;
+  if (match.source === "cliniccons") return 5;
+  if (match.source === "utd") return 6;
   return 9;
 }
 
@@ -181,10 +242,11 @@ function matchPriority(match: TooltipMatch, primary?: TooltipData) {
     if (match.source === "qbank" && match.kind === "exhibit") return 1;
     if (match.source === "qbank" && match.kind === "question") return 1;
     if (match.source === "amboss") return 2;
-    if (match.source === "qbank" && match.kind === "image") return 3;
-    if (match.source === "cliniccons") return 4;
-    if (match.source === "utd" && match.kind === "topic") return 5;
-    if (match.source === "utd") return 6;
+    if (match.source === "firstaid") return 3;
+    if (match.source === "qbank" && match.kind === "image") return 4;
+    if (match.source === "cliniccons") return 5;
+    if (match.source === "utd" && match.kind === "topic") return 6;
+    if (match.source === "utd") return 7;
     return 9;
   }
   if (primary?.source === "qbank" && primary.kind === "image") {
@@ -192,24 +254,27 @@ function matchPriority(match: TooltipMatch, primary?: TooltipData) {
     if (match.source === "qbank" && match.kind === "question") return 1;
     if (match.source === "qbank" && match.kind === "image") return 1;
     if (match.source === "amboss") return 2;
-    if (match.source === "cliniccons") return 3;
-    if (match.source === "utd" && match.kind === "topic") return 4;
-    if (match.source === "utd") return 5;
+    if (match.source === "firstaid") return 3;
+    if (match.source === "cliniccons") return 4;
+    if (match.source === "utd" && match.kind === "topic") return 5;
+    if (match.source === "utd") return 6;
     return 9;
   }
   if (match.source === "drug") return 0;
   if (match.source === "qbank" && match.kind === "exhibit") return 1;
-  if (match.source === "amboss") return 1;
-  if (match.source === "qbank" && match.kind === "question") return 2;
-  if (match.source === "qbank" && match.kind === "image") return 3;
-  if (match.source === "cliniccons") return 4;
-  if (match.source === "utd" && match.kind === "topic") return 5;
-  if (match.source === "utd") return 6;
+  if (match.source === "amboss") return 2;
+  if (match.source === "firstaid") return 3;
+  if (match.source === "qbank" && match.kind === "question") return 4;
+  if (match.source === "qbank" && match.kind === "image") return 5;
+  if (match.source === "cliniccons") return 6;
+  if (match.source === "utd" && match.kind === "topic") return 7;
+  if (match.source === "utd") return 8;
   return 9;
 }
 
 function actionBadge(match: TooltipMatch) {
   if (match.source === "drug" || match.kind === "drug" || match.href?.startsWith("/drugs")) return "DRUG";
+  if (match.source === "firstaid" || match.href?.startsWith("#firstaid-")) return "FA";
   if (match.source === "qbank" && match.kind === "question") return "Q";
   if (match.source === "qbank") return "UW";
   if (match.source === "utd") return "UTD";
@@ -221,6 +286,7 @@ function actionBadge(match: TooltipMatch) {
 
 function actionLabel(match: TooltipMatch, primary?: TooltipData) {
   if (match.source === "drug" || match.kind === "drug" || match.href?.startsWith("/drugs")) return match.title || "Drug reference";
+  if (match.source === "firstaid" || match.href?.startsWith("#firstaid-")) return match.title || "First Aid";
   if (match.source === "qbank") {
     if (match.kind === "question") return match.title.replace(/^Open source question\s*/i, "");
     if (match.kind === "image") return "Image";
@@ -249,14 +315,24 @@ function isPrimaryMatch(match: TooltipMatch, primary: TooltipData) {
   if (primary.source === "amboss" && match.source === "amboss") return true;
   if (primary.source === "utd" && primary.kind === match.kind && match.source === "utd") return true;
   if (primary.source === "cliniccons" && primary.kind === match.kind && match.source === "cliniccons") return true;
+  if (primary.source === "firstaid" && match.source === "firstaid") return true;
   if (isDrugTooltipData(primary) && (match.source === "drug" || match.kind === "drug" || match.href?.startsWith("/drugs"))) return true;
   return false;
 }
 
 function actionSource(match: TooltipMatch) {
   if (match.source === "drug" || match.kind === "drug" || match.href?.startsWith("/drugs")) return "drug";
+  if (match.source === "firstaid" || match.href?.startsWith("#firstaid-")) return "firstaid";
   if (match.source === "extension") return "amboss";
   return match.source || "amboss";
+}
+
+function dispatchFirstAid(match: TooltipMatch, query?: string) {
+  const raw = `${match.href || ""} ${match.id || ""}`;
+  const headingId = Number(raw.match(/firstaid-(\d+)/)?.[1] || raw.match(/heading_id=(\d+)/)?.[1] || match.id);
+  if (!Number.isFinite(headingId) || headingId <= 0) return false;
+  window.dispatchEvent(new CustomEvent("medos:open-firstaid", { detail: { heading_id: headingId, query: query || match.title } }));
+  return true;
 }
 
 function DrugTooltipCard({ data }: { data: TooltipData }) {
@@ -318,6 +394,8 @@ function tooltipUrl(source: HoverSource, term: string, db: QBankDb) {
         ? `${base}/cliniccons/tooltip?term=${encodeURIComponent(term)}&limit=8`
         : source === "drug"
           ? `${base}/reference/tooltip?term=${encodeURIComponent(term)}&db=${db}&source=drug&limit=12`
+          : source === "firstaid"
+            ? `${base}/reference/tooltip?term=${encodeURIComponent(term)}&db=${db}&source=firstaid&limit=12`
         : `${base}/amboss/tooltip?term=${encodeURIComponent(term)}&limit=6`;
 }
 
@@ -339,6 +417,7 @@ function tooltipBrand(data: TooltipData) {
   if (data.source === "qbank") return "UWORLD";
   if (data.source === "utd") return "UPTODATE";
   if (data.source === "cliniccons") return "CLINIC CONSULT";
+  if (data.source === "firstaid") return "FIRST AID";
   return "AMBOSS";
 }
 
@@ -406,11 +485,22 @@ async function fetchTooltip(term: string, source: HoverSource = "amboss", db: QB
   if (!key) return null;
   if (tooltipCache.has(key)) return tooltipCache.get(key)!;
   if (emptyTooltipCache.has(key)) return null;
+  const pending = tooltipInflight.get(key);
+  if (pending) return pending;
   try {
-    const data = await loadReferenceTooltip(term, source, db, 700) || await loadTooltipSource(term, source, db, 850);
-    if (!data) return null;
-    tooltipCache.set(key, data);
-    return data;
+    const request = (async () => {
+      const data = await loadReferenceTooltip(term, source, db, 700) || await loadTooltipSource(term, source, db, 850);
+      if (!data) {
+        emptyTooltipCache.add(key);
+        return null;
+      }
+      tooltipCache.set(key, data);
+      return data;
+    })().finally(() => {
+      tooltipInflight.delete(key);
+    });
+    tooltipInflight.set(key, request);
+    return request;
   } catch {
     return null;
   }
@@ -419,13 +509,21 @@ async function fetchTooltip(term: string, source: HoverSource = "amboss", db: QB
 async function fetchTooltipRelated(term: string, source: HoverSource, db: QBankDb, primary: TooltipData): Promise<TooltipData> {
   const combinedKey = tooltipCacheKey(`combined:${source}`, term);
   if (tooltipCache.has(combinedKey)) return tooltipCache.get(combinedKey)!;
-  const related = await Promise.all([
-    loadTooltipSource(term, source, db, 900),
-    loadReferenceTooltip(term, source, db, 900),
-  ]);
-  const merged = mergeTooltipData(primary, related);
-  tooltipCache.set(combinedKey, merged);
-  return merged;
+  const pending = relatedTooltipInflight.get(combinedKey);
+  if (pending) return pending;
+  const request = (async () => {
+    const related = await Promise.all([
+      loadTooltipSource(term, source, db, 900),
+      loadReferenceTooltip(term, source, db, 900),
+    ]);
+    const merged = mergeTooltipData(primary, related);
+    tooltipCache.set(combinedKey, merged);
+    return merged;
+  })().finally(() => {
+    relatedTooltipInflight.delete(combinedKey);
+  });
+  relatedTooltipInflight.set(combinedKey, request);
+  return request;
 }
 
 function collectTextNodes(root: HTMLElement): { text: string; ranges: TextNodeRange[] } {
@@ -462,8 +560,12 @@ function applyMatches(root: HTMLElement, matches: ScanMatch[]) {
   const { ranges } = collectTextNodes(root);
   const wrapped: Array<{ range: TextNodeRange; match: ScanMatch; localStart: number; localEnd: number }> = [];
 
-  for (const match of matches) {
-    ranges.forEach(range => {
+  let rangeIndex = 0;
+  const orderedMatches = [...matches].sort((a, b) => a.start - b.start || b.end - a.end);
+  for (const match of orderedMatches) {
+    while (rangeIndex < ranges.length && ranges[rangeIndex].end <= match.start) rangeIndex++;
+    for (let i = rangeIndex; i < ranges.length && ranges[i].start < match.end; i++) {
+      const range = ranges[i];
       const start = Math.max(match.start, range.start);
       const end = Math.min(match.end, range.end);
       if (start < end) {
@@ -474,7 +576,7 @@ function applyMatches(root: HTMLElement, matches: ScanMatch[]) {
           localEnd: end - range.start,
         });
       }
-    });
+    }
   }
 
   const byNode = new Map<Text, Array<{ range: TextNodeRange; match: ScanMatch; localStart: number; localEnd: number }>>();
@@ -515,6 +617,12 @@ function applyMatches(root: HTMLElement, matches: ScanMatch[]) {
     });
 }
 
+function findReferenceTarget(eventTarget: EventTarget | null) {
+  return eventTarget instanceof Element
+    ? eventTarget.closest(".medos-hover-link, .medos-amboss-link, a[href*='/qbank/exhibit/']") as HTMLElement | null
+    : null;
+}
+
 export function AmbossHtml({
   html,
   className,
@@ -542,6 +650,8 @@ export function AmbossHtml({
   const activeTermRef = useRef("");
   const requestIdRef = useRef(0);
   const tooltipElRef = useRef<HTMLDivElement | null>(null);
+  const touchPinnedRef = useRef(false);
+  const suppressClickUntilRef = useRef(0);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const [imageOverlay, setImageOverlay] = useState<{ src: string; title: string } | null>(null);
   const [frameOverlay, setFrameOverlay] = useState<{ src: string; title: string } | null>(null);
@@ -555,13 +665,21 @@ export function AmbossHtml({
     setMounted(true);
   }, []);
 
+  const closeTooltip = useCallback(() => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    touchPinnedRef.current = false;
+    activeTermRef.current = "";
+    requestIdRef.current += 1;
+    setTooltip(null);
+  }, []);
+
   useEffect(() => {
     if (!tooltip) return;
     const close = (event?: Event) => {
       const tooltipEl = tooltipElRef.current;
       if (tooltipEl && event?.target instanceof Node && tooltipEl.contains(event.target)) return;
-      activeTermRef.current = "";
-      setTooltip(null);
+      closeTooltip();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
@@ -576,7 +694,28 @@ export function AmbossHtml({
       window.removeEventListener("resize", close);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [tooltip]);
+  }, [closeTooltip, tooltip]);
+
+  useEffect(() => {
+    if (!tooltip || !touchPinnedRef.current) return;
+
+    const closeFromOutsideTouch = (event: PointerEvent | TouchEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      const tooltipEl = tooltipElRef.current;
+      if (tooltipEl?.contains(target)) return;
+      const root = ref.current;
+      if (target instanceof Element && root?.contains(target) && findReferenceTarget(target)) return;
+      closeTooltip();
+    };
+
+    document.addEventListener("pointerdown", closeFromOutsideTouch);
+    document.addEventListener("touchstart", closeFromOutsideTouch, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", closeFromOutsideTouch);
+      document.removeEventListener("touchstart", closeFromOutsideTouch);
+    };
+  }, [closeTooltip, tooltip]);
 
   useEffect(() => {
     if (!tooltip) return;
@@ -603,62 +742,69 @@ export function AmbossHtml({
     if (!root) return;
     let cancelled = false;
     root.innerHTML = html;
-    const { text } = collectTextNodes(root);
-    if (!text.trim()) return;
-    const body = JSON.stringify({ text, limit: 250 });
-    const base = getBackendUrl();
-    fetchJsonWithTimeout(`${base}/reference/scan?db=${db}`, { method: "POST", headers: { "Content-Type": "application/json" }, body }, 5000)
-      .then(scanData => {
-        if (cancelled) return;
-        const rawMatches: ScanMatch[] = [
-          ...((scanData.matches || []) as ScanMatch[]),
-        ].sort((a, b) => (
-          ((b.end - b.start) - (a.end - a.start)) ||
-          scanPriority(a) - scanPriority(b) ||
-          a.start - b.start
-        ));
-        const occupied: Array<[number, number]> = [];
-        const matches = rawMatches.filter(match => {
-          const overlaps = occupied.some(([s, e]) => match.start < e && match.end > s);
-          if (overlaps) return false;
-          occupied.push([match.start, match.end]);
-          return true;
-        }).sort((a, b) => a.start - b.start || ((b.end - b.start) - (a.end - a.start)));
-        if (matches.length) {
-          applyMatches(root, matches);
-          const uniqueTerms = [...new Set(matches.map(match => `${match.source || "amboss"}::${match.term}`))].slice(0, 12);
-          const warm = () => {
-            uniqueTerms.forEach((key, index) => {
-              const [source, term] = key.split("::", 2) as [HoverSource, string];
-              window.setTimeout(() => void fetchTooltip(term, source, db), index * 45);
-            });
-          };
-          if ("requestIdleCallback" in window) {
-            window.requestIdleCallback(warm, { timeout: 1200 });
-          } else {
-            globalThis.setTimeout(warm, 250);
+    let idleId: number | null = null;
+    let fallbackId: ReturnType<typeof setTimeout> | null = null;
+    const runScan = () => {
+      const { text } = collectTextNodes(root);
+      if (!text.trim()) return;
+      loadScanMatches(db, text)
+        .then(rawMatches => {
+          if (cancelled) return;
+          const occupied: Array<[number, number]> = [];
+          const matches = rawMatches.filter(match => {
+            const overlaps = occupied.some(([s, e]) => match.start < e && match.end > s);
+            if (overlaps) return false;
+            occupied.push([match.start, match.end]);
+            return true;
+          }).sort((a, b) => a.start - b.start || ((b.end - b.start) - (a.end - a.start)));
+          if (matches.length) {
+            applyMatches(root, matches);
+            const uniqueTerms = [...new Set(
+              matches
+                .filter(match => match.source === "qbank" || match.source === "drug")
+                .sort((a, b) => scanPriority(a) - scanPriority(b))
+                .map(match => `${match.source || "amboss"}::${match.term}`)
+            )].filter(key => !warmedTooltipKeys.has(`${db}:${key}`)).slice(0, 4);
+            const warm = () => {
+              uniqueTerms.forEach((key, index) => {
+                const [source, term] = key.split("::", 2) as [HoverSource, string];
+                warmedTooltipKeys.add(`${db}:${key}`);
+                window.setTimeout(() => void fetchTooltip(term, source, db), index * 80);
+              });
+            };
+            if ("requestIdleCallback" in window) {
+              window.requestIdleCallback(warm, { timeout: 1200 });
+            } else {
+              globalThis.setTimeout(warm, 250);
+            }
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    };
+    if ("requestIdleCallback" in window) {
+      idleId = window.requestIdleCallback(runScan, { timeout: 700 });
+    } else {
+      fallbackId = globalThis.setTimeout(runScan, 0);
+    }
     return () => {
       cancelled = true;
+      if (idleId !== null && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (fallbackId !== null) globalThis.clearTimeout(fallbackId);
     };
   }, [html, db]);
 
   const scheduleClose = useCallback(() => {
+    if (touchPinnedRef.current) return;
     if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => {
-      activeTermRef.current = "";
-      setTooltip(null);
-    }, 220);
-  }, []);
+    closeTimer.current = window.setTimeout(closeTooltip, 220);
+  }, [closeTooltip]);
 
   const openMatch = useCallback((match: TooltipMatch) => {
     if (!match?.href) return;
-    activeTermRef.current = "";
-    setTooltip(null);
+    closeTooltip();
     if (match.href.startsWith("/qbank/media/")) {
       setImageOverlay({ src: `${getBackendUrl()}${match.href}`, title: match.title || "UWorld image" });
     } else if (match.href.startsWith("/qbank/exhibit/")) {
@@ -669,6 +815,8 @@ export function AmbossHtml({
       setImageOverlay({ src: `${getBackendUrl()}${match.href}`, title: match.title || "Clinic Consult algorithm image" });
     } else if (match.href.startsWith("/cliniccons/algorithm/") || match.href.startsWith("/cliniccons/disease/")) {
       setFrameOverlay({ src: `${getBackendUrl()}${match.href}`, title: match.title || "Clinic Consult reference" });
+    } else if (match.source === "firstaid" || match.href.startsWith("#firstaid-") || match.href.startsWith("/firstaid/")) {
+      dispatchFirstAid(match);
     } else if (match.source === "drug" || match.href.startsWith("/drugs")) {
       const handled = onOpenMatch?.(match);
       if (!handled) window.open(match.href.startsWith("/") ? `${window.location.origin}${match.href}` : match.href, "_blank", "noopener,noreferrer");
@@ -684,7 +832,7 @@ export function AmbossHtml({
     } else {
       window.location.href = match.href;
     }
-  }, [onOpenArticle, onOpenMatch]);
+  }, [closeTooltip, onOpenArticle, onOpenMatch]);
 
   const openPrimaryTooltip = useCallback(() => {
     if (!tooltip) return;
@@ -693,7 +841,11 @@ export function AmbossHtml({
     if (primary) openMatch(primary);
   }, [openMatch, tooltip]);
 
-  const showTooltipForTarget = useCallback((target: HTMLElement, point?: { x: number; y: number }) => {
+  const showTooltipForTarget = useCallback((
+    target: HTMLElement,
+    point?: { x: number; y: number },
+    options?: { immediate?: boolean; pinByTouch?: boolean }
+  ) => {
     if (!target) return;
     if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
@@ -702,6 +854,7 @@ export function AmbossHtml({
       target.dataset.source || (target.matches("a[href*='/qbank/exhibit/']") ? "qbank" : "amboss")
     ) as HoverSource;
     if (!term.trim()) return;
+    touchPinnedRef.current = !!options?.pinByTouch;
     activeTermRef.current = `${source}::${term}`;
     if (tooltip?.data.term.toLowerCase() === term.toLowerCase() && (tooltip.data.source || "amboss") === source) {
       if (point) setTooltip({ ...tooltip, ...tooltipPosition(point.x, point.y, tooltip) });
@@ -715,7 +868,10 @@ export function AmbossHtml({
       const cachedCombined = tooltipCache.get(combinedKey);
       const data = cachedCombined || await fetchTooltip(term, source, db);
       if (requestId !== requestIdRef.current || activeTermRef.current !== `${source}::${term}`) return;
-      if (!data) return;
+      if (!data) {
+        if (options?.pinByTouch) touchPinnedRef.current = false;
+        return;
+      }
       const rect = target.getBoundingClientRect();
       const metrics = tooltipMetrics(data);
       setTooltip({
@@ -724,22 +880,18 @@ export function AmbossHtml({
         ...tooltipPosition(point?.x ?? rect.left, point?.y ?? rect.bottom, metrics),
       });
       if (!cachedCombined) void fetchTooltipRelated(term, source, db, data).catch(() => {});
-    }, tooltipCache.has(tooltipCacheKey(source, term)) ? 20 : 70);
+    }, options?.immediate ? 0 : tooltipCache.has(tooltipCacheKey(source, term)) ? 20 : 70);
   }, [db, tooltip]);
 
-  const findLinkTarget = (eventTarget: EventTarget | null) => (
-    eventTarget instanceof Element
-      ? eventTarget.closest(".medos-hover-link, .medos-amboss-link, a[href*='/qbank/exhibit/']") as HTMLElement | null
-      : null
-  );
-
   const handlePointerOver = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    const target = findLinkTarget(event.target);
+    if (isTouchPointer(event)) return;
+    const target = findReferenceTarget(event.target);
     if (target) showTooltipForTarget(target, { x: event.clientX, y: event.clientY });
   }, [showTooltipForTarget]);
 
   const handlePointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    const target = findLinkTarget(event.target);
+    if (isTouchPointer(event)) return;
+    const target = findReferenceTarget(event.target);
     if (!target) return;
     if (tooltip) showTooltipForTarget(target, { x: event.clientX, y: event.clientY });
     else if (!hoverTimer.current) showTooltipForTarget(target, { x: event.clientX, y: event.clientY });
@@ -747,11 +899,41 @@ export function AmbossHtml({
     onMouseMove?.(event as unknown as React.MouseEvent<HTMLElement>);
   }, [onMouseMove, showTooltipForTarget, tooltip]);
 
+  const handlePointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (!isTouchPointer(event)) return;
+    const target = findReferenceTarget(event.target);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressClickUntilRef.current = Date.now() + 900;
+    const rect = target.getBoundingClientRect();
+    showTooltipForTarget(target, {
+      x: Number.isFinite(event.clientX) ? event.clientX : rect.left,
+      y: Number.isFinite(event.clientY) ? event.clientY : rect.bottom,
+    }, { immediate: true, pinByTouch: true });
+  }, [showTooltipForTarget]);
+
+  const handleTouchStart = useCallback((event: React.TouchEvent<HTMLElement>) => {
+    if (typeof globalThis.PointerEvent !== "undefined") return;
+    const target = findReferenceTarget(event.target);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressClickUntilRef.current = Date.now() + 900;
+    const rect = target.getBoundingClientRect();
+    const touch = event.touches[0];
+    showTooltipForTarget(target, {
+      x: touch?.clientX ?? rect.left,
+      y: touch?.clientY ?? rect.bottom,
+    }, { immediate: true, pinByTouch: true });
+  }, [showTooltipForTarget]);
+
   const handleClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
-    const target = findLinkTarget(event.target);
+    const target = findReferenceTarget(event.target);
     if (target) {
       event.preventDefault();
       event.stopPropagation();
+      if (Date.now() < suppressClickUntilRef.current) return;
       const term = target.dataset.term || target.textContent || "";
       const source = (target.dataset.source || (target.matches("a[href*='/qbank/exhibit/']") ? "qbank" : "amboss")) as HoverSource;
       void fetchTooltip(term, source, db).then(data => {
@@ -764,14 +946,17 @@ export function AmbossHtml({
 
   const sharedProps = {
     className,
+    onPointerDown: handlePointerDown,
     onPointerOver: handlePointerOver,
     onPointerMove: handlePointerMove,
     onPointerOut: (event: React.PointerEvent<HTMLElement>) => {
+      if (isTouchPointer(event) || touchPinnedRef.current) return;
       const next = event.relatedTarget as Element | null;
       if (next?.closest?.(".medos-hover-link, .medos-amboss-link")) return;
       if (next?.closest?.(".medos-amboss-tooltip")) return;
       scheduleClose();
     },
+    onTouchStart: handleTouchStart,
     onMouseLeave,
     onClick: handleClick,
   };
@@ -839,16 +1024,26 @@ export function AmbossHtml({
                 className="medos-amboss-tooltip-media"
                 data-count={Math.min(tooltip.data.media.length, 3)}
               >
-                {tooltip.data.media.slice(0, 3).map(item => (
-                  <button
-                    key={item.url}
-                    type="button"
-                    className="medos-amboss-tooltip-thumb"
-                    aria-label={item.title || tooltip.data.title || tooltip.data.term}
-                    onClick={() => {
-                      const src = `${getBackendUrl()}${item.url}`;
-                      setImageOverlay({ src, title: item.title || tooltip.data.title || "Image" });
-                    }}
+                  {tooltip.data.media.slice(0, 3).map(item => (
+                    <button
+                      key={item.url}
+                      type="button"
+                      className="medos-amboss-tooltip-thumb"
+                      aria-label={item.title || tooltip.data.title || tooltip.data.term}
+                      onClick={() => {
+                        if (tooltip.data.source === "firstaid" || item.url.startsWith("/firstaid/")) {
+                          const headingId = Number(item.url.match(/heading_id=(\d+)/)?.[1] || tooltip.data.matches?.[0]?.id || "");
+                          if (Number.isFinite(headingId) && headingId > 0) {
+                            closeTooltip();
+                            window.dispatchEvent(new CustomEvent("medos:open-firstaid", {
+                              detail: { heading_id: headingId, query: tooltip.data.term || tooltip.data.title || item.title },
+                            }));
+                          }
+                          return;
+                        }
+                        const src = `${getBackendUrl()}${item.url}`;
+                        setImageOverlay({ src, title: item.title || tooltip.data.title || "Image" });
+                      }}
                   >
                     <img
                       src={`${getBackendUrl()}${item.url}`}

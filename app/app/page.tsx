@@ -3,7 +3,10 @@ import Link from "next/link";
 import { useRef, useState, useCallback, useEffect } from "react";
 import { getBackendUrl } from "@/lib/api";
 import { useRouter } from "next/navigation";
-import { useRecent } from "@/lib/useRecent";
+import { useRecent, type RecentEntry } from "@/lib/useRecent";
+import AnkiFlipWidget from "@/components/dashboard/AnkiFlipWidget";
+import { isCalculatorResult, openCalculatorResult } from "@/lib/calculatorLaunch";
+import { openFirstAid } from "@/components/firstaid/FirstAidSnippet";
 
 /* ─── Types ───────────────────────────────────────────────────────────────── */
 
@@ -15,6 +18,22 @@ interface SearchResult {
   scope: string;
   kind: string;
   score: number;
+  preview?: SearchPreview;
+  firstaid_refs?: FirstAidRef[];
+}
+interface FirstAidRef {
+  heading_id: number;
+  title: string;
+  page?: number;
+  hierarchy?: string;
+}
+interface SearchPreview {
+  type: "image" | "html" | "frame";
+  title?: string;
+  url?: string;
+  html?: string;
+  caption?: string;
+  source?: string;
 }
 interface GlossaryDef {
   term: string;
@@ -38,6 +57,14 @@ interface ModuleDef {
   icon: React.ReactNode;
   fans: FanTile[];
 }
+interface PulseEntry {
+  tag: string;
+  mc: string;
+  txt: string;
+  ts: string;
+  href: string;
+  animKey?: number;
+}
 /* ─── Constants ───────────────────────────────────────────────────────────── */
 
 const MODULES: ModuleDef[] = [
@@ -53,14 +80,14 @@ const MODULES: ModuleDef[] = [
     ],
   },
   {
-    id: "library", label: "Library", stat: "137 books",
-    desc: "137 textbooks indexed for search.",
+    id: "library", label: "Library", stat: "203 books",
+    desc: "203 textbooks indexed for search.",
     href: "/library", mc: "var(--mod-library)",
     icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 4h5v16H4z"/><path d="M10 4h4v16h-4z"/><path d="m15 5 4 1-3 15-4-1z"/></svg>,
     fans: [
       { tag: "HPM", name: "Harrison's",  meta: "Internal medicine", href: "/library?book=harrisons" },
       { tag: "FA",  name: "First Aid",   meta: "Step 1 · Step 2",  href: "/library?book=firstaid" },
-      { tag: "ALL", name: "Browse all",  meta: "137 titles",       href: "/library" },
+      { tag: "ALL", name: "Browse all",  meta: "203 titles",       href: "/library" },
     ],
   },
   {
@@ -110,37 +137,83 @@ const MODULES: ModuleDef[] = [
   },
 ];
 
-const SCOPE_PILLS = [
-  { label: "All",           value: "all" },
-  { label: "Databases",     value: "uptodate,amboss,books" },
-  { label: "Q-Bank",        value: "qbank" },
-  { label: "Clinical Tools",value: "calc,lexi,drugs,anatomy" },
+const ALL_SEARCH_SCOPES = [
+  "firstaid", "uptodate", "amboss", "books", "drugs", "calc",
+  "lexi", "qbank", "anatomy", "diseases",
+] as const;
+
+type SearchScope = typeof ALL_SEARCH_SCOPES[number];
+
+const SCOPE_PRESETS: Array<{ label: string; values: readonly SearchScope[] }> = [
+  { label: "All", values: ALL_SEARCH_SCOPES },
+  { label: "Databases", values: ["firstaid", "uptodate", "amboss", "books", "diseases"] },
+  { label: "Clinical Tools", values: ["drugs", "calc", "lexi", "anatomy"] },
+];
+
+const SCOPE_FILTERS: Array<{ label: string; value: SearchScope; mc: string }> = [
+  { label: "First Aid", value: "firstaid", mc: "#c6362a" },
+  { label: "UTD", value: "uptodate", mc: "var(--mod-uptodate)" },
+  { label: "AMBOSS", value: "amboss", mc: "var(--mod-amboss)" },
+  { label: "Books", value: "books", mc: "var(--mod-library)" },
+  { label: "Drugs", value: "drugs", mc: "var(--mod-drugs)" },
+  { label: "Calc", value: "calc", mc: "var(--mod-calculators)" },
+  { label: "Lexi", value: "lexi", mc: "var(--mod-calculators)" },
+  { label: "Q-Bank", value: "qbank", mc: "var(--mod-qbank)" },
+  { label: "Anatomy", value: "anatomy", mc: "var(--mod-anatomy)" },
+  { label: "Diseases", value: "diseases", mc: "var(--mod-diseases)" },
 ];
 
 const SCOPE_LABEL: Record<string, string> = {
-  uptodate: "UTD", amboss: "AMB", books: "BOOK",
-  anatomy: "ANAT", calc: "CALC", meds: "MED", drugs: "DRUG", lexi: "LEXI", qbank: "QB",
+  uptodate: "UTD", utd: "UTD", amboss: "AMB", books: "BOOK",
+  anatomy: "ANAT", calc: "CALC", meds: "MED", diseases: "DIS",
+  drugs: "DRUG", lexi: "LEXI", qbank: "QB", firstaid: "FA",
 };
 
-const PULSE_ENTRIES = [
-  { tag: "CALC", mc: "var(--mod-calculators)", txt: "CHA₂DS₂-VASc · score 4",                  ts: "now",  href: "/calculators" },
-  { tag: "UTD",  mc: "var(--mod-uptodate)",    txt: "Pulmonary embolism — diagnosis",           ts: "3m",   href: "/uptodate" },
-  { tag: "QB",   mc: "var(--mod-qbank)",       txt: "Cardiology block · 28/30 correct",         ts: "11m",  href: "/qbank" },
-  { tag: "LEXI", mc: "var(--mod-amboss)",      txt: "Apixaban — renal dosing check",            ts: "22m",  href: "/lexi" },
-  { tag: "ANAT", mc: "var(--mod-anatomy)",     txt: "Coronary circulation viewed",              ts: "40m",  href: "/anatomy" },
-  { tag: "BOOK", mc: "var(--mod-library)",     txt: "Harrison's · Ch 295 saved",               ts: "1h",   href: "/library" },
-  { tag: "UTD",  mc: "var(--mod-uptodate)",    txt: "STEMI — reperfusion strategy",             ts: "1h",   href: "/uptodate" },
-  { tag: "CALC", mc: "var(--mod-calculators)", txt: "MELD-Na · score 18 · high risk",           ts: "2h",   href: "/calculators" },
-  { tag: "AMB",  mc: "var(--mod-amboss)",      txt: "Aortic stenosis — pathophysiology",        ts: "2h",   href: "/amboss" },
-  { tag: "QB",   mc: "var(--mod-qbank)",       txt: "Renal block · timed mode started",         ts: "3h",   href: "/qbank" },
-  { tag: "BOOK", mc: "var(--mod-library)",     txt: "Robbins · Chapter 12 — Heart",             ts: "3h",   href: "/library" },
-  { tag: "UTD",  mc: "var(--mod-uptodate)",    txt: "HFpEF — evidence-based management",        ts: "4h",   href: "/uptodate" },
-  { tag: "ANAT", mc: "var(--mod-anatomy)",     txt: "Brachial plexus — 3D reviewed",            ts: "4h",   href: "/anatomy" },
-  { tag: "CALC", mc: "var(--mod-calculators)", txt: "Wells score · PE · 7 points",              ts: "5h",   href: "/calculators" },
-  { tag: "LEXI", mc: "var(--mod-amboss)",      txt: "Warfarin — amoxicillin interaction",       ts: "6h",   href: "/lexi" },
-  { tag: "AMB",  mc: "var(--mod-amboss)",      txt: "Atrial fibrillation — cardioversion",      ts: "7h",   href: "/amboss" },
-  { tag: "QB",   mc: "var(--mod-qbank)",       txt: "Pulmonology block · 35/40 complete",       ts: "8h",   href: "/qbank" },
-  { tag: "DIS",  mc: "var(--mod-diseases)",    txt: "Systemic lupus — diagnostic criteria",     ts: "9h",   href: "/diseases" },
+const SOURCE_META: Record<string, { tag: string; label: string; mc: string }> = {
+  uptodate:    { tag: "UTD",   label: "UpToDate",      mc: "var(--mod-uptodate)" },
+  amboss:      { tag: "AMB",   label: "AMBOSS",        mc: "var(--mod-amboss)" },
+  diseases:    { tag: "DIS",   label: "Diseases",      mc: "var(--mod-diseases)" },
+  qbank:       { tag: "QB",    label: "Q-Bank",        mc: "var(--mod-qbank)" },
+  library:     { tag: "BOOK",  label: "Library",       mc: "var(--mod-library)" },
+  drugs:       { tag: "DRUG",  label: "Drug Ref",      mc: "var(--mod-drugs)" },
+  calculators: { tag: "CALC",  label: "Calculators",   mc: "var(--mod-calculators)" },
+  anatomy:     { tag: "ANAT",  label: "Anatomy",       mc: "var(--mod-anatomy)" },
+  ortho:       { tag: "ORTHO", label: "Ortho",         mc: "var(--mod-anatomy)" },
+};
+
+const SEARCH_SOURCE_META: Record<string, { tag: string; label: string; mc: string; soft: string }> = {
+  firstaid: { tag: "FA", label: "First Aid", mc: "#c6362a", soft: "rgba(198,54,42,0.10)" },
+  uptodate: { tag: "UTD", label: "UpToDate", mc: "var(--mod-uptodate)", soft: "rgba(0,133,124,0.10)" },
+  utd:      { tag: "UTD", label: "UpToDate", mc: "var(--mod-uptodate)", soft: "rgba(0,133,124,0.10)" },
+  amboss:   { tag: "AMB", label: "AMBOSS", mc: "var(--mod-amboss)", soft: "rgba(13,191,143,0.10)" },
+  books:    { tag: "BOOK", label: "Books", mc: "var(--mod-library)", soft: "rgba(99,102,241,0.10)" },
+  calc:     { tag: "CALC", label: "Calculators", mc: "var(--mod-calculators)", soft: "rgba(245,158,11,0.12)" },
+  lexi:     { tag: "LEXI", label: "Lexicomp", mc: "var(--mod-calculators)", soft: "rgba(245,158,11,0.12)" },
+  drugs:    { tag: "DRUG", label: "Drug Ref", mc: "var(--mod-drugs)", soft: "rgba(14,165,164,0.11)" },
+  anatomy:  { tag: "ANAT", label: "Anatomy", mc: "var(--mod-anatomy)", soft: "rgba(168,85,247,0.11)" },
+  diseases: { tag: "DIS", label: "Diseases", mc: "var(--mod-diseases)", soft: "rgba(16,185,129,0.11)" },
+  qbank:    { tag: "QB", label: "Q-Bank", mc: "var(--mod-qbank)", soft: "rgba(239,68,68,0.10)" },
+  clinic_image: { tag: "IMG", label: "Disease Image", mc: "var(--mod-diseases)", soft: "rgba(16,185,129,0.11)" },
+  uworld_table: { tag: "UW TBL", label: "UWorld Table", mc: "var(--mod-qbank)", soft: "rgba(239,68,68,0.10)" },
+  abbrev:   { tag: "ABBR", label: "Abbrev", mc: "var(--accent)", soft: "rgba(15,118,110,0.10)" },
+};
+
+const PULSE_ENTRIES: PulseEntry[] = [
+  { tag: "UTD",   mc: "var(--mod-uptodate)",    txt: "Open a random UpToDate chapter on acute dyspnea",           ts: "random", href: "/uptodate?q=acute%20dyspnea" },
+  { tag: "UTD",   mc: "var(--mod-uptodate)",    txt: "UpToDate: initial evaluation of pulmonary embolism",       ts: "random", href: "/uptodate?q=pulmonary%20embolism%20diagnosis" },
+  { tag: "UTD",   mc: "var(--mod-uptodate)",    txt: "UpToDate: acute decompensated heart failure",              ts: "random", href: "/uptodate?q=acute%20decompensated%20heart%20failure" },
+  { tag: "UTD",   mc: "var(--mod-uptodate)",    txt: "UpToDate: fever in the returning traveler",                ts: "random", href: "/uptodate?q=fever%20returning%20traveler" },
+  { tag: "AMB",   mc: "var(--mod-amboss)",      txt: "AMBOSS article: aortic stenosis pathophysiology",           ts: "random", href: "/amboss" },
+  { tag: "DIS",   mc: "var(--mod-diseases)",    txt: "Disease reference: compare SLE criteria and organ systems", ts: "random", href: "/diseases?search=lupus" },
+  { tag: "DRUG",  mc: "var(--mod-drugs)",       txt: "Drug check: apixaban renal dosing and bleeding risk",       ts: "random", href: "/drugs?q=apixaban" },
+  { tag: "QB",    mc: "var(--mod-qbank)",       txt: "UWorld-style block: cardiology, timed mode",                ts: "random", href: "/qbank?step=2&mode=timed&topic=cardiology" },
+  { tag: "QB",    mc: "var(--mod-qbank)",       txt: "UWorld-style block: renal acid-base questions",             ts: "random", href: "/qbank?step=2&mode=timed&topic=renal" },
+  { tag: "UW TBL",mc: "var(--mod-qbank)",       txt: "UWorld table review: murmurs, maneuvers, and exam clues",   ts: "random", href: "/qbank?db=step2&q=murmur%20table" },
+  { tag: "BOOK",  mc: "var(--mod-library)",     txt: "Random book dive: Harrison's internal medicine chapter",    ts: "random", href: "/library" },
+  { tag: "CALC",  mc: "var(--mod-calculators)", txt: "Calculator drill: MELD-Na, Child-Pugh, and GI bleeding",    ts: "random", href: "/calculators?q=meld" },
+  { tag: "ANAT",  mc: "var(--mod-anatomy)",     txt: "3D atlas: coronary circulation and cardiac chambers",       ts: "random", href: "/anatomy?system=cardiovascular" },
+  { tag: "ORTHO", mc: "var(--mod-anatomy)",     txt: "Ortho mode: proximal humerus classification overview",     ts: "random", href: "/anatomy?ortho=1&slug=proximal-humerus" },
+  { tag: "LEXI",  mc: "var(--mod-calculators)", txt: "Lexi calculator: dosing worksheet or interaction check",    ts: "random", href: "/lexi" },
 ];
 
 const UTD_PICKS = [
@@ -192,7 +265,7 @@ async function fetchWithTimeout(url: string, outerSignal: AbortSignal, timeoutMs
   }
 }
 
-async function fetchSearchJson(params: URLSearchParams, signal: AbortSignal) {
+async function fetchSearchJson(params: URLSearchParams, signal: AbortSignal, timeoutMs = 900) {
   const bases = workingSearchBase
     ? [workingSearchBase, getBackendUrl(), "http://127.0.0.1:8002", "http://localhost:8002"]
     : [getBackendUrl(), "http://127.0.0.1:8002", "http://localhost:8002"];
@@ -200,7 +273,7 @@ async function fetchSearchJson(params: URLSearchParams, signal: AbortSignal) {
   let lastError: unknown = null;
   for (const base of uniqueBases) {
     try {
-      const res = await fetchWithTimeout(`${base}/search?${params}`, signal);
+      const res = await fetchWithTimeout(`${base}/search?${params}`, signal, timeoutMs);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       workingSearchBase = base;
       return await res.json();
@@ -220,6 +293,123 @@ function greeting() {
 }
 
 function randomPick<T>(arr: readonly T[]): T { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function scopeSet(values: readonly SearchScope[]) {
+  return new Set<SearchScope>(values);
+}
+
+function sameScopeSet(set: Set<SearchScope>, values: readonly SearchScope[]) {
+  return set.size === values.length && values.every(value => set.has(value));
+}
+
+function scopesParam(set: Set<SearchScope>) {
+  return sameScopeSet(set, ALL_SEARCH_SCOPES) ? "all" : [...set].join(",");
+}
+
+function randomSample<T>(arr: readonly T[], count: number): T[] {
+  const pool = [...arr];
+  const out: T[] = [];
+  while (pool.length && out.length < count) {
+    const idx = Math.floor(Math.random() * pool.length);
+    out.push(pool.splice(idx, 1)[0]);
+  }
+  return out;
+}
+
+function sourceMeta(source = "") {
+  return SOURCE_META[source] || { tag: "APP", label: "MedOS", mc: "var(--accent)" };
+}
+
+function searchSourceMeta(scope = "") {
+  return SEARCH_SOURCE_META[scope] || { tag: SCOPE_LABEL[scope] || "APP", label: scope || "MedOS", mc: "var(--accent)", soft: "rgba(15,118,110,0.10)" };
+}
+
+function backendAssetUrl(value = "") {
+  if (!value || /^(?:https?:|data:|blob:)/i.test(value)) return value;
+  return value.startsWith("/") ? `${getBackendUrl()}${value}` : value;
+}
+
+function backendPreviewHtml(value = "") {
+  if (!value) return "";
+  const base = getBackendUrl();
+  return value.replace(
+    /\b(src|href)=(["'])\/(qbank\/media|qbank\/exhibit|cliniccons\/image)([^"']*)\2/gi,
+    (_match, attr: string, quote: string, prefix: string, rest: string) => (
+      `${attr}=${quote}${base}/${prefix}${rest}${quote}`
+    ),
+  );
+}
+
+function searchCompletion(query: string, results: SearchResult[], suggestion: string | null) {
+  const raw = query;
+  const trimmed = raw.trim();
+  if (!trimmed || raw !== trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const pool = [
+    ...(suggestion ? [suggestion] : []),
+    ...results.map(r => r.title),
+  ];
+  for (const title of pool) {
+    const clean = (title || "").trim();
+    if (clean.length > trimmed.length && clean.toLowerCase().startsWith(lower)) {
+      return clean;
+    }
+  }
+  return null;
+}
+
+const GENERIC_RECENT_LABELS = new Set(MODULES.map(m => m.label).concat(
+  MODULES.flatMap(m => m.fans.map(f => f.name))
+));
+
+function continueReadingItems(items: RecentEntry[]) {
+  const seen = new Set<string>();
+  const useful = items.filter(item => item.kind !== "module" && !GENERIC_RECENT_LABELS.has(item.label));
+  const pool = useful.length ? useful : items;
+  return pool.filter(item => {
+    const source = item.source || item.tag;
+    if (seen.has(source)) return false;
+    seen.add(source);
+    return true;
+  }).slice(0, 5);
+}
+
+function relativeRecentTime(ts: number) {
+  const mins = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.round(hours / 24)}d`;
+}
+
+function pulseFromRecent(item: RecentEntry): PulseEntry {
+  const meta = sourceMeta(item.source);
+  return {
+    tag: meta.tag,
+    mc: meta.mc,
+    txt: item.detail ? `${item.label} · ${item.detail}` : item.label,
+    ts: relativeRecentTime(item.ts),
+    href: item.href,
+  };
+}
+
+function pulsePool(items: RecentEntry[]) {
+  const recentPulses = continueReadingItems(items).map(pulseFromRecent);
+  return [...recentPulses, ...PULSE_ENTRIES];
+}
+
+function initialPulseList(items: RecentEntry[] = []) {
+  return randomSample(pulsePool(items), 5).map((entry, i) => ({ ...entry, animKey: i }));
+}
+
+function firstAidHeadingIds(item: Pick<SearchResult, "id" | "href" | "scope" | "firstaid_refs">) {
+  const refIds = item.firstaid_refs?.map(ref => Number(ref.heading_id)).filter(id => Number.isFinite(id) && id > 0) || [];
+  if (refIds.length) return refIds;
+  const raw = `${item.href || ""} ${item.id || ""}`;
+  const headingId = Number(raw.match(/firstaid-(\d+)/)?.[1] || raw.match(/heading_id=(\d+)/)?.[1] || (item.scope === "firstaid" ? item.id : ""));
+  return Number.isFinite(headingId) && headingId > 0 ? [headingId] : [];
+}
 
 /* ─── AnalogClock ────────────────────────────────────────────────────────── */
 
@@ -453,77 +643,164 @@ export default function Dashboard() {
   const recentItems = useRecent();
 
   // Search state
-  const [activeScope, setActiveScope] = useState("all");
+  const [activeScopes, setActiveScopes] = useState<Set<SearchScope>>(() => scopeSet(ALL_SEARCH_SCOPES));
   const [query,       setQuery]       = useState("");
   const [results,     setResults]     = useState<SearchResult[]>([]);
   const [definition,  setDefinition]  = useState<GlossaryDef | null>(null);
   const [searching,   setSearching]   = useState(false);
   const [suggestion,  setSuggestion]  = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [resultsOpen, setResultsOpen] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [previewResult, setPreviewResult] = useState<SearchResult | null>(null);
 
   // Daily pick
   const [pickTitle, setPickTitle] = useState(() => randomPick(UTD_PICKS));
   const [qbBlock,   setQbBlock]   = useState(() => randomPick(QB_BLOCKS));
 
   // Pulse rotation — track generation so fresh entry gets animation
-  const [pulseList, setPulseList] = useState(() =>
-    PULSE_ENTRIES.slice(0, 5).map((e, i) => ({ ...e, animKey: i }))
-  );
-  const pulseIdx   = useRef(0);
+  const [pulseList, setPulseList] = useState<PulseEntry[]>(() => initialPulseList());
   const pulseGenRef = useRef(100);
+  const activeScopeParam = scopesParam(activeScopes);
 
   useEffect(() => { searchRef.current?.focus(); }, []);
+
+  useEffect(() => {
+    if (!previewResult) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setPreviewResult(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewResult]);
 
   // Search
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 1) {
-      setResults([]); setSuggestion(null); setDefinition(null); setSearching(false);
+      setResults([]); setSuggestion(null); setSuggestions([]); setDefinition(null); setSearching(false); setSelectedIndex(0);
       return;
     }
     const ctrl  = new AbortController();
-    const timer = setTimeout(async () => {
+    setSearching(true);
+
+    const runSearch = async (fast: boolean) => {
+      const params = new URLSearchParams({
+        q: trimmed,
+        scopes: activeScopeParam,
+        grouped: "false",
+        limit: fast ? "14" : "36",
+        fast: fast ? "true" : "false",
+      });
+      const data = await fetchSearchJson(params, ctrl.signal, fast ? 650 : 1800);
+      if (ctrl.signal.aborted) return;
+      setResults(data.results || []);
+      setSuggestion(data.suggestion || null);
+      setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
+      setDefinition(data.definition || null);
+      setSelectedIndex(0);
+      setResultsOpen(true);
+    };
+
+    const quickTimer = setTimeout(async () => {
       setSearching(true);
       try {
-        const params = new URLSearchParams({ q: trimmed, scopes: activeScope, grouped: "false" });
-        const data = await fetchSearchJson(params, ctrl.signal);
-        setResults(data.results || []);
-        setSuggestion(data.suggestion || null);
-        setDefinition(data.definition || null);
-        setResultsOpen(true);
+        await runSearch(true);
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
-          setResults([]); setSuggestion(null); setDefinition(null); setResultsOpen(true);
+          setSuggestion(null); setSuggestions([]); setDefinition(null); setResultsOpen(true);
+        }
+      }
+    }, 30);
+
+    const fullTimer = setTimeout(async () => {
+      try {
+        await runSearch(false);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          setResultsOpen(true);
         }
       } finally {
         if (!ctrl.signal.aborted) setSearching(false);
       }
-    }, 80);
-    return () => { ctrl.abort(); clearTimeout(timer); };
-  }, [query, activeScope]);
+    }, 180);
+
+    return () => {
+      ctrl.abort();
+      clearTimeout(quickTimer);
+      clearTimeout(fullTimer);
+    };
+  }, [query, activeScopeParam]);
 
   // Pulse rotation — slide newest entry in
   useEffect(() => {
     const id = setInterval(() => {
-      pulseIdx.current = (pulseIdx.current + 1) % PULSE_ENTRIES.length;
       pulseGenRef.current++;
       const animKey = pulseGenRef.current;
-      const entry = PULSE_ENTRIES[pulseIdx.current];
-      setPulseList(prev => [{ ...entry, animKey }, ...prev.slice(0, 4)]);
+      const entry = randomPick(pulsePool(recentItems));
+      setPulseList(prev => [
+        { ...entry, animKey },
+        ...prev.filter(item => item.href !== entry.href || item.txt !== entry.txt).slice(0, 4),
+      ]);
     }, 4000);
     return () => clearInterval(id);
-  }, []);
+  }, [recentItems]);
 
   const openResult = useCallback((href: string) => {
     setResultsOpen(false);
     router.push(href);
   }, [router]);
 
+  const openSearchItem = useCallback((item: SearchResult) => {
+    setResultsOpen(false);
+    const headingIds = firstAidHeadingIds(item);
+    if (headingIds.length) {
+      openFirstAid(headingIds[0], headingIds, item.title);
+      return;
+    }
+    if (isCalculatorResult(item)) {
+      openCalculatorResult(item);
+      return;
+    }
+    if (item.preview) {
+      setPreviewResult(item);
+      return;
+    }
+    openResult(item.href);
+  }, [openResult]);
+
   function rerollPick() { setPickTitle(randomPick(UTD_PICKS)); }
   function shuffleQb()   { setQbBlock(randomPick(QB_BLOCKS)); }
 
-  const greet = greeting();
+  function focusSearchAfterScopeChange() {
+    setSelectedIndex(0);
+    if (query.trim()) setResultsOpen(true);
+    window.requestAnimationFrame(() => searchRef.current?.focus());
+  }
 
+  function applyScopePreset(values: readonly SearchScope[]) {
+    setActiveScopes(scopeSet(values));
+    focusSearchAfterScopeChange();
+  }
+
+  function toggleSearchScope(value: SearchScope) {
+    setActiveScopes(prev => {
+      if (sameScopeSet(prev, ALL_SEARCH_SCOPES)) {
+        return scopeSet([value]);
+      }
+      const next = new Set(prev);
+      if (next.has(value)) {
+        if (next.size === 1) return scopeSet(ALL_SEARCH_SCOPES);
+        next.delete(value);
+      } else {
+        next.add(value);
+      }
+      return next;
+    });
+    focusSearchAfterScopeChange();
+  }
+
+  const greet = greeting();
   // ── Tokens (teal accent for dashboard) ────────────────────
   const T = {
     bg:      "#f3f6fa",
@@ -540,6 +817,8 @@ export default function Dashboard() {
     shadowSm: "0 1px 2px rgba(15,23,42,0.04)",
     shadowMd: "0 8px 24px rgba(15,23,42,0.06)",
   };
+  const completion = searchCompletion(query, results, suggestion);
+  const completionSuffix = completion ? completion.slice(query.length) : "";
 
   return (
     <>
@@ -591,39 +870,98 @@ export default function Dashboard() {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={T.ink4} strokeWidth="2" style={{ flexShrink: 0 }}>
                   <circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
                 </svg>
-                <input
-                  className="dash-search-input"
-                  ref={searchRef}
-                  type="text"
-                  placeholder="Search across UpToDate, AMBOSS, books, drugs, calculators…"
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-                  style={{
-                    flex: 1, border: "none", outline: "none", background: "transparent",
-                    fontFamily: T.serif, fontStyle: "italic", fontSize: 18, color: T.ink,
-                  }}
-                  onFocus={() => { if (query.trim()) setResultsOpen(true); }}
-                  onBlur={() => { window.setTimeout(() => setResultsOpen(false), 120); }}
-                  onKeyDown={e => {
-                    if (e.key === "Escape") { setResultsOpen(false); (e.target as HTMLInputElement).blur(); }
-                    if (e.key === "Enter" && results[0]) { e.preventDefault(); openResult(results[0].href); }
-                  }}
-                />
+                <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+                  {completionSuffix && (
+                    <div
+                      aria-hidden
+                      style={{
+                        position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                        fontFamily: T.serif, fontStyle: "italic", fontSize: 18,
+                        whiteSpace: "pre", pointerEvents: "none", overflow: "hidden",
+                      }}
+                    >
+                      <span style={{ color: "transparent" }}>{query}</span>
+                      <span style={{ color: "rgba(91,107,128,0.42)" }}>{completionSuffix}</span>
+                    </div>
+                  )}
+                  <input
+                    className="dash-search-input"
+                    ref={searchRef}
+                    type="text"
+                    placeholder="Search across UpToDate, AMBOSS, books, drugs, calculators…"
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                    style={{
+                      width: "100%", border: "none", outline: "none", background: "transparent",
+                      fontFamily: T.serif, fontStyle: "italic", fontSize: 18, color: T.ink,
+                      position: "relative", zIndex: 1,
+                    }}
+                    onFocus={() => { if (query.trim()) setResultsOpen(true); }}
+                    onBlur={() => { window.setTimeout(() => setResultsOpen(false), 120); }}
+                    onKeyDown={e => {
+                      if (e.key === "Escape") { setResultsOpen(false); (e.target as HTMLInputElement).blur(); return; }
+                      if ((e.key === "Tab" || e.key === "ArrowRight") && completion) {
+                        e.preventDefault();
+                        setQuery(completion);
+                        window.requestAnimationFrame(() => searchRef.current?.focus());
+                        return;
+                      }
+                      if (e.key === "ArrowDown" && suggestions.length && suggestions[0].toLowerCase() !== query.trim().toLowerCase()) {
+                        e.preventDefault();
+                        setQuery(suggestions[0]);
+                        setSelectedIndex(0);
+                        setResultsOpen(true);
+                        window.requestAnimationFrame(() => searchRef.current?.focus());
+                        return;
+                      }
+                      if (e.key === "ArrowDown" && results.length) {
+                        e.preventDefault();
+                        setResultsOpen(true);
+                        setSelectedIndex(i => Math.min(i + 1, results.length - 1));
+                        return;
+                      }
+                      if (e.key === "ArrowUp" && results.length) {
+                        e.preventDefault();
+                        setSelectedIndex(i => Math.max(i - 1, 0));
+                        return;
+                      }
+                      if (e.key === "Enter" && results.length) {
+                        e.preventDefault();
+                        const chosen = results[Math.min(selectedIndex, results.length - 1)];
+                        if (chosen) openSearchItem(chosen);
+                      }
+                    }}
+                  />
+                </div>
                 <span className="dash-ai-pill" style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.accent, border: "1px solid rgba(15,118,110,0.28)", background: "rgba(15,118,110,0.10)", padding: "3px 8px", borderRadius: 5, flexShrink: 0 }}>AI</span>
                 <span className="dash-kbd-hint" style={{ fontFamily: T.mono, fontSize: 9, color: T.ink3, border: "1px solid var(--border)", padding: "2px 6px", borderRadius: 4, background: "#eaf0f7", flexShrink: 0 }}>⌘K</span>
               </div>
 
               {/* Scope pills */}
               <div className="dash-scope-list" style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-                {SCOPE_PILLS.map(({ label, value }) => {
-                  const active = activeScope === value;
+                {SCOPE_PRESETS.map(({ label, values }) => {
+                  const active = sameScopeSet(activeScopes, values);
                   return (
-                    <button key={value} className="dash-scope-pill" type="button" onClick={() => setActiveScope(value)} style={{
+                    <button key={label} className="dash-scope-pill" type="button" onClick={() => applyScopePreset(values)} style={{
                       fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase",
                       padding: "4px 10px", borderRadius: 999,
                       border: `1px solid ${active ? T.accent : "var(--border)"}`,
                       background: active ? T.accent : "rgba(255,255,255,0.6)",
+                      color: active ? "#fff" : T.ink3,
+                      cursor: "pointer", transition: "all .14s",
+                    }}>{label}</button>
+                  );
+                })}
+                <span aria-hidden style={{ width: 1, alignSelf: "stretch", minHeight: 22, background: "var(--border)", margin: "0 3px" }} />
+                {SCOPE_FILTERS.map(({ label, value, mc }) => {
+                  const active = activeScopes.has(value) && !sameScopeSet(activeScopes, ALL_SEARCH_SCOPES);
+                  return (
+                    <button key={value} className="dash-scope-pill" type="button" onClick={() => toggleSearchScope(value)} style={{
+                      fontFamily: T.mono, fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase",
+                      padding: "4px 9px", borderRadius: 999,
+                      border: `1px solid ${active ? mc : "var(--border)"}`,
+                      background: active ? mc : "rgba(255,255,255,0.6)",
                       color: active ? "#fff" : T.ink3,
                       cursor: "pointer", transition: "all .14s",
                     }}>{label}</button>
@@ -640,6 +978,38 @@ export default function Dashboard() {
                   boxShadow: "0 18px 44px rgba(15,23,42,0.12)",
                   overflow: "hidden", backdropFilter: "blur(8px)",
                 }}>
+                  {suggestions.length > 0 && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", borderBottom: "1px solid var(--border)", background: "rgba(248,250,252,0.9)", overflowX: "auto" }}>
+                      <span style={{ fontFamily: T.mono, fontSize: 8, letterSpacing: "0.16em", textTransform: "uppercase", color: T.ink4, flexShrink: 0 }}>Search as</span>
+                      {suggestions.slice(0, 5).map((item, index) => (
+                        <button
+                          key={item}
+                          type="button"
+                          onMouseDown={e => e.preventDefault()}
+                          onClick={() => {
+                            setQuery(item);
+                            setSelectedIndex(0);
+                            setResultsOpen(true);
+                            window.requestAnimationFrame(() => searchRef.current?.focus());
+                          }}
+                          title={index === 0 ? "Arrow Down accepts this suggestion" : item}
+                          style={{
+                            border: "1px solid rgba(15,118,110,0.28)",
+                            borderRadius: 999,
+                            background: index === 0 ? "rgba(15,118,110,0.10)" : "#fff",
+                            color: index === 0 ? T.accent : T.ink2,
+                            cursor: "pointer",
+                            flexShrink: 0,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            padding: "5px 9px",
+                          }}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {/* Definition chip */}
                   {definition && (
                     <div style={{ padding: "10px 14px", background: "rgba(15,118,110,0.06)", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "flex-start" }}>
@@ -656,38 +1026,40 @@ export default function Dashboard() {
                     </div>
                   )}
 
-                  {/* Spell suggestion */}
-                  {suggestion && suggestion.toLowerCase() !== query.trim().toLowerCase() && (
-                    <button className="dash-result-row" type="button" onMouseDown={e => e.preventDefault()} onClick={() => setQuery(suggestion)} style={{ width: "100%", textAlign: "left", background: "#f3f6fa", border: "none", borderBottom: "1px solid var(--border)", padding: "9px 14px", cursor: "pointer", fontSize: 12, color: T.ink3 }}>
-                      Did you mean <strong style={{ color: T.ink }}>{suggestion}</strong>?
-                    </button>
-                  )}
-
                   {results.length > 0 ? (
                     <div style={{ maxHeight: 360, overflowY: "auto" }}>
-                      {results.map(r => (
-                        <button
-                          className="dash-result-row"
-                          key={`${r.scope}:${r.id}`}
-                          type="button"
-                          onMouseDown={e => e.preventDefault()}
-                          onClick={() => {
-                            if (r.scope === "abbrev" && r.subtitle) { setQuery(r.subtitle); searchRef.current?.focus(); }
-                            else openResult(r.href);
-                          }}
-                          style={{ width: "100%", textAlign: "left", border: "none", borderBottom: "1px solid var(--border)", background: "transparent", padding: "10px 14px", cursor: "pointer", display: "flex", gap: 10, alignItems: "flex-start" }}
-                          onMouseEnter={e => { (e.currentTarget).style.background = "#f0f8ff"; }}
-                          onMouseLeave={e => { (e.currentTarget).style.background = "transparent"; }}
-                        >
-                          <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.14em", textTransform: "uppercase", color: "#fff", background: T.accent, borderRadius: 999, padding: "3px 6px", flexShrink: 0, marginTop: 1 }}>
-                            {SCOPE_LABEL[r.scope] || r.scope}
-                          </span>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13, color: T.ink, fontWeight: 600 }}>{r.title}</div>
-                            <div style={{ fontSize: 12, color: T.ink3, marginTop: 1 }}>{r.subtitle}</div>
-                          </div>
-                        </button>
-                      ))}
+                      {results.map((r, index) => {
+                        const meta = searchSourceMeta(r.kind === "uworld_table" || r.kind === "clinic_image" ? r.kind : r.scope);
+                        const active = index === selectedIndex;
+                        return (
+                          <button
+                            className="dash-result-row"
+                            key={`${r.scope}:${r.id}`}
+                            type="button"
+                            onMouseDown={e => e.preventDefault()}
+                            onMouseEnter={() => setSelectedIndex(index)}
+                            onClick={() => {
+                              if (r.scope === "abbrev" && r.subtitle) { setQuery(r.subtitle); searchRef.current?.focus(); }
+                              else openSearchItem(r);
+                            }}
+                            style={{
+                              width: "100%", textAlign: "left", border: "none",
+                              borderBottom: "1px solid var(--border)",
+                              background: active ? meta.soft : "transparent",
+                              padding: "10px 14px", cursor: "pointer",
+                              display: "flex", gap: 10, alignItems: "flex-start",
+                            }}
+                          >
+                            <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.14em", textTransform: "uppercase", color: "#fff", background: meta.mc, borderRadius: 999, padding: "3px 6px", flexShrink: 0, marginTop: 1 }}>
+                              {meta.tag}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 13, color: T.ink, fontWeight: 600 }}>{r.title}</div>
+                              <div style={{ fontSize: 12, color: T.ink3, marginTop: 1 }}>{r.subtitle || meta.label}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   ) : !searching ? (
                     <div style={{ padding: "14px", fontSize: 12, color: T.ink3 }}>No results for &ldquo;{query.trim()}&rdquo;</div>
@@ -769,41 +1141,8 @@ export default function Dashboard() {
                 </Link>
               </div>
 
-              {/* Continue Reading widget */}
-              <div className="dash-widget-card" style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
-                <div style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: "0.22em", textTransform: "uppercase", color: T.ink3, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span>Continue reading</span>
-                  <a className="dash-view-all-link" href="#" style={{ fontSize: 9, color: T.ink3, textDecoration: "none", borderBottom: "1px dashed var(--border)" }}>View all</a>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
-                  {recentItems.length > 0 ? recentItems.slice(0, 3).map(item => (
-                    <Link className="dash-card-link" key={item.href} href={item.href} style={{ textDecoration: "none" }}>
-                      <div className="dash-pick-card" style={{ background: "linear-gradient(135deg, rgba(15,118,110,0.08), rgba(99,102,241,0.06))", border: "1px solid #e3e9f1", borderRadius: 10, padding: 12, cursor: "pointer", transition: "transform .2s, border-color .2s" }}>
-                        <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 4, color: "#fff", background: T.accent, display: "inline-block", marginBottom: 6 }}>{item.tag}</span>
-                        <div style={{ fontFamily: T.serif, fontSize: 15, fontWeight: 500, color: T.ink, lineHeight: 1.3 }}>{item.label}</div>
-                      </div>
-                    </Link>
-                  )) : (
-                    <>
-                      {[
-                        { tag: "UTD", title: "Management of heart failure with reduced ejection fraction", pct: 64, mc: "var(--mod-uptodate)", href: "/uptodate" },
-                        { tag: "BOOK", title: "Harrison's · Chapter 308 — Glomerular diseases", pct: 22, mc: "var(--mod-library)", href: "/library" },
-                      ].map(item => (
-                        <Link className="dash-card-link" key={item.href} href={item.href} style={{ textDecoration: "none" }}>
-                          <div className="dash-pick-card" style={{ background: "linear-gradient(135deg, rgba(15,118,110,0.08), rgba(99,102,241,0.06))", border: "1px solid #e3e9f1", borderRadius: 10, padding: 12, cursor: "pointer" }}>
-                            <span style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 4, color: "#fff", background: item.mc, display: "inline-block", marginBottom: 6 }}>{item.tag}</span>
-                            <div style={{ fontFamily: T.serif, fontSize: 14, fontWeight: 500, color: T.ink, lineHeight: 1.3, marginBottom: 8 }}>{item.title}</div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: T.mono, fontSize: 9, color: T.ink3, letterSpacing: "0.1em", textTransform: "uppercase" }}>
-                              <div className="dash-progress-bar"><div className="dash-progress-fill" style={{ width: `${item.pct}%` }} /></div>
-                              <span>{item.pct}%</span>
-                            </div>
-                          </div>
-                        </Link>
-                      ))}
-                    </>
-                  )}
-                </div>
-              </div>
+              {/* Anki Review widget */}
+              <AnkiFlipWidget />
 
               {/* Pulse widget */}
               <div className="dash-widget-card dash-pulse-card" style={{ background: T.card, border: "1px solid var(--border)", borderRadius: 14, padding: 18, display: "flex", flexDirection: "column", gap: 12, backdropFilter: "blur(8px)" }}>
@@ -886,6 +1225,98 @@ export default function Dashboard() {
 
         </div>
       </div>
+      {previewResult?.preview && (
+        <div
+          className="dash-preview-backdrop"
+          onMouseDown={() => setPreviewResult(null)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 120,
+            background: "rgba(15,23,42,0.28)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            padding: 24, backdropFilter: "blur(4px)",
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={previewResult.preview.title || previewResult.title}
+            onMouseDown={e => e.stopPropagation()}
+            style={{
+              width: "min(980px, 100%)", maxHeight: "min(86vh, 860px)",
+              background: "#fff", border: "1px solid var(--border)",
+              borderRadius: 12, boxShadow: "0 24px 80px rgba(15,23,42,0.22)",
+              display: "flex", flexDirection: "column", overflow: "hidden",
+            }}
+          >
+            <div style={{
+              display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16,
+              padding: "14px 16px", borderBottom: "1px solid var(--border)",
+              background: "linear-gradient(180deg, #fff, #f8fafc)",
+            }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.ink3 }}>
+                  {previewResult.preview.source || searchSourceMeta(previewResult.scope).label}
+                </div>
+                <div style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600, color: T.ink, marginTop: 3, lineHeight: 1.25 }}>
+                  {previewResult.preview.title || previewResult.title}
+                </div>
+                {previewResult.preview.caption && (
+                  <div style={{ fontSize: 12, color: T.ink3, marginTop: 3 }}>{previewResult.preview.caption}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewResult(null)}
+                style={{
+                  border: "1px solid var(--border)", background: "#fff", color: T.ink2,
+                  borderRadius: 7, padding: "5px 9px", cursor: "pointer",
+                  fontFamily: T.mono, fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase",
+                }}
+              >
+                Close
+              </button>
+            </div>
+            <div style={{ padding: 16, overflow: "auto", background: "#f8fafc" }}>
+              {previewResult.preview.type === "image" ? (
+                <img
+                  src={backendAssetUrl(previewResult.preview.url || previewResult.href)}
+                  alt={previewResult.preview.title || previewResult.title}
+                  style={{
+                    display: "block", maxWidth: "100%", height: "auto", margin: "0 auto",
+                    background: "#fff", border: "1px solid var(--border)", borderRadius: 6,
+                  }}
+                />
+              ) : previewResult.preview.type === "frame" ? (
+                <iframe
+                  src={backendAssetUrl(previewResult.preview.url || previewResult.href)}
+                  title={previewResult.preview.title || previewResult.title}
+                  style={{
+                    width: "100%", height: "min(68vh, 720px)",
+                    border: "1px solid var(--border)", borderRadius: 6,
+                    background: "#fff",
+                  }}
+                />
+              ) : (
+                <div
+                  className="dash-preview-html"
+                  dangerouslySetInnerHTML={{ __html: backendPreviewHtml(previewResult.preview.html || "") }}
+                  style={{
+                    background: "#fff", color: T.ink, border: "1px solid var(--border)",
+                    borderRadius: 6, padding: 14, overflowX: "auto",
+                    fontSize: 14, lineHeight: 1.45,
+                  }}
+                />
+              )}
+            </div>
+            <style>{`
+              .dash-preview-html table { border-collapse: collapse; width: 100%; min-width: 520px; }
+              .dash-preview-html th, .dash-preview-html td { border: 1px solid #9ca3af; padding: 8px 10px; vertical-align: top; }
+              .dash-preview-html th { background: #f1f5f9; font-weight: 700; }
+              .dash-preview-html img { max-width: 100%; height: auto; }
+            `}</style>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import type * as PdfjsType from "pdfjs-dist";
 import { ChevronRight, ChevronDown, BookOpen, PanelLeftClose, PanelLeft } from "lucide-react";
+import { useDoubleTap, usePinchZoom } from "@/lib/useTouchGestures";
 
 interface Props {
   url: string;
@@ -26,7 +27,9 @@ interface OutlineItem {
 
 const RENDER_AHEAD  = 2;
 const PAGE_GAP      = 12;
+const MIN_SCALE     = 0.5;
 const DEFAULT_SCALE = 1.5;
+const MAX_SCALE     = 4;
 const TOC_WIDTH     = 260;
 
 // ── TOC tree node ───────────────────────────────────────────────────────────
@@ -42,13 +45,22 @@ function TocEntry({
 }) {
   const [open, setOpen] = useState(depth === 0);
   const hasChildren = item.items && item.items.length > 0;
+  const activate = () => {
+    if (hasChildren) setOpen(o => !o);
+    onNavigate(item.dest);
+  };
 
   return (
     <div>
       <div
-        onClick={() => {
-          if (hasChildren) setOpen(o => !o);
-          onNavigate(item.dest);
+        role="button"
+        tabIndex={0}
+        onClick={activate}
+        onKeyDown={event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            activate();
+          }
         }}
         style={{
           display: "flex", alignItems: "flex-start", gap: 4,
@@ -104,6 +116,27 @@ export default function PdfViewer({ url, initialPage = 1 }: Props) {
   const containerRef  = useRef<HTMLDivElement>(null);
   const pageRefs      = useRef<(HTMLDivElement | null)[]>([]);
   const renderingRef  = useRef<Set<number>>(new Set());
+  const initialJumpRef = useRef("");
+
+  const setClampedScale = useCallback((next: number) => {
+    setScale(Math.min(MAX_SCALE, Math.max(MIN_SCALE, next)));
+  }, []);
+
+  const toggleTouchZoom = useCallback(() => {
+    setScale(current => current < 2.1 ? 2.2 : DEFAULT_SCALE);
+  }, []);
+
+  usePinchZoom(containerRef, {
+    value: scale,
+    min: MIN_SCALE,
+    max: MAX_SCALE,
+    onChange: setClampedScale,
+    ignoreSelector: ".pdf-toolbar",
+  });
+
+  useDoubleTap(containerRef, toggleTouchZoom, {
+    ignoreSelector: ".pdf-toolbar",
+  });
 
   // ── 1. Load pdfjs-dist ───────────────────────────────────────────────────
   useEffect(() => {
@@ -129,6 +162,8 @@ export default function PdfViewer({ url, initialPage = 1 }: Props) {
     setError(null);
     setDoc(null);
     setOutline([]);
+    pageRefs.current = [];
+    renderingRef.current.clear();
 
     loadTask.promise
       .then(async d => {
@@ -246,6 +281,23 @@ export default function PdfViewer({ url, initialPage = 1 }: Props) {
     setInputPage(String(target));
   }, [numPages]);
 
+  useEffect(() => {
+    if (!doc || numPages === 0) return;
+    const target = Math.max(1, Math.min(numPages, initialPage || 1));
+    const jumpKey = `${url}:${target}`;
+    if (initialJumpRef.current === jumpKey) return;
+    initialJumpRef.current = jumpKey;
+    setCurrentPage(target);
+    setInputPage(String(target));
+    const timer = window.setTimeout(() => {
+      for (let p = Math.max(1, target - 1); p <= Math.min(numPages, target + RENDER_AHEAD); p++) {
+        void renderPage(p);
+      }
+      pageRefs.current[target - 1]?.scrollIntoView({ behavior: "auto", block: "start" });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [doc, initialPage, numPages, renderPage, url]);
+
   // ── 6. Navigate to a TOC destination ────────────────────────────────────
   const navigateToDest = useCallback(async (dest: string | unknown[] | null) => {
     if (!doc || dest === null) return;
@@ -278,11 +330,11 @@ export default function PdfViewer({ url, initialPage = 1 }: Props) {
   const showToc = tocOpen && outline.length > 0;
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%",
+    <div className="pdf-viewer-shell" style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%",
       overflow: "hidden", background: "#3a3a3a" }}>
 
       {/* ── Toolbar ── */}
-      <div style={{
+      <div className="pdf-toolbar" style={{
         display: "flex", alignItems: "center", gap: 10, padding: "6px 16px",
         background: "#2d2d2d", borderBottom: "1px solid rgba(255,255,255,0.08)",
         flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11, color: "#c8c8c8",
@@ -321,9 +373,9 @@ export default function PdfViewer({ url, initialPage = 1 }: Props) {
         <span style={{ flex: 1 }} />
 
         {/* Zoom */}
-        <button onClick={() => setScale(s => Math.max(0.5, s - 0.25))} style={toolBtn}>−</button>
+        <button onClick={() => setScale(s => Math.max(MIN_SCALE, s - 0.25))} style={toolBtn}>−</button>
         <span style={{ minWidth: 40, textAlign: "center" }}>{Math.round(scale * 100)}%</span>
-        <button onClick={() => setScale(s => Math.min(4, s + 0.25))} style={toolBtn}>+</button>
+        <button onClick={() => setScale(s => Math.min(MAX_SCALE, s + 0.25))} style={toolBtn}>+</button>
         <button onClick={() => setScale(DEFAULT_SCALE)}
           style={{ ...toolBtn, fontSize: 9, letterSpacing: "0.1em" }}>RESET</button>
 
@@ -376,11 +428,15 @@ export default function PdfViewer({ url, initialPage = 1 }: Props) {
         {/* Page scroll area */}
         <div
           ref={containerRef}
+          className="pdf-touch-stage"
           style={{
             flex: 1, overflowY: "auto", overflowX: "auto",
             padding: `${PAGE_GAP}px`,
             display: "flex", flexDirection: "column",
             alignItems: "center", gap: `${PAGE_GAP}px`,
+            WebkitOverflowScrolling: "touch",
+            overscrollBehavior: "contain",
+            touchAction: "pan-x pan-y",
           }}
         >
           {numPages > 0

@@ -54,6 +54,10 @@ LIBRARY_PATH = Path(_env(
 ))
 
 LIBRARY_INDEX_DB: Path = _HERE / "library_index.sqlite3"
+BOOK_CHAPTER_INDEX_DB: Path = Path(_env(
+    "BOOK_CHAPTER_INDEX_DB",
+    str(ROOT / "data" / "book_chapter_index.sqlite"),
+))
 
 LEXI_DB_PATH_RAW = _env("LEXI_DB_PATH", "")
 LEXI_DB_PATH = Path(LEXI_DB_PATH_RAW) if LEXI_DB_PATH_RAW else None
@@ -88,12 +92,42 @@ BM25_DIR   = Path(_env("BM25_DIR",   str(ROOT / "data" / "bm25")))
 MODELS_DIR = Path(_env("MODELS_DIR", str(ROOT / "models")))
 
 GLOSSARY_DB = Path(_env("GLOSSARY_DB", str(ROOT / "data" / "glossary.db")))
+REFERENCE_ENTITIES_DB = Path(_env(
+    "REFERENCE_ENTITIES_DB",
+    str(ROOT / "data" / "reference_entities.sqlite"),
+))
+REFERENCE_LOOKUP_DB = Path(_env(
+    "REFERENCE_LOOKUP_DB",
+    str(ROOT / "data" / "reference_lookup.sqlite"),
+))
+
+FIRSTAID_PDF = Path(_env(
+    "FIRSTAID_PDF",
+    str(LIBRARY_PATH / "USMLE" / "First Aid for the USMLE Step 1 2026.pdf"),
+))
+FIRSTAID_INDEX_DB = Path(_env(
+    "FIRSTAID_INDEX_DB",
+    str(ROOT / "data" / "firstaid_index.sqlite"),
+))
+FIRSTAID_EDITION = _env("FIRSTAID_EDITION", "2026")
+FA_SNIPPET_CACHE_DIR = Path(_env(
+    "FA_SNIPPET_CACHE_DIR",
+    str(ROOT / "data" / "_fa_snippet_cache"),
+))
 
 DRUG_REF_DB = Path(_env("DRUG_REF_DB", str(ROOT / "data" / "drug_reference.sqlite")))
 MICROMEDEX_DB = Path(_env("MICROMEDEX_DB", str(ROOT / "data" / "Lexi" / "mm" / "imdiMDX_DrugRef.sqlite")))
 
 AO_DATA_PATH = Path(_env("AO_DATA_PATH", str(ROOT / "data" / "ao")))
 CONCEPT_LINKS_DB = Path(_env("CONCEPT_LINKS_DB", str(ROOT / "data" / "concept_links.sqlite")))
+
+ANKI_COLLECTION = Path(_env(
+    "ANKI_COLLECTION",
+    r"C:\Users\saran\AppData\Roaming\Anki2\User 1\collection.anki2",
+))
+ANKI_MEDIA_DIR   = ANKI_COLLECTION.parent / "collection.media"
+ANKI_PROGRESS_DB  = ROOT / "data" / "anki_progress.sqlite"
+ANKI_USERDECKS_DB = ROOT / "data" / "anki_userdecks.sqlite"
 
 # ── API credentials ────────────────────────────────────────────────────────
 NVIDIA_API_KEY  = _env("NVIDIA_API_KEY")
@@ -123,6 +157,10 @@ def describe() -> dict:
         "library":        str(LIBRARY_PATH),
         "vectorstore":    str(VECTORSTORE_PATH),
         "glossary_db":    str(GLOSSARY_DB),
+        "reference_entities": str(REFERENCE_ENTITIES_DB),
+        "reference_lookup": str(REFERENCE_LOOKUP_DB),
+        "firstaid_pdf":   str(FIRSTAID_PDF),
+        "firstaid_index": str(FIRSTAID_INDEX_DB),
         "concept_links":  str(CONCEPT_LINKS_DB),
         "faiss_dir":      str(FAISS_DIR),
     }

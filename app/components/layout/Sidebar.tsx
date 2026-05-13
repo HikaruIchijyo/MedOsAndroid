@@ -121,6 +121,17 @@ const NAV = [
       </svg>
     ),
   },
+  {
+    href: "/anki",
+    label: "Anki",
+    tag: "Anki",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" width="16" height="16">
+        <rect x="3" y="5" width="18" height="13" rx="2"/>
+        <path d="M7 9h10M7 13h6"/>
+      </svg>
+    ),
+  },
 ];
 
 export default function Sidebar() {

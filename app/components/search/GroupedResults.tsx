@@ -14,6 +14,7 @@
  */
 import Link from "next/link";
 import type { MouseEvent } from "react";
+import { isCalculatorResult, openCalculatorResult } from "@/lib/calculatorLaunch";
 
 export interface ResultItem {
   id:           string | number;
@@ -29,10 +30,14 @@ export interface ResultItem {
 }
 
 export interface GroupedResultData {
+  firstaid?: ResultItem[];
   utd?:    ResultItem[];
   amboss?: ResultItem[];
   books?:  ResultItem[];
   calc?:   ResultItem[];
+  lexi?:   ResultItem[];
+  anatomy?: ResultItem[];
+  diseases?: ResultItem[];
   qbank?:  ResultItem[];
   abbrev?: ResultItem[];
   drugs?:  ResultItem[];
@@ -43,6 +48,7 @@ export interface GlossaryDef {
   expansion:  string;
   definition: string;
   source:     string;
+  source_id?: string;
 }
 
 interface Props {
@@ -55,10 +61,14 @@ interface Props {
 }
 
 const SOURCE_META: Record<string, { label: string; color: string }> = {
+  firstaid: { label: "First Aid",     color: "#c6362a" },
   utd:    { label: "UpToDate",      color: "#0ea5e9" },
   amboss: { label: "AMBOSS",        color: "#8b5cf6" },
   books:  { label: "Book chapters", color: "#d97706" },
   calc:   { label: "Calculators",   color: "#059669" },
+  lexi:   { label: "Lexicomp",      color: "#0891b2" },
+  anatomy:{ label: "Anatomy",       color: "#a855f7" },
+  diseases:{ label: "Diseases",     color: "#10b981" },
   qbank:  { label: "Q-Bank",        color: "#db2777" },
   abbrev: { label: "Abbreviations", color: "#14b8a6" },
   drugs:  { label: "Drug Ref",      color: "#f43f5e" },
@@ -71,11 +81,32 @@ function openTab(href: string, e: MouseEvent) {
   }
 }
 
-function ResultRow({ item }: { item: ResultItem }) {
+function openFirstAidResult(item: ResultItem) {
+  const raw = String(item.id || item.href || "");
+  const fromHref = item.href?.match(/firstaid-(\d+)/)?.[1] || item.href?.match(/heading_id=(\d+)/)?.[1];
+  const headingId = Number(fromHref || raw.replace(/\D+/g, ""));
+  if (!Number.isFinite(headingId) || headingId <= 0) return false;
+  window.dispatchEvent(new CustomEvent("medos:open-firstaid", { detail: { heading_id: headingId, query: item.title } }));
+  return true;
+}
+
+function ResultRow({ item, sourceKey }: { item: ResultItem; sourceKey?: string }) {
   return (
     <Link
       href={item.href}
-      onClick={e => openTab(item.href, e as unknown as MouseEvent)}
+      onClick={e => {
+        if (sourceKey === "firstaid" || item.href.startsWith("#firstaid-")) {
+          e.preventDefault();
+          openFirstAidResult(item);
+          return;
+        }
+        if (isCalculatorResult(item)) {
+          e.preventDefault();
+          openCalculatorResult(item);
+          return;
+        }
+        openTab(item.href, e as unknown as MouseEvent);
+      }}
       style={{
         display: "flex", flexDirection: "column", gap: 1,
         padding: "7px 0", borderBottom: "1px solid var(--border)",
@@ -168,7 +199,7 @@ function SourceSection({ sourceKey, items }: { sourceKey: string; items: ResultI
         {items.map(item =>
           sourceKey === "drugs"
             ? <DrugResultRow key={`${sourceKey}:${item.id}`} item={item} />
-            : <ResultRow     key={`${sourceKey}:${item.id}`} item={item} />
+            : <ResultRow     key={`${sourceKey}:${item.id}`} item={item} sourceKey={sourceKey} />
         )}
       </div>
     </section>

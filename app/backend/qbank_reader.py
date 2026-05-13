@@ -29,9 +29,10 @@ import base64
 import gzip
 import html
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from functools import lru_cache
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
@@ -41,15 +42,38 @@ from pydantic import BaseModel, Field
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 BASE = Path(__file__).parent
+try:
+    from config import ROOT
+except Exception:
+    ROOT = BASE.parent.parent
 
 router = APIRouter(prefix="/qbank", tags=["Q-Bank"])
+
+DB_KEY = Literal["step1", "step2", "step3"]
 
 
 class ScanRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=120000)
     limit: int = Field(default=80, ge=1, le=250)
 
-DB_KEY = Literal["step1", "step2", "step3"]
+
+class QBankUserState(BaseModel):
+    sessions: Optional[list[dict[str, Any]]] = None
+    usedIdsByDb: Optional[dict[str, list[int]]] = None
+    markedIdsByDb: Optional[dict[str, list[int]]] = None
+    trackingPref: Optional[bool] = None
+
+
+class QBankSessionBody(BaseModel):
+    session: dict[str, Any]
+
+
+class QBankResetRequest(BaseModel):
+    db: DB_KEY
+    sessions: bool = True
+    used_ids: bool = True
+    marked_ids: bool = False
+
 _VALID_IDS_CACHE: dict[str, set[int]] = {}
 _DEFAULT_CONTENT_PW = "hs;d,hghdk[;ak"
 _PAYLOAD_IV = bytes.fromhex("1173696667686f6b6c7a787776626e6d")
@@ -67,6 +91,7 @@ _DEFAULT_DB_DIRS: dict[DB_KEY, Path] = {
 }
 
 _ALL_DBS: tuple[DB_KEY, ...] = ("step1", "step2", "step3")
+_QBANK_STATE_DB = Path(os.environ.get("QBANK_STATE_DB", str(ROOT / "data" / "qbank_state.sqlite3")))
 
 
 def _db_path(db: DB_KEY) -> Path:
@@ -92,6 +117,318 @@ def _conn(db: DB_KEY) -> sqlite3.Connection:
     c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
     c.row_factory = sqlite3.Row
     return c
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _state_conn() -> sqlite3.Connection:
+    _QBANK_STATE_DB.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(_QBANK_STATE_DB)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA synchronous=NORMAL")
+    c.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS qbank_sessions (
+            id TEXT PRIMARY KEY,
+            db TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            completed_at TEXT,
+            question_count INTEGER NOT NULL DEFAULT 0,
+            answered_count INTEGER NOT NULL DEFAULT 0,
+            score INTEGER,
+            payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_qbank_sessions_db_updated
+            ON qbank_sessions(db, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_qbank_sessions_status
+            ON qbank_sessions(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS qbank_progress (
+            db TEXT PRIMARY KEY,
+            used_ids TEXT NOT NULL DEFAULT '[]',
+            marked_ids TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS qbank_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS qbank_activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            db TEXT NOT NULL,
+            qid INTEGER,
+            question_index INTEGER,
+            event TEXT NOT NULL,
+            answered_choice INTEGER,
+            correct_choice INTEGER,
+            elapsed_sec INTEGER,
+            remaining_sec INTEGER,
+            created_at TEXT NOT NULL,
+            payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_qbank_activity_session
+            ON qbank_activity(session_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_qbank_activity_db_qid
+            ON qbank_activity(db, qid);
+        """
+    )
+    c.commit()
+    return c
+
+
+def _json_dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _json_loads(value: str | None, fallback: Any) -> Any:
+    if not value:
+        return fallback
+    try:
+        return json.loads(value)
+    except Exception:
+        return fallback
+
+
+def _normalize_id_list(value: Any) -> list[int]:
+    if not isinstance(value, list):
+        return []
+    ids: set[int] = set()
+    for item in value:
+        try:
+            qid = int(item)
+        except (TypeError, ValueError):
+            continue
+        if qid > 0:
+            ids.add(qid)
+    return sorted(ids)
+
+
+def _normalize_progress_map(value: Any) -> dict[DB_KEY, list[int]]:
+    raw = value if isinstance(value, dict) else {}
+    return {db: _normalize_id_list(raw.get(db)) for db in _ALL_DBS}
+
+
+def _session_score(session: dict[str, Any]) -> int | None:
+    questions = session.get("questions")
+    answers = session.get("answers")
+    if not isinstance(questions, list) or not isinstance(answers, dict):
+        return None
+    score = 0
+    for raw_index, raw_answer in answers.items():
+        try:
+            index = int(raw_index)
+            answer = int(raw_answer)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= index < len(questions):
+            question = questions[index]
+            if isinstance(question, dict) and int(question.get("correct") or 0) - 1 == answer:
+                score += 1
+    return score
+
+
+def _session_metadata(session: dict[str, Any]) -> dict[str, Any]:
+    session_id = str(session.get("id") or "").strip()
+    if not session_id:
+        raise ValueError("session.id is required")
+    db = str(session.get("db") or "step2")
+    if db not in _ALL_DBS:
+        raise ValueError("session.db is invalid")
+    questions = session.get("questions") if isinstance(session.get("questions"), list) else []
+    answers = session.get("answers") if isinstance(session.get("answers"), dict) else {}
+    completed_at = session.get("completedAt") if isinstance(session.get("completedAt"), str) else None
+    created_at = session.get("createdAt") if isinstance(session.get("createdAt"), str) else _utc_now()
+    updated_at = session.get("updatedAt") if isinstance(session.get("updatedAt"), str) else created_at
+    mode = str(session.get("mode") or "tutor")
+    return {
+        "id": session_id,
+        "db": db,
+        "mode": mode if mode in {"tutor", "exam"} else "tutor",
+        "status": "completed" if completed_at else "active",
+        "created_at": created_at,
+        "updated_at": updated_at,
+        "completed_at": completed_at,
+        "question_count": len(questions),
+        "answered_count": len(answers),
+        "score": _session_score(session),
+    }
+
+
+def _upsert_session(c: sqlite3.Connection, session: dict[str, Any]) -> None:
+    if session.get("transient"):
+        return
+    meta = _session_metadata(session)
+    c.execute(
+        """
+        INSERT INTO qbank_sessions (
+            id, db, mode, status, created_at, updated_at, completed_at,
+            question_count, answered_count, score, payload
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            db=excluded.db,
+            mode=excluded.mode,
+            status=excluded.status,
+            created_at=excluded.created_at,
+            updated_at=excluded.updated_at,
+            completed_at=excluded.completed_at,
+            question_count=excluded.question_count,
+            answered_count=excluded.answered_count,
+            score=excluded.score,
+            payload=excluded.payload
+        """,
+        (
+            meta["id"],
+            meta["db"],
+            meta["mode"],
+            meta["status"],
+            meta["created_at"],
+            meta["updated_at"],
+            meta["completed_at"],
+            meta["question_count"],
+            meta["answered_count"],
+            meta["score"],
+            _json_dumps(session),
+        ),
+    )
+    _replace_session_activity(c, session, meta["db"], meta["id"])
+
+
+def _activity_from_answer_meta(session: dict[str, Any]) -> list[dict[str, Any]]:
+    answer_meta = session.get("answerMeta")
+    if not isinstance(answer_meta, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for raw_index, meta in answer_meta.items():
+        if not isinstance(meta, dict):
+            continue
+        try:
+            question_index = int(raw_index)
+        except (TypeError, ValueError):
+            question_index = int(meta.get("questionIndex") or 0)
+        out.append({
+            "event": "answer",
+            "qid": meta.get("qid"),
+            "questionIndex": question_index,
+            "answeredChoice": meta.get("choiceIndex"),
+            "correctChoice": meta.get("correctIndex"),
+            "elapsedSec": meta.get("elapsedSec"),
+            "remainingSec": meta.get("remainingSec"),
+            "createdAt": meta.get("answeredAt") or session.get("updatedAt") or _utc_now(),
+        })
+    return out
+
+
+def _replace_session_activity(c: sqlite3.Connection, session: dict[str, Any], db: str, session_id: str) -> None:
+    c.execute("DELETE FROM qbank_activity WHERE session_id=?", (session_id,))
+    events = session.get("activity") if isinstance(session.get("activity"), list) else []
+    combined = [event for event in events if isinstance(event, dict)] + _activity_from_answer_meta(session)
+    seen: set[str] = set()
+    rows = []
+    for event in combined[-2000:]:
+        payload = _json_dumps(event)
+        dedupe_key = hashlib.sha1(payload.encode("utf-8", "ignore")).hexdigest()
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        rows.append(
+            (
+                session_id,
+                db,
+                _safe_int(event.get("qid")),
+                _safe_int(event.get("questionIndex")),
+                str(event.get("event") or "activity")[:60],
+                _safe_int(event.get("answeredChoice")),
+                _safe_int(event.get("correctChoice")),
+                _safe_int(event.get("elapsedSec")),
+                _safe_int(event.get("remainingSec")),
+                str(event.get("createdAt") or _utc_now()),
+                payload,
+            )
+        )
+    if rows:
+        c.executemany(
+            """
+            INSERT INTO qbank_activity (
+                session_id, db, qid, question_index, event, answered_choice,
+                correct_choice, elapsed_sec, remaining_sec, created_at, payload
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+
+
+def _safe_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _save_progress(
+    c: sqlite3.Connection,
+    used_by_db: dict[str, list[int]] | None = None,
+    marked_by_db: dict[str, list[int]] | None = None,
+) -> None:
+    now = _utc_now()
+    used = _normalize_progress_map(used_by_db) if used_by_db is not None else None
+    marked = _normalize_progress_map(marked_by_db) if marked_by_db is not None else None
+    for db in _ALL_DBS:
+        current = c.execute("SELECT used_ids, marked_ids FROM qbank_progress WHERE db=?", (db,)).fetchone()
+        current_used = _json_loads(current["used_ids"], []) if current else []
+        current_marked = _json_loads(current["marked_ids"], []) if current else []
+        next_used = used[db] if used is not None else _normalize_id_list(current_used)
+        next_marked = marked[db] if marked is not None else _normalize_id_list(current_marked)
+        c.execute(
+            """
+            INSERT INTO qbank_progress (db, used_ids, marked_ids, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(db) DO UPDATE SET
+                used_ids=excluded.used_ids,
+                marked_ids=excluded.marked_ids,
+                updated_at=excluded.updated_at
+            """,
+            (db, _json_dumps(next_used), _json_dumps(next_marked), now),
+        )
+
+
+def _read_user_state(c: sqlite3.Connection, limit: int = 200) -> dict[str, Any]:
+    progress_rows = c.execute("SELECT db, used_ids, marked_ids FROM qbank_progress").fetchall()
+    used = {db: [] for db in _ALL_DBS}
+    marked = {db: [] for db in _ALL_DBS}
+    for row in progress_rows:
+        db = row["db"]
+        if db in used:
+            used[db] = _normalize_id_list(_json_loads(row["used_ids"], []))
+            marked[db] = _normalize_id_list(_json_loads(row["marked_ids"], []))
+    setting = c.execute("SELECT value FROM qbank_settings WHERE key='trackingPref'").fetchone()
+    tracking_pref = True if not setting else setting["value"] != "practice"
+    session_rows = c.execute(
+        "SELECT payload FROM qbank_sessions ORDER BY updated_at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    sessions = []
+    for row in session_rows:
+        payload = _json_loads(row["payload"], None)
+        if isinstance(payload, dict):
+            sessions.append(payload)
+    return {
+        "sessions": sessions,
+        "usedIdsByDb": used,
+        "markedIdsByDb": marked,
+        "trackingPref": tracking_pref,
+        "trackingPrefStored": bool(setting),
+        "storage": str(_QBANK_STATE_DB),
+    }
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -499,6 +836,152 @@ def _question_select(where: str, order: str) -> str:
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
+@router.get("/state")
+def qbank_state(limit: int = Query(default=200, ge=1, le=1000)):
+    """Return MedOS-owned QBank progress persisted outside browser storage."""
+    c = _state_conn()
+    try:
+        _save_progress(c)
+        c.commit()
+        return _read_user_state(c, limit)
+    finally:
+        c.close()
+
+
+@router.put("/state")
+def save_qbank_state(req: QBankUserState):
+    c = _state_conn()
+    try:
+        _save_progress(c, req.usedIdsByDb, req.markedIdsByDb)
+        if req.trackingPref is not None:
+            c.execute(
+                """
+                INSERT INTO qbank_settings (key, value, updated_at)
+                VALUES ('trackingPref', ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value=excluded.value,
+                    updated_at=excluded.updated_at
+                """,
+                ("prep" if req.trackingPref else "practice", _utc_now()),
+            )
+        for session in req.sessions or []:
+            try:
+                _upsert_session(c, session)
+            except ValueError:
+                continue
+        c.commit()
+        return _read_user_state(c)
+    finally:
+        c.close()
+
+
+@router.put("/sessions/{session_id}")
+def save_qbank_session(session_id: str, req: QBankSessionBody):
+    session = dict(req.session)
+    if not session.get("id"):
+        session["id"] = session_id
+    if str(session.get("id")) != session_id:
+        raise HTTPException(400, "Session ID in path and body do not match")
+    c = _state_conn()
+    try:
+        _upsert_session(c, session)
+        c.commit()
+        return {"ok": True, "session_id": session_id}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        c.close()
+
+
+@router.delete("/sessions/{session_id}")
+def delete_qbank_session(session_id: str):
+    c = _state_conn()
+    try:
+        c.execute("DELETE FROM qbank_activity WHERE session_id=?", (session_id,))
+        c.execute("DELETE FROM qbank_sessions WHERE id=?", (session_id,))
+        c.commit()
+        return _read_user_state(c)
+    finally:
+        c.close()
+
+
+@router.post("/reset")
+def reset_qbank_state(req: QBankResetRequest):
+    c = _state_conn()
+    try:
+        now = _utc_now()
+        if req.sessions:
+            rows = c.execute("SELECT id FROM qbank_sessions WHERE db=?", (req.db,)).fetchall()
+            session_ids = [row["id"] for row in rows]
+            if session_ids:
+                placeholders = ",".join("?" for _ in session_ids)
+                c.execute(f"DELETE FROM qbank_activity WHERE session_id IN ({placeholders})", session_ids)
+            c.execute("DELETE FROM qbank_sessions WHERE db=?", (req.db,))
+        current = c.execute("SELECT used_ids, marked_ids FROM qbank_progress WHERE db=?", (req.db,)).fetchone()
+        used_ids = [] if req.used_ids else _normalize_id_list(_json_loads(current["used_ids"], []) if current else [])
+        marked_ids = [] if req.marked_ids else _normalize_id_list(_json_loads(current["marked_ids"], []) if current else [])
+        c.execute(
+            """
+            INSERT INTO qbank_progress (db, used_ids, marked_ids, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(db) DO UPDATE SET
+                used_ids=excluded.used_ids,
+                marked_ids=excluded.marked_ids,
+                updated_at=excluded.updated_at
+            """,
+            (req.db, _json_dumps(used_ids), _json_dumps(marked_ids), now),
+        )
+        c.commit()
+        return _read_user_state(c)
+    finally:
+        c.close()
+
+
+@router.get("/activity")
+def qbank_activity(
+    db: Optional[DB_KEY] = Query(default=None),
+    session_id: str = Query(default=""),
+    limit: int = Query(default=300, ge=1, le=2000),
+):
+    c = _state_conn()
+    try:
+        where: list[str] = []
+        params: list[Any] = []
+        if db:
+            where.append("db=?")
+            params.append(db)
+        if session_id:
+            where.append("session_id=?")
+            params.append(session_id)
+        clause = "WHERE " + " AND ".join(where) if where else ""
+        rows = c.execute(
+            "SELECT session_id, db, qid, question_index, event, answered_choice, "
+            "correct_choice, elapsed_sec, remaining_sec, created_at, payload "
+            f"FROM qbank_activity {clause} ORDER BY created_at DESC, id DESC LIMIT ?",
+            params + [limit],
+        ).fetchall()
+        return {
+            "activity": [
+                {
+                    "session_id": row["session_id"],
+                    "db": row["db"],
+                    "qid": row["qid"],
+                    "question_index": row["question_index"],
+                    "event": row["event"],
+                    "answered_choice": row["answered_choice"],
+                    "correct_choice": row["correct_choice"],
+                    "elapsed_sec": row["elapsed_sec"],
+                    "remaining_sec": row["remaining_sec"],
+                    "created_at": row["created_at"],
+                    "payload": _json_loads(row["payload"], {}),
+                }
+                for row in rows
+            ]
+        }
+    finally:
+        c.close()
+
+
 @router.get("/subjects")
 def subjects(db: DB_KEY = Query(default="step2")):
     c = _conn(db)
@@ -748,6 +1231,20 @@ def _media_type(name: str) -> str:
     return "application/octet-stream"
 
 
+def _disk_name(p: Path) -> str:
+    """Return the actual on-disk filename, preserving its real case.
+
+    Media files are encrypted with a key derived from their filename.
+    The HTML may embed a different case (e.g. U28042.PNG vs U28042.png),
+    so we resolve the true name from the directory listing before decrypting.
+    """
+    try:
+        actual = next((f.name for f in p.parent.iterdir() if f.name.lower() == p.name.lower()), None)
+        return actual or p.name
+    except Exception:
+        return p.name
+
+
 def _decrypt_media(name: str, data: bytes) -> bytes:
     if data.startswith((b"\xff\xd8\xff", b"\x89PNG", b"GIF", b"\x00\x00\x00")):
         return data
@@ -763,17 +1260,51 @@ def _decrypt_media(name: str, data: bytes) -> bytes:
 
 
 @lru_cache(maxsize=4096)
-def _exhibit_html(db: DB_KEY, exhibit_id: str) -> tuple[int, str] | None:
-    if not re.fullmatch(r"\d{3,8}", exhibit_id):
-        return None
-    patterns = [
+def _exhibit_patterns(exhibit_id: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    return (
         re.compile(
             rf'(?is)<div\b[^>]*\bid=["\']div_[tT]{re.escape(exhibit_id)}["\'][^>]*>.*?</div>'
         ),
         re.compile(
             rf'(?is)<table\b[^>]*\bid=["\'][^"\']*[tT]{re.escape(exhibit_id)}[^"\']*["\'][^>]*>.*?</table>'
         ),
-    ]
+    )
+
+
+def _extract_exhibit_fragment(db: DB_KEY, exhibit_id: str, qid: int, payloads: tuple[str, str]) -> tuple[int, str] | None:
+    patterns = _exhibit_patterns(exhibit_id)
+    for payload in payloads:
+        source = _decrypt_qbank_html(qid, payload)
+        if f"{exhibit_id}" not in source:
+            continue
+        for pattern in patterns:
+            match = pattern.search(source)
+            if match:
+                return qid, _clean_html(_rewrite_media_links(qid, match.group(0)))
+    return None
+
+
+@lru_cache(maxsize=4096)
+def _exhibit_html_for_qid(db: DB_KEY, exhibit_id: str, qid: int) -> tuple[int, str] | None:
+    if not re.fullmatch(r"\d{3,8}", exhibit_id):
+        return None
+    c = _conn(db)
+    try:
+        row = c.execute(
+            "SELECT id, question, explanation FROM Questions WHERE id=?",
+            (qid,),
+        ).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None
+    return _extract_exhibit_fragment(db, exhibit_id, int(row["id"]), (row["question"], row["explanation"]))
+
+
+@lru_cache(maxsize=4096)
+def _exhibit_html(db: DB_KEY, exhibit_id: str) -> tuple[int, str] | None:
+    if not re.fullmatch(r"\d{3,8}", exhibit_id):
+        return None
     c = _conn(db)
     try:
         rows = c.execute(
@@ -781,17 +1312,11 @@ def _exhibit_html(db: DB_KEY, exhibit_id: str) -> tuple[int, str] | None:
         ).fetchall()
     finally:
         c.close()
-
     for row in rows:
         qid = int(row["id"])
-        for payload in (row["question"], row["explanation"]):
-            source = _decrypt_qbank_html(qid, payload)
-            if f"{exhibit_id}" not in source:
-                continue
-            for pattern in patterns:
-                match = pattern.search(source)
-                if match:
-                    return qid, _clean_html(_rewrite_media_links(qid, match.group(0)))
+        found = _extract_exhibit_fragment(db, exhibit_id, qid, (row["question"], row["explanation"]))
+        if found:
+            return found
     return None
 
 
@@ -1015,6 +1540,14 @@ def _visual_index(db: DB_KEY) -> tuple[dict, ...]:
     return result
 
 
+@lru_cache(maxsize=4)
+def _visual_index_by_term(db: DB_KEY) -> dict[str, dict]:
+    by_term: dict[str, dict] = {}
+    for item in _visual_index(db):
+        by_term.setdefault((item.get("term") or "").lower(), item)
+    return by_term
+
+
 def _is_visual_boundary(ch: str) -> bool:
     return not (ch.isalnum() or ch in "_+-")
 
@@ -1057,17 +1590,20 @@ def visual_tooltip(
     db: DB_KEY = Query(default="step2"),
 ):
     key = _clean_text(term).lower()
-    item = next((entry for entry in _visual_index(db) if entry["term"].lower() == key), None)
+    item = _visual_index_by_term(db).get(key)
     if not item:
         return {"term": term, "source": "qbank", "matches": []}
     media = []
     html_fragment = ""
     separator = "&" if "?" in item["url"] else "?"
     href = f'{item["url"]}{separator}db={db}'
+    qid = item.get("qid")
     if item["kind"] == "image":
         media = [{"title": item["title"], "url": href}]
     elif item["kind"] == "exhibit":
-        found = _exhibit_html(db, item["exhibit_id"])
+        found = _exhibit_html_for_qid(db, item["exhibit_id"], int(qid)) if qid else None
+        if not found:
+            found = _exhibit_html(db, item["exhibit_id"])
         html_fragment = found[1] if found else ""
         if found and not item.get("qid"):
             item = {**item, "qid": found[0]}
@@ -1173,9 +1709,11 @@ def media(qid: int, name: str, db: DB_KEY = Query(default="step2")):
     # Some imported visual indexes reference a valid bank media file through a
     # stale source QID. The file is encrypted by filename, not by question, so a
     # safe existing media filename is enough to serve the preview reliably.
-    data = _decrypt_media(safe, p.read_bytes())
+    # Use the actual on-disk filename for key derivation; the HTML may embed a
+    # different case (e.g. U28042.PNG) than the stored file (U28042.png).
+    data = _decrypt_media(_disk_name(p), p.read_bytes())
     return Response(
         content=data,
         media_type=_media_type(safe),
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "no-store"},
     )

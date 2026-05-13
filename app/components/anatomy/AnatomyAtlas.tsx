@@ -11,6 +11,7 @@ import type { Disease } from "@/types/medical";
 import { Eye, EyeOff, RotateCcw, Search, ChevronDown, ChevronRight, Focus, Scissors } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { getRegionForMesh } from "./orthoMeshMap";
+import { recordRecent } from "@/lib/useRecent";
 
 const Viewer3D = dynamic(() => import("./Viewer3D"), {
   ssr: false,
@@ -124,6 +125,15 @@ export default function AnatomyAtlas() {
   const handleSelect = useCallback((cleanedName: string) => {
     setSelectedMesh(cleanedName);
     setMobileRightOpen(true);
+    recordRecent({
+      tag: orthoMode ? "ORTHO" : "ANAT",
+      label: orthoMode ? `Ortho: ${cleanedName}` : cleanedName,
+      href: orthoMode
+        ? `/anatomy?ortho=1&structure=${encodeURIComponent(cleanedName)}`
+        : `/anatomy?structure=${encodeURIComponent(cleanedName)}`,
+      source: orthoMode ? "ortho" : "anatomy",
+      kind: "anatomy",
+    });
     if (orthoMode) {
       getRegionForMesh(cleanedName).then(slugs => {
         if (slugs.length) setOrthoSlug(slugs[0]);

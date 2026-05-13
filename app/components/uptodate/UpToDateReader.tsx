@@ -6,6 +6,7 @@ import GraphicDrawer from "./GraphicDrawer";
 import { PanelLeftClose, PanelLeft } from "lucide-react";
 import { getBackendUrl } from "@/lib/api";
 import { useSearchParams } from "next/navigation";
+import { recordRecent } from "@/lib/useRecent";
 
 export interface RelatedTopic {
   id: number;
@@ -105,6 +106,13 @@ export default function UpToDateReader() {
       const contentUrl = `${getBackendUrl()}${meta.content_url}`;
       const data: UTDTopic = { ...meta, content_url: contentUrl };
       setCurrentTopic(data);
+      recordRecent({
+        tag: "UTD",
+        label: data.title,
+        href: `/uptodate?t=${topicId}`,
+        source: "uptodate",
+        kind: "article",
+      });
       if (typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches) {
         setTocOpen(false);
       }

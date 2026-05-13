@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Search, ChevronRight, ChevronDown, X, BookOpen, ArrowLeft, Menu } from "lucide-react";
 import { getBackendUrl } from "@/lib/api";
 import { useSearchParams } from "next/navigation";
+import { recordRecent } from "@/lib/useRecent";
 
 interface TocNode {
   id: number;
@@ -117,6 +118,13 @@ export default function AmbossReader() {
     const art: Article = { id: docId, title };
     setArticle(art);
     setHistory(prev => [...prev.slice(-19), art]);
+    recordRecent({
+      tag: "AMB",
+      label: title || `AMBOSS article #${docId}`,
+      href: `/amboss?doc=${docId}`,
+      source: "amboss",
+      kind: "article",
+    });
     window.history.replaceState({ docId }, title || "", `/amboss?doc=${docId}`);
   }, []);
 

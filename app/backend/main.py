@@ -32,7 +32,7 @@ from config import (
     NVIDIA_API_KEY, NVIDIA_BASE_URL, NVIDIA_MODEL,
     GEMINI_API_KEY, BACKEND_PORT, ALLOWED_ORIGINS,
     VECTORSTORE_PATH, ANATOMY_DEFS_PATH, HARRISONS_PATH,
-    LIBRARY_PATH, LIBRARY_INDEX_DB, LEXI_DB_PATH, DRUG_REF_DB,
+    LIBRARY_PATH, LIBRARY_INDEX_DB, LEXI_DB_PATH, DRUG_REF_DB, ROOT,
 )
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
 LEXI_DB_PATH_RAW = os.getenv("LEXI_DB_PATH", "")
@@ -148,15 +148,32 @@ Answer:""",
 async def lifespan(_app: FastAPI):
     load_diseases()
     init_rag()
+    try:
+        global_search_db = ROOT / "data" / "global_search.sqlite"
+        if _env("MEDOS_REBUILD_GLOBAL_SEARCH").lower() in {"1", "true", "yes"} or not global_search_db.exists():
+            print("[search] building global search index...")
+            subprocess.run(
+                [sys.executable, str(BASE / "scripts" / "build_global_search_index.py")],
+                check=False,
+                timeout=240,
+            )
+        _warm_search_indexes()
+        print("[search] interactive indexes warmed.")
+    except Exception as e:
+        print(f"[search] warm-up skipped: {e}")
     # Library index warm-up delegated to the new library router
     threading.Thread(target=_boot_lib, daemon=True).start()
-    def _warm_reference():
-        try:
-            import reference_reader
-            reference_reader.warm_reference_index("step2")
-        except Exception as e:
-            print(f"[reference] warm-up skipped: {e}")
-    threading.Thread(target=_warm_reference, daemon=True).start()
+    if _env("MEDOS_SKIP_REFERENCE_WARMUP").lower() in {"1", "true", "yes"}:
+        print("[reference] warm-up skipped by MEDOS_SKIP_REFERENCE_WARMUP.")
+    else:
+        def _warm_reference():
+            try:
+                import reference_reader
+                for db in ("step2", "step1", "step3"):
+                    reference_reader.warm_reference_index(db)
+            except Exception as e:
+                print(f"[reference] warm-up skipped: {e}")
+        threading.Thread(target=_warm_reference, daemon=True).start()
     yield
     print("[shutdown] MedOS backend stopped.")
 
@@ -225,17 +242,21 @@ app.include_router(reference_router)
 
 # ─── Phase-1 routers (take precedence over legacy app-level routes) ───────
 from routers.library  import router as _library_router,  boot_library_index as _boot_lib
-from routers.search   import router as _search_router
+from routers.search   import router as _search_router, warm_search_indexes as _warm_search_indexes
 from routers.glossary import router as _glossary_router
+from routers.firstaid import router as _firstaid_router
 from routers.ao       import router as _ao_router
 from routers.lexi_calc import router as _lexi_calc_router
 from routers.drugs     import router as _drugs_router
+from routers.anki      import router as _anki_router
 app.include_router(_library_router)
 app.include_router(_search_router)
 app.include_router(_glossary_router)
+app.include_router(_firstaid_router)
 app.include_router(_ao_router)
 app.include_router(_lexi_calc_router)
 app.include_router(_drugs_router)
+app.include_router(_anki_router)
 
 
 # ─── Backwards-compat alias: /dashboard/search → /search/legacy ───────────

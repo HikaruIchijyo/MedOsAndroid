@@ -3,19 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getBackendUrl } from "@/lib/api";
+import { isCalculatorResult, openCalculatorResult } from "@/lib/calculatorLaunch";
+import { openFirstAid } from "@/components/firstaid/FirstAidSnippet";
+import {
+  readReferenceLayerEnabled,
+  setReferenceLayerEnabled,
+} from "@/components/common/useReferenceLayerEnabled";
 
 type Panel = "commands" | "calculators" | "labs" | "search" | "help" | null;
-
-declare global {
-  interface Window {
-    medosCalc?: {
-      openTarget: (target: string) => void;
-      readShortcutTargets: () => string[];
-      targetLabel: (target: string) => string;
-      refreshShortcuts?: () => void;
-    };
-  }
-}
 
 const LAB_GROUPS = [
   {
@@ -66,6 +61,21 @@ interface SearchResult {
   href?: string;
   scope?: string;
   kind?: string;
+  firstaid_refs?: FirstAidRef[];
+}
+interface FirstAidRef {
+  heading_id: number;
+  title: string;
+  page?: number;
+  hierarchy?: string;
+}
+
+function firstAidHeadingIds(item: SearchResult) {
+  const refIds = item.firstaid_refs?.map(ref => Number(ref.heading_id)).filter(id => Number.isFinite(id) && id > 0) || [];
+  if (refIds.length) return refIds;
+  const raw = `${item.href || ""} ${item.id || ""}`;
+  const headingId = Number(raw.match(/firstaid-(\d+)/)?.[1] || raw.match(/heading_id=(\d+)/)?.[1] || (item.scope === "firstaid" ? item.id : ""));
+  return Number.isFinite(headingId) && headingId > 0 ? [headingId] : [];
 }
 
 function selectedText() {
@@ -80,8 +90,6 @@ function isEditableTarget(target: EventTarget | null) {
   return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable || !!el.closest("[contenteditable='true']");
 }
 
-const UNDERLINES_KEY = "medos:underlines";
-
 export default function GlobalCommandCenter() {
   const router = useRouter();
   const [panel, setPanel] = useState<Panel>(null);
@@ -90,21 +98,22 @@ export default function GlobalCommandCenter() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [status, setStatus] = useState("Type a term and press Enter");
   const [calcSlots, setCalcSlots] = useState<{ target: string; label: string }[]>([]);
+  const [calcQuery, setCalcQuery] = useState("");
+  const [calcResults, setCalcResults] = useState<SearchResult[]>([]);
+  const [calcStatus, setCalcStatus] = useState("Search all MDCalc/Lexi calculators");
   const [underlinesOn, setUnderlinesOn] = useState(true);
   const sequenceRef = useRef("");
   const sequenceTimerRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Load underlines preference from localStorage on mount
+  // Load the shared reference-layer preference from localStorage on mount.
   useEffect(() => {
-    const stored = typeof window !== "undefined" ? window.localStorage.getItem(UNDERLINES_KEY) : null;
-    setUnderlinesOn(stored !== "off");
+    setUnderlinesOn(readReferenceLayerEnabled());
   }, []);
 
   const toggleUnderlines = useCallback((next: boolean) => {
     setUnderlinesOn(next);
-    window.localStorage.setItem(UNDERLINES_KEY, next ? "on" : "off");
-    window.dispatchEvent(new CustomEvent("medos:underlines-changed", { detail: { enabled: next } }));
+    setReferenceLayerEnabled(next);
   }, []);
 
   function clearSequence() {
@@ -124,6 +133,11 @@ export default function GlobalCommandCenter() {
     setResults([]);
     setStatus(initial ? "Press Enter to search" : "Type a term and press Enter");
     setPanel("search");
+  }, []);
+
+  const createAnkiCard = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("medos:create-anki-card"));
+    setPanel(null);
   }, []);
 
   const readCalcSlots = useCallback(() => {
@@ -147,8 +161,16 @@ export default function GlobalCommandCenter() {
     setPanel("calculators");
   }, [readCalcSlots]);
 
+  const openCalcResultAndClose = useCallback((item: SearchResult) => {
+    setPanel(null);
+    openCalculatorResult({ ...item, scope: item.scope || "calc", kind: item.kind || "calculator" });
+  }, []);
+
   const commands = useMemo(() => [
     { id: "search", label: "Global search", keys: "/ or g s", run: () => openSearch(selectedText()) },
+    { id: "dashboard", label: "Open dashboard", keys: "g d", run: () => openRoute("/", "Dashboard") },
+    { id: "anki", label: "Open Anki", keys: "g n", run: () => openRoute("/anki", "Anki") },
+    { id: "anki-card", label: "Add Anki card", keys: "g m", run: createAnkiCard },
     { id: "calculators", label: "Clinical calculators", keys: "g c", run: openCalculators },
     { id: "labs", label: "Labs reference", keys: "g l", run: () => setPanel("labs") },
     { id: "uptodate", label: "Open UpToDate", keys: "g u", run: () => openRoute("/uptodate", "UpToDate") },
@@ -156,9 +178,9 @@ export default function GlobalCommandCenter() {
     { id: "qbank", label: "Open Q-Bank", keys: "g q", run: () => openRoute("/qbank", "Q-Bank") },
     { id: "center", label: "Command center", keys: "g k", run: () => setPanel("commands") },
     { id: "help", label: "Shortcut help", keys: "?", run: () => setPanel("help") },
-  ], [openCalculators, openRoute, openSearch]);
+  ], [createAnkiCard, openCalculators, openRoute, openSearch]);
 
-  async function runSearch(term = query) {
+  const runSearch = useCallback(async (term = query) => {
     const q = term.trim();
     if (!q) return;
     setStatus("Searching...");
@@ -172,10 +194,21 @@ export default function GlobalCommandCenter() {
       setResults([]);
       setStatus("Search backend unavailable");
     }
-  }
+  }, [query]);
 
   useEffect(() => {
-    if (panel === "search" || panel === "commands" || panel === "labs") {
+    const handleOpenSearch = (event: Event) => {
+      const detail = (event as CustomEvent<{ query?: string; run?: boolean }>).detail ?? {};
+      const q = (detail.query ?? selectedText()).trim();
+      openSearch(q);
+      if (q && detail.run !== false) void runSearch(q);
+    };
+    window.addEventListener("medos:open-search", handleOpenSearch);
+    return () => window.removeEventListener("medos:open-search", handleOpenSearch);
+  }, [openSearch, runSearch]);
+
+  useEffect(() => {
+    if (panel === "search" || panel === "commands" || panel === "calculators" || panel === "labs") {
       window.setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [panel]);
@@ -195,6 +228,36 @@ export default function GlobalCommandCenter() {
       observer.disconnect();
     };
   }, [readCalcSlots]);
+
+  useEffect(() => {
+    if (panel !== "calculators") return;
+    const q = calcQuery.trim();
+    if (q.length < 2) {
+      setCalcResults([]);
+      setCalcStatus(q ? "Type at least 2 characters" : "Search all MDCalc/Lexi calculators");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setCalcStatus("Searching calculators...");
+      try {
+        const params = new URLSearchParams({ q, limit: "8" });
+        const data = await fetch(`/api/lexi-calc/list?${params}`, { cache: "no-store", signal: controller.signal }).then(r => r.json());
+        const next = Array.isArray(data.results) ? data.results : [];
+        setCalcResults(next);
+        setCalcStatus(next.length ? `${next.length} calculator matches` : "No calculator matches");
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          setCalcResults([]);
+          setCalcStatus("Calculator search unavailable");
+        }
+      }
+    }, 120);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [calcQuery, panel]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -251,7 +314,7 @@ export default function GlobalCommandCenter() {
         @media (max-width: 768px) { .global-command-launcher { display: none !important; } }
       `}</style>
       <button className="global-command-launcher" type="button" onClick={() => setPanel("commands")} title="Command center" style={launcherStyle}>
-        Shortcuts
+        ⌘
       </button>
       {panel && (
         <section style={windowStyle}>
@@ -273,11 +336,11 @@ export default function GlobalCommandCenter() {
                     </button>
                   ))}
                 </div>
-                {/* Underlines & hover-box toggle */}
+                {/* Reference hover tooltip toggle */}
                 <div style={settingRowStyle}>
                   <div>
-                    <span style={settingLabelStyle}>Term underlines &amp; hover boxes</span>
-                    <span style={settingHintStyle}>Highlight medical terms on articles with colored underlines and quick-peek tooltips</span>
+                    <span style={settingLabelStyle}>Reference hover tooltips</span>
+                    <span style={settingHintStyle}>Highlight medical terms across readers and open quick reference cards</span>
                   </div>
                   <label style={toggleWrapStyle} title={underlinesOn ? "Turn off" : "Turn on"}>
                     <input
@@ -308,7 +371,24 @@ export default function GlobalCommandCenter() {
                 <p style={mutedStyle}>{status}</p>
                 <div style={{ display: "grid", gap: 6 }}>
                   {results.map((item, index) => (
-                    <button key={`${item.href || item.id}:${index}`} onClick={() => item.href && openRoute(item.href, item.title)} style={resultButtonStyle}>
+                    <button
+                      key={`${item.href || item.id}:${index}`}
+                      onClick={() => {
+                        const headingIds = firstAidHeadingIds(item);
+                        if (headingIds.length) {
+                          setPanel(null);
+                          openFirstAid(headingIds[0], headingIds, item.title);
+                          return;
+                        }
+                        if (isCalculatorResult(item)) {
+                          setPanel(null);
+                          openCalculatorResult(item);
+                          return;
+                        }
+                        if (item.href) openRoute(item.href, item.title);
+                      }}
+                      style={resultButtonStyle}
+                    >
                       <strong>{item.title}</strong>
                       <small>{item.subtitle || item.scope || item.kind}</small>
                     </button>
@@ -319,8 +399,40 @@ export default function GlobalCommandCenter() {
             {panel === "calculators" && (
               <>
                 <div style={sectionHeaderStyle}>
-                  <span>Calculator shortcuts</span>
+                  <span>Open any calculator</span>
                   <button onClick={() => openRoute("/calculators", "Calculators")} style={secondaryButtonStyle}>Manage</button>
+                </div>
+                <div style={searchRowStyle}>
+                  <input
+                    ref={inputRef}
+                    value={calcQuery}
+                    onChange={e => setCalcQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && calcResults[0]) openCalcResultAndClose(calcResults[0]);
+                    }}
+                    placeholder="Search calculators"
+                    style={inputStyle}
+                  />
+                  <button
+                    onClick={() => calcResults[0] ? openCalcResultAndClose(calcResults[0]) : undefined}
+                    style={primaryButtonStyle}
+                  >
+                    Open
+                  </button>
+                </div>
+                <p style={mutedStyle}>{calcStatus}</p>
+                {calcResults.length > 0 && (
+                  <div style={{ display: "grid", gap: 6, marginBottom: 14 }}>
+                    {calcResults.map((item, index) => (
+                      <button key={`${item.id}:${index}`} onClick={() => openCalcResultAndClose(item)} style={resultButtonStyle}>
+                        <strong>{item.title}</strong>
+                        <small>{item.subtitle || item.scope || item.kind || "Calculator"}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div style={sectionHeaderStyle}>
+                  <span>Calculator shortcuts</span>
                 </div>
                 <div style={gridStyle}>
                   {calcSlots.map((slot, index) => (
@@ -371,9 +483,10 @@ export default function GlobalCommandCenter() {
 }
 
 const launcherStyle: React.CSSProperties = {
-  position: "fixed", right: 18, bottom: 18, zIndex: 10020, minHeight: 44, padding: "0 14px",
-  border: "1px solid var(--border)", borderRadius: 8, background: "var(--text-primary)", color: "var(--bg-base)",
-  fontSize: 11, fontWeight: 800, cursor: "pointer", boxShadow: "0 14px 34px rgba(15,23,42,.2)",
+  position: "fixed", right: 18, bottom: 18, zIndex: 10020, width: 42, height: 42,
+  border: "1px solid rgba(148,163,184,.55)", borderRadius: 999, background: "rgba(15,23,42,.66)", color: "var(--bg-base)",
+  fontSize: 18, fontWeight: 900, cursor: "pointer", boxShadow: "0 14px 34px rgba(15,23,42,.18)", opacity: 0.62,
+  backdropFilter: "blur(8px)",
 };
 const windowStyle: React.CSSProperties = { position: "fixed", right: 24, bottom: 62, zIndex: 10030, width: "min(760px, calc(100vw - 72px))", maxHeight: "calc(100vh - 96px)", background: "var(--bg-base)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "0 24px 70px rgba(15,23,42,.28)", overflow: "hidden" };
 const titleStyle: React.CSSProperties = { height: 44, display: "flex", alignItems: "center", gap: 8, padding: "0 14px", background: "var(--text-primary)", color: "var(--bg-base)" };

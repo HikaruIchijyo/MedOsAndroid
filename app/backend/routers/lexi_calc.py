@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import re
+import json
 import sqlite3
 from functools import lru_cache
 
 from fastapi import APIRouter, Query
 
-from config import LEXI_CALC_DB
+from config import LEXI_CALC_DB, ROOT
 
 router = APIRouter(prefix="/lexi/calc", tags=["lexi-calculators"])
 
@@ -17,6 +18,12 @@ def _norm(value: str) -> str:
     value = (value or "").lower()
     value = re.sub(r"[^a-z0-9]+", " ", value)
     return re.sub(r"\s+", " ", value).strip()
+
+
+def _split_systems(value: object) -> list[str]:
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return [v.strip() for v in str(value or "").split(",") if v.strip()]
 
 
 GENERIC_CATEGORIES = {"general", "adult", "international si units"}
@@ -279,14 +286,86 @@ def _catalog() -> list[dict]:
     return out
 
 
+@lru_cache(maxsize=1)
+def _mdcalc_catalog() -> list[dict]:
+    catalog_path = ROOT / "data" / "WSA" / "mdcalc-live" / "catalog" / "mdcalc-live-catalog.compact.json"
+    if not catalog_path.exists():
+        return []
+    try:
+        raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+    out: list[dict] = []
+    for item in raw.get("calculators") or []:
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        categories = _split_systems(item.get("systems") or item.get("system") or "MDCalc Live")
+        primary = categories[0] if categories else "MDCalc Live"
+        subtitle = " · ".join(
+            str(v).strip()
+            for v in [item.get("disease"), item.get("type"), item.get("slug")]
+            if str(v or "").strip()
+        )
+        description = (
+            item.get("description")
+            or item.get("mediumDescription")
+            or item.get("shortDescription")
+            or f"Live MDCalc catalog entry from copied app data."
+        )
+        search_text = _norm(" ".join([
+            title,
+            str(item.get("shortTitle") or ""),
+            str(item.get("slug") or ""),
+            str(item.get("system") or ""),
+            str(item.get("disease") or ""),
+            str(description or ""),
+            " ".join(str(v) for v in item.get("searchAbbreviations") or []),
+            " ".join(categories),
+        ]))
+        out.append({
+            "id": f"mdcalc_{item.get('id')}",
+            "title": title,
+            "category": primary,
+            "categories": categories,
+            "rawCategories": categories,
+            "subtitle": subtitle,
+            "description": description,
+            "searchText": search_text,
+            "inputs": item.get("inputs") or [],
+            "formula": item.get("formula") or "",
+            "equationLogicText": item.get("equationLogicText") or "",
+            "details": item.get("details") or None,
+            "references": item.get("references") or None,
+            "source": "mdcalc-live",
+        })
+    return out
+
+
+def _merged_catalog() -> list[dict]:
+    seen: set[str] = set()
+    rows: list[dict] = []
+    for item in [*_catalog(), *_mdcalc_catalog()]:
+        key = _norm(item.get("title", "")) or str(item.get("id") or "")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        rows.append(item)
+    return rows
+
+
 @router.get("/health")
 def health():
-    catalog = _catalog() if LEXI_CALC_DB.exists() else []
+    lexi_catalog = _catalog() if LEXI_CALC_DB.exists() else []
+    mdcalc_catalog = _mdcalc_catalog()
     return {
         "configured": True,
         "exists": LEXI_CALC_DB.exists(),
         "path": str(LEXI_CALC_DB),
-        "count": len(catalog),
+        "count": len(_merged_catalog()),
+        "lexiCount": len(lexi_catalog),
+        "mdcalcCount": len(mdcalc_catalog),
     }
 
 
@@ -294,11 +373,11 @@ def health():
 def list_calculators(
     q: str = Query(default="", max_length=120),
     category: str = Query(default="", max_length=80),
-    limit: int = Query(default=250, ge=1, le=1000),
+    limit: int = Query(default=250, ge=1, le=1500),
 ):
     query = _norm(q)
     category_norm = _norm(category)
-    rows = _catalog()
+    rows = _merged_catalog()
     if category_norm:
         rows = [
             r for r in rows
@@ -313,6 +392,7 @@ def list_calculators(
     return {
         "configured": True,
         "exists": LEXI_CALC_DB.exists(),
+        "source": "lexi+mdcalc-live",
         "count": len(rows),
         "results": rows[:limit],
     }
@@ -321,7 +401,7 @@ def list_calculators(
 @router.get("/categories")
 def categories():
     counts: dict[str, int] = {}
-    for item in _catalog():
+    for item in _merged_catalog():
         for cat in item.get("categories", []) or ["Lexi Calculator"]:
             counts[cat] = counts.get(cat, 0) + 1
     return {
