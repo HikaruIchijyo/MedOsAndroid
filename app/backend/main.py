@@ -181,13 +181,25 @@ async def lifespan(_app: FastAPI):
 # ─── App ──────────────────────────────────────────────────────────────────
 app = FastAPI(title="MedOS API", version="1.0.0", lifespan=lifespan)
 
+# Auth gate (no-op in dev if MEDOS_ACCESS_CODE/SESSION_SECRET are unset).
+# Must be added BEFORE CORSMiddleware so cookies are populated by the time
+# any route runs. Starlette wraps middleware in reverse order of `add_middleware`
+# calls, so the last add_middleware runs first — see Starlette docs.
+import auth as _auth
+
+# CORS needs allow_credentials=True so the browser includes the session cookie
+# on cross-origin XHR (e.g. when running `next dev` on :3000 against a backend
+# on :8002). In production everything is same-origin via nginx, so this is
+# only relevant during development.
+_cors_origins = ALLOWED_ORIGINS if ALLOWED_ORIGINS else ["http://localhost:3000"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # local dev — any browser/origin is fine
-    allow_credentials=False,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(_auth.SessionMiddleware)
 
 # ─── PDF.js Viewer ────────────────────────────────────────────────────────
 PDFJS_DIR = BASE / "static" / "pdfjs"
@@ -358,6 +370,55 @@ def root():
         "diseases": len(harrisons_data),
         "docs": "/docs",
     }
+
+
+# ─── Auth gate endpoints ──────────────────────────────────────────────────
+# Mirrored under /api/* by the nginx prefix strip — the frontend always
+# calls /api/auth/login, /api/auth/logout, /api/me.
+from fastapi import Request as _AuthRequest, Response as _AuthResponse
+
+
+@app.post("/auth/login", response_model=_auth.MeResponse)
+def auth_login(body: _auth.LoginRequest, response: _AuthResponse):
+    if not _auth.GATE_ENABLED:
+        # Dev mode — accept anything, return the legacy identity.
+        return _auth.MeResponse(
+            authenticated=True,
+            name=_auth.LEGACY_USER_NAME,
+            email=_auth.LEGACY_USER_EMAIL,
+            gate_enabled=False,
+        )
+    if not _auth.constant_time_eq(body.access_code, _auth.ACCESS_CODE):
+        # Generic message — don't leak whether the code or the name was at fault.
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
+    try:
+        payload = _auth.set_session_cookie(response, body.display_name)
+    except ValueError as e:
+        from fastapi import HTTPException, status
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    return _auth.MeResponse(
+        authenticated=True,
+        name=payload.get("name"),
+        email=payload.get("email"),
+        gate_enabled=True,
+    )
+
+
+@app.post("/auth/logout")
+def auth_logout(response: _AuthResponse):
+    _auth.clear_session_cookie(response)
+    return {"ok": True}
+
+
+@app.get("/me", response_model=_auth.MeResponse)
+def auth_me(request: _AuthRequest):
+    return _auth.MeResponse(
+        authenticated=bool(getattr(request.state, "user_email", None)) and _auth.GATE_ENABLED,
+        name=getattr(request.state, "user_name", None),
+        email=getattr(request.state, "user_email", None),
+        gate_enabled=_auth.GATE_ENABLED,
+    )
 
 
 @app.get("/health")
