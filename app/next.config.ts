@@ -5,10 +5,15 @@ const allowedDevOrigins = [
   ...(process.env.MEDOS_LAN_IP ? [process.env.MEDOS_LAN_IP] : []),
 ].filter((origin, index, origins) => origins.indexOf(origin) === index);
 
+// `output: "standalone"` only kicks in for the Docker production build
+// (set by infra/Dockerfile.frontend). Local `next dev` stays untouched.
+const standalone = process.env.NEXT_STANDALONE === "true";
+
 const nextConfig: NextConfig = {
   turbopack: {},
   serverExternalPackages: ["pdfjs-dist"],
   allowedDevOrigins,
+  ...(standalone ? { output: "standalone" as const } : {}),
 };
 
 export default nextConfig;

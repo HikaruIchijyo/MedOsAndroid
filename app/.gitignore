@@ -33,6 +33,12 @@ yarn-error.log*
 # env files — only commit the example
 .env
 backend/.env
+infra/.env.production
+infra/.env.local
+
+# Container/runtime artefacts produced on the VM
+infra/.deploy_state
+infra/.last_deploy_sha
 
 # Security: never commit these
 *.bin
