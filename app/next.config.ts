@@ -14,6 +14,19 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pdfjs-dist"],
   allowedDevOrigins,
   ...(standalone ? { output: "standalone" as const } : {}),
+  // In local dev (no nginx), proxy /api/* → backend on port 8002.
+  // In production the Docker nginx layer intercepts /api/* before it
+  // ever reaches this Next.js server, so these rewrites are a no-op there.
+  ...(!standalone && {
+    async rewrites() {
+      return [
+        {
+          source: "/api/:path*",
+          destination: "http://localhost:8002/:path*",
+        },
+      ];
+    },
+  }),
 };
 
 export default nextConfig;

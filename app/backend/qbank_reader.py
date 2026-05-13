@@ -150,10 +150,11 @@ def _migrate_qbank_state(c: sqlite3.Connection) -> None:
         c.execute(
             f"ALTER TABLE qbank_sessions ADD COLUMN user_email TEXT NOT NULL DEFAULT '{_LEGACY_USER_EMAIL}'"
         )
-        c.execute(
-            "CREATE INDEX IF NOT EXISTS idx_qbank_sessions_user_updated "
-            "ON qbank_sessions(user_email, updated_at DESC)"
-        )
+    # Always ensure index exists — safe whether column was just added or already present.
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS idx_qbank_sessions_user_updated "
+        "ON qbank_sessions(user_email, updated_at DESC)"
+    )
 
     # qbank_activity: ADD COLUMN; denormalized so /qbank/activity can filter by user
     # without joining through qbank_sessions on every row.
@@ -161,10 +162,11 @@ def _migrate_qbank_state(c: sqlite3.Connection) -> None:
         c.execute(
             f"ALTER TABLE qbank_activity ADD COLUMN user_email TEXT NOT NULL DEFAULT '{_LEGACY_USER_EMAIL}'"
         )
-        c.execute(
-            "CREATE INDEX IF NOT EXISTS idx_qbank_activity_user_created "
-            "ON qbank_activity(user_email, created_at DESC)"
-        )
+    # Always ensure index exists.
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS idx_qbank_activity_user_created "
+        "ON qbank_activity(user_email, created_at DESC)"
+    )
 
     # qbank_progress: PRIMARY KEY change requires a table rebuild because
     # SQLite can't ALTER the primary key in place.
@@ -215,8 +217,8 @@ def _state_conn() -> sqlite3.Connection:
             ON qbank_sessions(db, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_qbank_sessions_status
             ON qbank_sessions(status, updated_at DESC);
-        CREATE INDEX IF NOT EXISTS idx_qbank_sessions_user_updated
-            ON qbank_sessions(user_email, updated_at DESC);
+        -- idx_qbank_sessions_user_updated is created by _migrate_qbank_state
+        -- so it can be added safely whether this is a fresh or existing DB.
 
         CREATE TABLE IF NOT EXISTS qbank_progress (
             user_email TEXT NOT NULL,
@@ -252,8 +254,7 @@ def _state_conn() -> sqlite3.Connection:
             ON qbank_activity(session_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_qbank_activity_db_qid
             ON qbank_activity(db, qid);
-        CREATE INDEX IF NOT EXISTS idx_qbank_activity_user_created
-            ON qbank_activity(user_email, created_at DESC);
+        -- idx_qbank_activity_user_created is created by _migrate_qbank_state.
         """
     )
     _migrate_qbank_state(c)
