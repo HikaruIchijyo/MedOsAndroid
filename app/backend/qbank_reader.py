@@ -34,11 +34,16 @@ from pathlib import Path
 from functools import lru_cache
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import unpad
 from pydantic import BaseModel, Field
+
+# Per-tester scoping: the session middleware in auth.py sets
+# request.state.user_email. We depend on it via require_user, which falls
+# back to 'legacy@medos' when the gate is disabled (dev mode).
+from auth import require_user
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 BASE = Path(__file__).parent
@@ -123,6 +128,65 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Identity used to backfill rows that existed before per-user scoping landed.
+# Matches auth.LEGACY_USER_EMAIL so dev-mode reads/writes line up with the
+# pre-migration data.
+_LEGACY_USER_EMAIL = "legacy@medos"
+
+
+def _has_column(c: sqlite3.Connection, table: str, column: str) -> bool:
+    rows = c.execute(f"PRAGMA table_info({table})").fetchall()
+    return any(row["name"] == column for row in rows)
+
+
+def _migrate_qbank_state(c: sqlite3.Connection) -> None:
+    """Idempotently bring the qbank_state.sqlite3 schema up to the per-user shape.
+
+    Runs on every backend boot; pragma-checks are cheap and the ALTER/rebuild
+    paths are no-ops once a column exists.
+    """
+    # qbank_sessions: simple ADD COLUMN
+    if not _has_column(c, "qbank_sessions", "user_email"):
+        c.execute(
+            f"ALTER TABLE qbank_sessions ADD COLUMN user_email TEXT NOT NULL DEFAULT '{_LEGACY_USER_EMAIL}'"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_qbank_sessions_user_updated "
+            "ON qbank_sessions(user_email, updated_at DESC)"
+        )
+
+    # qbank_activity: ADD COLUMN; denormalized so /qbank/activity can filter by user
+    # without joining through qbank_sessions on every row.
+    if not _has_column(c, "qbank_activity", "user_email"):
+        c.execute(
+            f"ALTER TABLE qbank_activity ADD COLUMN user_email TEXT NOT NULL DEFAULT '{_LEGACY_USER_EMAIL}'"
+        )
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_qbank_activity_user_created "
+            "ON qbank_activity(user_email, created_at DESC)"
+        )
+
+    # qbank_progress: PRIMARY KEY change requires a table rebuild because
+    # SQLite can't ALTER the primary key in place.
+    if not _has_column(c, "qbank_progress", "user_email"):
+        c.executescript(
+            f"""
+            CREATE TABLE qbank_progress_new (
+                user_email TEXT NOT NULL,
+                db TEXT NOT NULL,
+                used_ids TEXT NOT NULL DEFAULT '[]',
+                marked_ids TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_email, db)
+            );
+            INSERT INTO qbank_progress_new (user_email, db, used_ids, marked_ids, updated_at)
+                SELECT '{_LEGACY_USER_EMAIL}', db, used_ids, marked_ids, updated_at FROM qbank_progress;
+            DROP TABLE qbank_progress;
+            ALTER TABLE qbank_progress_new RENAME TO qbank_progress;
+            """
+        )
+
+
 def _state_conn() -> sqlite3.Connection:
     _QBANK_STATE_DB.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(_QBANK_STATE_DB)
@@ -131,6 +195,8 @@ def _state_conn() -> sqlite3.Connection:
     c.execute("PRAGMA synchronous=NORMAL")
     c.executescript(
         """
+        -- Fresh installs get the per-user shape directly. Existing installs
+        -- are upgraded by _migrate_qbank_state() below.
         CREATE TABLE IF NOT EXISTS qbank_sessions (
             id TEXT PRIMARY KEY,
             db TEXT NOT NULL,
@@ -142,18 +208,23 @@ def _state_conn() -> sqlite3.Connection:
             question_count INTEGER NOT NULL DEFAULT 0,
             answered_count INTEGER NOT NULL DEFAULT 0,
             score INTEGER,
-            payload TEXT NOT NULL
+            payload TEXT NOT NULL,
+            user_email TEXT NOT NULL DEFAULT 'legacy@medos'
         );
         CREATE INDEX IF NOT EXISTS idx_qbank_sessions_db_updated
             ON qbank_sessions(db, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_qbank_sessions_status
             ON qbank_sessions(status, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_qbank_sessions_user_updated
+            ON qbank_sessions(user_email, updated_at DESC);
 
         CREATE TABLE IF NOT EXISTS qbank_progress (
-            db TEXT PRIMARY KEY,
+            user_email TEXT NOT NULL,
+            db TEXT NOT NULL,
             used_ids TEXT NOT NULL DEFAULT '[]',
             marked_ids TEXT NOT NULL DEFAULT '[]',
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_email, db)
         );
 
         CREATE TABLE IF NOT EXISTS qbank_settings (
@@ -174,14 +245,18 @@ def _state_conn() -> sqlite3.Connection:
             elapsed_sec INTEGER,
             remaining_sec INTEGER,
             created_at TEXT NOT NULL,
-            payload TEXT NOT NULL
+            payload TEXT NOT NULL,
+            user_email TEXT NOT NULL DEFAULT 'legacy@medos'
         );
         CREATE INDEX IF NOT EXISTS idx_qbank_activity_session
             ON qbank_activity(session_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_qbank_activity_db_qid
             ON qbank_activity(db, qid);
+        CREATE INDEX IF NOT EXISTS idx_qbank_activity_user_created
+            ON qbank_activity(user_email, created_at DESC);
         """
     )
+    _migrate_qbank_state(c)
     c.commit()
     return c
 
@@ -264,16 +339,23 @@ def _session_metadata(session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _upsert_session(c: sqlite3.Connection, session: dict[str, Any]) -> None:
+def _upsert_session(c: sqlite3.Connection, session: dict[str, Any], user_email: str) -> None:
     if session.get("transient"):
         return
     meta = _session_metadata(session)
+    # Enforce ownership: if a row with this id already exists under a different
+    # user, refuse the write rather than silently steal it.
+    existing = c.execute(
+        "SELECT user_email FROM qbank_sessions WHERE id=?", (meta["id"],)
+    ).fetchone()
+    if existing and existing["user_email"] and existing["user_email"] != user_email:
+        raise ValueError(f"session {meta['id']} already belongs to another user")
     c.execute(
         """
         INSERT INTO qbank_sessions (
             id, db, mode, status, created_at, updated_at, completed_at,
-            question_count, answered_count, score, payload
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            question_count, answered_count, score, payload, user_email
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             db=excluded.db,
             mode=excluded.mode,
@@ -284,7 +366,8 @@ def _upsert_session(c: sqlite3.Connection, session: dict[str, Any]) -> None:
             question_count=excluded.question_count,
             answered_count=excluded.answered_count,
             score=excluded.score,
-            payload=excluded.payload
+            payload=excluded.payload,
+            user_email=excluded.user_email
         """,
         (
             meta["id"],
@@ -298,9 +381,10 @@ def _upsert_session(c: sqlite3.Connection, session: dict[str, Any]) -> None:
             meta["answered_count"],
             meta["score"],
             _json_dumps(session),
+            user_email,
         ),
     )
-    _replace_session_activity(c, session, meta["db"], meta["id"])
+    _replace_session_activity(c, session, meta["db"], meta["id"], user_email)
 
 
 def _activity_from_answer_meta(session: dict[str, Any]) -> list[dict[str, Any]]:
@@ -328,8 +412,19 @@ def _activity_from_answer_meta(session: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _replace_session_activity(c: sqlite3.Connection, session: dict[str, Any], db: str, session_id: str) -> None:
-    c.execute("DELETE FROM qbank_activity WHERE session_id=?", (session_id,))
+def _replace_session_activity(
+    c: sqlite3.Connection,
+    session: dict[str, Any],
+    db: str,
+    session_id: str,
+    user_email: str,
+) -> None:
+    # Scope the delete to this user so we can't accidentally clear another
+    # tester's activity if a session_id collision ever sneaks in.
+    c.execute(
+        "DELETE FROM qbank_activity WHERE session_id=? AND user_email=?",
+        (session_id, user_email),
+    )
     events = session.get("activity") if isinstance(session.get("activity"), list) else []
     combined = [event for event in events if isinstance(event, dict)] + _activity_from_answer_meta(session)
     seen: set[str] = set()
@@ -353,6 +448,7 @@ def _replace_session_activity(c: sqlite3.Connection, session: dict[str, Any], db
                 _safe_int(event.get("remainingSec")),
                 str(event.get("createdAt") or _utc_now()),
                 payload,
+                user_email,
             )
         )
     if rows:
@@ -360,8 +456,8 @@ def _replace_session_activity(c: sqlite3.Connection, session: dict[str, Any], db
             """
             INSERT INTO qbank_activity (
                 session_id, db, qid, question_index, event, answered_choice,
-                correct_choice, elapsed_sec, remaining_sec, created_at, payload
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                correct_choice, elapsed_sec, remaining_sec, created_at, payload, user_email
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
         )
@@ -376,6 +472,7 @@ def _safe_int(value: Any) -> int | None:
 
 def _save_progress(
     c: sqlite3.Connection,
+    user_email: str,
     used_by_db: dict[str, list[int]] | None = None,
     marked_by_db: dict[str, list[int]] | None = None,
 ) -> None:
@@ -383,26 +480,32 @@ def _save_progress(
     used = _normalize_progress_map(used_by_db) if used_by_db is not None else None
     marked = _normalize_progress_map(marked_by_db) if marked_by_db is not None else None
     for db in _ALL_DBS:
-        current = c.execute("SELECT used_ids, marked_ids FROM qbank_progress WHERE db=?", (db,)).fetchone()
+        current = c.execute(
+            "SELECT used_ids, marked_ids FROM qbank_progress WHERE user_email=? AND db=?",
+            (user_email, db),
+        ).fetchone()
         current_used = _json_loads(current["used_ids"], []) if current else []
         current_marked = _json_loads(current["marked_ids"], []) if current else []
         next_used = used[db] if used is not None else _normalize_id_list(current_used)
         next_marked = marked[db] if marked is not None else _normalize_id_list(current_marked)
         c.execute(
             """
-            INSERT INTO qbank_progress (db, used_ids, marked_ids, updated_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(db) DO UPDATE SET
+            INSERT INTO qbank_progress (user_email, db, used_ids, marked_ids, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_email, db) DO UPDATE SET
                 used_ids=excluded.used_ids,
                 marked_ids=excluded.marked_ids,
                 updated_at=excluded.updated_at
             """,
-            (db, _json_dumps(next_used), _json_dumps(next_marked), now),
+            (user_email, db, _json_dumps(next_used), _json_dumps(next_marked), now),
         )
 
 
-def _read_user_state(c: sqlite3.Connection, limit: int = 200) -> dict[str, Any]:
-    progress_rows = c.execute("SELECT db, used_ids, marked_ids FROM qbank_progress").fetchall()
+def _read_user_state(c: sqlite3.Connection, user_email: str, limit: int = 200) -> dict[str, Any]:
+    progress_rows = c.execute(
+        "SELECT db, used_ids, marked_ids FROM qbank_progress WHERE user_email=?",
+        (user_email,),
+    ).fetchall()
     used = {db: [] for db in _ALL_DBS}
     marked = {db: [] for db in _ALL_DBS}
     for row in progress_rows:
@@ -410,11 +513,14 @@ def _read_user_state(c: sqlite3.Connection, limit: int = 200) -> dict[str, Any]:
         if db in used:
             used[db] = _normalize_id_list(_json_loads(row["used_ids"], []))
             marked[db] = _normalize_id_list(_json_loads(row["marked_ids"], []))
+    # trackingPref is a UI preference that stays global — it's per-deploy, not
+    # per-tester (testers shouldn't toggle each other's preference, but neither
+    # is it sensitive). Keeping it global avoids growing the qbank_settings shape.
     setting = c.execute("SELECT value FROM qbank_settings WHERE key='trackingPref'").fetchone()
     tracking_pref = True if not setting else setting["value"] != "practice"
     session_rows = c.execute(
-        "SELECT payload FROM qbank_sessions ORDER BY updated_at DESC LIMIT ?",
-        (limit,),
+        "SELECT payload FROM qbank_sessions WHERE user_email=? ORDER BY updated_at DESC LIMIT ?",
+        (user_email, limit),
     ).fetchall()
     sessions = []
     for row in session_rows:
@@ -837,22 +943,28 @@ def _question_select(where: str, order: str) -> str:
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.get("/state")
-def qbank_state(limit: int = Query(default=200, ge=1, le=1000)):
-    """Return MedOS-owned QBank progress persisted outside browser storage."""
+def qbank_state(
+    limit: int = Query(default=200, ge=1, le=1000),
+    user_email: str = Depends(require_user),
+):
+    """Return this tester's QBank progress persisted outside browser storage."""
     c = _state_conn()
     try:
-        _save_progress(c)
+        _save_progress(c, user_email)
         c.commit()
-        return _read_user_state(c, limit)
+        return _read_user_state(c, user_email, limit)
     finally:
         c.close()
 
 
 @router.put("/state")
-def save_qbank_state(req: QBankUserState):
+def save_qbank_state(
+    req: QBankUserState,
+    user_email: str = Depends(require_user),
+):
     c = _state_conn()
     try:
-        _save_progress(c, req.usedIdsByDb, req.markedIdsByDb)
+        _save_progress(c, user_email, req.usedIdsByDb, req.markedIdsByDb)
         if req.trackingPref is not None:
             c.execute(
                 """
@@ -866,17 +978,23 @@ def save_qbank_state(req: QBankUserState):
             )
         for session in req.sessions or []:
             try:
-                _upsert_session(c, session)
+                _upsert_session(c, session, user_email)
             except ValueError:
+                # Either malformed payload OR session belongs to a different
+                # user — both are silently skipped on a bulk save.
                 continue
         c.commit()
-        return _read_user_state(c)
+        return _read_user_state(c, user_email)
     finally:
         c.close()
 
 
 @router.put("/sessions/{session_id}")
-def save_qbank_session(session_id: str, req: QBankSessionBody):
+def save_qbank_session(
+    session_id: str,
+    req: QBankSessionBody,
+    user_email: str = Depends(require_user),
+):
     session = dict(req.session)
     if not session.get("id"):
         session["id"] = session_id
@@ -884,7 +1002,7 @@ def save_qbank_session(session_id: str, req: QBankSessionBody):
         raise HTTPException(400, "Session ID in path and body do not match")
     c = _state_conn()
     try:
-        _upsert_session(c, session)
+        _upsert_session(c, session, user_email)
         c.commit()
         return {"ok": True, "session_id": session_id}
     except ValueError as exc:
@@ -894,45 +1012,70 @@ def save_qbank_session(session_id: str, req: QBankSessionBody):
 
 
 @router.delete("/sessions/{session_id}")
-def delete_qbank_session(session_id: str):
+def delete_qbank_session(
+    session_id: str,
+    user_email: str = Depends(require_user),
+):
     c = _state_conn()
     try:
-        c.execute("DELETE FROM qbank_activity WHERE session_id=?", (session_id,))
-        c.execute("DELETE FROM qbank_sessions WHERE id=?", (session_id,))
+        # Only delete rows owned by the caller, even if the id collides.
+        c.execute(
+            "DELETE FROM qbank_activity WHERE session_id=? AND user_email=?",
+            (session_id, user_email),
+        )
+        c.execute(
+            "DELETE FROM qbank_sessions WHERE id=? AND user_email=?",
+            (session_id, user_email),
+        )
         c.commit()
-        return _read_user_state(c)
+        return _read_user_state(c, user_email)
     finally:
         c.close()
 
 
 @router.post("/reset")
-def reset_qbank_state(req: QBankResetRequest):
+def reset_qbank_state(
+    req: QBankResetRequest,
+    user_email: str = Depends(require_user),
+):
     c = _state_conn()
     try:
         now = _utc_now()
         if req.sessions:
-            rows = c.execute("SELECT id FROM qbank_sessions WHERE db=?", (req.db,)).fetchall()
+            rows = c.execute(
+                "SELECT id FROM qbank_sessions WHERE user_email=? AND db=?",
+                (user_email, req.db),
+            ).fetchall()
             session_ids = [row["id"] for row in rows]
             if session_ids:
                 placeholders = ",".join("?" for _ in session_ids)
-                c.execute(f"DELETE FROM qbank_activity WHERE session_id IN ({placeholders})", session_ids)
-            c.execute("DELETE FROM qbank_sessions WHERE db=?", (req.db,))
-        current = c.execute("SELECT used_ids, marked_ids FROM qbank_progress WHERE db=?", (req.db,)).fetchone()
+                c.execute(
+                    f"DELETE FROM qbank_activity WHERE session_id IN ({placeholders}) AND user_email=?",
+                    session_ids + [user_email],
+                )
+            c.execute(
+                "DELETE FROM qbank_sessions WHERE user_email=? AND db=?",
+                (user_email, req.db),
+            )
+        current = c.execute(
+            "SELECT used_ids, marked_ids FROM qbank_progress WHERE user_email=? AND db=?",
+            (user_email, req.db),
+        ).fetchone()
         used_ids = [] if req.used_ids else _normalize_id_list(_json_loads(current["used_ids"], []) if current else [])
         marked_ids = [] if req.marked_ids else _normalize_id_list(_json_loads(current["marked_ids"], []) if current else [])
         c.execute(
             """
-            INSERT INTO qbank_progress (db, used_ids, marked_ids, updated_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(db) DO UPDATE SET
+            INSERT INTO qbank_progress (user_email, db, used_ids, marked_ids, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_email, db) DO UPDATE SET
                 used_ids=excluded.used_ids,
                 marked_ids=excluded.marked_ids,
                 updated_at=excluded.updated_at
             """,
-            (req.db, _json_dumps(used_ids), _json_dumps(marked_ids), now),
+            (user_email, req.db, _json_dumps(used_ids), _json_dumps(marked_ids), now),
         )
         c.commit()
-        return _read_user_state(c)
+        return _read_user_state(c, user_email)
     finally:
         c.close()
 
@@ -942,18 +1085,20 @@ def qbank_activity(
     db: Optional[DB_KEY] = Query(default=None),
     session_id: str = Query(default=""),
     limit: int = Query(default=300, ge=1, le=2000),
+    user_email: str = Depends(require_user),
 ):
     c = _state_conn()
     try:
-        where: list[str] = []
-        params: list[Any] = []
+        # user_email is always part of the filter — testers never see each other's activity.
+        where: list[str] = ["user_email=?"]
+        params: list[Any] = [user_email]
         if db:
             where.append("db=?")
             params.append(db)
         if session_id:
             where.append("session_id=?")
             params.append(session_id)
-        clause = "WHERE " + " AND ".join(where) if where else ""
+        clause = "WHERE " + " AND ".join(where)
         rows = c.execute(
             "SELECT session_id, db, qid, question_index, event, answered_choice, "
             "correct_choice, elapsed_sec, remaining_sec, created_at, payload "

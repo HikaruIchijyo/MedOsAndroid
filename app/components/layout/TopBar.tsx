@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import SignedInChip from "@/components/auth/SignedInChip";
 
 export default function TopBar() {
   const [timeStr, setTimeStr] = useState("");
@@ -44,6 +45,7 @@ export default function TopBar() {
       </div>
 
       <div className="app-topbar-actions" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <SignedInChip />
         <span className="app-topbar-time" style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <i style={{
             display: "inline-block",
