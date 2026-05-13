@@ -5,22 +5,28 @@
  * backend still validates the cookie signature on every API call, so this
  * proxy is a UX shortcut, not a security boundary.
  *
- * Skipped paths:
+ * Gate toggle — single knob, backend-driven:
+ *   MEDOS_ACCESS_CODE is set   →  gate ON:  /login is the entry point,
+ *                                            all routes require a valid cookie.
+ *   MEDOS_ACCESS_CODE is empty →  gate OFF: proxy is a no-op, vanilla app,
+ *                                            no login page, no auth chip.
+ *
+ * Skipped paths (when gate is on):
  *   /login                  the form itself
  *   /api/auth/*             login + logout endpoints
  *   /api/me                 the topbar identity chip relies on this returning
  *                           {authenticated:false} so we don't redirect it
  *   /_next/*, /favicon.ico  Next.js internals + static
- *
- * If MEDOS_DISABLE_AUTH_GATE=true is set (used during local `next dev` when
- * you don't want to bother typing the access code), we skip entirely.
  */
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 const COOKIE_NAME = process.env.MEDOS_COOKIE_NAME ?? "medos_session";
-const GATE_DISABLED = process.env.MEDOS_DISABLE_AUTH_GATE === "true";
+// Gate is on only when the access code is configured — same condition the
+// backend uses (auth.py: GATE_ENABLED = bool(ACCESS_CODE) and bool(SESSION_SECRET)).
+// Remove or blank MEDOS_ACCESS_CODE in your env to get the vanilla app back.
+const GATE_ENABLED = !!(process.env.MEDOS_ACCESS_CODE?.trim());
 
 // Paths that must remain reachable when unauthenticated. Anything not on this
 // list is gated.
@@ -38,7 +44,18 @@ function isPublic(pathname: string): boolean {
 }
 
 export function proxy(request: NextRequest) {
-  if (GATE_DISABLED) return NextResponse.next();
+  if (!GATE_ENABLED) {
+    // Vanilla mode: auth is fully off.
+    // If someone somehow navigates to /login, redirect them home so the
+    // login form never appears in the vanilla app.
+    if (request.nextUrl.pathname.startsWith("/login")) {
+      const home = request.nextUrl.clone();
+      home.pathname = "/";
+      home.search = "";
+      return NextResponse.redirect(home);
+    }
+    return NextResponse.next();
+  }
 
   const { pathname, search } = request.nextUrl;
   if (isPublic(pathname)) return NextResponse.next();
