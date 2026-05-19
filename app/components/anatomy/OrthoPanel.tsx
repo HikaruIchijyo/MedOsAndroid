@@ -2,7 +2,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { getBackendUrl } from "@/lib/api";
 import { getMeshesForRegion } from "./orthoMeshMap";
-import { ChevronDown, ChevronRight, X, ZoomIn } from "lucide-react";
+import { ChevronDown, ChevronRight, X, ZoomIn, Maximize2, Minimize2, AlertTriangle } from "lucide-react";
+import { ReadingModeBanner } from "./BonePanelShared";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -31,9 +32,12 @@ interface OrthoPanelProps {
   selectedMesh: string | null;
   onFocusMesh: (name: string) => void;
   onClose: () => void;
+  fullscreen?: boolean;
+  onFullscreen?: () => void;
+  onExitFullscreen?: () => void;
 }
 
-// ── Module-level tree cache ──────────────────────────────────────────────────
+// ── Module-level tree/manifest cache ─────────────────────────────────────────
 let _treeCache: TreeNode | null = null;
 
 async function fetchTree(): Promise<TreeNode | null> {
@@ -43,6 +47,21 @@ async function fetchTree(): Promise<TreeNode | null> {
     if (!r.ok) return null;
     _treeCache = await r.json();
     return _treeCache;
+  } catch {
+    return null;
+  }
+}
+
+interface Manifest { stale?: boolean; age_days?: number; scraped_at?: string; }
+let _manifestCache: Manifest | null = null;
+
+async function fetchManifest(): Promise<Manifest | null> {
+  if (_manifestCache) return _manifestCache;
+  try {
+    const r = await fetch(`${getBackendUrl()}/ao/manifest`);
+    if (!r.ok) return null;
+    _manifestCache = await r.json();
+    return _manifestCache;
   } catch {
     return null;
   }
@@ -138,7 +157,15 @@ function FigureZoom({ src, caption, onClose }: { src: string; caption: string; o
 
 // ── Main Panel ───────────────────────────────────────────────────────────────
 
-export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onClose }: OrthoPanelProps) {
+export default function OrthoPanel({
+  initialSlug,
+  selectedMesh,
+  onFocusMesh,
+  onClose,
+  fullscreen = false,
+  onFullscreen = () => {},
+  onExitFullscreen = () => {},
+}: OrthoPanelProps) {
   const [tree, setTree] = useState<TreeNode | null>(null);
   const [slug, setSlug] = useState<string>(initialSlug ?? "");
   const [page, setPage] = useState<AoPage | null>(null);
@@ -146,12 +173,24 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
   const [activeTab, setActiveTab] = useState<string>("");
   const [zoomFig, setZoomFig] = useState<{ src: string; caption: string } | null>(null);
   const [treeOpen, setTreeOpen] = useState(true);
+  const [manifest, setManifest] = useState<Manifest | null>(null);
   const prevMesh = useRef<string | null>(null);
 
-  // Load tree once
+  // Load tree + manifest once
   useEffect(() => {
     fetchTree().then(setTree);
+    fetchManifest().then(setManifest);
   }, []);
+
+  // Esc exits fullscreen (but stays in ortho mode)
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onExitFullscreen();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreen, onExitFullscreen]);
 
   // When selectedMesh changes (from 3D click), navigate to matching AO region
   useEffect(() => {
@@ -202,13 +241,19 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
 
   const currentSection = page?.sections?.find(s => s.id === activeTab);
 
+  const rootStyle: React.CSSProperties = {
+    width: "100%",
+    borderLeft: "1px solid var(--border)",
+    display: "flex",
+    flexDirection: "column",
+    background: "var(--bg-sidebar)",
+    flexShrink: 0,
+    overflow: "hidden",
+    height: "100%",
+  };
+
   return (
-    <div style={{
-      width: 420, borderLeft: "1px solid var(--border)",
-      display: "flex", flexDirection: "column",
-      background: "var(--bg-sidebar)", flexShrink: 0, overflow: "hidden",
-      height: "100%",
-    }}>
+    <div style={rootStyle}>
       {/* Header */}
       <div style={{
         display: "flex", alignItems: "center", gap: 8,
@@ -218,15 +263,27 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
         <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {page?.title || "AO Surgery Reference"}
         </span>
-        <button onClick={() => setTreeOpen(o => !o)}
+        {manifest?.stale && (
+          <span title={`AO data is ${manifest.age_days ?? "?"} days old — consider re-scraping`}
+            style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10, color: "#d97706" }}>
+            <AlertTriangle size={12} /> stale
+          </span>
+        )}
+        <button onClick={() => setTreeOpen(o => !o)} title={treeOpen ? "Hide tree" : "Show tree"}
           style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 0, display: "flex" }}>
           {treeOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
-        <button onClick={onClose}
+        <button onClick={() => fullscreen ? onExitFullscreen() : onFullscreen()} title={fullscreen ? "Show 3D model" : "Maximize (Esc to restore)"}
+          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 0, display: "flex" }}>
+          {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </button>
+        <button onClick={onClose} title="Close"
           style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 0, display: "flex" }}>
           <X size={14} />
         </button>
       </div>
+
+      {fullscreen && <ReadingModeBanner onExitFullscreen={onExitFullscreen} />}
 
       {/* Breadcrumbs */}
       {page?.breadcrumbs && page.breadcrumbs.length > 0 && (
@@ -239,10 +296,18 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
         </div>
       )}
 
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        {/* Collapsible tree */}
+      <div style={{
+        flex: 1,
+        display: "flex",
+        flexDirection: fullscreen ? "row" : "column",
+        overflow: "hidden",
+      }}>
+        {/* Collapsible tree — left sub-rail in fullscreen, top strip otherwise */}
         {treeOpen && tree && (
-          <div style={{
+          <div style={fullscreen ? {
+            width: 280, overflowY: "auto", borderRight: "1px solid var(--border)",
+            padding: "8px 6px", flexShrink: 0,
+          } : {
             maxHeight: 200, overflowY: "auto", borderBottom: "1px solid var(--border)",
             padding: "4px 4px", flexShrink: 0,
           }}>
@@ -257,6 +322,12 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
             ))}
           </div>
         )}
+
+        {/* In fullscreen, body is its own scrollable column to keep the tree fixed */}
+        <div style={fullscreen ? {
+          flex: 1, display: "flex", flexDirection: "column", overflow: "hidden",
+        } : { display: "contents" }}>
+        {/* (children appear in this wrapper when fullscreen, otherwise flow normally) */}
 
         {/* No data state */}
         {!tree && (
@@ -300,12 +371,22 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
 
         {/* Section content */}
         {currentSection && !loading && (
-          <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px" }}>
+          <div style={fullscreen
+            ? { flex: 1, overflowY: "auto" }
+            : { flex: 1, overflowY: "auto", padding: "12px 14px" }
+          }>
+            <div style={fullscreen ? {
+              maxWidth: 880, margin: "0 auto", padding: "20px 28px 60px",
+            } : undefined}>
             {/* Prose */}
             {currentSection.html && (
               <div
                 className="ao-prose"
-                style={{ fontSize: 12, lineHeight: 1.65, color: "var(--text-primary)" }}
+                style={{
+                  fontSize: fullscreen ? 14 : 12,
+                  lineHeight: fullscreen ? 1.75 : 1.65,
+                  color: "var(--text-primary)",
+                }}
                 dangerouslySetInnerHTML={{ __html: currentSection.html }}
                 onClick={handleInternalLink}
               />
@@ -362,6 +443,7 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
                 </div>
               </div>
             )}
+            </div>{/* /reading column */}
           </div>
         )}
 
@@ -371,6 +453,7 @@ export default function OrthoPanel({ initialSlug, selectedMesh, onFocusMesh, onC
             Select a region in the tree or click a bone in the 3D viewer.
           </div>
         )}
+        </div>{/* /fullscreen body wrapper (display:contents in side mode) */}
       </div>
 
       {/* Zoom modal */}

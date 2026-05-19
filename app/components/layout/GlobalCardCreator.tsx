@@ -19,10 +19,10 @@ interface CreatorEventDetail {
 }
 
 const T = {
-  card:  "rgba(255,255,255,0.98)",
-  ink:   "#0f172a",
-  ink3:  "#5b6b80",
-  ink4:  "#8d99ad",
+  card:  "color-mix(in srgb, var(--bg-card) 98%, transparent)",
+  ink:   "var(--text-primary)",
+  ink3:  "var(--text-muted)",
+  ink4:  "var(--text-muted)",
   mono:  "var(--font-mono)",
   serif: "var(--font-serif)",
   sans:  "'Inter', system-ui, sans-serif",
@@ -222,7 +222,7 @@ export default function GlobalCardCreator() {
           <button
             onClick={openSearch}
             style={{
-              background: "#fff",
+              background: "var(--bg-card)",
               color: T.ink3,
               border: "1px solid var(--border)",
               borderRadius: 8,
@@ -248,7 +248,7 @@ export default function GlobalCardCreator() {
             onClick={closeModal}
             style={{
               position: "fixed", inset: 0, zIndex: 10040,
-              background: "rgba(15,23,42,0.45)", backdropFilter: "blur(3px)",
+              background: "var(--overlay-bg)", backdropFilter: "blur(3px)",
             }}
           />
           {/* Modal box */}

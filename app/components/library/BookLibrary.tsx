@@ -126,7 +126,7 @@ function Book3D({ book, index, totalBooks, shelfHovered, size, onClick, onDragSt
       </div>
       {/* Tooltip equivalent title */}
       <div style={{ opacity: coarsePointer || activeHover ? 1 : 0, transition: "opacity 200ms", marginTop: 8, paddingLeft: 4 }}>
-        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "#1b1c1a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {book.title}
         </p>
       </div>
@@ -150,11 +150,11 @@ function ShelfSection({ shelf, booksOnShelf, onSelectBook, onDrop, onDragOver, c
       style={{ marginBottom: isLarge ? 40 : 0 }}
     >
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, paddingBottom: 8, borderBottom: `1px solid rgba(190,200,208,0.35)` }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16, paddingBottom: 8, borderBottom: "1px solid var(--border)" }}>
         <h2 style={{ fontFamily: "'Newsreader', Georgia, serif", fontSize: isLarge ? 28 : 18, fontWeight: isLarge ? 600 : 400, color: shelf.color, letterSpacing: isLarge ? "-0.02em" : 0, lineHeight: 1 }}>
           {shelf.label}
         </h2>
-        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "#9ca3af", letterSpacing: "0.18em" }}>{booksOnShelf.length} VOLUMES</span>
+        <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "var(--text-muted)", letterSpacing: "0.18em" }}>{booksOnShelf.length} VOLUMES</span>
       </div>
 
       {/* Surface */}
@@ -162,11 +162,11 @@ function ShelfSection({ shelf, booksOnShelf, onSelectBook, onDrop, onDragOver, c
         onMouseEnter={() => { if (!coarsePointer) setHovered(true); }}
         onMouseLeave={() => { if (!coarsePointer) setHovered(false); }}
         style={{
-          position: "relative", background: activeHover ? "#f0ede6" : "rgba(245,243,239,0.6)",
+          position: "relative", background: activeHover ? "var(--bg-card-hover)" : "var(--bg-card)",
           borderRadius: 12, padding: isLarge ? "40px 28px 20px" : "24px 20px 16px",
           paddingTop: activeHover ? (isLarge ? 52 : 32) : (isLarge ? 40 : 24),
           paddingBottom: activeHover ? (isLarge ? 28 : 20) : (isLarge ? 20 : 16),
-          borderBottom: `${isLarge ? 8 : 6}px solid #e4e2de`,
+          borderBottom: `${isLarge ? 8 : 6}px solid var(--border)`,
           perspective: isLarge ? "2000px" : "1500px",
           transition: `all 700ms cubic-bezier(0.175, 0.885, 0.32, 1.05)`,
           minHeight: isLarge ? 280 : 200,
@@ -219,6 +219,60 @@ function writeShelfCache(books: RemoteBook[], shelves: Shelf[]) {
   } catch { /* storage full — not critical */ }
 }
 
+const BOOK_ALIAS_TERMS: Record<string, string[]> = {
+  harrison: ["harrisons", "harrison", "principles internal medicine"],
+  harrisons: ["harrisons", "harrison", "principles internal medicine"],
+  hpm: ["harrisons", "harrison", "principles internal medicine"],
+  firstaid: ["first aid", "firstaid", "first aid usmle", "usmle step"],
+  fa: ["first aid", "firstaid", "first aid usmle", "usmle step"],
+};
+
+function normalizeBookLookup(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function bookLookupText(book: RemoteBook) {
+  return normalizeBookLookup(`${book.title} ${book.filename} ${book.folder} ${book.id}`);
+}
+
+function findBookFromAlias(books: RemoteBook[], value: string | null) {
+  if (!value) return null;
+  const normalized = normalizeBookLookup(value);
+  if (!normalized) return null;
+  const compact = normalized.replace(/\s+/g, "");
+  const terms = (BOOK_ALIAS_TERMS[compact] ?? [normalized])
+    .map(normalizeBookLookup)
+    .filter(Boolean);
+
+  let bestBook: RemoteBook | null = null;
+  let bestScore = 0;
+  for (const book of books) {
+    const haystack = bookLookupText(book);
+    let score = 0;
+    for (const term of terms) {
+      if (haystack === term) score += 120;
+      else if (haystack.startsWith(term)) score += 70;
+      else if (haystack.includes(term)) score += 30 + term.length;
+    }
+    if ((compact === "harrison" || compact === "harrisons" || compact === "hpm") && haystack.includes("internal medicine")) {
+      score += 8;
+    }
+    if ((compact === "firstaid" || compact === "fa") && haystack.includes("step 1")) {
+      score += 8;
+    }
+    if (score > bestScore) {
+      bestBook = book;
+      bestScore = score;
+    }
+  }
+
+  return bestBook;
+}
+
 function parseReaderPage(value: string | null) {
   const page = Number(value || "");
   return Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
@@ -252,6 +306,14 @@ export default function BookLibrary() {
   const [readerFullscreen, setReaderFullscreen] = useState(false);
   const folderPollRef = useRef<number | null>(null);
   const readerShellRef = useRef<HTMLDivElement | null>(null);
+
+  const openBook = useCallback((book: RemoteBook) => {
+    const normalizedPath = book.id.replaceAll("\\", "/");
+    setSelectedBook(book);
+    if (typeof window !== "undefined") {
+      window.history.replaceState({}, "", `/library?path=${encodeURIComponent(normalizedPath)}`);
+    }
+  }, []);
 
   const exitReaderFullscreen = useCallback(() => {
     if (typeof document === "undefined") return;
@@ -530,13 +592,22 @@ export default function BookLibrary() {
 
   useEffect(() => {
     const path = searchParams.get("path");
-    if (!path || books.length === 0) return;
-    const normalizedPath = path.replaceAll("\\", "/");
-    const match = books.find(b => b.id === normalizedPath);
-    if (match && selectedBook?.id !== match.id) {
-      setSelectedBook(match);
+    const bookAlias = searchParams.get("book");
+    if (!path && !bookAlias) {
+      if (selectedBook?.id) setSelectedBook(null);
+      return;
     }
-  }, [searchParams, books, selectedBook?.id]);
+    if (books.length === 0) return;
+    const normalizedPath = path?.replaceAll("\\", "/");
+    const match = normalizedPath
+      ? books.find(b => b.id === normalizedPath)
+      : findBookFromAlias(books, bookAlias);
+    if (match && selectedBook?.id !== match.id) {
+      openBook(match);
+    } else if (!match && bookAlias && !searchQuery.trim()) {
+      setSearchQuery(bookAlias.replace(/[-_]+/g, " "));
+    }
+  }, [searchParams, books, selectedBook?.id, openBook, searchQuery]);
 
   useEffect(() => {
     if (!selectedBook) return;
@@ -634,9 +705,9 @@ export default function BookLibrary() {
       >
         {/* ── Viewer header ── */}
         <div style={{
-          padding: "10px 20px", background: "#f5f3ef",
+          padding: "10px 20px", background: "var(--bg-card)",
           display: readerFullscreen ? "none" : "flex", alignItems: "center", gap: 16,
-          borderBottom: "1px solid rgba(190,200,208,0.3)", flexShrink: 0,
+          borderBottom: "1px solid var(--border)", flexShrink: 0,
         }}>
           <button
             onClick={() => { setSelectedBook(null); window.history.replaceState({}, "", "/library"); }}
@@ -652,7 +723,7 @@ export default function BookLibrary() {
 
           <h2 style={{
             fontFamily: "'Newsreader', Georgia, serif", fontSize: 15,
-            color: "#1b1c1a", margin: 0, flex: 1,
+            color: "var(--text-primary)", margin: 0, flex: 1,
             overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
           }}>
             {selectedBook.title}
@@ -663,8 +734,8 @@ export default function BookLibrary() {
             disabled={deletingBookId === selectedBook.id}
             title="Delete book"
             style={{
-              border: "1px solid rgba(190,200,208,0.75)",
-              background: deletingBookId === selectedBook.id ? "rgba(190,200,208,0.25)" : "transparent",
+              border: "1px solid var(--border)",
+              background: deletingBookId === selectedBook.id ? "var(--bg-subtle)" : "transparent",
               color: "#9f1239",
               cursor: deletingBookId === selectedBook.id ? "wait" : "pointer",
               display: "flex",
@@ -687,7 +758,7 @@ export default function BookLibrary() {
             onClick={toggleReaderFullscreen}
             title="Full screen (F)"
             style={{
-              border: "1px solid rgba(190,200,208,0.75)",
+              border: "1px solid var(--border)",
               background: "transparent",
               color: "#00658e",
               cursor: "pointer",
@@ -790,12 +861,12 @@ export default function BookLibrary() {
   });
 
   return (
-      <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", background: "#fbf9f5" }}>
+      <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", background: "var(--bg-base)" }}>
       {/* Header */}
-      <div style={{ padding: coarsePointer ? "14px 18px" : "16px 36px 14px", background: "rgba(245,243,239,0.85)", backdropFilter: "blur(8px)", borderBottom: "1px solid rgba(190,200,208,0.3)", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, flexWrap: coarsePointer ? "wrap" : "nowrap", gap: coarsePointer ? 12 : 0 }}>
+      <div style={{ padding: coarsePointer ? "14px 18px" : "16px 36px 14px", background: "var(--chrome-bg)", backdropFilter: "blur(8px)", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, flexWrap: coarsePointer ? "wrap" : "nowrap", gap: coarsePointer ? 12 : 0 }}>
         <div>
           <h1 style={{ fontFamily: "'Newsreader', Georgia, serif", fontSize: 22, fontWeight: 600, color: "#00658e", letterSpacing: "-0.02em" }}>Clinical Archivist</h1>
-          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: "#9ca3af", marginTop: 2 }}>
+          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--text-muted)", marginTop: 2 }}>
             Medical Library · {indexing ? (
               <span style={{ color: "#c9973c" }}>indexing…</span>
             ) : `${books.length} volumes`}
@@ -803,8 +874,8 @@ export default function BookLibrary() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ position: "relative" }}>
-            <Search size={13} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#9ca3af" }} />
-            <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search archives…" style={{ background: "rgba(255,255,255,0.7)", border: "none", borderBottom: "1.5px solid rgba(190,200,208,0.5)", padding: "6px 12px 6px 30px", fontFamily: "'Newsreader', serif", fontSize: coarsePointer ? 16 : 13, color: "#1b1c1a", outline: "none", width: coarsePointer ? "min(52vw, 320px)" : 220 }} />
+            <Search size={13} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
+            <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search archives…" style={{ background: "var(--bg-card)", border: "none", borderBottom: "1.5px solid var(--border)", padding: "6px 12px 6px 30px", fontFamily: "'Newsreader', serif", fontSize: coarsePointer ? 16 : 13, color: "var(--text-primary)", outline: "none", width: coarsePointer ? "min(52vw, 320px)" : 220 }} />
           </div>
           <button onClick={() => setAddPanelOpen(true)} style={{ background: "#00658e", color: "white", padding: "6px 12px", border: "none", borderRadius: 4, fontFamily: "'JetBrains Mono', monospace", fontSize: 10, letterSpacing: "0.1em", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
             <Plus size={12} /> ADD BOOK
@@ -815,7 +886,7 @@ export default function BookLibrary() {
       {/* Main Shelves */}
       <div style={{ flex: 1, overflowY: "auto", padding: coarsePointer ? "24px 18px 72px" : "32px 36px 60px", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }}>
         {state.shelves.map(shelf => (
-          <ShelfSection key={shelf.id} shelf={shelf} booksOnShelf={shelfMap[shelf.id]} coarsePointer={coarsePointer} onSelectBook={setSelectedBook} onDrop={(e) => onDrop(e, shelf.id)} onDragOver={(e) => e.preventDefault()} />
+          <ShelfSection key={shelf.id} shelf={shelf} booksOnShelf={shelfMap[shelf.id]} coarsePointer={coarsePointer} onSelectBook={openBook} onDrop={(e) => onDrop(e, shelf.id)} onDragOver={(e) => e.preventDefault()} />
         ))}
       </div>
       

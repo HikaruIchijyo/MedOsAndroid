@@ -26,7 +26,8 @@ const COOKIE_NAME = process.env.MEDOS_COOKIE_NAME ?? "medos_session";
 // Gate is on only when the access code is configured — same condition the
 // backend uses (auth.py: GATE_ENABLED = bool(ACCESS_CODE) and bool(SESSION_SECRET)).
 // Remove or blank MEDOS_ACCESS_CODE in your env to get the vanilla app back.
-const GATE_ENABLED = !!(process.env.MEDOS_ACCESS_CODE?.trim());
+// Gate mirrors backend auth.py: GATE_ENABLED = bool(SESSION_SECRET)
+const GATE_ENABLED = !!(process.env.MEDOS_SESSION_SECRET?.trim());
 
 // Paths that must remain reachable when unauthenticated. Anything not on this
 // list is gated.

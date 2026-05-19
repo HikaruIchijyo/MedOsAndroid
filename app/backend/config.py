@@ -31,6 +31,31 @@ def _env(key: str, default: str = "") -> str:
 # We expose ROOT = the MedOS/ parent so all data paths resolve naturally.
 ROOT: Path = Path(_env("MEDOS_ROOT", str(_HERE.parent.parent)))
 
+
+def _first_existing_path(candidates: list[Path]) -> Path:
+    for candidate in candidates:
+        try:
+            if candidate.exists():
+                return candidate
+        except OSError:
+            continue
+    return candidates[0]
+
+
+def _default_anki_collection() -> Path:
+    appdata = os.getenv("APPDATA")
+    candidates = [
+        ROOT / "data" / "anki" / "collection.anki2",
+        ROOT / "data" / "anki" / "User 1" / "collection.anki2",
+        ROOT / "Anki2" / "User 1" / "collection.anki2",
+        ROOT / "anki" / "collection.anki2",
+        ROOT / "anki" / "User 1" / "collection.anki2",
+    ]
+    if appdata:
+        candidates.append(Path(appdata) / "Anki2" / "User 1" / "collection.anki2")
+    candidates.append(Path.home() / "AppData" / "Roaming" / "Anki2" / "User 1" / "collection.anki2")
+    return _first_existing_path(candidates)
+
 # ── Per-service paths ──────────────────────────────────────────────────────
 # Prefer .env overrides; fall back to ROOT-relative defaults.
 VECTORSTORE_PATH = Path(_env(
@@ -121,11 +146,8 @@ MICROMEDEX_DB = Path(_env("MICROMEDEX_DB", str(ROOT / "data" / "Lexi" / "mm" / "
 AO_DATA_PATH = Path(_env("AO_DATA_PATH", str(ROOT / "data" / "ao")))
 CONCEPT_LINKS_DB = Path(_env("CONCEPT_LINKS_DB", str(ROOT / "data" / "concept_links.sqlite")))
 
-ANKI_COLLECTION = Path(_env(
-    "ANKI_COLLECTION",
-    r"C:\Users\saran\AppData\Roaming\Anki2\User 1\collection.anki2",
-))
-ANKI_MEDIA_DIR   = ANKI_COLLECTION.parent / "collection.media"
+ANKI_COLLECTION = Path(_env("ANKI_COLLECTION", str(_default_anki_collection())))
+ANKI_MEDIA_DIR   = Path(_env("ANKI_MEDIA_DIR", str(ANKI_COLLECTION.parent / "collection.media")))
 ANKI_PROGRESS_DB  = ROOT / "data" / "anki_progress.sqlite"
 ANKI_USERDECKS_DB = ROOT / "data" / "anki_userdecks.sqlite"
 
@@ -139,6 +161,16 @@ GEMINI_API_KEY  = _env("GEMINI_API_KEY")
 BACKEND_PORT = int(_env("BACKEND_PORT", "8002"))
 _raw_origins = _env("ALLOWED_ORIGINS", "http://localhost:3000")
 ALLOWED_ORIGINS: List[str] = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
+# Auto-add 127.0.0.1:3000 (status server redirects here) and the current LAN IP
+# (START.ps1 exports MEDOS_LAN_IP before spawning backend).
+_auto_origins = ["http://127.0.0.1:3000"]
+_lan_ip = _env("MEDOS_LAN_IP", "")
+if _lan_ip:
+    _auto_origins.append(f"http://{_lan_ip}:3000")
+for _o in _auto_origins:
+    if _o not in ALLOWED_ORIGINS:
+        ALLOWED_ORIGINS.append(_o)
 
 # ── Embedding / reranker model names ──────────────────────────────────────
 EMBED_MODEL    = _env("EMBED_MODEL",    "BAAI/bge-large-en-v1.5")

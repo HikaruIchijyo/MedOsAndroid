@@ -128,7 +128,7 @@ export default function StudyTimerDock() {
         className="study-timer-handle"
         onClick={toggleCollapsed}
         style={{
-          width: 44, minWidth: 44, background: "#fff",
+          width: 44, minWidth: 44, background: "var(--bg-card)",
           border: "1px solid var(--border)", borderRight: "none",
           borderRadius: "12px 0 0 12px",
           cursor: "pointer",
@@ -149,12 +149,12 @@ export default function StudyTimerDock() {
         <span style={{ writingMode: "vertical-rl", transform: "rotate(180deg)", fontVariantNumeric: "tabular-nums", color: "var(--text-primary)", fontSize: 11, letterSpacing: "0.1em" }}>
           {display}
         </span>
-        <span style={{ fontSize: 11, color: "#8d99ad" }}>{collapsed ? "◀" : "▶"}</span>
+        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{collapsed ? "◀" : "▶"}</span>
       </button>
 
       {/* Body */}
       <div className="study-timer-body" style={{
-        background: "#fff", border: "1px solid var(--border)",
+        background: "var(--bg-card)", border: "1px solid var(--border)",
         borderRadius: "0 0 0 12px",
         padding: "14px 16px", width: 260,
         display: "flex", flexDirection: "column", gap: 12,
@@ -162,10 +162,10 @@ export default function StudyTimerDock() {
       }}>
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.2em", textTransform: "uppercase", color: "#5b6b80" }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.2em", textTransform: "uppercase", color: "var(--text-muted)" }}>
             Study Timer
           </span>
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: isDone ? "#ef4444" : isActive ? "#0f766e" : "#8d99ad" }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: isDone ? "var(--red)" : isActive ? "var(--green)" : "var(--text-muted)" }}>
             {isDone ? "Done" : timer.running ? "Focus" : isActive ? "Paused" : "Ready"}
           </span>
         </div>
@@ -176,13 +176,13 @@ export default function StudyTimerDock() {
             <svg width="48" height="48" viewBox="0 0 48 48" style={{ transform: "rotate(-90deg)" }}>
               <circle cx="24" cy="24" r="21" stroke="var(--border)" fill="none" strokeWidth="3" />
               <circle cx="24" cy="24" r="21"
-                stroke={isDone ? "#ef4444" : "#0f766e"}
+                stroke={isDone ? "var(--red)" : "var(--green)"}
                 fill="none" strokeWidth="3"
                 style={{ strokeDasharray: RING_C, strokeDashoffset: offset, transition: "stroke-dashoffset .25s" }}
               />
             </svg>
           </div>
-          <div style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", fontSize: 26, fontWeight: 500, color: "#0f172a", letterSpacing: "0.02em", lineHeight: 1 }}>
+          <div style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", fontSize: 26, fontWeight: 500, color: "var(--text-primary)", letterSpacing: "0.02em", lineHeight: 1 }}>
             {display}
           </div>
           <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
@@ -191,7 +191,7 @@ export default function StudyTimerDock() {
                 {timer.running ? <path d="M6 5h4v14H6zM14 5h4v14h-4z"/> : <path d="M8 5v14l11-7z"/>}
               </svg>
             </button>
-            <button onClick={reset} style={{ width: 44, height: 44, borderRadius: "50%", border: "1px solid var(--border)", background: "transparent", color: "#8d99ad", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} title="Reset">
+            <button onClick={reset} style={{ width: 44, height: 44, borderRadius: "50%", border: "1px solid var(--border)", background: "transparent", color: "var(--text-muted)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} title="Reset">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M3 12a9 9 0 1 1 4 7.6M3 12V6M3 12H9"/>
               </svg>
@@ -204,7 +204,7 @@ export default function StudyTimerDock() {
           {[15, 25, 45, 60].map(min => {
             const active = timer.duration === min * 60 * 1000;
             return (
-              <button key={min} onClick={() => setPreset(min)} style={{ flex: 1, minHeight: 44, fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", padding: "4px 0", borderRadius: 5, border: `1px solid ${active ? "#0f766e" : "var(--border)"}`, background: active ? "rgba(15,118,110,0.1)" : "transparent", color: active ? "#0f766e" : "#8d99ad", cursor: "pointer" }}>
+              <button key={min} onClick={() => setPreset(min)} style={{ flex: 1, minHeight: 44, fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", padding: "4px 0", borderRadius: 5, border: `1px solid ${active ? "var(--green)" : "var(--border)"}`, background: active ? "var(--green-glow)" : "transparent", color: active ? "var(--green)" : "var(--text-muted)", cursor: "pointer" }}>
                 {min}m
               </button>
             );

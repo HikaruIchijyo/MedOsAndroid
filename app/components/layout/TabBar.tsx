@@ -235,7 +235,7 @@ export default function TabBar() {
     <div className="app-tabbar" style={{
       display: "flex", alignItems: "stretch",
       borderBottom: "1px solid var(--border)",
-      background: "rgba(244,247,251,0.9)",
+      background: "var(--chrome-bg)",
       backdropFilter: "blur(8px)",
       overflowX: "auto",
       height: 44,
@@ -257,7 +257,7 @@ export default function TabBar() {
               padding: "0 10px 0 12px",
               minHeight: 44,
               borderRight: "1px solid var(--border)",
-              background: isActive ? "rgba(255,255,255,0.95)" : "transparent",
+              background: isActive ? "var(--bg-card)" : "transparent",
               borderBottom: isActive ? "2px solid var(--accent)" : "2px solid transparent",
               cursor: "pointer", flexShrink: 0, maxWidth: 180,
               transition: "background .12s",

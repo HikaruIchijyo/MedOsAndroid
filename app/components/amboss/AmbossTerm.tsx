@@ -164,14 +164,14 @@ export function AmbossTerm({ term, children, className }: AmbossTermProps) {
             zIndex: 9999,
             width: 360,
             maxWidth: "90vw",
-            background: "#fff",
+            background: "var(--bg-card)",
             border: "1px solid rgba(14,165,233,0.25)",
             borderRadius: 10,
             boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
             padding: 12,
             fontFamily: "system-ui, sans-serif",
             fontSize: 13,
-            color: "#1b1c1a",
+            color: "var(--text-primary)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
@@ -182,18 +182,18 @@ export function AmbossTerm({ term, children, className }: AmbossTermProps) {
             <span style={{ fontSize: 12, fontWeight: 600 }}>{data.matches[0]?.title || data.term}</span>
           </div>
           {data.expansions.length > 0 && (
-            <div style={{ fontSize: 11, color: "#64748b", marginBottom: 6 }}>
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 6 }}>
               Abbreviation for: <em>{data.expansions.join(", ")}</em>
             </div>
           )}
           {data.abstract && (
-            <div style={{ fontSize: 12, lineHeight: 1.45, color: "#334155", marginBottom: 8 }}>
+            <div style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text-secondary)", marginBottom: 8 }}>
               {data.abstract}
             </div>
           )}
           {data.matches.length > 1 && (
-            <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 6 }}>
-              <div style={{ fontSize: 10, color: "#94a3b8", marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.1em" }}>
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+              <div style={{ fontSize: 10, color: "var(--text-muted)", marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.1em" }}>
                 Other matches
               </div>
               {data.matches.slice(1, 6).map(m => (
@@ -206,13 +206,13 @@ export function AmbossTerm({ term, children, className }: AmbossTermProps) {
                     fontSize: 12, cursor: "pointer", color: "#0369a1",
                   }}
                 >
-                  {m.title} <span style={{ color: "#94a3b8", fontSize: 10 }}>· {m.source}</span>
+                  {m.title} <span style={{ color: "var(--text-muted)", fontSize: 10 }}>· {m.source}</span>
                 </button>
               ))}
             </div>
           )}
-          <div style={{ borderTop: "1px solid #e2e8f0", marginTop: 8, paddingTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 10, color: "#94a3b8" }}>Click to open article</span>
+          <div style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: 10, color: "var(--text-muted)" }}>Click to open article</span>
             <button
               onClick={() => data.matches[0] && router.push(data.matches[0].href)}
               style={{

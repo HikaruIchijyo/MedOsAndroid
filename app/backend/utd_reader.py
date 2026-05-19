@@ -357,6 +357,135 @@ video {
 </style>
 """
 
+_DARK_ARTICLE_CSS = r"""
+<style id="medos-utd-dark-theme">
+html,
+body {
+  color-scheme: dark !important;
+  background: #0f172a !important;
+  color: #e5edf8 !important;
+}
+body,
+#contentBody,
+#topicContent,
+#topicText,
+.topic,
+.topicContent,
+.topicText,
+.content,
+.body,
+.main,
+article,
+section {
+  background: #0f172a !important;
+  color: #e5edf8 !important;
+}
+#topicText p,
+#topicText li,
+#topicText div,
+#topicText span,
+#topicText td,
+#topicText th,
+#topicText label,
+#topicText dd,
+#topicText dt,
+#topicText blockquote,
+body p,
+body li,
+body div,
+body td,
+body th {
+  color: #e5edf8 !important;
+}
+#topicText h1,
+#topicText h2,
+#topicText h3,
+#topicText h4,
+#topicText h5,
+#topicText h6,
+#topicText .h1,
+#topicText .h2,
+#topicText .h3,
+#topicText .h4,
+#topicText .h5,
+#topicText .h6,
+#topicText strong,
+#topicText b,
+body h1,
+body h2,
+body h3,
+body h4,
+body strong,
+body b {
+  color: #f8fafc !important;
+}
+#topicText a,
+body a {
+  color: #67e8f9 !important;
+}
+#topicText table,
+body table,
+.table-default-style,
+.table-header-footer-style,
+.table-footer-only-style {
+  background: #111827 !important;
+  border-color: #334155 !important;
+  color: #e5edf8 !important;
+}
+#topicText thead,
+#topicText tbody,
+#topicText tfoot,
+#topicText tr,
+body thead,
+body tbody,
+body tfoot,
+body tr {
+  background: transparent !important;
+}
+#topicText th,
+#topicText td,
+body th,
+body td {
+  background: #111827 !important;
+  border-color: #334155 !important;
+  color: #e5edf8 !important;
+}
+#topicText tr:nth-child(even) td,
+body tr:nth-child(even) td {
+  background: #172033 !important;
+}
+#topicText img,
+body img,
+#topicText video,
+body video {
+  background: #ffffff !important;
+  border-color: #334155 !important;
+}
+p.headingAnchor.medos-acc-h {
+  background: linear-gradient(90deg, rgba(20,184,166,.18), rgba(15,23,42,0) 76%) !important;
+  border-left-color: rgba(45,212,191,.82) !important;
+}
+p.headingAnchor.medos-acc-h:hover {
+  background: linear-gradient(90deg, rgba(20,184,166,.25), rgba(15,23,42,0) 80%) !important;
+}
+.medos-acc-body {
+  background: transparent !important;
+}
+.medos-ch {
+  color: #99f6e4 !important;
+}
+hr,
+.headingEndMark {
+  border-color: #334155 !important;
+}
+mark,
+.medos-find-hl {
+  background: rgba(250,204,21,.32) !important;
+  color: #f8fafc !important;
+}
+</style>
+"""
+
 
 _ACCORDION_SCRIPT = r"""
 <style>
@@ -572,16 +701,22 @@ p.headingAnchor.medos-acc-h span.h1 .medos-ch{
 """
 
 
-def _render_topic(title: str, body_html: str) -> str:
+def _render_topic(title: str, body_html: str, theme: str = "light") -> str:
     hdr, ftr = _templates()
     hdr = hdr.replace("[size]", "100").replace("[Title]", title or "")
     hdr = re.sub(r'(<script\b[^>]*\bsrc=["\'])(?!https?://|/)([^"\']+)(["\'])', r'\1/utd/static/\2\3', hdr)
     hdr = re.sub(r'url\((["\']?)(?!data:|https?://|/)([^)"\']+)(["\']?)\)', r'url(\1/utd/static/\2\3)', hdr)
     ftr = ftr.replace("[year]", str(datetime.date.today().year))
+    article_theme_css = _DARK_ARTICLE_CSS if theme == "dark" else ""
+    injected_head = (
+        '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">\n'
+        + _SIDEBAR_ARTICLE_CSS
+        + article_theme_css
+    )
     if "</head>" in hdr:
-        hdr = hdr.replace("</head>", '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">\n' + _SIDEBAR_ARTICLE_CSS + "\n</head>", 1)
+        hdr = hdr.replace("</head>", injected_head + "\n</head>", 1)
     else:
-        hdr += '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">\n' + _SIDEBAR_ARTICLE_CSS
+        hdr += injected_head
     return hdr + body_html + ftr.replace("</body>", _NAV_BRIDGE + _ACCORDION_SCRIPT + "\n</body>")
 
 
@@ -1090,7 +1225,7 @@ def topic_meta(topic_id: int):
 
 
 @router.get("/topic/{topic_id}/html", response_class=HTMLResponse)
-def topic_html(topic_id: int):
+def topic_html(topic_id: int, theme: str = Query("light")):
     """Fully-rendered iframe-ready HTML for one topic (served from decrypted DB)."""
     if not (1 <= topic_id <= 9_999_999):
         raise HTTPException(422, "invalid topic_id")
@@ -1112,9 +1247,10 @@ def topic_html(topic_id: int):
     finally:
         unc.close()
     title = tr["title"] if tr else f"Topic {topic_id}"
+    article_theme = "dark" if str(theme).lower() == "dark" else "light"
 
     return HTMLResponse(
-        _render_topic(title, body_html),
+        _render_topic(title, body_html, article_theme),
         headers={"Cache-Control": "private, max-age=3600"},
     )
 

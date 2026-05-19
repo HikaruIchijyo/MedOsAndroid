@@ -20,8 +20,17 @@ param(
 $APP_DIR      = $PSScriptRoot
 $BACKEND_DIR  = Join-Path $APP_DIR "backend"
 $ROOT_DIR     = Split-Path $APP_DIR -Parent
+
+# Prefer bundled runtimes in tools/ (portable mode) over system Python/Node.
+$BUNDLED_PY   = Join-Path $ROOT_DIR "tools\python\python.exe"
+$BUNDLED_NODE = Join-Path $ROOT_DIR "tools\node"
 $VENV_PYTHON  = Join-Path $ROOT_DIR ".venv\Scripts\python.exe"
-$PYTHON_EXE   = if (Test-Path $VENV_PYTHON) { $VENV_PYTHON } else { "python" }
+if (Test-Path $BUNDLED_PY)         { $PYTHON_EXE = $BUNDLED_PY }
+elseif (Test-Path $VENV_PYTHON)    { $PYTHON_EXE = $VENV_PYTHON }
+else                               { $PYTHON_EXE = "python" }
+if (Test-Path (Join-Path $BUNDLED_NODE "node.exe")) {
+    $env:PATH = "$BUNDLED_NODE;$env:PATH"
+}
 $BACKEND_LOG  = Join-Path $APP_DIR "backend.log"
 $BACKEND_ERR  = Join-Path $APP_DIR "backend.err"
 $BACKEND_PID  = Join-Path $APP_DIR "backend.pid"
@@ -63,6 +72,9 @@ Start-Sleep -Milliseconds 400
 # ── Start status server ────────────────────────────────────────────────────
 # Opens a live browser status page at http://127.0.0.1:4321 showing backend
 # and frontend startup progress. Auto-redirects to the app once both are up.
+# Embeddable Python's _pth disables auto-adding the script dir to sys.path,
+# so we set PYTHONPATH explicitly. Harmless for regular CPython too.
+$env:PYTHONPATH = $APP_DIR
 $sProc = Start-Process -FilePath $PYTHON_EXE `
     -ArgumentList "status_server.py" `
     -WorkingDirectory $APP_DIR `
@@ -87,6 +99,7 @@ if (-not $FrontendOnly) {
     "" | Set-Content $BACKEND_LOG -Encoding UTF8
     "" | Set-Content $BACKEND_ERR -Encoding UTF8
 
+    $env:PYTHONPATH = $BACKEND_DIR
     $bProc = Start-Process -FilePath $PYTHON_EXE `
         -ArgumentList "main.py" `
         -WorkingDirectory $BACKEND_DIR `

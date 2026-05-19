@@ -4,22 +4,22 @@ import dynamic from "next/dynamic";
 import { LAYERS, type MeshInfo, type HighlightState, type CrossSection } from "./Viewer3D";
 import StructurePanel from "./StructurePanel";
 import OrthoPanel from "./OrthoPanel";
-import HumerusPanel from "./HumerusPanel";
-import FemurPanel from "./FemurPanel";
+import BonePanel from "./BonePanel";
 import DiseaseDetailModal from "./DiseaseDetailModal";
 import type { Disease } from "@/types/medical";
 import { Eye, EyeOff, RotateCcw, Search, ChevronDown, ChevronRight, Focus, Scissors } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { getRegionForMesh } from "./orthoMeshMap";
 import { recordRecent } from "@/lib/useRecent";
+import { useBoneConfig } from "./boneRegistry";
 
 const Viewer3D = dynamic(() => import("./Viewer3D"), {
   ssr: false,
   loading: () => (
-    <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#f0f4f8" }}>
+    <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-base)" }}>
       <div style={{ textAlign: "center" }}>
         <div className="loader" style={{ width: 32, height: 32, margin: "0 auto 12px" }} />
-        <p style={{ fontSize: 14, color: "#4a5568" }}>Initialising 3D engine…</p>
+        <p style={{ fontSize: 14, color: "var(--text-secondary)" }}>Initialising 3D engine…</p>
       </div>
     </div>
   ),
@@ -74,11 +74,13 @@ export default function AnatomyAtlas() {
   const [resetSeq, setResetSeq] = useState(0);
   const [structureSearch, setStructureSearch] = useState("");
   const [orthoMode, setOrthoMode] = useState(false);
+  const [orthoFullscreen, setOrthoFullscreen] = useState(false);
   const [boneOnlyMode, setBoneOnlyMode] = useState(false);
   const [orthoSlug, setOrthoSlug] = useState<string | undefined>();
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
   const ORTHO_LAYERS = new Set(["skeletal", "joints"]);
+  const ORTHO_BONE_ONLY_LAYERS = new Set(["skeletal"]);
 
   useEffect(() => {
     fetch("/cliniccons_disease_database.json")
@@ -112,6 +114,7 @@ export default function AnatomyAtlas() {
       const layers = SYSTEM_LAYER_PRESETS[key];
       if (layers) {
         setOrthoMode(false);
+        setOrthoFullscreen(false);
         setBoneOnlyMode(false);
         setSelectedMesh(null);
         setHiddenMeshes(new Set());
@@ -191,6 +194,7 @@ export default function AnatomyAtlas() {
     setVisibleLayers(new Set(["skeletal", "cardiovascular", "visceral"]));
     setCrossSection(DEFAULT_CROSS);
     setOrthoMode(false);
+    setOrthoFullscreen(false);
     setBoneOnlyMode(false);
     setOrthoSlug(undefined);
   };
@@ -200,9 +204,18 @@ export default function AnatomyAtlas() {
       const next = !p;
       if (next) setBoneOnlyMode(true);
       if (next) setMobileRightOpen(true);
+      if (!next) setOrthoFullscreen(false);
       return next;
     });
   };
+
+  const activeBone = useBoneConfig(selectedMesh, orthoSlug);
+  const activeVisibleLayers = orthoMode
+    ? new Set(boneOnlyMode ? ORTHO_BONE_ONLY_LAYERS : ORTHO_LAYERS)
+    : visibleLayers;
+  const viewerModeKey = orthoMode
+    ? (boneOnlyMode ? "ortho-bone-only" : "ortho-with-joints")
+    : "standard";
 
   return (
     <div className="anatomy-atlas-shell" style={{ flex: 1, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
@@ -276,10 +289,10 @@ export default function AnatomyAtlas() {
           🦴 Ortho
         </button>
 
-        {/* Bone Only toggle — hides muscle attachment markers for clean bone selection */}
+        {/* Bone Only toggle — hides joint and attachment overlays for clean bone selection */}
         <button
           onClick={() => setBoneOnlyMode(p => !p)}
-          title="Bone Only — suppress muscle attachment site meshes for clean click-through"
+          title="Bone Only — hide joint and attachment overlays for clean bone selection"
           style={{
             display: "flex", alignItems: "center", gap: 5, padding: "5px 10px",
             fontSize: 11, cursor: "pointer", borderRadius: 5,
@@ -395,9 +408,8 @@ export default function AnatomyAtlas() {
               </div>
             )}
             {LAYERS.map(layer => {
-              const effectiveLayers = orthoMode ? ORTHO_LAYERS : visibleLayers;
-              const on = effectiveLayers.has(layer.id);
-              const locked = orthoMode && !ORTHO_LAYERS.has(layer.id);
+              const on = activeVisibleLayers.has(layer.id);
+              const locked = orthoMode && (boneOnlyMode ? layer.id !== "skeletal" : !ORTHO_LAYERS.has(layer.id));
               const meshes = meshRegistry[layer.id] ?? [];
               const isExp = !!expandedLayers[layer.id];
               const filter = meshFilter[layer.id] ?? "";
@@ -487,7 +499,15 @@ export default function AnatomyAtlas() {
         </div>
 
         {/* Centre: 3D canvas */}
-        <div className="anatomy-stage" style={{ flex: 1, position: "relative", overflow: "hidden" }}>
+        <div
+          className="anatomy-stage"
+          style={{
+            flex: 1,
+            display: orthoFullscreen ? "none" : undefined,
+            position: "relative",
+            overflow: "hidden",
+          }}
+        >
           {highlightState && (
             <div style={{
               position: "absolute", top: 10, left: "50%", transform: "translateX(-50%)",
@@ -502,7 +522,8 @@ export default function AnatomyAtlas() {
           )}
 
           <Viewer3D
-            visibleLayers={orthoMode ? ORTHO_LAYERS : visibleLayers}
+            key={viewerModeKey}
+            visibleLayers={activeVisibleLayers}
             selectedName={selectedMesh}
             onSelect={handleSelect}
             highlightState={highlightState}
@@ -519,24 +540,32 @@ export default function AnatomyAtlas() {
 
         {/* Right: Structure panel / Ortho panel / Humerus panel */}
         {(orthoMode || selectedMesh) && (
-          <div className={`anatomy-right-panel ${mobileRightOpen ? "is-open" : ""}`} style={{ width: orthoMode ? 420 : 320 }}>
+          <div
+            className={`anatomy-right-panel ${mobileRightOpen ? "is-open" : ""}`}
+            style={{ width: orthoFullscreen ? "100%" : orthoMode ? 420 : 320 }}
+          >
             {orthoMode ? (
-              selectedMesh?.toLowerCase().includes("humerus") ? (
-                <HumerusPanel
+              activeBone ? (
+                <BonePanel
+                  boneName={activeBone.boneKey}
+                  displayName={activeBone.displayName}
+                  BoneSVG={activeBone.BoneSVG}
+                  focusMeshHint={activeBone.focusMeshHint}
                   onFocusSegment={handleFocusMesh}
-                  onClose={() => { setOrthoMode(false); setMobileRightOpen(false); }}
-                />
-              ) : selectedMesh?.toLowerCase().includes("femur") || selectedMesh?.toLowerCase().includes("femoral") ? (
-                <FemurPanel
-                  onFocusSegment={handleFocusMesh}
-                  onClose={() => { setOrthoMode(false); setMobileRightOpen(false); }}
+                  onClose={() => { setOrthoMode(false); setOrthoFullscreen(false); setMobileRightOpen(false); }}
+                  fullscreen={orthoFullscreen}
+                  onFullscreen={() => setOrthoFullscreen(true)}
+                  onExitFullscreen={() => setOrthoFullscreen(false)}
                 />
               ) : (
                 <OrthoPanel
                   initialSlug={orthoSlug}
                   selectedMesh={selectedMesh}
                   onFocusMesh={handleFocusMesh}
-                  onClose={() => { setOrthoMode(false); setMobileRightOpen(false); }}
+                  onClose={() => { setOrthoMode(false); setOrthoFullscreen(false); setMobileRightOpen(false); }}
+                  fullscreen={orthoFullscreen}
+                  onFullscreen={() => setOrthoFullscreen(true)}
+                  onExitFullscreen={() => setOrthoFullscreen(false)}
                 />
               )
             ) : selectedMesh ? (

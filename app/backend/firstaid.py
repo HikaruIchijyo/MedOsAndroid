@@ -105,6 +105,44 @@ def fts_query(value: str) -> str:
     return " ".join(f"{token}*" for token in tokens)
 
 
+def _query_variants(value: str) -> tuple[str, ...]:
+    variants: list[str] = []
+    seen: set[str] = set()
+
+    def add(candidate: str | None) -> None:
+        text = (candidate or "").strip()
+        key = normalize(text)
+        if not key or key in seen:
+            return
+        seen.add(key)
+        variants.append(text)
+
+    add(value)
+    key = normalize(value)
+    if re.search(r"\bdiabetic mellitus\b", key):
+        add(re.sub(r"\bdiabetic mellitus\b", "diabetes mellitus", key))
+    return tuple(variants)
+
+
+def _contains_norm_phrase(text_norm: str, phrase_norm: str) -> bool:
+    if not text_norm or not phrase_norm:
+        return False
+    return bool(re.search(rf"(?:^|\s){re.escape(phrase_norm)}(?:\s|$)", text_norm))
+
+
+def _hierarchy_segments(value: str | None) -> list[str]:
+    return [normalize(part) for part in (value or "").split(">") if normalize(part)]
+
+
+def _common_prefix_len(left: list[str], right: list[str]) -> int:
+    count = 0
+    for a, b in zip(left, right):
+        if a != b:
+            break
+        count += 1
+    return count
+
+
 def _row_to_region(row: sqlite3.Row) -> dict[str, Any]:
     figure_refs_raw = row["figure_refs"] if "figure_refs" in row.keys() else "[]"
     try:
@@ -142,33 +180,43 @@ def _library_href(book_id: str, page: int) -> str:
 def search_regions(query: str, limit: int = 8) -> tuple[dict[str, Any], ...]:
     if not query.strip() or not FIRSTAID_INDEX_DB.exists():
         return ()
-    match = fts_query(query)
-    if not match:
+
+    query_variants = _query_variants(query)
+    match_queries: list[tuple[str, str]] = []
+    seen_matches: set[str] = set()
+    for variant in query_variants:
+        match = fts_query(variant)
+        if match and match not in seen_matches:
+            seen_matches.add(match)
+            match_queries.append((variant, match))
+    if not match_queries:
         return ()
 
     c = _conn()
     try:
-        exact = normalize(query)
-        prefix = f"{exact}%"
-        rows = c.execute(
-            """
-            SELECT r.*, bm25(firstaid_fts, 8.0, 2.5, 1.0, 7.0) AS rank
-            FROM firstaid_fts
-            JOIN firstaid_regions r ON r.id = firstaid_fts.rowid
-            WHERE firstaid_fts MATCH ?
-            ORDER BY
-              CASE
-                WHEN lower(r.title)=lower(?) THEN 0
-                WHEN lower(r.title) LIKE lower(?) THEN 1
-                ELSE 2
-              END,
-              rank ASC,
-              r.page ASC,
-              length(r.title) ASC
-            LIMIT ?
-            """,
-            (match, query.strip(), prefix, max(limit * 3, 24)),
-        ).fetchall()
+        rows: list[sqlite3.Row] = []
+        for variant, match in match_queries[:4]:
+            exact = normalize(variant)
+            prefix = f"{exact}%"
+            rows.extend(c.execute(
+                """
+                SELECT r.*, bm25(firstaid_fts, 8.0, 2.5, 1.0, 7.0) AS rank
+                FROM firstaid_fts
+                JOIN firstaid_regions r ON r.id = firstaid_fts.rowid
+                WHERE firstaid_fts MATCH ?
+                ORDER BY
+                  CASE
+                    WHEN lower(r.title)=lower(?) THEN 0
+                    WHEN lower(r.title) LIKE lower(?) THEN 1
+                    ELSE 2
+                  END,
+                  rank ASC,
+                  r.page ASC,
+                  length(r.title) ASC
+                LIMIT ?
+                """,
+                (match, variant.strip(), prefix, max(limit * 5, 40)),
+            ).fetchall())
     except sqlite3.Error:
         like = f"%{query.strip()}%"
         rows = c.execute(
@@ -195,18 +243,88 @@ def search_regions(query: str, limit: int = 8) -> tuple[dict[str, Any], ...]:
         c.close()
 
     regions = [_row_to_region(row) for row in rows]
-    qn = normalize(query)
+    query_keys = [normalize(variant) for variant in query_variants if normalize(variant)]
+    if not query_keys:
+        return ()
+    query_tokens = [tok for key in query_keys for tok in key.split() if tok]
 
-    def score_key(item: dict[str, Any]) -> tuple[int, int, int, float, int, str]:
+    exact_anchors = [
+        item for item in regions
+        if normalize(item.get("title", "")) in query_keys
+    ]
+    exact_anchors.sort(key=lambda item: (
+        int(item.get("page") or 999999),
+        len(str(item.get("title") or "")),
+    ))
+    anchor_segments = _hierarchy_segments(exact_anchors[0].get("hierarchy")) if exact_anchors else []
+    anchor_page = int(exact_anchors[0].get("page") or 0) if exact_anchors else 0
+
+    def title_bucket(title_norm: str) -> int:
+        if title_norm in query_keys:
+            return 0
+        if any(title_norm.startswith(f"{key} ") for key in query_keys):
+            return 1
+        if any(_contains_norm_phrase(title_norm, key) for key in query_keys):
+            return 2
+        return 5
+
+    def coverage_bucket(item: dict[str, Any]) -> int:
         title_norm = normalize(item.get("title", ""))
         hierarchy_norm = normalize(item.get("hierarchy", ""))
-        exact_hit = 0 if title_norm == qn else 1
-        prefix_hit = 0 if title_norm.startswith(qn) else 1
-        hierarchy_hit = 0 if qn and qn in hierarchy_norm else 1
+        keywords_norm = normalize(item.get("keywords", ""))
+        body_norm = normalize(item.get("body_text", ""))
+        for haystack, bucket in (
+            (title_norm, 0),
+            (f"{title_norm} {hierarchy_norm}", 1),
+            (f"{title_norm} {hierarchy_norm} {keywords_norm}", 2),
+            (f"{title_norm} {hierarchy_norm} {keywords_norm} {body_norm}", 3),
+        ):
+            if all(token in haystack for token in query_tokens):
+                return bucket
+        return 4
+
+    def anchor_bucket(item: dict[str, Any]) -> int:
+        if not anchor_segments:
+            return 0
+        title_norm = normalize(item.get("title", ""))
+        if title_norm in query_keys:
+            return 0
+        segments = _hierarchy_segments(item.get("hierarchy"))
+        if any(segment in query_keys for segment in segments[:-1]):
+            return 1
+        if _common_prefix_len(anchor_segments, segments) >= 2:
+            return 2
+        page = int(item.get("page") or 0)
+        if anchor_page and page and 0 <= page - anchor_page <= 12:
+            return 3
+        return 4
+
+    def relation_bucket(item: dict[str, Any]) -> int:
+        tb = title_bucket(normalize(item.get("title", "")))
+        ab = anchor_bucket(item)
+        if tb == 0:
+            return 0
+        if tb == 1:
+            return 1
+        if ab == 1:
+            return 2
+        if ab == 2 and tb <= 2:
+            return 3
+        if ab == 2:
+            return 4
+        if tb == 2:
+            return 5
+        if ab == 3:
+            return 6
+        return 7
+
+    def score_key(item: dict[str, Any]) -> tuple[int, int, int, int, float, int, str]:
+        title_norm = normalize(item.get("title", ""))
         return (
-            exact_hit,
-            prefix_hit,
-            hierarchy_hit,
+            relation_bucket(item),
+            title_bucket(title_norm),
+            coverage_bucket(item),
+            len(title_norm),
             float(item.get("rank") or 0.0),
             int(item.get("page") or 999999),
             str(item.get("title") or "").lower(),

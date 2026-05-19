@@ -29,10 +29,10 @@ interface Deck {
 }
 
 const T = {
-  card:  "rgba(255,255,255,0.92)",
-  ink:   "#0f172a",
-  ink3:  "#5b6b80",
-  ink4:  "#8d99ad",
+  card:  "color-mix(in srgb, var(--bg-card) 92%, transparent)",
+  ink:   "var(--text-primary)",
+  ink3:  "var(--text-muted)",
+  ink4:  "var(--text-muted)",
   mono:  "var(--font-mono)",
   serif: "var(--font-serif)",
 };
@@ -266,10 +266,10 @@ export default function AnkiFlipWidget() {
           <div
             className="anki-expanded-modal"
             onClick={e => e.stopPropagation()}
-            style={{ width: "min(980px, 96vw)", maxHeight: "94vh", background: "#fff", borderRadius: 16, boxShadow: "0 32px 80px rgba(15,23,42,0.3)", display: "flex", flexDirection: "column", overflow: "hidden" }}
+            style={{ width: "min(980px, 96vw)", maxHeight: "94vh", background: "var(--bg-card)", borderRadius: 16, boxShadow: "var(--shadow-lg)", display: "flex", flexDirection: "column", overflow: "hidden" }}
           >
             {/* Header */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", borderBottom: "1px solid #e8edf5", flexShrink: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <span style={{ fontFamily: T.mono, fontSize: 8, letterSpacing: "0.18em", textTransform: "uppercase", color: T.ink4 }}>Anki Card</span>
                 <span style={{ fontFamily: T.mono, fontSize: 8, padding: "2px 8px", borderRadius: 4, background: "#f97316", color: "#fff" }}>{displayDeck}</span>
@@ -278,11 +278,11 @@ export default function AnkiFlipWidget() {
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <span style={{ fontFamily: T.mono, fontSize: 8, color: T.ink4 }}>Space Answer · → Next · Esc Close</span>
                 {!loading && !expandedAnswerShown && (
-                  <button onClick={() => setExpandedAnswerShown(true)} title="Show answer (Space)" style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #e8edf5", background: "none", color: T.ink3, fontFamily: T.mono, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer" }}>
+                  <button onClick={() => setExpandedAnswerShown(true)} title="Show answer (Space)" style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid var(--border)", background: "none", color: T.ink3, fontFamily: T.mono, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer" }}>
                     Show Answer
                   </button>
                 )}
-                <button onClick={fetchDifferentCard} disabled={loading} title="Next card (→)" style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid #e8edf5", background: "none", color: T.ink3, fontFamily: T.mono, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", cursor: loading ? "wait" : "pointer", opacity: loading ? 0.55 : 1 }}>
+                <button onClick={fetchDifferentCard} disabled={loading} title="Next card (→)" style={{ padding: "4px 12px", borderRadius: 6, border: "1px solid var(--border)", background: "none", color: T.ink3, fontFamily: T.mono, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", cursor: loading ? "wait" : "pointer", opacity: loading ? 0.55 : 1 }}>
                   {loading ? "Loading…" : "Next →"}
                 </button>
                 <button onClick={() => setExpanded(false)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: T.ink4, padding: "2px 8px", lineHeight: 1 }}>✕</button>
@@ -304,7 +304,7 @@ export default function AnkiFlipWidget() {
                   </div>
                   {/* Answer */}
                   {expandedAnswerShown && (
-                    <div style={{ borderTop: "2px solid #f0f4f8", paddingTop: 18, marginBottom: 16 }}>
+                    <div style={{ borderTop: "2px solid var(--border)", paddingTop: 18, marginBottom: 16 }}>
                       <div style={{ fontFamily: T.mono, fontSize: 8.5, letterSpacing: "0.18em", textTransform: "uppercase", color: "#0f766e", marginBottom: 10 }}>Answer</div>
                       <ReferenceLayer html={modalBackHtml} className="anki-modal-content" />
                     </div>
@@ -354,7 +354,7 @@ export default function AnkiFlipWidget() {
         {loading ? (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
             {[80, 60, 40].map(w => (
-              <div key={w} style={{ height: 12, width: `${w}%`, background: "#e3e9f1", borderRadius: 6 }} />
+              <div key={w} style={{ height: 12, width: `${w}%`, background: "var(--bg-subtle)", borderRadius: 6 }} />
             ))}
             {recovering && (
               <div style={{ fontFamily: T.mono, fontSize: 8.5, color: T.ink4, letterSpacing: "0.14em", textTransform: "uppercase", marginTop: 4 }}>

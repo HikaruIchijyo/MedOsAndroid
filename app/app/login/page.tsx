@@ -1,138 +1,111 @@
 "use client";
 
-/**
- * /login — shared-password gate for the tester deploy.
- *
- * Visitors enter the access code (shared via DM) plus a display name. The
- * backend signs both into an HttpOnly session cookie. Server-side `proxy.ts`
- * redirects unauthenticated visitors here before they reach any other route.
- *
- * No real auth — anyone with the code can pick any display name. For a
- * trusted-friends tester pool this is intentional, and it gives us a stable
- * per-user key so QBank progress doesn't blend together.
- */
-
-import { useState, useTransition } from "react";
+import { Suspense, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { invalidateAuth } from "@/lib/useAuth";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
   const search = useSearchParams();
   const next = search.get("next") || "/";
 
-  const [accessCode, setAccessCode] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [username, setUsername]    = useState("");
+  const [password, setPassword]    = useState("");
+  const [error, setError]          = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     setError(null);
-
-    const name = displayName.trim();
-    const code = accessCode.trim();
-    if (!name || !code) {
-      setError("Both fields are required.");
-      return;
-    }
+    const u = username.trim();
+    const p = password;
+    if (!u || !p) { setError("Both fields are required."); return; }
 
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ access_code: code, display_name: name }),
+        body: JSON.stringify({ username: u, password: p }),
       });
 
       if (!res.ok) {
-        // 401 = wrong code, 400 = bad name (empty slug)
         const body = (await res.json().catch(() => ({}))) as { detail?: string };
-        if (res.status === 401) {
-          setError("That access code wasn't recognised.");
-        } else {
-          setError(body.detail || `Login failed (${res.status}).`);
-        }
+        setError(res.status === 401 ? "Username or password is incorrect." : (body.detail || `Login failed (${res.status}).`));
         return;
       }
 
-      // Land on the page they originally tried to visit (or home).
       const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      invalidateAuth(); // clear cached /me response so next page sees the new session
       startTransition(() => {
         router.replace(safeNext);
         router.refresh();
       });
-    } catch (err) {
+    } catch {
       setError("Couldn't reach the server. Try again in a moment.");
     }
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+    <form
+      onSubmit={handleSubmit}
+      style={{ width: "100%", maxWidth: 360, background: "var(--bg-card)", borderRadius: 16, border: "1px solid var(--border)", padding: "28px 24px", boxShadow: "var(--shadow-sm)", display: "flex", flexDirection: "column", gap: 18 }}
+    >
+      <header style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 10, letterSpacing: "0.18em", textTransform: "uppercase", color: "var(--text-muted)" }}>MedOS</div>
+        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: "var(--text-primary)" }}>Sign in</h1>
+        <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>Enter your username and password to continue.</p>
+      </header>
+
+      <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>Username</span>
+        <input
+          type="text"
+          autoComplete="username"
+          value={username}
+          onChange={e => setUsername(e.target.value)}
+          maxLength={80}
+          required
+          placeholder="e.g. alice"
+          style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border)", fontSize: 14, outline: "none" }}
+        />
+      </label>
+
+      <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>Password</span>
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={e => setPassword(e.target.value)}
+          required
+          style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border)", fontSize: 14, outline: "none" }}
+        />
+      </label>
+
+      {error && (
+        <div role="alert" style={{ background: "var(--red-glow)", border: "1px solid var(--red-dim)", borderRadius: 8, padding: "8px 12px", fontSize: 13, color: "var(--red-dim)" }}>
+          {error}
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={pending}
+        style={{ padding: "10px 0", borderRadius: 8, background: "var(--text-primary)", color: "var(--bg-base)", fontSize: 14, fontWeight: 600, border: "none", cursor: pending ? "wait" : "pointer", opacity: pending ? 0.6 : 1 }}
       >
-        <header className="space-y-1">
-          <div className="text-xs font-medium uppercase tracking-wider text-slate-500">
-            MedOS · Tester preview
-          </div>
-          <h1 className="text-xl font-semibold text-slate-900">Sign in</h1>
-          <p className="text-sm text-slate-600">
-            Enter the access code shared with you and pick a display name
-            (your QBank progress is tied to this name).
-          </p>
-        </header>
+        {pending ? "Signing in…" : "Continue"}
+      </button>
+    </form>
+  );
+}
 
-        <label className="block space-y-1">
-          <span className="block text-sm font-medium text-slate-700">Display name</span>
-          <input
-            type="text"
-            name="display_name"
-            autoComplete="nickname"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            maxLength={80}
-            required
-            placeholder="e.g. Alice"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-        </label>
-
-        <label className="block space-y-1">
-          <span className="block text-sm font-medium text-slate-700">Access code</span>
-          <input
-            type="password"
-            name="access_code"
-            autoComplete="current-password"
-            value={accessCode}
-            onChange={(e) => setAccessCode(e.target.value)}
-            required
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-        </label>
-
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
-          >
-            {error}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={pending}
-          className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {pending ? "Signing in…" : "Continue"}
-        </button>
-
-        <p className="text-xs text-slate-500">
-          By signing in you confirm you were invited to this tester deploy.
-          Don't share the URL or the access code outside the test group.
-        </p>
-      </form>
+export default function LoginPage() {
+  return (
+    <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-base)", padding: "0 16px" }}>
+      <Suspense fallback={<div style={{ color: "var(--text-muted)", fontFamily: "monospace", fontSize: 13 }}>Loading…</div>}>
+        <LoginForm />
+      </Suspense>
     </main>
   );
 }

@@ -138,7 +138,113 @@ def _rewrite_asset_name(name: str) -> str:
     return name  # unknown — leave untouched
 
 
-def _rewrite_html(doc_id: int, html: str) -> str:
+_DARK_ARTICLE_CSS = r"""
+<style id="medos-amboss-dark-theme">
+html,
+body {
+  color-scheme: dark !important;
+  background: #0f172a !important;
+  color: #e5edf8 !important;
+}
+body,
+article,
+article > div,
+article section,
+[name="article-canvas"],
+[class*="container-"],
+[class*="articleContainer-"],
+[class*="flushTop-"] {
+  background: #0f172a !important;
+  color: #e5edf8 !important;
+}
+p,
+li,
+div,
+span,
+td,
+th,
+label,
+dd,
+dt,
+blockquote {
+  color: #e5edf8 !important;
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+strong,
+b {
+  color: #f8fafc !important;
+}
+h2 {
+  border-bottom-color: #2dd4bf !important;
+}
+a {
+  color: #5eead4 !important;
+}
+table,
+.table-default-style,
+.table-header-footer-style,
+.table-footer-only-style {
+  background: #111827 !important;
+  border-color: #334155 !important;
+  color: #e5edf8 !important;
+}
+thead,
+tbody,
+tfoot,
+tr {
+  background: transparent !important;
+}
+th,
+td {
+  background: #111827 !important;
+  border-color: #334155 !important;
+  color: #e5edf8 !important;
+}
+tr:nth-child(even) td {
+  background: #172033 !important;
+}
+img,
+video,
+canvas {
+  background: #ffffff !important;
+}
+.medos-acc-hdr:hover {
+  background: linear-gradient(90deg, rgba(45,212,191,0.18), rgba(15,23,42,0) 78%) !important;
+}
+.medos-acc-hdr.medos-closed {
+  box-shadow: 0 1px 0 rgba(45,212,191,0.22) !important;
+}
+.medos-ch {
+  background: rgba(45,212,191,0.16) !important;
+  color: #99f6e4 !important;
+}
+.amboss-popup-card,
+.amboss-popup-header,
+.amboss-popup-body {
+  background: #111827 !important;
+  color: #e5edf8 !important;
+  border-color: #334155 !important;
+}
+.amboss-popup-close {
+  background: #172033 !important;
+  border-color: #334155 !important;
+  color: #e5edf8 !important;
+}
+[class*="highlight"],
+.highlight {
+  background: rgba(251, 191, 36, 0.28) !important;
+  color: #f8fafc !important;
+}
+</style>
+"""
+
+
+def _rewrite_html(doc_id: int, html: str, theme: str = "light") -> str:
     """Rewrite resource URLs + inject navigation bridge into decrypted HTML."""
     # 1) CSS / JS / font references
     html = _RE_HREF.sub(lambda m: f'{m.group(1)}{_rewrite_asset_name(m.group(2))}{m.group(3)}', html)
@@ -765,6 +871,9 @@ a:hover, a:active {
 </script>
 """
 
+    if theme == "dark":
+        nav_script = nav_script.replace("</style>", "</style>\n" + _DARK_ARTICLE_CSS, 1)
+
     # Remove the original in-article script that did `document.location.href = ...`
     def _maybe_strip(m):
         body = m.group(2)
@@ -862,7 +971,7 @@ def autocomplete(q: str = Query(..., min_length=1, max_length=100)):
 # ─── Article (decrypted HTML) ───────────────────────────────────────────────
 
 @router.get("/article/{doc_id}", response_class=HTMLResponse)
-def article(doc_id: int):
+def article(doc_id: int, theme: str = Query("light")):
     c = _conn()
     try:
         row = c.execute(
@@ -880,11 +989,12 @@ def article(doc_id: int):
     except Exception as e:
         raise HTTPException(500, f"Decryption failed for article {doc_id}: {e}")
 
-    return HTMLResponse(_rewrite_html(row["id"], html))
+    article_theme = "dark" if str(theme).lower() == "dark" else "light"
+    return HTMLResponse(_rewrite_html(row["id"], html, article_theme))
 
 
 @router.get("/article/{doc_id}/json")
-def article_json(doc_id: int):
+def article_json(doc_id: int, theme: str = Query("light")):
     """Return decrypted HTML + title as JSON (for SSR / non-iframe callers)."""
     c = _conn()
     try:
@@ -901,11 +1011,12 @@ def article_json(doc_id: int):
         html = decrypt_doc(row["id"], row["doc"])
     except Exception as e:
         raise HTTPException(500, f"Decryption failed: {e}")
+    article_theme = "dark" if str(theme).lower() == "dark" else "light"
     return {
         "id":       row["id"],
         "title":    row["title"] or "",
         "path":     row["path"] or "",
-        "html":     _rewrite_html(row["id"], html),
+        "html":     _rewrite_html(row["id"], html, article_theme),
         "html_len": len(html),
     }
 

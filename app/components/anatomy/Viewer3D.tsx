@@ -4,6 +4,7 @@ import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import { EffectComposer, Bloom } from "@react-three/postprocessing";
 import * as THREE from "three";
+import { useDarkMode } from "@/components/common/useDarkMode";
 import { meshMatchesOrgan } from "./organAliases";
 
 // scaleMultiplier: 100 = metres export, 1 = centimetres export (Z-Anatomy)
@@ -57,9 +58,39 @@ const MUSCLE_KW = [
   "interosseus","lumbrical","thenar","hypothenar",
 ];
 
+const SKELETAL_OVERLAY_KW = [
+  " muscle",
+  " muscles",
+  " ligament",
+  " tendon",
+  "insertion",
+  "aponeurosis",
+  "retinaculum",
+  "fascia",
+];
+
 export function isAttachmentSiteMesh(cleanedName: string): boolean {
   const n = cleanedName.toLowerCase();
-  return MUSCLE_KW.some(kw => n.includes(kw));
+  return SKELETAL_OVERLAY_KW.some(kw => n.includes(kw)) || MUSCLE_KW.some(kw => n.includes(kw));
+}
+
+interface ThreePointerEventLike {
+  object?: THREE.Object3D;
+  intersections?: { object: THREE.Object3D }[];
+}
+
+function selectableMeshFromEvent(e: ThreePointerEventLike, boneOnlyMode: boolean | undefined, layerId: string): THREE.Mesh | null {
+  const candidates = Array.isArray(e.intersections) && e.intersections.length
+    ? e.intersections.map(hit => hit.object as THREE.Mesh)
+    : [e.object as THREE.Mesh];
+
+  for (const mesh of candidates) {
+    if (!mesh?.isMesh || !mesh.name) continue;
+    const isSuppressedOverlay = boneOnlyMode && layerId === "skeletal" && isAttachmentSiteMesh(cleanName(mesh.name));
+    if (!isSuppressedOverlay) return mesh;
+  }
+
+  return null;
 }
 
 const CAM_PRESETS: Record<string, [number, number, number]> = {
@@ -322,20 +353,22 @@ function LayerModel({
       visible={visible}
       onClick={clickable === false ? undefined : (e: any) => {
         e.stopPropagation();
-        const m = e.object as THREE.Mesh;
-        if (m.isMesh) onSelect(cleanName(m.name || m.uuid), e.point);
+        const m = selectableMeshFromEvent(e, boneOnlyMode, layer.id);
+        if (m?.isMesh) onSelect(cleanName(m.name || m.uuid), e.point);
       }}
       onPointerOver={clickable === false ? undefined : (e: any) => {
         e.stopPropagation();
+        const m = selectableMeshFromEvent(e, boneOnlyMode, layer.id);
+        if (!m) return;
         document.body.style.cursor = "pointer";
-        const m = e.object as THREE.Mesh;
         if (m.isMesh && m.material && !highlightState) {
           (m.material as THREE.MeshStandardMaterial).emissive?.setHex(0x334155);
         }
       }}
       onPointerOut={clickable === false ? undefined : (e: any) => {
         document.body.style.cursor = "default";
-        const m = e.object as THREE.Mesh;
+        const m = selectableMeshFromEvent(e, boneOnlyMode, layer.id);
+        if (!m) return;
         if (m.isMesh && m.material && !highlightState) {
           const mat = m.material as THREE.MeshStandardMaterial;
           if (cleanName(m.name) === selectedName) mat.emissive?.setHex(0x3182ce);
@@ -663,6 +696,8 @@ export default function Viewer3D({
   boneOnlyMode?: boolean;
 }) {
   const [loading, setLoading] = useState(true);
+  const [darkMode] = useDarkMode();
+  const sceneBg = darkMode ? "#0b1020" : "#f0f4f8";
   return (
     <div className="anatomy-viewer3d" style={{ position: "relative", width: "100%", height: "100%" }}>
       <LoadingOverlay visible={loading} />
@@ -670,10 +705,10 @@ export default function Viewer3D({
         camera={{ position: [0, 0.85, 2.6], fov: 46 }}
         gl={{ antialias: true, logarithmicDepthBuffer: true, localClippingEnabled: true }}
         onCreated={() => setLoading(false)}
-        style={{ background: "#f0f4f8", touchAction: "none" }}
+        style={{ background: sceneBg, touchAction: "none" }}
         onContextMenu={event => event.preventDefault()}
       >
-        <color attach="background" args={["#f0f4f8"]} />
+        <color attach="background" args={[sceneBg]} />
         <Scene
           visibleLayers={visibleLayers} selectedName={selectedName}
           onSelect={onSelect} highlightState={highlightState}
@@ -683,7 +718,7 @@ export default function Viewer3D({
           boneOnlyMode={boneOnlyMode}
         />
       </Canvas>
-      <div className="anatomy-touch-hint" style={{ position: "absolute", bottom: 12, left: 12, fontSize: 11, color: "#a0aec0", pointerEvents: "none" }}>
+      <div className="anatomy-touch-hint" style={{ position: "absolute", bottom: 12, left: 12, fontSize: 11, color: "var(--text-muted)", pointerEvents: "none" }}>
         Drag rotate · Pinch zoom · Two-finger pan
       </div>
     </div>

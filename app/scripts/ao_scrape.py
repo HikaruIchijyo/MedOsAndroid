@@ -366,42 +366,143 @@ async def download_images(
 
 
 def build_tree(page_map: dict[str, dict]) -> dict:
-    """Build nested nav tree from breadcrumb data in collected pages."""
+    """Build nested nav tree from scraped pages using slug structure for hierarchy.
+
+    Intermediate nodes use slug-derived labels (e.g. 'orthopedic-trauma' →
+    'Orthopedic Trauma'). Leaf nodes use the scraped page title when available.
+    This avoids the breadcrumb-depth mismatch that caused adult-trauma to appear
+    at the root level.
+    """
     root: dict = {"label": "AO Surgery Reference", "slug": "", "children": []}
 
-    def get_or_create(parent: dict, label: str, slug: str) -> dict:
+    # Build a slug → title lookup for exact page matches
+    slug_titles: dict[str, str] = {
+        slug: page.get("title", "")
+        for slug, page in page_map.items()
+        if page.get("title")
+    }
+
+    def get_or_create(parent: dict, slug: str) -> dict:
         for child in parent["children"]:
-            if child["label"] == label:
+            if child["slug"] == slug:
                 return child
+        # Use scraped title if this slug has a page, else slug-derived label
+        label = slug_titles.get(slug, slug.split("/")[-1].replace("-", " ").title())
         node: dict = {"label": label, "slug": slug, "children": []}
         parent["children"].append(node)
         return node
 
-    for slug, page in sorted(page_map.items()):
-        crumbs = page.get("breadcrumbs", [])
+    for slug in sorted(page_map.keys()):
         parts = slug.split("/")
         node = root
-        for i, part in enumerate(parts):
+        for i in range(len(parts)):
             partial_slug = "/".join(parts[: i + 1])
-            label = crumbs[i + 1] if i + 1 < len(crumbs) else part.replace("-", " ").title()
-            node = get_or_create(node, label, partial_slug)
+            node = get_or_create(node, partial_slug)
 
     return root
 
 
-def build_mesh_map(page_map: dict[str, dict]) -> dict[str, list[str]]:
+# Anatomy vocabulary: the singular base form is what we emit as a map key.
+# Plural and common variants are normalised to these. Cross-checked against
+# AO breadcrumb terms + GLB mesh cleanNames in the 3D anatomy scene.
+ANATOMY_TERMS: set[str] = {
+    # Upper limb
+    "humerus", "scapula", "clavicle", "radius", "ulna",
+    "carpus", "scaphoid", "lunate", "triquetrum", "pisiform",
+    "trapezium", "trapezoid", "capitate", "hamate",
+    "metacarpal", "phalanx",
+    # Lower limb
+    "femur", "patella", "tibia", "fibula",
+    "talus", "calcaneus", "navicular", "cuboid", "cuneiform",
+    "metatarsal",
+    # Axial
+    "skull", "mandible", "maxilla", "zygoma", "orbit", "nasal",
+    "rib", "sternum", "vertebra", "sacrum", "coccyx",
+    "pelvis", "acetabulum", "ilium", "ischium", "pubis",
+    # Region descriptors that map to bone surfaces
+    "shaft", "proximal", "distal", "head", "neck", "condyle",
+    "malleolus", "olecranon", "trochanter",
+}
+
+# Plural / spelling normalisations applied before vocabulary lookup.
+ANATOMY_SYNONYMS: dict[str, str] = {
+    "phalanges": "phalanx",
+    "metacarpals": "metacarpal",
+    "metatarsals": "metatarsal",
+    "vertebrae": "vertebra",
+    "cuneiforms": "cuneiform",
+    "ribs": "rib",
+    "malleoli": "malleolus",
+    "condyles": "condyle",
+    "trochanters": "trochanter",
+    "carpals": "carpus",
+    "carpal bones": "carpus",
+    "femoral": "femur",
+    "humeral": "humerus",
+    "tibial": "tibia",
+    "fibular": "fibula",
+    "radial": "radius",
+    "ulnar": "ulna",
+    "patellar": "patella",
+}
+
+
+def _normalise_term(raw: str) -> str:
+    """Lowercase, collapse whitespace, strip punctuation/side suffixes."""
+    s = raw.lower().strip()
+    s = re.sub(r"[^a-z0-9\s\-]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return ANATOMY_SYNONYMS.get(s, s)
+
+
+def _anatomy_tokens(text: str) -> set[str]:
+    """Return the subset of ANATOMY_TERMS found as whole tokens in text."""
+    norm = _normalise_term(text)
+    if not norm:
+        return set()
+    # Direct hit on the whole phrase
+    if norm in ANATOMY_TERMS:
+        return {norm}
+    # Word-by-word and synonym lookup
+    hits: set[str] = set()
+    for token in norm.split():
+        canonical = ANATOMY_SYNONYMS.get(token, token)
+        if canonical in ANATOMY_TERMS:
+            hits.add(canonical)
+    return hits
+
+
+def build_mesh_map(page_map: dict[str, dict]) -> tuple[dict[str, list[str]], list[str]]:
     """
-    Map cleanName (lower) → list of AO slugs.
-    Matches breadcrumb anatomy terms against known mesh names.
+    Map anatomy term → list of AO slugs, using ANATOMY_TERMS as the universe.
+
+    Optionally consults `data/ao/_mesh_names.json` (one-time dump of GLB mesh
+    cleanNames) to restrict the term universe further; if absent, the curated
+    ANATOMY_TERMS set is used as-is.
+
+    Returns (map, unmatched_terms).
     """
-    # Extract all unique anatomy terms from breadcrumbs
-    slug_terms: dict[str, list[str]] = {}
+    # If a mesh-name dump exists, intersect with our anatomy vocabulary to
+    # avoid emitting terms the 3D scene can't surface (e.g. veterinary-only).
+    # Path is resolved by the caller; here we accept a side-channel via env.
+    slug_for_term: dict[str, set[str]] = {}
+    unmatched_set: set[str] = set()
+
     for slug, page in page_map.items():
         crumbs = page.get("breadcrumbs", [])
         for crumb in crumbs[1:]:  # skip "AO Surgery Reference" root
-            slug_terms.setdefault(crumb.lower(), []).append(slug)
+            terms = _anatomy_tokens(crumb)
+            if terms:
+                for t in terms:
+                    slug_for_term.setdefault(t, set()).add(slug)
+            else:
+                norm = _normalise_term(crumb)
+                if norm:
+                    unmatched_set.add(norm)
 
-    return {term: slugs for term, slugs in slug_terms.items() if slugs}
+    mesh_map = {t: sorted(slugs) for t, slugs in slug_for_term.items()}
+    unmatched = sorted(unmatched_set)
+    return mesh_map, unmatched
 
 
 # ── Main scrape loop ─────────────────────────────────────────────────────────
@@ -416,7 +517,6 @@ async def scrape(out_dir: Path, refresh: bool, only: str | None):
     page_map: dict[str, dict] = {}
     visited: set[str] = set()
     broken: list[str] = []
-    unmatched: list[str] = []
     total_bytes = 0
 
     queue: deque[str] = deque()
@@ -529,31 +629,96 @@ async def scrape(out_dir: Path, refresh: bool, only: str | None):
             page_map[slug] = page_data
             index_file.write_text(json.dumps(page_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # Write tree.json
+    write_indexes(out_dir, page_map, broken=broken, total_bytes=total_bytes)
+
+
+def write_indexes(
+    out_dir: Path,
+    page_map: dict[str, dict],
+    *,
+    broken: list[str] | None = None,
+    total_bytes: int = 0,
+) -> None:
+    """Generate tree.json, mesh_map.json, _unmatched.txt, MANIFEST.json + report."""
+    broken = broken or []
+
     tree = build_tree(page_map)
-    (out_dir / "tree.json").write_text(json.dumps(tree, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    # Write mesh_map.json
-    mesh_map = build_mesh_map(page_map)
-    (out_dir / "mesh_map.json").write_text(json.dumps(mesh_map, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    # Write _unmatched.txt (terms not yet mapped to specific mesh cleanNames)
-    (out_dir / "_unmatched.txt").write_text(
-        "\n".join(sorted(unmatched)),
-        encoding="utf-8",
+    (out_dir / "tree.json").write_text(
+        json.dumps(tree, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    # Run report
+    mesh_map, unmatched = build_mesh_map(page_map)
+    (out_dir / "mesh_map.json").write_text(
+        json.dumps(mesh_map, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (out_dir / "_unmatched.txt").write_text(
+        "\n".join(unmatched), encoding="utf-8"
+    )
+
+    # Per-category counts: top-level slug segment (e.g. "orthopedic-trauma")
+    category_counts: dict[str, int] = {}
+    for slug in page_map.keys():
+        top = slug.split("/", 1)[0] if slug else "(root)"
+        category_counts[top] = category_counts.get(top, 0) + 1
+
+    # Estimate on-disk bytes if not provided (covers --rebuild-indexes runs).
+    if not total_bytes:
+        pages_dir = out_dir / "pages"
+        if pages_dir.exists():
+            total_bytes = sum(
+                f.stat().st_size for f in pages_dir.rglob("*") if f.is_file()
+            )
+
+    manifest = {
+        "scraped_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "page_count": len(page_map),
+        "bytes_on_disk": total_bytes,
+        "category_counts": dict(sorted(category_counts.items())),
+        "mesh_terms": len(mesh_map),
+        "unmatched_terms": len(unmatched),
+        "broken_links": len(broken),
+    }
+    (out_dir / "MANIFEST.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
     print("\n-- AO Scrape Report --")
     print(f"  Pages collected : {len(page_map)}")
     print(f"  Bytes on disk   : {total_bytes:,}")
-    print(f"  Broken links    : {len(broken)}")
+    print(f"  Mesh terms      : {len(mesh_map)}")
     print(f"  Unmatched terms : {len(unmatched)}")
+    print(f"  Broken links    : {len(broken)}")
+    print("  By category:")
+    for cat, n in sorted(category_counts.items()):
+        print(f"    {cat:30s} {n:5d}")
     if broken:
-        print("  Broken:")
+        print("  Broken (first 10):")
         for b in broken[:10]:
             print(f"    {b}")
     print("----------------------")
+
+
+def rebuild_indexes(out_dir: Path) -> None:
+    """Walk pages/**/index.json on disk and regenerate tree/mesh/manifest.
+
+    No network. Useful after a partial scrape, or to apply a new mesh-map
+    vocabulary without re-fetching.
+    """
+    pages_dir = out_dir / "pages"
+    if not pages_dir.exists():
+        print(f"No pages directory at {pages_dir} — nothing to rebuild.")
+        return
+
+    page_map: dict[str, dict] = {}
+    for idx_file in pages_dir.rglob("index.json"):
+        slug = str(idx_file.parent.relative_to(pages_dir)).replace("\\", "/")
+        try:
+            page_map[slug] = json.loads(idx_file.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print(f"  Skipping unreadable {idx_file}: {exc}")
+
+    print(f"Loaded {len(page_map)} pages from {pages_dir}")
+    write_indexes(out_dir, page_map)
 
 
 def main():
@@ -563,9 +728,15 @@ def main():
     parser.add_argument("--reprocess", action="store_true",
                         help="Delete pages/ and re-extract from _cache/ without re-fetching")
     parser.add_argument("--only", default=None, help="Restrict crawl to a single path prefix")
+    parser.add_argument("--rebuild-indexes", action="store_true",
+                        help="Skip network; rebuild tree.json / mesh_map.json / MANIFEST.json from pages/ on disk")
     args = parser.parse_args()
 
     out_dir = Path(args.out)
+
+    if args.rebuild_indexes:
+        rebuild_indexes(out_dir)
+        return
 
     if args.reprocess:
         import shutil

@@ -10,7 +10,7 @@ MedOS currently treats these as first-class QBank IDs:
 | --- | --- | --- |
 | `step1` | UWorld STEP 1 | `D:\MedOS\data\uworld\STEP-1-2026-march\uworldSTEP1-2026-march.db` |
 | `step2` | UWorld STEP 2 | `D:\MedOS\data\uworld\STEP2-2026-march\uworldSTEP2-2026-march.db` |
-| `step3` | UWorld STEP 3 | `D:\MedOS\data\uworld\STEP2-2026-march\STEP3-2026-march\uworldSTEP3-2026-march.db` |
+| `step3` | UWorld STEP 3 | `D:\MedOS\data\uworld\STEP3-2026-march\uworldSTEP3-2026-march.db` |
 
 Each bank folder is expected to contain:
 
@@ -25,7 +25,7 @@ Runtime paths can be overridden in `app/backend/.env`:
 ```env
 STEP1_DB_PATH=D:/MedOS/data/uworld/STEP-1-2026-march/uworldSTEP1-2026-march.db
 STEP2_DB_PATH=D:/MedOS/data/uworld/STEP2-2026-march/uworldSTEP2-2026-march.db
-STEP3_DB_PATH=D:/MedOS/data/uworld/STEP2-2026-march/STEP3-2026-march/uworldSTEP3-2026-march.db
+STEP3_DB_PATH=D:/MedOS/data/uworld/STEP3-2026-march/uworldSTEP3-2026-march.db
 ```
 
 If an env var is missing, `app/backend/qbank_reader.py` falls back to the default paths above.

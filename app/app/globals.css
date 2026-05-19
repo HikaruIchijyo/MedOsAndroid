@@ -6,6 +6,8 @@
    are declared here so we don't sprinkle hex codes in components.
    ────────────────────────────────────────────────────────────── */
 :root {
+  color-scheme: light;
+
   /* Surfaces */
   --bg-base:        #f4f7fb;
   --bg-card:        #ffffff;
@@ -14,6 +16,8 @@
   --bg-subtle:      #f8fafc;
   --border:         #d8e2f0;
   --border-strong:  #b8c7dc;
+  --chrome-bg:      rgba(244,247,251,0.85);
+  --overlay-bg:     rgba(15,23,42,0.45);
 
   /* Primary brand */
   --accent:         #0EA5E9;
@@ -76,6 +80,71 @@
   --shadow-sm:    0 1px 2px rgba(15,23,42,0.04);
   --shadow-md:    0 4px 20px rgba(15,23,42,0.06);
   --shadow-lg:    0 20px 60px rgba(15,23,42,0.15);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-base:        #0b1020;
+  --bg-card:        #111827;
+  --bg-card-hover:  #1e293b;
+  --bg-sidebar:     #0f172a;
+  --bg-subtle:      #162033;
+  --border:         #26364d;
+  --border-strong:  #3b4d66;
+  --chrome-bg:      rgba(10,16,30,0.88);
+  --overlay-bg:     rgba(0,0,0,0.62);
+
+  /* Primary brand */
+  --accent:         #38bdf8;
+  --accent-dim:     #0ea5e9;
+  --accent-strong:  #7dd3fc;
+  --accent-glow:    rgba(56,189,248,0.20);
+
+  /* Semantic */
+  --green:     #34d399;
+  --green-dim: #6ee7b7;
+  --green-glow: rgba(52,211,153,0.18);
+  --red:       #fb7185;
+  --red-dim:   #fda4af;
+  --red-glow:  rgba(251,113,133,0.18);
+  --amber:     #fbbf24;
+  --amber-dim: #fcd34d;
+  --amber-glow: rgba(251,191,36,0.18);
+  --purple:    #c084fc;
+  --purple-dim: #d8b4fe;
+  --purple-glow: rgba(192,132,252,0.18);
+  --indigo:    #818cf8;
+
+  /* Per-module accent */
+  --mod-chat:        #38bdf8;
+  --mod-diseases:    #34d399;
+  --mod-anatomy:     #c084fc;
+  --mod-calculators: #fbbf24;
+  --mod-library:     #a5b4fc;
+  --mod-qbank:       #fb7185;
+  --mod-drugs:       #2dd4bf;
+  --mod-uptodate:    #2dd4bf;
+  --mod-amboss:      #34d399;
+  --mod-labs:        #94a3b8;
+
+  /* Text */
+  --text-primary:   #e5edf8;
+  --text-secondary: #cbd5e1;
+  --text-muted:     #94a3b8;
+  --text-inverted:  #06111f;
+
+  /* Tile accent palette */
+  --c-clay:  #e0a08b;
+  --c-sage:  #8fc5a3;
+  --c-ochre: #f0c46d;
+  --c-plum:  #c69ad8;
+  --c-rose:  #e7a091;
+
+  --shadow-sm:    0 1px 2px rgba(0,0,0,0.28);
+  --shadow-md:    0 8px 24px rgba(0,0,0,0.32);
+  --shadow-lg:    0 24px 70px rgba(0,0,0,0.46);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -921,16 +990,31 @@ body.qbank-exam-active .medos-ext-tooltip {
   touch-action: pan-x pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
 }
+.firstaid-snippet-panel.is-zoomed .firstaid-snippet-body {
+  overflow: hidden;
+  padding: 8px;
+  touch-action: none;
+}
 .firstaid-snippet-stack {
   display: grid;
   gap: 12px;
   margin: 0 auto;
   max-width: 1080px;
 }
+.firstaid-snippet-panel.is-zoomed .firstaid-snippet-stack {
+  height: 100%;
+  max-width: none;
+  width: 100%;
+}
 .firstaid-snippet-card {
   background: transparent;
   border: 0;
   border-radius: 0;
+  overflow: hidden;
+}
+.firstaid-snippet-panel.is-zoomed .firstaid-snippet-card {
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 .firstaid-snippet-card > header {
@@ -971,20 +1055,32 @@ body.qbank-exam-active .medos-ext-tooltip {
   font-style: normal;
   white-space: nowrap;
 }
-.firstaid-snippet-image-button {
+.firstaid-image-viewer {
   background: white;
   border: 0;
   cursor: zoom-in;
   display: block;
   margin: 0 auto;
-  padding: 0;
+  max-width: 100%;
+  overflow: hidden;
+  position: relative;
   touch-action: pan-x pan-y pinch-zoom;
   width: fit-content;
 }
-.firstaid-snippet-panel.is-zoomed .firstaid-snippet-image-button {
-  cursor: zoom-out;
+.firstaid-image-viewer.is-zoomed {
+  cursor: grab;
+  height: 100%;
+  max-width: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: none;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
 }
-.firstaid-snippet-image-button img {
+.firstaid-image-viewer.is-dragging {
+  cursor: grabbing;
+}
+.firstaid-image-viewer img {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.13);
   display: block;
   height: auto;
@@ -992,15 +1088,48 @@ body.qbank-exam-active .medos-ext-tooltip {
   user-select: none;
   -webkit-user-drag: none;
 }
-.firstaid-snippet-panel.is-zoomed .firstaid-snippet-image-button img {
+.firstaid-image-viewer.is-zoomed img {
+  box-shadow: none;
   max-width: none;
 }
-.firstaid-snippet-card.is-secondary .firstaid-snippet-image-button img {
+.firstaid-snippet-card.is-secondary .firstaid-image-viewer img {
   max-height: 340px;
   width: auto;
 }
-.firstaid-snippet-panel.is-zoomed .firstaid-snippet-card.is-secondary .firstaid-snippet-image-button img {
+.firstaid-snippet-panel.is-zoomed .firstaid-snippet-card.is-secondary .firstaid-image-viewer img {
   max-height: none;
+}
+.firstaid-image-toolbar {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  border-radius: 7px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+  display: flex;
+  gap: 4px;
+  left: 8px;
+  padding: 4px;
+  position: sticky;
+  top: 8px;
+  width: max-content;
+  z-index: 3;
+}
+.firstaid-image-toolbar button {
+  align-items: center;
+  background: #fff;
+  border: 1px solid rgba(198, 54, 42, 0.18);
+  border-radius: 5px;
+  color: #9f241d;
+  cursor: pointer;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  width: 30px;
+}
+.firstaid-image-toolbar button:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 .firstaid-snippet-state {
   align-items: center;
@@ -1055,6 +1184,13 @@ body.qbank-exam-active .medos-ext-tooltip {
   }
   .firstaid-snippet-body {
     padding: 8px;
+  }
+  .firstaid-snippet-panel.is-zoomed .firstaid-snippet-body {
+    padding: 0;
+  }
+  .firstaid-image-toolbar {
+    left: 6px;
+    top: 6px;
   }
 }
 
@@ -1135,13 +1271,13 @@ body.qbank-exam-active .medos-ext-tooltip {
 .anki-card-front {
   background: linear-gradient(135deg, rgba(249,115,22,0.07), rgba(249,115,22,0.02));
   border: 1px solid rgba(249,115,22,0.22);
-  color: #0f172a;
+  color: var(--text-primary);
 }
 .anki-card-back {
   background: linear-gradient(135deg, rgba(15,118,110,0.07), rgba(99,102,241,0.04));
   border: 1px solid rgba(15,118,110,0.22);
   transform: rotateY(180deg);
-  color: #0f172a;
+  color: var(--text-primary);
 }
 .anki-card-front img,
 .anki-card-back img {
@@ -1275,11 +1411,14 @@ body.qbank-exam-active .medos-ext-tooltip {
 .dash-fan-tile {
   position: absolute; left: 0; top: 0;
   width: 128px; padding: 10px 12px;
+  appearance: none;
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 8px 22px rgba(15,23,42,0.10);
   display: flex; flex-direction: column; gap: 3px;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
   transform: translate(-50%, 0) scale(0.6);
   transform-origin: 50% 100%;
@@ -6488,4 +6627,430 @@ body.qbank-exam-active .qbank-exam-footer {
 
 .calc-reference-list li {
   margin-bottom: 7px;
+}
+
+/* ── Global dark-mode hardcoded-surface overrides ───────────────────────── */
+html[data-theme="dark"] .medos-amboss-tooltip,
+html[data-theme="dark"] .medos-hover-image-header,
+html[data-theme="dark"] .firstaid-snippet-panel,
+html[data-theme="dark"] .firstaid-snippet-card,
+html[data-theme="dark"] .dash-module-card,
+html[data-theme="dark"] .dash-fan-tile,
+html[data-theme="dark"] .dash-widget-card,
+html[data-theme="dark"] .dash-quick-action,
+html[data-theme="dark"] .qbank-tool-shell,
+html[data-theme="dark"] .qbank-tool-header,
+html[data-theme="dark"] .qbank-tool-body,
+html[data-theme="dark"] .qbank-tool-rail,
+html[data-theme="dark"] .qbank-tool-result,
+html[data-theme="dark"] .qbank-lab-group,
+html[data-theme="dark"] .qbank-lab-table-head,
+html[data-theme="dark"] .qbank-lab-row,
+html[data-theme="dark"] .qbank-media-tile,
+html[data-theme="dark"] .qbank-article-panel,
+html[data-theme="dark"] .qbank-builder-card,
+html[data-theme="dark"] .qbank-tags-card,
+html[data-theme="dark"] .qbank-list-card,
+html[data-theme="dark"] .qbank-clean-card,
+html[data-theme="dark"] .qbank-progress-panel > div,
+html[data-theme="dark"] .qbank-home-controls,
+html[data-theme="dark"] .qbank-step-button,
+html[data-theme="dark"] .qbank-option-group,
+html[data-theme="dark"] .qbank-mode-switch,
+html[data-theme="dark"] .qbank-select-grid,
+html[data-theme="dark"] .qbank-tracking-card,
+html[data-theme="dark"] .qbank-results-card,
+html[data-theme="dark"] .calc-compose-window,
+html[data-theme="dark"] .calc-compose-minimized,
+html[data-theme="dark"] .amboss-autocomplete-dropdown,
+html[data-theme="dark"] .utd-mobile-outline-sheet,
+html[data-theme="dark"] .utd-find-bar {
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .medos-tooltip-body,
+html[data-theme="dark"] .medos-hover-tooltip-html,
+html[data-theme="dark"] .firstaid-snippet-body,
+html[data-theme="dark"] .qbank-rich-html,
+html[data-theme="dark"] .qbank-question-html,
+html[data-theme="dark"] .qbank-choice-html,
+html[data-theme="dark"] .qbank-explanation-html,
+html[data-theme="dark"] .qbank-tool-result-kind,
+html[data-theme="dark"] .qbank-tool-result-subtitle,
+html[data-theme="dark"] .qbank-lab-row span,
+html[data-theme="dark"] .qbank-lab-row em,
+html[data-theme="dark"] .qbank-builder-title span,
+html[data-theme="dark"] .qbank-field-label,
+html[data-theme="dark"] .calc-md-html,
+html[data-theme="dark"] .calc-reference-list {
+  color: var(--text-secondary) !important;
+}
+
+/* Reference hover cards need direct text overrides because their light-mode
+   paragraph/table rules set explicit colors instead of inheriting. */
+html[data-theme="dark"] .medos-amboss-tooltip {
+  background: rgba(17, 24, 39, 0.96) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+html[data-theme="dark"] .medos-tooltip-body > strong,
+html[data-theme="dark"] .medos-tooltip-body > .medos-drug-tooltip-title {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .medos-amboss-tooltip p,
+html[data-theme="dark"] .medos-tooltip-body > em,
+html[data-theme="dark"] .medos-hover-tooltip-html p,
+html[data-theme="dark"] .medos-hover-tooltip-html ul,
+html[data-theme="dark"] .medos-hover-tooltip-html li {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-brand,
+html[data-theme="dark"] .medos-hover-tooltip-brand-amboss {
+  color: #67e8f9 !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-brand-utd {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-brand-qbank,
+html[data-theme="dark"] .medos-hover-tooltip-brand-cliniccons {
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-brand-drug,
+html[data-theme="dark"] .medos-hover-tooltip-brand-firstaid {
+  color: #fda4af !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-html table,
+html[data-theme="dark"] .medos-hover-tooltip-html .table-default-style,
+html[data-theme="dark"] .medos-hover-tooltip-html .table-header-footer-style,
+html[data-theme="dark"] .medos-hover-tooltip-html .table-footer-only-style,
+html[data-theme="dark"] .medos-hover-tooltip-html tr {
+  background: var(--bg-card) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-html td,
+html[data-theme="dark"] .medos-hover-tooltip-html th,
+html[data-theme="dark"] .medos-hover-tooltip-html .table-default-style td,
+html[data-theme="dark"] .medos-hover-tooltip-html .table-default-style th {
+  background: var(--bg-card) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .medos-hover-tooltip-html strong {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .medos-tooltip-action-title {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-home-header,
+html[data-theme="dark"] .qbank-builder-hero,
+html[data-theme="dark"] .qbank-results-summary,
+html[data-theme="dark"] .amboss-reader-shell,
+html[data-theme="dark"] .amboss-article-main,
+html[data-theme="dark"] .utd-reader-shell,
+html[data-theme="dark"] .utd-reader-content,
+html[data-theme="dark"] .utd-article-main {
+  background: var(--bg-base) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-builder-card input,
+html[data-theme="dark"] .qbank-builder-card select,
+html[data-theme="dark"] .qbank-exam-lab-controls input,
+html[data-theme="dark"] .qbank-search-row input,
+html[data-theme="dark"] .amboss-search-input,
+html[data-theme="dark"] .amboss-search-input-mobile,
+html[data-theme="dark"] .utd-find-bar input {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-shell,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-shell {
+  background: var(--bg-base) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-topbar,
+html[data-theme="dark"] .qbank-exam-footer,
+html[data-theme="dark"] .qbank-exam-tool,
+html[data-theme="dark"] .qbank-webfred-tool,
+html[data-theme="dark"] .qbank-exam-nav-panel,
+html[data-theme="dark"] .qbank-exam-question-card,
+html[data-theme="dark"] .qbank-exam-drawer,
+html[data-theme="dark"] .qbank-exam-choice,
+html[data-theme="dark"] .qbank-exam-calculator,
+html[data-theme="dark"] .qbank-exam-strike,
+html[data-theme="dark"] .qbank-exam-lab-group,
+html[data-theme="dark"] .qbank-exam-lab-row,
+html[data-theme="dark"] .qbank-exam-notes,
+html[data-theme="dark"] .qbank-exam-status-popover,
+html[data-theme="dark"] .qbank-exam-time-panel,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-topbar,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-nav-panel,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-question-card,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-drawer,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-choice,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-footer {
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-stem,
+html[data-theme="dark"] .qbank-exam-html,
+html[data-theme="dark"] .qbank-exam-stem p,
+html[data-theme="dark"] .qbank-exam-choice-content,
+html[data-theme="dark"] .qbank-exam-letter,
+html[data-theme="dark"] .qbank-exam-nav-title strong,
+html[data-theme="dark"] .qbank-exam-drawer-header,
+html[data-theme="dark"] .qbank-exam-lab-row strong,
+html[data-theme="dark"] .qbank-exam-lab-row span,
+html[data-theme="dark"] .qbank-exam-lab-row em {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-choice:hover,
+html[data-theme="dark"] .qbank-exam-choice.is-selected,
+html[data-theme="dark"] .qbank-exam-question-meta span,
+html[data-theme="dark"] .qbank-exam-lab-group-header {
+  background: var(--bg-subtle) !important;
+}
+
+/* QBank dark-mode polish for workstation and WebFred content surfaces */
+html[data-theme="dark"] .qbank-builder-v2,
+html[data-theme="dark"] .qbank-build-section,
+html[data-theme="dark"] .qbank-browser-row,
+html[data-theme="dark"] .qbank-session-row,
+html[data-theme="dark"] .qbank-stat-grid span,
+html[data-theme="dark"] .qbank-review-actions button,
+html[data-theme="dark"] .qbank-size-picker button,
+html[data-theme="dark"] .qbank-mode-cards button,
+html[data-theme="dark"] .qbank-browse-button,
+html[data-theme="dark"] .qbank-session-actions button,
+html[data-theme="dark"] .qbank-tracking-actions button:not(.is-active),
+html[data-theme="dark"] .qbank-feedback-metrics span,
+html[data-theme="dark"] .qbank-results-grid span {
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-build-section,
+html[data-theme="dark"] .qbank-tracking-card,
+html[data-theme="dark"] .qbank-clean-card,
+html[data-theme="dark"] .qbank-feedback-banner,
+html[data-theme="dark"] .qbank-results-card {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-builder-hero h2,
+html[data-theme="dark"] .qbank-tracking-copy strong,
+html[data-theme="dark"] .qbank-build-section-title strong,
+html[data-theme="dark"] .qbank-marked-filter b,
+html[data-theme="dark"] .qbank-size-picker button,
+html[data-theme="dark"] .qbank-mode-cards button b,
+html[data-theme="dark"] .qbank-browse-button,
+html[data-theme="dark"] .qbank-browser-row strong,
+html[data-theme="dark"] .qbank-session-row strong,
+html[data-theme="dark"] .qbank-stat-grid b,
+html[data-theme="dark"] .qbank-review-actions button b,
+html[data-theme="dark"] .qbank-results-grid b {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-builder-hero p,
+html[data-theme="dark"] .qbank-builder-searchbox > span,
+html[data-theme="dark"] .qbank-mini-label,
+html[data-theme="dark"] .qbank-select-field > span,
+html[data-theme="dark"] .qbank-tracking-copy p,
+html[data-theme="dark"] .qbank-build-section-title em,
+html[data-theme="dark"] .qbank-mode-cards button em,
+html[data-theme="dark"] .qbank-stat-grid em,
+html[data-theme="dark"] .qbank-review-actions button em,
+html[data-theme="dark"] .qbank-session-main small,
+html[data-theme="dark"] .qbank-memory-note {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme="dark"] .qbank-marked-filter {
+  background: rgba(239, 68, 68, 0.12) !important;
+  border-color: rgba(248, 113, 113, 0.35) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-marked-filter em {
+  color: #fca5a5 !important;
+}
+
+html[data-theme="dark"] .qbank-used-meter {
+  background: rgba(148, 163, 184, 0.24) !important;
+}
+
+html[data-theme="dark"] .qbank-progress-panel {
+  background: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.32) !important;
+  color: #86efac !important;
+}
+
+html[data-theme="dark"] .qbank-progress-panel strong,
+html[data-theme="dark"] .qbank-progress-panel button {
+  color: #bbf7d0 !important;
+}
+
+html[data-theme="dark"] .qbank-progress-panel button {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(16, 185, 129, 0.32) !important;
+}
+
+html[data-theme="dark"] .qbank-launch-summary span,
+html[data-theme="dark"] .qbank-builder-pill {
+  background: rgba(56, 189, 248, 0.13) !important;
+  border-color: rgba(56, 189, 248, 0.28) !important;
+  color: #7dd3fc !important;
+}
+
+html[data-theme="dark"] .qbank-exam-main,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-main {
+  background: var(--bg-base) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-choices,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-choices {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="dark"] .qbank-exam-choice,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-choice {
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-choice:hover,
+html[data-theme="dark"] .qbank-exam-choice.is-selected,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-choice:hover,
+html[data-theme="dark"] body.qbank-exam-active .qbank-exam-choice.is-selected {
+  background: rgba(14, 165, 233, 0.15) !important;
+  border-color: rgba(56, 189, 248, 0.48) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-radio {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border-strong) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-html table,
+html[data-theme="dark"] .qbank-exam-html thead,
+html[data-theme="dark"] .qbank-exam-html tbody,
+html[data-theme="dark"] .qbank-exam-html tfoot,
+html[data-theme="dark"] .qbank-exam-html tr,
+html[data-theme="dark"] .qbank-rich-html table,
+html[data-theme="dark"] .qbank-rich-html thead,
+html[data-theme="dark"] .qbank-rich-html tbody,
+html[data-theme="dark"] .qbank-rich-html tfoot,
+html[data-theme="dark"] .qbank-rich-html tr {
+  background: var(--bg-card) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-html th,
+html[data-theme="dark"] .qbank-exam-html td,
+html[data-theme="dark"] .qbank-rich-html th,
+html[data-theme="dark"] .qbank-rich-html td {
+  background: var(--bg-card) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-html tr:nth-child(even) td,
+html[data-theme="dark"] .qbank-rich-html tr:nth-child(even) td {
+  background: var(--bg-subtle) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-html a,
+html[data-theme="dark"] .qbank-rich-html a {
+  color: #7dd3fc !important;
+}
+
+html[data-theme="dark"] .qbank-exam-html img,
+html[data-theme="dark"] .qbank-rich-html img,
+html[data-theme="dark"] .qbank-media-tile img,
+html[data-theme="dark"] .qbank-media-tile video {
+  background: #ffffff !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-lab-head,
+html[data-theme="dark"] .qbank-exam-lab-section-row,
+html[data-theme="dark"] .qbank-exam-labs,
+html[data-theme="dark"] .qbank-exam-calc-display {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-lab-controls label,
+html[data-theme="dark"] .qbank-exam-lab-empty,
+html[data-theme="dark"] .qbank-exam-lab-section-row strong,
+html[data-theme="dark"] .qbank-exam-calc-grid button {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-calc-grid button {
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="dark"] .qbank-exam-calc-grid button.is-equals {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="dark"] .qbank-tutor-choice {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .qbank-tutor-choice .qbank-choice-html,
+html[data-theme="dark"] .qbank-tutor-choice .qbank-choice-html * {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .utd-article-shell,
+html[data-theme="dark"] .utd-article-sidepanel,
+html[data-theme="dark"] .utd-article-toolbar,
+html[data-theme="dark"] .utd-reader-toolbar,
+html[data-theme="dark"] .utd-toc-panel,
+html[data-theme="dark"] .amboss-article-content {
+  background: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] .utd-article-main iframe {
+  background: var(--bg-card) !important;
+}
+
+html[data-theme="dark"] .amboss-article-iframe {
+  background: var(--bg-card) !important;
 }

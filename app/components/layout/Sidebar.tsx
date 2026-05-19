@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
 import { recordRecent } from "@/lib/useRecent";
+import { useAuth } from "@/lib/useAuth";
 
 const NAV = [
   {
@@ -132,12 +133,26 @@ const NAV = [
       </svg>
     ),
   },
+  {
+    href: "/admin",
+    label: "Admin",
+    tag: "Admin",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" width="16" height="16">
+        <circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+      </svg>
+    ),
+  },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [online, setOnline] = useState<boolean | null>(null);
+  const { isAdmin } = useAuth();
+
+  // Only admins see the /admin link; all other nav items are visible to everyone.
+  const visibleNav = NAV.filter(item => item.href !== "/admin" || isAdmin);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -158,7 +173,7 @@ export default function Sidebar() {
       alignItems: "center",
       padding: "10px 0 10px",
       gap: 2,
-      background: "rgba(244,247,251,0.85)",
+      background: "var(--chrome-bg)",
       backdropFilter: "blur(8px)",
       WebkitBackdropFilter: "blur(8px)",
       zIndex: 10,
@@ -183,7 +198,7 @@ export default function Sidebar() {
         M
       </div>
 
-      {NAV.map(({ href, label, tag, icon }) => {
+      {visibleNav.map(({ href, label, tag, icon }) => {
         const hrefPath = href.split("?")[0];
         const hrefQuery = new URLSearchParams(href.includes("?") ? href.split("?")[1] : "");
         const hrefHasOrtho = hrefQuery.get("ortho") === "1";

@@ -217,7 +217,7 @@ Supported banks:
 | --- | --- |
 | `step1` | `D:\MedOS\data\uworld\STEP-1-2026-march\uworldSTEP1-2026-march.db` |
 | `step2` | `D:\MedOS\data\uworld\STEP2-2026-march\uworldSTEP2-2026-march.db` |
-| `step3` | `D:\MedOS\data\uworld\STEP2-2026-march\STEP3-2026-march\uworldSTEP3-2026-march.db` |
+| `step3` | `D:\MedOS\data\uworld\STEP3-2026-march\uworldSTEP3-2026-march.db` |
 
 Runtime env overrides:
 

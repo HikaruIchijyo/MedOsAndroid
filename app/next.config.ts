@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const allowedDevOrigins = [
-  "10.167.199.144",
+  "127.0.0.1",
   ...(process.env.MEDOS_LAN_IP ? [process.env.MEDOS_LAN_IP] : []),
 ].filter((origin, index, origins) => origins.indexOf(origin) === index);
 

@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import type { UTDTopic, RelatedTopic, RelatedGraphic } from "./UpToDateReader";
 import { getBackendUrl } from "@/lib/api";
+import { useDarkMode } from "@/components/common/useDarkMode";
 
 interface AiMsg {
   role: "user" | "assistant";
@@ -35,6 +36,7 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
   const [outlineSheet, setOutlineSheet] = useState(false);
   const [findBar, setFindBar] = useState(false);
   const [findQ, setFindQ] = useState("");
+  const [darkModeOn] = useDarkMode();
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -233,6 +235,7 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
   const hasRelated = (topic.related_topics?.length ?? 0) + (topic.related_graphics?.length ?? 0) > 0;
 
   const SIDE_W = 280;
+  const themedContentUrl = `${topic.content_url}${topic.content_url.includes("?") ? "&" : "?"}theme=${darkModeOn ? "dark" : "light"}`;
 
   return (
     <div className="utd-article-shell" style={{ flex: 1, display: "flex", overflow: "hidden" }}>
@@ -328,9 +331,9 @@ export default function ArticleViewer({ topic, loading, onTopicLink, onGraphicLi
         <div style={{ flex: 1, position: "relative", overflow: "hidden", WebkitOverflowScrolling: "touch" }}>
           <iframe
             ref={iframeRef}
-            key={topic.topic_id}
-            src={topic.content_url}
-            style={{ position: "absolute", top: 0, left: 0, border: "none", width: "100%", height: "100%", background: "#fff" }}
+            key={`${topic.topic_id}-${darkModeOn ? "dark" : "light"}`}
+            src={themedContentUrl}
+            style={{ position: "absolute", top: 0, left: 0, border: "none", width: "100%", height: "100%", background: darkModeOn ? "#0f172a" : "#fff" }}
             sandbox="allow-scripts allow-same-origin"
             title={topic.title}
           />

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { Copy, ExternalLink, Maximize2, Minimize2, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { getBackendUrl } from "@/lib/api";
 
 interface FirstAidSnippetPayload {
@@ -37,6 +37,265 @@ function cleanHighlightLabel(value: string) {
   return value.replace(/^first aid:\s*/i, "").trim();
 }
 
+const MIN_CLIENT_SCALE = 0.55;
+const MAX_CLIENT_SCALE = 2.25;
+
+function clampScale(value: number) {
+  return Math.max(MIN_CLIENT_SCALE, Math.min(MAX_CLIENT_SCALE, value));
+}
+
+function pointerDistance(a: { x: number; y: number }, b: { x: number; y: number }) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function pointerMidpoint(a: { x: number; y: number }, b: { x: number; y: number }) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function FirstAidImageViewer({
+  src,
+  alt,
+  zoomed,
+  onActivate,
+  onToggleZoom,
+}: {
+  src: string;
+  alt: string;
+  zoomed: boolean;
+  onActivate: () => void;
+  onToggleZoom: () => void;
+}) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const gestureRef = useRef({
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    scrollLeft: 0,
+    scrollTop: 0,
+    pinchDistance: 0,
+    pinchScale: 1,
+  });
+  const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
+  const [clientScale, setClientScale] = useState(1);
+  const [dragging, setDragging] = useState(false);
+
+  const resetView = useCallback(() => {
+    pointersRef.current.clear();
+    gestureRef.current.dragging = false;
+    gestureRef.current.pinchDistance = 0;
+    setDragging(false);
+    setClientScale(1);
+    window.requestAnimationFrame(() => {
+      viewportRef.current?.scrollTo({ left: 0, top: 0 });
+    });
+  }, []);
+
+  useEffect(() => {
+    resetView();
+  }, [resetView, src, zoomed]);
+
+  const setScaleAround = useCallback((nextScale: number, clientX?: number, clientY?: number) => {
+    const viewport = viewportRef.current;
+    if (!viewport) {
+      setClientScale(clampScale(nextScale));
+      return;
+    }
+    const previous = clientScale;
+    const next = clampScale(nextScale);
+    if (Math.abs(previous - next) < 0.01) return;
+
+    const rect = viewport.getBoundingClientRect();
+    const focusX = (clientX ?? rect.left + rect.width / 2) - rect.left;
+    const focusY = (clientY ?? rect.top + rect.height / 2) - rect.top;
+    const contentX = (viewport.scrollLeft + focusX) / previous;
+    const contentY = (viewport.scrollTop + focusY) / previous;
+
+    setClientScale(next);
+    window.requestAnimationFrame(() => {
+      viewport.scrollLeft = contentX * next - focusX;
+      viewport.scrollTop = contentY * next - focusY;
+    });
+  }, [clientScale]);
+
+  const onWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
+    if (!zoomed) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.002);
+      setScaleAround(clientScale * factor, event.clientX, event.clientY);
+      return;
+    }
+    if (event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      event.preventDefault();
+      viewport.scrollLeft += event.deltaY;
+    }
+  }, [clientScale, setScaleAround, zoomed]);
+
+  const onPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    onActivate();
+    if (!zoomed) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.setPointerCapture?.(event.pointerId);
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const points = Array.from(pointersRef.current.values());
+    if (points.length === 1) {
+      gestureRef.current = {
+        ...gestureRef.current,
+        dragging: true,
+        startX: event.clientX,
+        startY: event.clientY,
+        scrollLeft: viewport.scrollLeft,
+        scrollTop: viewport.scrollTop,
+        pinchDistance: 0,
+        pinchScale: clientScale,
+      };
+      setDragging(true);
+    } else if (points.length >= 2) {
+      gestureRef.current.dragging = false;
+      gestureRef.current.pinchDistance = pointerDistance(points[0], points[1]);
+      gestureRef.current.pinchScale = clientScale;
+      setDragging(false);
+    }
+  }, [clientScale, onActivate, zoomed]);
+
+  const onPointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    if (!zoomed || !pointersRef.current.has(event.pointerId)) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const points = Array.from(pointersRef.current.values());
+    if (points.length >= 2 && gestureRef.current.pinchDistance > 0) {
+      event.preventDefault();
+      const midpoint = pointerMidpoint(points[0], points[1]);
+      const distance = pointerDistance(points[0], points[1]);
+      setScaleAround(gestureRef.current.pinchScale * (distance / gestureRef.current.pinchDistance), midpoint.x, midpoint.y);
+      return;
+    }
+    if (points.length === 1 && gestureRef.current.dragging) {
+      event.preventDefault();
+      viewport.scrollLeft = gestureRef.current.scrollLeft - (event.clientX - gestureRef.current.startX);
+      viewport.scrollTop = gestureRef.current.scrollTop - (event.clientY - gestureRef.current.startY);
+    }
+  }, [setScaleAround, zoomed]);
+
+  const onPointerEnd = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    const viewport = viewportRef.current;
+    if (viewport?.hasPointerCapture?.(event.pointerId)) {
+      viewport.releasePointerCapture(event.pointerId);
+    }
+    pointersRef.current.delete(event.pointerId);
+    const points = Array.from(pointersRef.current.values());
+    if (!points.length) {
+      gestureRef.current.dragging = false;
+      gestureRef.current.pinchDistance = 0;
+      setDragging(false);
+      return;
+    }
+    gestureRef.current = {
+      ...gestureRef.current,
+      dragging: true,
+      startX: points[0].x,
+      startY: points[0].y,
+      scrollLeft: viewport?.scrollLeft ?? 0,
+      scrollTop: viewport?.scrollTop ?? 0,
+      pinchDistance: 0,
+      pinchScale: clientScale,
+    };
+    setDragging(true);
+  }, [clientScale]);
+
+  const imageStyle = zoomed && naturalSize.width
+    ? { width: Math.max(320, Math.round(naturalSize.width * clientScale)), height: "auto", maxWidth: "none" }
+    : undefined;
+
+  return (
+    <div
+      ref={viewportRef}
+      className={`firstaid-image-viewer ${zoomed ? "is-zoomed" : ""} ${dragging ? "is-dragging" : ""}`}
+      onWheel={onWheel}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onDoubleClick={event => {
+        event.preventDefault();
+        onActivate();
+        if (zoomed) {
+          setScaleAround(clientScale < 1.35 ? 1.6 : 1, event.clientX, event.clientY);
+        } else {
+          onToggleZoom();
+        }
+      }}
+      onClick={() => {
+        onActivate();
+        if (!zoomed) onToggleZoom();
+      }}
+      onKeyDown={event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onActivate();
+          onToggleZoom();
+          return;
+        }
+        if (!zoomed) return;
+        const viewport = viewportRef.current;
+        if (!viewport) return;
+        const step = event.shiftKey ? 180 : 80;
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          viewport.scrollBy({ left: -step });
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          viewport.scrollBy({ left: step });
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          viewport.scrollBy({ top: -step });
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          viewport.scrollBy({ top: step });
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          viewport.scrollTo({ left: 0, top: 0 });
+        } else if (event.key === "End") {
+          event.preventDefault();
+          viewport.scrollTo({ left: viewport.scrollWidth, top: viewport.scrollHeight });
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      title={zoomed ? "Drag or scroll to pan" : "Open full page"}
+    >
+      {zoomed && (
+        <div className="firstaid-image-toolbar" onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
+          <button type="button" onClick={() => setScaleAround(clientScale / 1.2)} disabled={clientScale <= MIN_CLIENT_SCALE + 0.01} title="Zoom out" aria-label="Zoom out">
+            <ZoomOut size={14} />
+          </button>
+          <button type="button" onClick={resetView} title="Reset view" aria-label="Reset view">
+            <RotateCcw size={14} />
+          </button>
+          <button type="button" onClick={() => setScaleAround(clientScale * 1.2)} disabled={clientScale >= MAX_CLIENT_SCALE - 0.01} title="Zoom in" aria-label="Zoom in">
+            <ZoomIn size={14} />
+          </button>
+        </div>
+      )}
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        style={imageStyle}
+        onLoad={event => setNaturalSize({
+          width: event.currentTarget.naturalWidth,
+          height: event.currentTarget.naturalHeight,
+        })}
+      />
+    </div>
+  );
+}
+
 export default function FirstAidSnippet() {
   const [open, setOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
@@ -47,6 +306,7 @@ export default function FirstAidSnippet() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [highlightLabel, setHighlightLabel] = useState("");
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef(0);
   const backend = getBackendUrl();
 
@@ -125,6 +385,7 @@ export default function FirstAidSnippet() {
     arr.findIndex(other => other.page === item.page) === index
   ));
   const activeSnippet = visibleSnippets[Math.min(activeIndex, Math.max(visibleSnippets.length - 1, 0))] || snippet;
+  const displayedSnippets = zoomed && activeSnippet ? [activeSnippet] : visibleSnippets;
   const fullHref = activeSnippet?.href || (activeSnippet ? `/library?path=USMLE%2FFirst%20Aid%20for%20the%20USMLE%20Step%201%202026.pdf&page=${activeSnippet.page}` : "/library");
   const highlightQuery = cleanHighlightLabel(highlightLabel || snippet?.title || "");
   const highlightParam = encodeURIComponent(highlightQuery);
@@ -166,43 +427,37 @@ export default function FirstAidSnippet() {
           </div>
         </header>
 
-        <div className="firstaid-snippet-body">
+        <div ref={bodyRef} className="firstaid-snippet-body">
           {loading ? (
             <div className="firstaid-snippet-state">Loading First Aid...</div>
           ) : error ? (
             <div className="firstaid-snippet-state is-error">{error}</div>
           ) : snippet ? (
             <div className="firstaid-snippet-stack">
-              {visibleSnippets.map((item, index) => {
-                const imageMode = index === 0 ? "page" : "region";
+              {displayedSnippets.map(item => {
+                const sourceIndex = Math.max(0, visibleSnippets.findIndex(other => other.heading_id === item.heading_id));
+                const imageMode = zoomed || sourceIndex === 0 ? "page" : "region";
                 const imageSrc = `${backend}/firstaid/snippet/image?heading_id=${item.heading_id}&zoom=${zoomed ? 3 : 2}&mode=${imageMode}${highlightParam ? `&highlight=${highlightParam}` : ""}`;
                 return (
-                  <section key={item.heading_id} className={`firstaid-snippet-card ${index === 0 ? "is-primary" : "is-secondary"}`}>
-                    {visibleSnippets.length > 1 && (
+                  <section key={item.heading_id} className={`firstaid-snippet-card ${sourceIndex === 0 || zoomed ? "is-primary" : "is-secondary"}`}>
+                    {visibleSnippets.length > 1 && !zoomed && (
                       <header>
-                        <span>{index + 1}</span>
+                        <span>{sourceIndex + 1}</span>
                         <strong>{item.title}</strong>
                         <em>p. {item.page}</em>
                       </header>
                     )}
-                    <button
-                      type="button"
-                      className="firstaid-snippet-image-button"
-                      onClick={() => {
+                    <FirstAidImageViewer
+                      src={imageSrc}
+                      alt={`${item.title} from First Aid page ${item.page}`}
+                      zoomed={zoomed}
+                      onActivate={() => {
                         setSnippet(item);
-                        setActiveIndex(index);
-                        setZoomed(value => !value);
+                        setActiveIndex(sourceIndex);
+                        bodyRef.current?.scrollTo({ left: 0, top: 0 });
                       }}
-                      title="Toggle zoom"
-                      onDoubleClick={event => {
-                        event.preventDefault();
-                        setSnippet(item);
-                        setActiveIndex(index);
-                        setZoomed(value => !value);
-                      }}
-                    >
-                      <img src={imageSrc} alt={`${item.title} from First Aid page ${item.page}`} />
-                    </button>
+                      onToggleZoom={() => setZoomed(value => !value)}
+                    />
                   </section>
                 );
               })}

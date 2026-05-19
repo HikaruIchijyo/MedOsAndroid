@@ -125,7 +125,7 @@ export default function AddBookPanel({
             style={{
               position: "fixed", top: 0, right: 0, bottom: 0,
               width: 420, zIndex: 50,
-              background: "#fbf9f5",
+              background: "var(--bg-base)",
               boxShadow: "-12px 0 40px rgba(27,28,26,0.08)",
               display: "flex", flexDirection: "column",
               overflowY: "auto",
@@ -136,31 +136,31 @@ export default function AddBookPanel({
               padding: "20px 24px 16px",
               borderBottom: "1px solid rgba(190,200,208,0.4)",
               display: "flex", alignItems: "center", justifyContent: "space-between",
-              background: "#f5f3ef",
+              background: "var(--bg-card)",
             }}>
               <div>
                 <h2 style={{ fontFamily: "'Newsreader', Georgia, serif", fontSize: 20, fontWeight: 600, color: "#00658e", lineHeight: 1.2 }}>
                   Add Textbook
                 </h2>
-                <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: "#6f7880", marginTop: 3 }}>
+                <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--text-muted)", marginTop: 3 }}>
                   Expand your clinical library
                 </p>
               </div>
-              <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#6f7880", padding: 4 }}
-                onMouseEnter={e => (e.currentTarget.style.color = "#1b1c1a")}
-                onMouseLeave={e => (e.currentTarget.style.color = "#6f7880")}>
+              <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", padding: 4 }}
+                onMouseEnter={e => (e.currentTarget.style.color = "var(--text-primary)")}
+                onMouseLeave={e => (e.currentTarget.style.color = "var(--text-muted)")}>
                 <X size={18} />
               </button>
             </div>
 
             {/* Tabs */}
-            <div style={{ display: "flex", borderBottom: "1px solid rgba(190,200,208,0.3)", background: "#f5f3ef" }}>
+            <div style={{ display: "flex", borderBottom: "1px solid var(--border)", background: "var(--bg-card)" }}>
               {tabs.map(t => (
                 <button key={t.key} onClick={() => setMode(t.key)} style={{
                   flex: 1, padding: "10px 4px", border: "none", cursor: "pointer",
                   background: "transparent",
                   borderBottom: mode === t.key ? "2px solid #00658e" : "2px solid transparent",
-                  color: mode === t.key ? "#00658e" : "#6f7880",
+                  color: mode === t.key ? "#00658e" : "var(--text-muted)",
                   fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
                   letterSpacing: "0.12em", textTransform: "uppercase",
                   display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
@@ -195,14 +195,14 @@ export default function AddBookPanel({
                     {processing ? (
                       <>
                         <Loader2 size={28} color="#00658e" style={{ margin: "0 auto 12px", animation: "spin 1s linear infinite" }} />
-                        <p style={{ fontFamily: "'Newsreader', serif", fontSize: 15, color: "#1b1c1a", marginBottom: 4 }}>Processing with AI…</p>
-                        <p style={{ fontSize: 12, color: "#6f7880" }}>Extracting chapters and organising by body system</p>
+                        <p style={{ fontFamily: "'Newsreader', serif", fontSize: 15, color: "var(--text-primary)", marginBottom: 4 }}>Processing with AI…</p>
+                        <p style={{ fontSize: 12, color: "var(--text-muted)" }}>Extracting chapters and organising by body system</p>
                       </>
                     ) : (
                       <>
                         <Upload size={28} color="#6f7880" style={{ margin: "0 auto 12px" }} />
-                        <p style={{ fontFamily: "'Newsreader', serif", fontSize: 16, color: "#1b1c1a", marginBottom: 6 }}>Drop a PDF here</p>
-                        <p style={{ fontSize: 12, color: "#6f7880", lineHeight: 1.6 }}>or click to browse · AI organises chapters<br />by body system</p>
+                        <p style={{ fontFamily: "'Newsreader', serif", fontSize: 16, color: "var(--text-primary)", marginBottom: 6 }}>Drop a PDF here</p>
+                        <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.6 }}>or click to browse · AI organises chapters<br />by body system</p>
                       </>
                     )}
                   </div>
@@ -210,7 +210,7 @@ export default function AddBookPanel({
                   <div style={{ background: "rgba(0,101,142,0.05)", borderRadius: 6, padding: "12px 14px" }}>
                     <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 8.5, letterSpacing: "0.14em", textTransform: "uppercase", color: "#00658e", marginBottom: 6 }}>Try uploading:</p>
                     {["First Aid 2025", "Harrison's", "Robbins Pathology", "Guyton Physiology", "Gray's Anatomy"].map(t => (
-                      <p key={t} style={{ fontSize: 11, color: "#3f484f", marginBottom: 2 }}>· {t}</p>
+                      <p key={t} style={{ fontSize: 11, color: "var(--text-secondary)", marginBottom: 2 }}>· {t}</p>
                     ))}
                   </div>
                 </div>
@@ -220,7 +220,7 @@ export default function AddBookPanel({
               {mode === "folder" && (
                 <div>
                   <div style={{ marginBottom: 14 }}>
-                    <label style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "#6f7880", display: "block", marginBottom: 8 }}>
+                    <label style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-muted)", display: "block", marginBottom: 8 }}>
                       Source folder on this computer
                     </label>
                     <div style={{ position: "relative" }}>
@@ -231,15 +231,15 @@ export default function AddBookPanel({
                         placeholder="E:\books\MED or D:\Books"
                         style={{
                           width: "100%", padding: "10px 12px 10px 34px",
-                          background: "rgba(255,255,255,0.8)",
+                          background: "var(--bg-card)",
                           border: "none",
                           borderBottom: "1.5px solid rgba(190,200,208,0.5)",
                           fontFamily: "'JetBrains Mono', monospace", fontSize: 11,
-                          color: "#1b1c1a", outline: "none",
+                          color: "var(--text-primary)", outline: "none",
                         }}
                       />
                     </div>
-                    <p style={{ fontSize: 11, color: "#6f7880", lineHeight: 1.5, marginTop: 8 }}>
+                    <p style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5, marginTop: 8 }}>
                       Destination: {libraryPath || "data\\books"}
                     </p>
                   </div>
@@ -250,8 +250,8 @@ export default function AddBookPanel({
                       style={{
                         padding: "9px 10px", borderRadius: 5,
                         border: importMode === "copy" ? "1px solid #00658e" : "1px solid rgba(190,200,208,0.55)",
-                        background: importMode === "copy" ? "rgba(0,101,142,0.08)" : "rgba(255,255,255,0.65)",
-                        color: importMode === "copy" ? "#00658e" : "#3f484f",
+                        background: importMode === "copy" ? "rgba(0,101,142,0.08)" : "var(--bg-card)",
+                        color: importMode === "copy" ? "#00658e" : "var(--text-secondary)",
                         fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
                         letterSpacing: "0.12em", textTransform: "uppercase",
                         cursor: "pointer",
@@ -264,8 +264,8 @@ export default function AddBookPanel({
                       style={{
                         padding: "9px 10px", borderRadius: 5,
                         border: importMode === "move" ? "1px solid #b45309" : "1px solid rgba(190,200,208,0.55)",
-                        background: importMode === "move" ? "rgba(180,83,9,0.08)" : "rgba(255,255,255,0.65)",
-                        color: importMode === "move" ? "#b45309" : "#3f484f",
+                        background: importMode === "move" ? "rgba(180,83,9,0.08)" : "var(--bg-card)",
+                        color: importMode === "move" ? "#b45309" : "var(--text-secondary)",
                         fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
                         letterSpacing: "0.12em", textTransform: "uppercase",
                         cursor: "pointer",
@@ -275,11 +275,11 @@ export default function AddBookPanel({
                     </button>
                   </div>
 
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#3f484f", marginBottom: 8 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-secondary)", marginBottom: 8 }}>
                     <input type="checkbox" checked={recursive} onChange={e => setRecursive(e.target.checked)} />
                     Include subfolders
                   </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#3f484f", marginBottom: 16 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-secondary)", marginBottom: 16 }}>
                     <input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)} />
                     Replace matching filenames
                   </label>
@@ -303,7 +303,7 @@ export default function AddBookPanel({
                   </button>
 
                   {(folderImporting || folderImportJob || folderImportError) && (
-                    <div style={{ marginTop: 18, padding: "12px 14px", background: "rgba(255,255,255,0.72)", borderRadius: 6, border: "1px solid rgba(190,200,208,0.35)" }}>
+                    <div style={{ marginTop: 18, padding: "12px 14px", background: "var(--bg-card)", borderRadius: 6, border: "1px solid var(--border)" }}>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                         <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase", color: importFailed || folderImportError ? "#b91c1c" : importDone ? "#047857" : "#00658e" }}>
                           {folderImportError || folderImportJob?.status || "Running"}
@@ -316,13 +316,13 @@ export default function AddBookPanel({
                           <div style={{ height: 6, borderRadius: 999, background: "rgba(190,200,208,0.35)", overflow: "hidden", marginBottom: 8 }}>
                             <div style={{ height: "100%", width: `${progress}%`, background: importFailed ? "#b91c1c" : "#00658e", transition: "width 250ms" }} />
                           </div>
-                          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "#6f7880" }}>
+                          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "var(--text-muted)" }}>
                             {processed}/{scanned} scanned · copied {folderImportJob?.copied ?? 0} · moved {folderImportJob?.moved ?? 0} · skipped {folderImportJob?.skipped ?? 0}
                           </p>
                         </>
                       )}
                       {folderImportJob?.books !== undefined && (
-                        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "#6f7880", marginTop: 5 }}>
+                        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: "var(--text-muted)", marginTop: 5 }}>
                           Indexed volumes: {folderImportJob.books}
                         </p>
                       )}
@@ -348,7 +348,7 @@ export default function AddBookPanel({
                         width: "100%", background: "transparent", border: "none",
                         borderBottom: "1.5px solid rgba(190,200,208,0.5)",
                         padding: "6px 0 6px 22px",
-                        fontFamily: "'Newsreader', serif", fontSize: 14, color: "#1b1c1a",
+                        fontFamily: "'Newsreader', serif", fontSize: 14, color: "var(--text-primary)",
                         outline: "none",
                       }}
                       onFocus={e => (e.currentTarget.style.borderColor = "#2f9ad1")}
@@ -361,18 +361,18 @@ export default function AddBookPanel({
                       <div key={book.id} style={{
                         display: "flex", alignItems: "center", gap: 12,
                         padding: "10px 12px", borderRadius: 6,
-                        background: "rgba(255,255,255,0.6)",
+                        background: "var(--bg-card)",
                         transition: "background 0.15s",
                         cursor: "default",
                       }}
-                      onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.96)")}
-                      onMouseLeave={e => (e.currentTarget.style.background = "rgba(255,255,255,0.6)")}>
+                      onMouseEnter={e => (e.currentTarget.style.background = "var(--bg-card-hover)")}
+                      onMouseLeave={e => (e.currentTarget.style.background = "var(--bg-card)")}>
                         {/* Mini spine */}
                         <div style={{ width: 4, height: 40, borderRadius: 2, background: book.color, flexShrink: 0 }} />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <p style={{ fontFamily: "'Newsreader', serif", fontSize: 13, color: "#1b1c1a", lineHeight: 1.3, marginBottom: 2 }}>{book.title}</p>
+                          <p style={{ fontFamily: "'Newsreader', serif", fontSize: 13, color: "var(--text-primary)", lineHeight: 1.3, marginBottom: 2 }}>{book.title}</p>
                           <div style={{ display: "flex", gap: 8 }}>
-                            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 8.5, color: "#6f7880" }}>{book.ed}</span>
+                            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 8.5, color: "var(--text-muted)" }}>{book.ed}</span>
                             <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 8.5, color: book.color }}>{book.field}</span>
                           </div>
                         </div>
@@ -383,11 +383,11 @@ export default function AddBookPanel({
                             borderRadius: 4, padding: "4px 8px", cursor: "pointer",
                             display: "flex", alignItems: "center", gap: 4,
                             fontFamily: "'JetBrains Mono', monospace", fontSize: 8,
-                            color: "#6f7880", letterSpacing: "0.1em", textTransform: "uppercase",
+                            color: "var(--text-muted)", letterSpacing: "0.1em", textTransform: "uppercase",
                             transition: "all 0.15s",
                           }}
                           onMouseEnter={e => { (e.currentTarget).style.background = book.color; (e.currentTarget).style.color = "#fff"; (e.currentTarget).style.borderColor = book.color; }}
-                          onMouseLeave={e => { (e.currentTarget).style.background = "none"; (e.currentTarget).style.color = "#6f7880"; (e.currentTarget).style.borderColor = "rgba(190,200,208,0.5)"; }}
+                          onMouseLeave={e => { (e.currentTarget).style.background = "none"; (e.currentTarget).style.color = "var(--text-muted)"; (e.currentTarget).style.borderColor = "rgba(190,200,208,0.5)"; }}
                           title="Upload this book's PDF"
                         >
                           <Plus size={10} /> Add
@@ -401,12 +401,12 @@ export default function AddBookPanel({
               {/* ── Web / URL ── */}
               {mode === "web" && (
                 <div>
-                  <p style={{ fontFamily: "'Newsreader', serif", fontStyle: "italic", fontSize: 15, color: "#3f484f", lineHeight: 1.6, marginBottom: 20 }}>
+                  <p style={{ fontFamily: "'Newsreader', serif", fontStyle: "italic", fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.6, marginBottom: 20 }}>
                     Paste a direct PDF URL to import a textbook from the web.
                   </p>
 
                   <div style={{ marginBottom: 14 }}>
-                    <label style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "#6f7880", display: "block", marginBottom: 8 }}>
+                    <label style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-muted)", display: "block", marginBottom: 8 }}>
                       PDF URL
                     </label>
                     <div style={{ position: "relative" }}>
@@ -417,11 +417,11 @@ export default function AddBookPanel({
                         placeholder="https://example.com/textbook.pdf"
                         style={{
                           width: "100%", padding: "10px 12px 10px 32px",
-                          background: "rgba(255,255,255,0.8)",
+                          background: "var(--bg-card)",
                           border: "none",
                           borderBottom: "1.5px solid rgba(190,200,208,0.5)",
                           fontFamily: "'JetBrains Mono', monospace", fontSize: 11,
-                          color: "#1b1c1a", outline: "none",
+                          color: "var(--text-primary)", outline: "none",
                           transition: "border-color 0.2s",
                         }}
                         onFocus={e => (e.currentTarget.style.borderColor = "#2f9ad1")}
@@ -445,7 +445,7 @@ export default function AddBookPanel({
 
                   <div style={{ marginTop: 20, padding: "12px 14px", background: "rgba(245,158,11,0.08)", borderRadius: 6, borderLeft: "3px solid #f59e0b" }}>
                     <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 8.5, textTransform: "uppercase", letterSpacing: "0.12em", color: "#b45309", marginBottom: 4 }}>Note</p>
-                    <p style={{ fontSize: 11, color: "#3f484f", lineHeight: 1.5 }}>Web import is in beta. Only direct PDF links are supported. For best results, use the Upload tab.</p>
+                    <p style={{ fontSize: 11, color: "var(--text-secondary)", lineHeight: 1.5 }}>Web import is in beta. Only direct PDF links are supported. For best results, use the Upload tab.</p>
                   </div>
                 </div>
               )}

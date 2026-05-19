@@ -534,6 +534,123 @@ export default function GraphicDrawer({ graphicId, onClose }: Props) {
           line-height: 1.6;
         }
 
+        html[data-theme="dark"] .utd-graphic-drawer {
+          background: var(--bg-card);
+          border-color: var(--border);
+          box-shadow: 0 24px 80px rgba(0, 0, 0, 0.54);
+        }
+
+        html[data-theme="dark"] .utd-graphic-header {
+          background: rgba(15, 23, 42, 0.96);
+          border-bottom-color: var(--border);
+        }
+
+        html[data-theme="dark"] .utd-graphic-controls button {
+          background: var(--bg-subtle);
+          border-color: var(--border);
+          color: var(--text-primary);
+        }
+
+        html[data-theme="dark"] .utd-graphic-controls button:hover:not(:disabled) {
+          background: rgba(45, 212, 191, 0.12);
+          border-color: rgba(45, 212, 191, 0.4);
+          color: #67e8f9;
+        }
+
+        html[data-theme="dark"] .utd-graphic-controls button:disabled {
+          background: rgba(15, 23, 42, 0.72);
+          color: var(--text-muted);
+        }
+
+        html[data-theme="dark"] .utd-graphic-zoom-readout,
+        html[data-theme="dark"] .utd-graphic-state,
+        html[data-theme="dark"] .utd-graphic-state p,
+        html[data-theme="dark"] .utd-graphic-state small {
+          color: var(--text-secondary);
+        }
+
+        html[data-theme="dark"] .utd-graphic-stage {
+          background:
+            linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+            linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+            var(--bg-base);
+          background-size: 22px 22px;
+        }
+
+        html[data-theme="dark"] .utd-graphic-figure,
+        html[data-theme="dark"] .utd-graphic-html {
+          background: var(--bg-card) !important;
+          border-color: var(--border) !important;
+          color: var(--text-primary) !important;
+          box-shadow: 0 8px 30px rgba(0, 0, 0, 0.32);
+        }
+
+        html[data-theme="dark"] .utd-graphic-figure figcaption {
+          border-top-color: var(--border);
+          color: var(--text-secondary);
+        }
+
+        html[data-theme="dark"] .utd-graphic-html table,
+        html[data-theme="dark"] .utd-graphic-html thead,
+        html[data-theme="dark"] .utd-graphic-html tbody,
+        html[data-theme="dark"] .utd-graphic-html tfoot,
+        html[data-theme="dark"] .utd-graphic-html tr,
+        html[data-theme="dark"] .utd-graphic-html .table-default-style,
+        html[data-theme="dark"] .utd-graphic-html .table-header-footer-style,
+        html[data-theme="dark"] .utd-graphic-html .table-footer-only-style {
+          background: var(--bg-card) !important;
+          border-color: var(--border-strong) !important;
+          color: var(--text-primary) !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html th,
+        html[data-theme="dark"] .utd-graphic-html td {
+          background: var(--bg-card) !important;
+          border-color: var(--border-strong) !important;
+          color: var(--text-primary) !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html th,
+        html[data-theme="dark"] .utd-graphic-html thead td {
+          background: var(--bg-subtle) !important;
+          color: var(--text-primary) !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html th *,
+        html[data-theme="dark"] .utd-graphic-html td * {
+          background: transparent !important;
+          color: inherit !important;
+          border-color: inherit !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html tr:nth-child(even) td {
+          background: rgba(30, 41, 59, 0.72) !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html p,
+        html[data-theme="dark"] .utd-graphic-html div,
+        html[data-theme="dark"] .utd-graphic-html span,
+        html[data-theme="dark"] .utd-graphic-html em,
+        html[data-theme="dark"] .utd-graphic-html strong,
+        html[data-theme="dark"] .utd-graphic-html li,
+        html[data-theme="dark"] .utd-graphic-html .ttl {
+          color: var(--text-primary) !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html a {
+          color: #7dd3fc !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html .graphic_footnotes {
+          border-top-color: var(--border);
+          color: var(--text-secondary) !important;
+        }
+
+        html[data-theme="dark"] .utd-graphic-html .graphic_footnotes,
+        html[data-theme="dark"] .utd-graphic-html .graphic_footnotes * {
+          color: var(--text-secondary) !important;
+        }
+
         .utd-graphic-state {
           min-height: 100%;
           display: flex;

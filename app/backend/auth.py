@@ -1,71 +1,52 @@
 """
-MedOS shared-password tester gate.
+MedOS auth — per-user username/password authentication + session cookies.
 
-Why this exists
----------------
-For the 1-month tester deploy we don't want testers managing accounts or doing
-2FA. Everyone shares one access code. The /login page also asks for a display
-name; that name (slugged) becomes the per-user identity used to scope QBank
-state. This isn't real auth — anyone with the access code can pick any name —
-but it's enough to keep one tester's QBank progress out of another's view.
+Gate logic:
+  GATE_ENABLED = bool(SESSION_SECRET)
+    True  → production: login page required, credentials validated against users DB
+    False → dev mode: every request resolves to legacy@medos (admin rights everywhere)
 
-What's in the cookie
---------------------
-An `itsdangerous`-signed JSON blob:
-
-    {"name": "Alice Chen", "slug": "alice-chen", "email": "alice-chen@testers.medos", "iat": <unix>}
-
-Cookie attrs: HttpOnly, Secure (in prod), SameSite=Lax, Path=/, configurable TTL.
-
-What the middleware does
-------------------------
-For every request:
-  - If the cookie is valid, populate `request.state.user_email` and
-    `request.state.user_name`.
-  - Otherwise leave them as None.
-
-Routes opt in via the `require_user` FastAPI dependency.
-
-Public, unauthenticated routes
-------------------------------
-  /health, /auth/login, /auth/logout, /me-public, /docs, /openapi.json
-  static reference mounts under /amboss-static, /utd-static, /static
-  (the static mounts are decided at nginx level — backend doesn't gate them)
+Users table lives in USERS_DB_PATH (auto-created).
+On first boot with gate enabled, an admin user is seeded from MEDOS_ADMIN_PASSWORD.
+Session cookies are itsdangerous-signed JWTs (HttpOnly, SameSite=Lax).
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
+import secrets
+import sqlite3
 import time
 import unicodedata
+from contextlib import closing
+from pathlib import Path
 from typing import Optional
 
-from fastapi import Cookie, HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, Response, status
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-# ─── Config (read once at import; reload on process restart) ──────────────
-_DEFAULT_COOKIE = "medos_session"
-_DEFAULT_TTL_DAYS = 30
+# ─── Config ────────────────────────────────────────────────────────────────
+_DEFAULT_COOKIE    = "medos_session"
+_DEFAULT_TTL_DAYS  = 30
 
-ACCESS_CODE: str = os.getenv("MEDOS_ACCESS_CODE", "").strip()
-SESSION_SECRET: str = os.getenv("MEDOS_SESSION_SECRET", "").strip()
-COOKIE_NAME: str = os.getenv("MEDOS_COOKIE_NAME", _DEFAULT_COOKIE).strip() or _DEFAULT_COOKIE
-COOKIE_TTL_DAYS: int = int(os.getenv("MEDOS_COOKIE_TTL_DAYS", str(_DEFAULT_TTL_DAYS)) or _DEFAULT_TTL_DAYS)
-TRUST_PROXY: bool = os.getenv("MEDOS_TRUST_PROXY", "false").strip().lower() in {"1", "true", "yes"}
+SESSION_SECRET: str    = os.getenv("MEDOS_SESSION_SECRET", "").strip()
+COOKIE_NAME: str       = os.getenv("MEDOS_COOKIE_NAME", _DEFAULT_COOKIE).strip() or _DEFAULT_COOKIE
+COOKIE_TTL_DAYS: int   = int(os.getenv("MEDOS_COOKIE_TTL_DAYS", str(_DEFAULT_TTL_DAYS)) or _DEFAULT_TTL_DAYS)
+TRUST_PROXY: bool      = os.getenv("MEDOS_TRUST_PROXY", "false").strip().lower() in {"1", "true", "yes"}
+ADMIN_INIT_PASSWORD: str = os.getenv("MEDOS_ADMIN_PASSWORD", "NYC@727264").strip()
 
-# The tester pseudo-domain used to build a synthetic email from the slug.
-# Picked so it's obviously not a real address and won't collide with anything.
-PSEUDO_EMAIL_DOMAIN = "testers.medos"
+GATE_ENABLED: bool = bool(SESSION_SECRET)
 
-# When the gate is disabled entirely (no access code set), every request
-# resolves to this identity. Useful for local dev where the .env is empty.
+_BACKEND_DIR = Path(__file__).parent
+_ROOT = Path(os.getenv("MEDOS_ROOT", str(_BACKEND_DIR.parent.parent)))
+USERS_DB_PATH = Path(os.getenv("USERS_DB_PATH", str(_ROOT / "data" / "users.sqlite")))
+
 LEGACY_USER_EMAIL = "legacy@medos"
-LEGACY_USER_NAME = "Local"
+LEGACY_USER_NAME  = "Local"
 
-GATE_ENABLED: bool = bool(ACCESS_CODE) and bool(SESSION_SECRET)
-
-# Salts isolate this signer from any other itsdangerous usage in the app.
 _SIGNER = URLSafeTimedSerializer(
     secret_key=SESSION_SECRET or "dev-only-no-secret",
     salt="medos.session.v1",
@@ -74,55 +55,177 @@ _SIGNER = URLSafeTimedSerializer(
 _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 
 
-# ─── Models ────────────────────────────────────────────────────────────────
+# ─── Pydantic models ───────────────────────────────────────────────────────
 class LoginRequest(BaseModel):
-    access_code: str = Field(min_length=1, max_length=200)
-    display_name: str = Field(min_length=1, max_length=80)
-
-    @field_validator("display_name")
-    @classmethod
-    def _trim_name(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("display name cannot be empty")
-        return v
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=200)
 
 
 class MeResponse(BaseModel):
     authenticated: bool
     name: Optional[str] = None
     email: Optional[str] = None
+    is_admin: bool = False
     gate_enabled: bool
+
+
+class CreateUserRequest(BaseModel):
+    username: str    = Field(min_length=1, max_length=40)
+    display_name: str = Field(min_length=1, max_length=80)
+    password: str    = Field(min_length=4, max_length=200)
+    is_admin: bool   = False
+
+
+class UpdateUserRequest(BaseModel):
+    display_name: Optional[str] = None
+    password: Optional[str]     = None
+    is_admin: Optional[bool]    = None
 
 
 # ─── Helpers ───────────────────────────────────────────────────────────────
 def slugify(name: str) -> str:
-    """Stable, lowercase, ASCII-safe slug for use as a user key.
-
-    'Alice Chen!'      → 'alice-chen'
-    'José García'      → 'jose-garcia'
-    ' '*200            → '' (caller must reject)
-    """
     norm = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    norm = _SLUG_STRIP.sub("-", norm.lower()).strip("-")
-    return norm[:40]
+    return _SLUG_STRIP.sub("-", norm.lower()).strip("-")[:40]
 
 
-def email_for_slug(slug: str) -> str:
-    return f"{slug}@{PSEUDO_EMAIL_DOMAIN}"
+def user_email(username: str) -> str:
+    return f"{slugify(username)}@medos"
 
 
-def make_cookie_value(name: str) -> str:
-    slug = slugify(name)
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    itr  = 390_000
+    dk   = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode("ascii"), itr)
+    return f"pbkdf2:sha256:{itr}:{salt}:{dk.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        _, _, itr, salt, expected = stored.split(":")
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode("ascii"), int(itr))
+        return hmac.compare_digest(dk.hex(), expected)
+    except Exception:
+        return False
+
+
+# ─── Users DB ──────────────────────────────────────────────────────────────
+def _users_conn() -> sqlite3.Connection:
+    USERS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(USERS_DB_PATH), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("""CREATE TABLE IF NOT EXISTS users (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        username      TEXT    NOT NULL UNIQUE,
+        display_name  TEXT    NOT NULL,
+        password_hash TEXT    NOT NULL,
+        is_admin      INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT    NOT NULL,
+        last_login    TEXT
+    )""")
+    conn.commit()
+    return conn
+
+
+def ensure_admin_user() -> None:
+    """Seed the default admin when the users table is empty (first boot)."""
+    if not GATE_ENABLED:
+        return
+    try:
+        with closing(_users_conn()) as conn:
+            if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+                now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                conn.execute(
+                    "INSERT INTO users(username,display_name,password_hash,is_admin,created_at) VALUES(?,?,?,1,?)",
+                    ("admin", "Administrator", _hash_password(ADMIN_INIT_PASSWORD), now),
+                )
+                conn.commit()
+                print(f"[auth] Admin user seeded (username: admin)")
+    except Exception as e:
+        print(f"[auth] ensure_admin_user: {e}")
+
+
+def verify_credentials(username: str, password: str) -> Optional[dict]:
+    slug = slugify(username)
     if not slug:
-        raise ValueError("display name produces an empty slug")
-    payload = {
-        "name": name.strip(),
-        "slug": slug,
-        "email": email_for_slug(slug),
-        "iat": int(time.time()),
+        return None
+    try:
+        with closing(_users_conn()) as conn:
+            row = conn.execute("SELECT * FROM users WHERE username=?", (slug,)).fetchone()
+            if not row or not _verify_password(password, row["password_hash"]):
+                return None
+            now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            conn.execute("UPDATE users SET last_login=? WHERE id=?", (now, row["id"]))
+            conn.commit()
+            return dict(row)
+    except Exception:
+        return None
+
+
+def list_users() -> list:
+    try:
+        with closing(_users_conn()) as conn:
+            rows = conn.execute(
+                "SELECT id, username, display_name, is_admin, created_at, last_login FROM users ORDER BY id"
+            ).fetchall()
+            return [dict(r) for r in rows]
+    except Exception:
+        return []
+
+
+def create_user(req: CreateUserRequest) -> dict:
+    slug = slugify(req.username)
+    if not slug:
+        raise ValueError("Invalid username — no alphanumeric characters")
+    USERS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with closing(_users_conn()) as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO users(username,display_name,password_hash,is_admin,created_at) VALUES(?,?,?,?,?)",
+                (slug, req.display_name.strip(), _hash_password(req.password), 1 if req.is_admin else 0, now),
+            )
+            conn.commit()
+            return {"id": cur.lastrowid, "username": slug, "display_name": req.display_name.strip(), "is_admin": req.is_admin}
+        except sqlite3.IntegrityError:
+            raise ValueError(f"Username '{slug}' already taken")
+
+
+def update_user(user_id: int, req: UpdateUserRequest) -> bool:
+    parts, params = [], []
+    if req.display_name is not None:
+        parts.append("display_name=?");  params.append(req.display_name.strip())
+    if req.password is not None:
+        parts.append("password_hash=?"); params.append(_hash_password(req.password))
+    if req.is_admin is not None:
+        parts.append("is_admin=?");      params.append(1 if req.is_admin else 0)
+    if not parts:
+        return True
+    params.append(user_id)
+    with closing(_users_conn()) as conn:
+        c = conn.execute(f"UPDATE users SET {', '.join(parts)} WHERE id=?", params)
+        conn.commit()
+        return c.rowcount > 0
+
+
+def delete_user(user_id: int) -> bool:
+    with closing(_users_conn()) as conn:
+        c = conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+        conn.commit()
+        return c.rowcount > 0
+
+
+# ─── Session cookie helpers ────────────────────────────────────────────────
+def _cookie_payload(user: dict) -> dict:
+    uname = user.get("username") or user.get("slug") or ""
+    return {
+        "user_id":  user.get("id"),
+        "name":     user.get("display_name") or user.get("name") or uname,
+        "slug":     uname,
+        "email":    user_email(uname),
+        "is_admin": bool(user.get("is_admin", False)),
+        "iat":      int(time.time()),
     }
-    return _SIGNER.dumps(payload)
 
 
 def read_cookie_value(raw: str | None) -> dict | None:
@@ -130,97 +233,77 @@ def read_cookie_value(raw: str | None) -> dict | None:
         return None
     try:
         return _SIGNER.loads(raw, max_age=COOKIE_TTL_DAYS * 86400)
-    except SignatureExpired:
-        return None
-    except BadSignature:
+    except (SignatureExpired, BadSignature):
         return None
 
 
-def set_session_cookie(response: Response, name: str) -> dict:
-    """Sign + set the cookie. Returns the unsigned payload (for the API response)."""
-    value = make_cookie_value(name)
+def set_session_cookie(response: Response, user: dict) -> dict:
+    payload = _cookie_payload(user)
     response.set_cookie(
         key=COOKIE_NAME,
-        value=value,
+        value=_SIGNER.dumps(payload),
         max_age=COOKIE_TTL_DAYS * 86400,
         httponly=True,
-        secure=TRUST_PROXY,  # Funnel terminates TLS → Secure must be on in prod
+        secure=TRUST_PROXY,
         samesite="lax",
         path="/",
     )
-    # Decode once so the caller has the identity to return / log.
-    return read_cookie_value(value) or {}
+    return payload
 
 
 def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(
-        key=COOKIE_NAME,
-        path="/",
-        secure=TRUST_PROXY,
-        httponly=True,
-        samesite="lax",
+        key=COOKIE_NAME, path="/",
+        secure=TRUST_PROXY, httponly=True, samesite="lax",
     )
 
 
-def constant_time_eq(a: str, b: str) -> bool:
-    """Avoid leaking the access code via timing. hmac.compare_digest works on str."""
-    import hmac
-    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
-
-
-# ─── ASGI middleware: populates request.state.user_{email,name} ────────────
-#
-# We attach as a starlette BaseHTTPMiddleware so FastAPI's dependency-injection
-# can read request.state without each route having to fish through cookies.
+# ─── ASGI middleware: populates request.state ─────────────────────────────
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 
 class SessionMiddleware(BaseHTTPMiddleware):
-    """Sets request.state.user_email / user_name based on the signed cookie.
-
-    Does not enforce auth — that's the route's job via require_user.
-    """
-
     def __init__(self, app: ASGIApp) -> None:
         super().__init__(app)
 
     async def dispatch(self, request: Request, call_next):
-        request.state.user_email = None
-        request.state.user_name = None
-        request.state.gate_enabled = GATE_ENABLED
+        request.state.user_email    = None
+        request.state.user_name     = None
+        request.state.user_is_admin = False
+        request.state.gate_enabled  = GATE_ENABLED
 
         if not GATE_ENABLED:
-            # Dev mode: treat every request as the legacy local user.
-            request.state.user_email = LEGACY_USER_EMAIL
-            request.state.user_name = LEGACY_USER_NAME
+            request.state.user_email    = LEGACY_USER_EMAIL
+            request.state.user_name     = LEGACY_USER_NAME
+            request.state.user_is_admin = True   # dev mode: full access
             return await call_next(request)
 
-        cookie = request.cookies.get(COOKIE_NAME)
-        payload = read_cookie_value(cookie)
+        payload = read_cookie_value(request.cookies.get(COOKIE_NAME))
         if payload:
-            request.state.user_email = payload.get("email") or LEGACY_USER_EMAIL
-            request.state.user_name = payload.get("name") or "Anonymous"
+            request.state.user_email    = payload.get("email") or LEGACY_USER_EMAIL
+            request.state.user_name     = payload.get("name")  or "Anonymous"
+            request.state.user_is_admin = bool(payload.get("is_admin", False))
 
         return await call_next(request)
 
 
 # ─── FastAPI dependencies ──────────────────────────────────────────────────
 def require_user(request: Request) -> str:
-    """Use as a FastAPI dependency on routes that need a real user identity.
-
-    Returns the user_email string. Raises 401 if the gate is on and the
-    cookie is missing/invalid.
-    """
     email = getattr(request.state, "user_email", None)
     if not email:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="auth required",
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="auth required")
+    return email
+
+
+def require_admin(request: Request) -> str:
+    email = getattr(request.state, "user_email", None)
+    if not email:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="auth required")
+    if not getattr(request.state, "user_is_admin", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="admin required")
     return email
 
 
 def current_user_optional(request: Request) -> Optional[str]:
-    """Same as require_user but returns None instead of raising."""
     return getattr(request.state, "user_email", None)

@@ -28,7 +28,7 @@ export default function TopBar() {
       justifyContent: "space-between",
       padding: "0 20px",
       borderBottom: "1px solid var(--border)",
-      background: "rgba(244,247,251,0.85)",
+      background: "var(--chrome-bg)",
       backdropFilter: "blur(8px)",
       WebkitBackdropFilter: "blur(8px)",
       fontFamily: "var(--font-mono)",

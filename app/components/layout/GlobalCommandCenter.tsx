@@ -9,6 +9,7 @@ import {
   readReferenceLayerEnabled,
   setReferenceLayerEnabled,
 } from "@/components/common/useReferenceLayerEnabled";
+import { useDarkMode } from "@/components/common/useDarkMode";
 
 type Panel = "commands" | "calculators" | "labs" | "search" | "help" | null;
 
@@ -102,6 +103,7 @@ export default function GlobalCommandCenter() {
   const [calcResults, setCalcResults] = useState<SearchResult[]>([]);
   const [calcStatus, setCalcStatus] = useState("Search all MDCalc/Lexi calculators");
   const [underlinesOn, setUnderlinesOn] = useState(true);
+  const [darkModeOn, setDarkModeOn] = useDarkMode();
   const sequenceRef = useRef("");
   const sequenceTimerRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -336,29 +338,22 @@ export default function GlobalCommandCenter() {
                     </button>
                   ))}
                 </div>
-                {/* Reference hover tooltip toggle */}
-                <div style={settingRowStyle}>
-                  <div>
-                    <span style={settingLabelStyle}>Reference hover tooltips</span>
-                    <span style={settingHintStyle}>Highlight medical terms across readers and open quick reference cards</span>
+                <div style={settingsPanelStyle}>
+                  <div style={settingRowStyle}>
+                    <div>
+                      <span style={settingLabelStyle}>Dark mode</span>
+                      <span style={settingHintStyle}>Use dark surfaces across the MedOS workspace</span>
+                    </div>
+                    <Switch checked={darkModeOn} onChange={setDarkModeOn} />
                   </div>
-                  <label style={toggleWrapStyle} title={underlinesOn ? "Turn off" : "Turn on"}>
-                    <input
-                      type="checkbox"
-                      checked={underlinesOn}
-                      onChange={e => toggleUnderlines(e.target.checked)}
-                      style={{ position: "absolute", opacity: 0, width: 0, height: 0 }}
-                    />
-                    <span style={{
-                      ...toggleTrackStyle,
-                      background: underlinesOn ? "#2563eb" : "#d1d5db",
-                    }}>
-                      <span style={{
-                        ...toggleThumbStyle,
-                        transform: underlinesOn ? "translateX(14px)" : "translateX(0)",
-                      }} />
-                    </span>
-                  </label>
+                  {/* Reference hover tooltip toggle */}
+                  <div style={settingRowStyle}>
+                    <div>
+                      <span style={settingLabelStyle}>Reference hover tooltips</span>
+                      <span style={settingHintStyle}>Highlight medical terms across readers and open quick reference cards</span>
+                    </div>
+                    <Switch checked={underlinesOn} onChange={toggleUnderlines} />
+                  </div>
                 </div>
               </>
             )}
@@ -482,6 +477,28 @@ export default function GlobalCommandCenter() {
   );
 }
 
+function Switch({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <label style={toggleWrapStyle} title={checked ? "Turn off" : "Turn on"}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={event => onChange(event.target.checked)}
+        style={{ position: "absolute", opacity: 0, width: 0, height: 0 }}
+      />
+      <span style={{
+        ...toggleTrackStyle,
+        background: checked ? "var(--accent)" : "var(--border-strong)",
+      }}>
+        <span style={{
+          ...toggleThumbStyle,
+          transform: checked ? "translateX(14px)" : "translateX(0)",
+        }} />
+      </span>
+    </label>
+  );
+}
+
 const launcherStyle: React.CSSProperties = {
   position: "fixed", right: 18, bottom: 18, zIndex: 10020, width: 42, height: 42,
   border: "1px solid rgba(148,163,184,.55)", borderRadius: 999, background: "rgba(15,23,42,.66)", color: "var(--bg-base)",
@@ -507,7 +524,8 @@ const labSummaryStyle: React.CSSProperties = { display: "grid", gap: 3, padding:
 const labGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 6, padding: "0 12px 12px" };
 const labItemStyle: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 9px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-base)", fontSize: 12 };
 const helpRowStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "120px minmax(0,1fr)", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)", color: "var(--text-secondary)", fontSize: 12 };
-const settingRowStyle: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)" };
+const settingsPanelStyle: React.CSSProperties = { display: "grid", gap: 0, marginTop: 14, paddingTop: 4, borderTop: "1px solid var(--border)" };
+const settingRowStyle: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "10px 0", borderBottom: "1px solid var(--border)" };
 const settingLabelStyle: React.CSSProperties = { display: "block", fontSize: 13, fontWeight: 700, color: "var(--text-primary)", marginBottom: 2 };
 const settingHintStyle: React.CSSProperties = { display: "block", fontSize: 11, color: "var(--text-muted)", lineHeight: 1.5 };
 const toggleWrapStyle: React.CSSProperties = { position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0, cursor: "pointer" };

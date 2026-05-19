@@ -248,6 +248,12 @@ const QB_BLOCKS = [
   { label: "Dermatology · 40 Qs · timed",     href: "/qbank?step=2&mode=timed&topic=derm" },
 ];
 
+const DEFAULT_PICK_TITLE = UTD_PICKS[0];
+const DEFAULT_QB_BLOCK = QB_BLOCKS[0];
+const DEFAULT_PULSE_LIST = PULSE_ENTRIES.slice(0, 5).map((entry, i) => ({ ...entry, animKey: i }));
+const DAY_LABELS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const MONTH_LABELS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
 /* ─── Helpers ─────────────────────────────────────────────────────────────── */
 
 let workingSearchBase: string | null = null;
@@ -285,8 +291,9 @@ async function fetchSearchJson(params: URLSearchParams, signal: AbortSignal, tim
   throw lastError instanceof Error ? lastError : new Error("search failed");
 }
 
-function greeting() {
-  const h = new Date().getHours();
+function greeting(now: Date | null) {
+  if (!now) return "Good day";
+  const h = now.getHours();
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
@@ -345,12 +352,25 @@ function searchCompletion(query: string, results: SearchResult[], suggestion: st
   const trimmed = raw.trim();
   if (!trimmed || raw !== trimmed) return null;
   const lower = trimmed.toLowerCase();
+  const resultTitles = results.flatMap(r => {
+    const titles = [r.title];
+    const withoutSource = r.title.replace(/^first aid:\s*/i, "").trim();
+    if (withoutSource && withoutSource !== r.title) titles.push(withoutSource);
+    r.firstaid_refs?.forEach(ref => {
+      if (ref.title) titles.push(ref.title);
+    });
+    return titles;
+  });
   const pool = [
     ...(suggestion ? [suggestion] : []),
-    ...results.map(r => r.title),
+    ...resultTitles,
   ];
+  const seen = new Set<string>();
   for (const title of pool) {
     const clean = (title || "").trim();
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
     if (clean.length > trimmed.length && clean.toLowerCase().startsWith(lower)) {
       return clean;
     }
@@ -426,7 +446,7 @@ function AnalogClock() {
     function tick() {
       const d = new Date();
       if (dateRef.current) dateRef.current.textContent = `${DAYS[d.getDay()]} · ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-      if (timeRef.current) timeRef.current.innerHTML = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}<span style="color:#0f766e">:${String(d.getSeconds()).padStart(2,"0")}</span>`;
+      if (timeRef.current) timeRef.current.innerHTML = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}<span style="color:var(--accent)">:${String(d.getSeconds()).padStart(2,"0")}</span>`;
       const sec = d.getSeconds() + d.getMilliseconds() / 1000;
       const min = d.getMinutes() + sec / 60;
       const hr  = (d.getHours() % 12) + min / 60;
@@ -440,11 +460,11 @@ function AnalogClock() {
   }, []);
 
   return (
-    <div className="dash-clock" style={{ display: "flex", alignItems: "center", gap: 14, fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.18em", textTransform: "uppercase", color: "#5b6b80", lineHeight: 1.7, flexShrink: 0 }}>
+    <div className="dash-clock" style={{ display: "flex", alignItems: "center", gap: 14, fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.18em", textTransform: "uppercase", color: "var(--text-muted)", lineHeight: 1.7, flexShrink: 0 }}>
       {/* Analog clock face */}
       <div style={{
         width: 64, height: 64, borderRadius: "50%",
-        background: "radial-gradient(circle at 30% 30%, #fff 0%, #f3f6fa 70%)",
+        background: "radial-gradient(circle at 30% 30%, var(--bg-card) 0%, var(--bg-base) 70%)",
         border: "1.5px solid var(--border)",
         boxShadow: "inset 0 1px 4px rgba(15,23,42,0.05), 0 2px 8px rgba(15,23,42,0.04)",
         position: "relative", flexShrink: 0,
@@ -454,19 +474,19 @@ function AnalogClock() {
             position: "absolute", left: "50%", top: [0,90,180,270].includes(deg) ? 3 : 5,
             width: [0,90,180,270].includes(deg) ? 1.5 : 1,
             height: [0,90,180,270].includes(deg) ? 7 : 5,
-            background: [0,90,180,270].includes(deg) ? "#2c3a4d" : "#8d99ad",
+            background: [0,90,180,270].includes(deg) ? "var(--text-secondary)" : "var(--text-muted)",
             transform: `translateX(-50%) rotate(${deg}deg)`,
             transformOrigin: `50% ${[0,90,180,270].includes(deg) ? 29 : 27}px`,
           }} />
         ))}
-        <span ref={hRef} style={{ position: "absolute", left: "50%", top: "50%", width: 2.5, height: 18, marginLeft: -1.25, marginTop: -18, background: "#0f172a", borderRadius: 2, transformOrigin: "50% 100%" }} />
-        <span ref={mRef} style={{ position: "absolute", left: "50%", top: "50%", width: 2, height: 24, marginLeft: -1, marginTop: -24, background: "#0f172a", borderRadius: 2, transformOrigin: "50% 100%" }} />
+        <span ref={hRef} style={{ position: "absolute", left: "50%", top: "50%", width: 2.5, height: 18, marginLeft: -1.25, marginTop: -18, background: "var(--text-primary)", borderRadius: 2, transformOrigin: "50% 100%" }} />
+        <span ref={mRef} style={{ position: "absolute", left: "50%", top: "50%", width: 2, height: 24, marginLeft: -1, marginTop: -24, background: "var(--text-primary)", borderRadius: 2, transformOrigin: "50% 100%" }} />
         <span ref={sRef} style={{ position: "absolute", left: "50%", top: "50%", width: 1, height: 30, marginLeft: -0.5, marginTop: -30, background: "#dc2626", borderRadius: 2, transformOrigin: "50% 100%", boxShadow: "0 0 4px rgba(220,38,38,0.35)" }} />
-        <span style={{ position: "absolute", left: "50%", top: "50%", width: 5, height: 5, borderRadius: "50%", background: "#dc2626", transform: "translate(-50%,-50%)", zIndex: 5, boxShadow: "0 0 0 2px #fff" }} />
+        <span style={{ position: "absolute", left: "50%", top: "50%", width: 5, height: 5, borderRadius: "50%", background: "#dc2626", transform: "translate(-50%,-50%)", zIndex: 5, boxShadow: "0 0 0 2px var(--bg-card)" }} />
       </div>
       <div style={{ textAlign: "right" }}>
-        <b style={{ color: "#0f172a", fontWeight: 500 }}><span ref={dateRef} /></b><br />
-        <span style={{ fontVariantNumeric: "tabular-nums", fontSize: 13, color: "#0f172a", letterSpacing: "0.04em" }} ref={timeRef} />
+        <b style={{ color: "var(--text-primary)", fontWeight: 500 }}><span ref={dateRef} /></b><br />
+        <span style={{ fontVariantNumeric: "tabular-nums", fontSize: 13, color: "var(--text-primary)", letterSpacing: "0.04em" }} ref={timeRef} />
       </div>
     </div>
   );
@@ -478,6 +498,7 @@ function ModulesGrid() {
   const [fanOpen, setFanOpen] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const tileRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const router = useRouter();
 
   function computePositions(id: string): Array<{ x: number; y: number; rot: number }> {
     const tile = tileRefs.current.get(id);
@@ -551,7 +572,7 @@ function ModulesGrid() {
             }}
             style={{
               position: "relative",
-              background: "rgba(255,255,255,0.92)",
+              background: "var(--bg-card)",
               border: `1px solid ${isOpen ? `color-mix(in srgb, ${mod.mc} 60%, var(--border))` : "var(--border)"}`,
               borderRadius: 14,
               padding: "18px 16px 16px",
@@ -579,17 +600,19 @@ function ModulesGrid() {
               {mod.icon}
             </div>
             {/* Text */}
-            <div style={{ fontFamily: "var(--font-serif)", fontSize: 19, fontWeight: 500, letterSpacing: "-0.01em", color: "#0f172a", marginTop: 6, lineHeight: 1.15 }}>{mod.label}</div>
-            <div style={{ fontSize: 12, color: "#5b6b80", lineHeight: 1.45 }}>{mod.desc}</div>
+            <div style={{ fontFamily: "var(--font-serif)", fontSize: 19, fontWeight: 500, letterSpacing: "-0.01em", color: "var(--text-primary)", marginTop: 6, lineHeight: 1.15 }}>{mod.label}</div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.45 }}>{mod.desc}</div>
             {/* Meta */}
-            <div style={{ marginTop: "auto", paddingTop: 10, borderTop: "1px dashed #e3e9f1", display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "#8d99ad" }}>
-              <b style={{ color: "#2c3a4d", fontWeight: 500 }}>{mod.stat}</b>
+            <div style={{ marginTop: "auto", paddingTop: 10, borderTop: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: "var(--font-mono)", fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-muted)" }}>
+              <b style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{mod.stat}</b>
               <span style={{ color: mod.mc, transition: "transform .2s", transform: isOpen ? "rotate(90deg)" : "none", fontSize: 14 }}>→</span>
             </div>
             {/* Close button */}
             {isOpen && (
               <button
                 className="close-fan-btn"
+                type="button"
+                aria-label={`Close ${mod.label} shortcuts`}
                 onClick={e => { e.preventDefault(); e.stopPropagation(); close(); }}
                 style={{
                   position: "absolute", top: 8, right: 8,
@@ -610,21 +633,28 @@ function ModulesGrid() {
                   ? `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${p.rot.toFixed(1)}deg)`
                   : "translate(-50%,0) scale(0.6)";
                 return (
-                  <Link
+                  <button
                     key={ft.tag}
-                    href={ft.href}
+                    type="button"
                     className={`dash-fan-tile${isOpen ? " open" : ""}`}
+                    aria-label={`Open ${ft.name}`}
                     style={{
                       transitionDelay: isOpen ? `${i * 40 + 30}ms` : "0ms",
                       transform: isOpen ? `translate(-50%,0) ${transform}` : "translate(-50%,0) scale(0.6)",
                       textDecoration: "none",
+                      ["--dash-mc" as string]: mod.mc,
                     }}
-                    onClick={e => e.stopPropagation()}
+                    onClick={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      close();
+                      router.push(ft.href);
+                    }}
                   >
                     <span style={{ fontFamily: "var(--font-mono)", fontSize: 8, letterSpacing: "0.18em", textTransform: "uppercase", color: mod.mc, fontWeight: 600 }}>{ft.tag}</span>
-                    <span style={{ fontFamily: "var(--font-serif)", fontSize: 13, color: "#0f172a", fontWeight: 500, letterSpacing: "-0.005em", lineHeight: 1.2 }}>{ft.name}</span>
-                    <span style={{ fontFamily: "var(--font-mono)", fontSize: 8.5, color: "#5b6b80", letterSpacing: "0.04em" }}>{ft.meta}</span>
-                  </Link>
+                    <span style={{ fontFamily: "var(--font-serif)", fontSize: 13, color: "var(--text-primary)", fontWeight: 500, letterSpacing: "-0.005em", lineHeight: 1.2 }}>{ft.name}</span>
+                    <span style={{ fontFamily: "var(--font-mono)", fontSize: 8.5, color: "var(--text-muted)", letterSpacing: "0.04em" }}>{ft.meta}</span>
+                  </button>
                 );
               })}
             </div>
@@ -640,7 +670,10 @@ function ModulesGrid() {
 export default function Dashboard() {
   const router     = useRouter();
   const searchRef  = useRef<HTMLInputElement>(null);
+  const resultListRef = useRef<HTMLDivElement>(null);
+  const resultRowRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const recentItems = useRecent();
+  const [now, setNow] = useState<Date | null>(null);
 
   // Search state
   const [activeScopes, setActiveScopes] = useState<Set<SearchScope>>(() => scopeSet(ALL_SEARCH_SCOPES));
@@ -655,15 +688,30 @@ export default function Dashboard() {
   const [previewResult, setPreviewResult] = useState<SearchResult | null>(null);
 
   // Daily pick
-  const [pickTitle, setPickTitle] = useState(() => randomPick(UTD_PICKS));
-  const [qbBlock,   setQbBlock]   = useState(() => randomPick(QB_BLOCKS));
+  const [pickTitle, setPickTitle] = useState(DEFAULT_PICK_TITLE);
+  const [qbBlock,   setQbBlock]   = useState(DEFAULT_QB_BLOCK);
 
   // Pulse rotation — track generation so fresh entry gets animation
-  const [pulseList, setPulseList] = useState<PulseEntry[]>(() => initialPulseList());
+  const [pulseList, setPulseList] = useState<PulseEntry[]>(DEFAULT_PULSE_LIST);
   const pulseGenRef = useRef(100);
   const activeScopeParam = scopesParam(activeScopes);
 
-  useEffect(() => { searchRef.current?.focus(); }, []);
+  useEffect(() => {
+    searchRef.current?.focus();
+    setPickTitle(randomPick(UTD_PICKS));
+    setQbBlock(randomPick(QB_BLOCKS));
+
+    function tick() {
+      setNow(new Date());
+    }
+    tick();
+    const id = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    setPulseList(initialPulseList(recentItems));
+  }, [recentItems]);
 
   useEffect(() => {
     if (!previewResult) return;
@@ -683,22 +731,25 @@ export default function Dashboard() {
     }
     const ctrl  = new AbortController();
     setSearching(true);
+    setSelectedIndex(0);
+    resultListRef.current?.scrollTo({ top: 0 });
 
     const runSearch = async (fast: boolean) => {
       const params = new URLSearchParams({
         q: trimmed,
         scopes: activeScopeParam,
         grouped: "false",
-        limit: fast ? "14" : "36",
+        limit: fast ? "12" : "36",
         fast: fast ? "true" : "false",
       });
       const data = await fetchSearchJson(params, ctrl.signal, fast ? 650 : 1800);
       if (ctrl.signal.aborted) return;
-      setResults(data.results || []);
+      const nextResults = Array.isArray(data.results) ? data.results : [];
+      setResults(nextResults);
       setSuggestion(data.suggestion || null);
       setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
       setDefinition(data.definition || null);
-      setSelectedIndex(0);
+      setSelectedIndex(index => nextResults.length ? Math.min(index, nextResults.length - 1) : 0);
       setResultsOpen(true);
     };
 
@@ -711,7 +762,7 @@ export default function Dashboard() {
           setSuggestion(null); setSuggestions([]); setDefinition(null); setResultsOpen(true);
         }
       }
-    }, 30);
+    }, 50);
 
     const fullTimer = setTimeout(async () => {
       try {
@@ -723,7 +774,7 @@ export default function Dashboard() {
       } finally {
         if (!ctrl.signal.aborted) setSearching(false);
       }
-    }, 180);
+    }, 280);
 
     return () => {
       ctrl.abort();
@@ -731,6 +782,46 @@ export default function Dashboard() {
       clearTimeout(fullTimer);
     };
   }, [query, activeScopeParam]);
+
+  useEffect(() => {
+    resultRowRefs.current = resultRowRefs.current.slice(0, results.length);
+    setSelectedIndex(index => results.length ? Math.min(Math.max(index, 0), results.length - 1) : 0);
+  }, [results.length]);
+
+  useEffect(() => {
+    if (!resultsOpen || !results.length) return;
+    const list = resultListRef.current;
+    const row = resultRowRefs.current[selectedIndex];
+    if (!list || !row) return;
+    const listRect = list.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    if (rowRect.top < listRect.top) {
+      list.scrollTop -= listRect.top - rowRect.top;
+    } else if (rowRect.bottom > listRect.bottom) {
+      list.scrollTop += rowRect.bottom - listRect.bottom;
+    }
+  }, [resultsOpen, results.length, selectedIndex]);
+
+  const moveSelectedResult = useCallback((delta: number) => {
+    if (!results.length) return;
+    setResultsOpen(true);
+    setSelectedIndex(index => {
+      const next = Math.max(0, Math.min(results.length - 1, index + delta));
+      window.requestAnimationFrame(() => {
+        const list = resultListRef.current;
+        const row = resultRowRefs.current[next];
+        if (!list || !row) return;
+        const listRect = list.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
+        if (rowRect.top < listRect.top) {
+          list.scrollTop -= listRect.top - rowRect.top;
+        } else if (rowRect.bottom > listRect.bottom) {
+          list.scrollTop += rowRect.bottom - listRect.bottom;
+        }
+      });
+      return next;
+    });
+  }, [results.length]);
 
   // Pulse rotation — slide newest entry in
   useEffect(() => {
@@ -800,17 +891,19 @@ export default function Dashboard() {
     focusSearchAfterScopeChange();
   }
 
-  const greet = greeting();
+  const greet = greeting(now);
+  const dateNumber = now ? String(now.getDate()) : "--";
+  const dateLabel = now ? `${MONTH_LABELS[now.getMonth()]} · ${DAY_LABELS[now.getDay()]}` : "Today";
   // ── Tokens (teal accent for dashboard) ────────────────────
   const T = {
-    bg:      "#f3f6fa",
-    card:    "rgba(255,255,255,0.92)",
+    bg:      "var(--bg-base)",
+    card:    "color-mix(in srgb, var(--bg-card) 92%, transparent)",
     border:  "var(--border)",
-    accent:  "#0f766e",
-    ink:     "#0f172a",
-    ink2:    "#2c3a4d",
-    ink3:    "#5b6b80",
-    ink4:    "#8d99ad",
+    accent:  "var(--accent)",
+    ink:     "var(--text-primary)",
+    ink2:    "var(--text-secondary)",
+    ink3:    "var(--text-muted)",
+    ink4:    "var(--text-muted)",
     mono:    "var(--font-mono)",
     serif:   "var(--font-serif)",
     sans:    "'Inter', system-ui, sans-serif",
@@ -823,7 +916,7 @@ export default function Dashboard() {
   return (
     <>
       {/* ── Scrollable canvas ───────────────────────────────── */}
-      <div className="dash-scroll" style={{ position: "absolute", inset: 0, overflow: "auto", background: "#f3f6fa", zIndex: 5 }}>
+      <div className="dash-scroll" style={{ position: "absolute", inset: 0, overflow: "auto", background: T.bg, zIndex: 5 }}>
         <div className="dash-page" style={{
           maxWidth: 1240,
           margin: "0 auto",
@@ -858,7 +951,7 @@ export default function Dashboard() {
             <div className="dash-search" style={{ position: "relative", maxWidth: 760 }}>
               <div className="dash-search-shell" style={{
                 display: "flex", alignItems: "center", gap: 12,
-                background: "rgba(255,255,255,0.92)",
+                background: T.card,
                 border: "1.5px solid var(--border)",
                 borderRadius: 12, padding: "14px 16px",
                 boxShadow: T.shadowSm,
@@ -907,23 +1000,26 @@ export default function Dashboard() {
                         window.requestAnimationFrame(() => searchRef.current?.focus());
                         return;
                       }
-                      if (e.key === "ArrowDown" && suggestions.length && suggestions[0].toLowerCase() !== query.trim().toLowerCase()) {
-                        e.preventDefault();
-                        setQuery(suggestions[0]);
-                        setSelectedIndex(0);
-                        setResultsOpen(true);
-                        window.requestAnimationFrame(() => searchRef.current?.focus());
-                        return;
-                      }
                       if (e.key === "ArrowDown" && results.length) {
                         e.preventDefault();
-                        setResultsOpen(true);
-                        setSelectedIndex(i => Math.min(i + 1, results.length - 1));
+                        moveSelectedResult(1);
                         return;
                       }
                       if (e.key === "ArrowUp" && results.length) {
                         e.preventDefault();
-                        setSelectedIndex(i => Math.max(i - 1, 0));
+                        moveSelectedResult(-1);
+                        return;
+                      }
+                      if (e.key === "Home" && results.length) {
+                        e.preventDefault();
+                        setResultsOpen(true);
+                        setSelectedIndex(0);
+                        return;
+                      }
+                      if (e.key === "End" && results.length) {
+                        e.preventDefault();
+                        setResultsOpen(true);
+                        setSelectedIndex(results.length - 1);
                         return;
                       }
                       if (e.key === "Enter" && results.length) {
@@ -935,7 +1031,7 @@ export default function Dashboard() {
                   />
                 </div>
                 <span className="dash-ai-pill" style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.accent, border: "1px solid rgba(15,118,110,0.28)", background: "rgba(15,118,110,0.10)", padding: "3px 8px", borderRadius: 5, flexShrink: 0 }}>AI</span>
-                <span className="dash-kbd-hint" style={{ fontFamily: T.mono, fontSize: 9, color: T.ink3, border: "1px solid var(--border)", padding: "2px 6px", borderRadius: 4, background: "#eaf0f7", flexShrink: 0 }}>⌘K</span>
+                <span className="dash-kbd-hint" style={{ fontFamily: T.mono, fontSize: 9, color: T.ink3, border: "1px solid var(--border)", padding: "2px 6px", borderRadius: 4, background: "var(--bg-subtle)", flexShrink: 0 }}>⌘K</span>
               </div>
 
               {/* Scope pills */}
@@ -947,7 +1043,7 @@ export default function Dashboard() {
                       fontFamily: T.mono, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase",
                       padding: "4px 10px", borderRadius: 999,
                       border: `1px solid ${active ? T.accent : "var(--border)"}`,
-                      background: active ? T.accent : "rgba(255,255,255,0.6)",
+                      background: active ? T.accent : "var(--bg-subtle)",
                       color: active ? "#fff" : T.ink3,
                       cursor: "pointer", transition: "all .14s",
                     }}>{label}</button>
@@ -961,7 +1057,7 @@ export default function Dashboard() {
                       fontFamily: T.mono, fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase",
                       padding: "4px 9px", borderRadius: 999,
                       border: `1px solid ${active ? mc : "var(--border)"}`,
-                      background: active ? mc : "rgba(255,255,255,0.6)",
+                      background: active ? mc : "var(--bg-subtle)",
                       color: active ? "#fff" : T.ink3,
                       cursor: "pointer", transition: "all .14s",
                     }}>{label}</button>
@@ -973,7 +1069,7 @@ export default function Dashboard() {
               {resultsOpen && query.trim().length >= 1 && (
                 <div style={{
                   position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 50,
-                  background: "rgba(255,255,255,0.98)",
+                  background: T.card,
                   border: "1px solid var(--border)", borderRadius: 10,
                   boxShadow: "0 18px 44px rgba(15,23,42,0.12)",
                   overflow: "hidden", backdropFilter: "blur(8px)",
@@ -992,11 +1088,11 @@ export default function Dashboard() {
                             setResultsOpen(true);
                             window.requestAnimationFrame(() => searchRef.current?.focus());
                           }}
-                          title={index === 0 ? "Arrow Down accepts this suggestion" : item}
+                          title={index === 0 ? "Use this search suggestion" : item}
                           style={{
                             border: "1px solid rgba(15,118,110,0.28)",
                             borderRadius: 999,
-                            background: index === 0 ? "rgba(15,118,110,0.10)" : "#fff",
+                            background: index === 0 ? "var(--accent-glow)" : "var(--bg-card)",
                             color: index === 0 ? T.accent : T.ink2,
                             cursor: "pointer",
                             flexShrink: 0,
@@ -1027,7 +1123,7 @@ export default function Dashboard() {
                   )}
 
                   {results.length > 0 ? (
-                    <div style={{ maxHeight: 360, overflowY: "auto" }}>
+                    <div ref={resultListRef} role="listbox" style={{ maxHeight: 360, overflowY: "auto" }}>
                       {results.map((r, index) => {
                         const meta = searchSourceMeta(r.kind === "uworld_table" || r.kind === "clinic_image" ? r.kind : r.scope);
                         const active = index === selectedIndex;
@@ -1035,7 +1131,10 @@ export default function Dashboard() {
                           <button
                             className="dash-result-row"
                             key={`${r.scope}:${r.id}`}
+                            ref={el => { resultRowRefs.current[index] = el; }}
                             type="button"
+                            role="option"
+                            aria-selected={active}
                             onMouseDown={e => e.preventDefault()}
                             onMouseEnter={() => setSelectedIndex(index)}
                             onClick={() => {
@@ -1098,9 +1197,9 @@ export default function Dashboard() {
                 </div>
                 {/* Date */}
                 <div style={{ fontFamily: T.serif, fontSize: 42, fontWeight: 500, lineHeight: 1, letterSpacing: "-0.03em", color: T.ink, display: "flex", alignItems: "baseline", gap: 10 }}>
-                  {new Date().getDate()}
+                  {dateNumber}
                   <span style={{ fontFamily: T.serif, fontStyle: "italic", fontSize: 16, color: T.accent, fontWeight: 400 }}>
-                    {["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][new Date().getMonth()]} · {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date().getDay()]}
+                    {dateLabel}
                   </span>
                 </div>
                 {/* UTD pick card */}
@@ -1159,7 +1258,7 @@ export default function Dashboard() {
                       style={{
                         display: "flex", alignItems: "center", gap: 10,
                         padding: "8px 0",
-                        borderBottom: i < pulseList.length - 1 ? "1px dashed #e3e9f1" : "none",
+                        borderBottom: i < pulseList.length - 1 ? "1px dashed var(--border)" : "none",
                         textDecoration: "none",
                         animation: i === 0 ? "pulse-entry 0.35s ease-out" : undefined,
                       }}
@@ -1194,7 +1293,7 @@ export default function Dashboard() {
                   key={qa.label}
                   href={qa.href}
                   style={{
-                    background: "rgba(255,255,255,0.78)", border: "1px solid var(--border)",
+                    background: T.card, border: "1px solid var(--border)",
                     borderRadius: 10, padding: "12px 14px",
                     display: "flex", alignItems: "center", gap: 10,
                     cursor: "pointer", textDecoration: "none", color: "inherit",
@@ -1202,12 +1301,12 @@ export default function Dashboard() {
                   }}
                   onMouseEnter={e => {
                     const el = e.currentTarget as HTMLElement;
-                    el.style.background = "#fff"; el.style.borderColor = T.accent;
+                    el.style.background = "var(--bg-card)"; el.style.borderColor = T.accent;
                     el.style.transform = "translateY(-1px)"; el.style.boxShadow = "0 4px 14px rgba(15,23,42,0.06)";
                   }}
                   onMouseLeave={e => {
                     const el = e.currentTarget as HTMLElement;
-                    el.style.background = "rgba(255,255,255,0.78)"; el.style.borderColor = "var(--border)";
+                    el.style.background = T.card; el.style.borderColor = "var(--border)";
                     el.style.transform = ""; el.style.boxShadow = "";
                   }}
                 >
@@ -1243,7 +1342,7 @@ export default function Dashboard() {
             onMouseDown={e => e.stopPropagation()}
             style={{
               width: "min(980px, 100%)", maxHeight: "min(86vh, 860px)",
-              background: "#fff", border: "1px solid var(--border)",
+              background: "var(--bg-card)", border: "1px solid var(--border)",
               borderRadius: 12, boxShadow: "0 24px 80px rgba(15,23,42,0.22)",
               display: "flex", flexDirection: "column", overflow: "hidden",
             }}
@@ -1251,7 +1350,7 @@ export default function Dashboard() {
             <div style={{
               display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16,
               padding: "14px 16px", borderBottom: "1px solid var(--border)",
-              background: "linear-gradient(180deg, #fff, #f8fafc)",
+              background: "linear-gradient(180deg, var(--bg-card), var(--bg-subtle))",
             }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 9, letterSpacing: "0.16em", textTransform: "uppercase", color: T.ink3 }}>
@@ -1268,7 +1367,7 @@ export default function Dashboard() {
                 type="button"
                 onClick={() => setPreviewResult(null)}
                 style={{
-                  border: "1px solid var(--border)", background: "#fff", color: T.ink2,
+                  border: "1px solid var(--border)", background: "var(--bg-card)", color: T.ink2,
                   borderRadius: 7, padding: "5px 9px", cursor: "pointer",
                   fontFamily: T.mono, fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase",
                 }}
@@ -1276,14 +1375,14 @@ export default function Dashboard() {
                 Close
               </button>
             </div>
-            <div style={{ padding: 16, overflow: "auto", background: "#f8fafc" }}>
+            <div style={{ padding: 16, overflow: "auto", background: "var(--bg-subtle)" }}>
               {previewResult.preview.type === "image" ? (
                 <img
                   src={backendAssetUrl(previewResult.preview.url || previewResult.href)}
                   alt={previewResult.preview.title || previewResult.title}
                   style={{
                     display: "block", maxWidth: "100%", height: "auto", margin: "0 auto",
-                    background: "#fff", border: "1px solid var(--border)", borderRadius: 6,
+                    background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 6,
                   }}
                 />
               ) : previewResult.preview.type === "frame" ? (
@@ -1293,7 +1392,7 @@ export default function Dashboard() {
                   style={{
                     width: "100%", height: "min(68vh, 720px)",
                     border: "1px solid var(--border)", borderRadius: 6,
-                    background: "#fff",
+                    background: "var(--bg-card)",
                   }}
                 />
               ) : (
@@ -1301,7 +1400,7 @@ export default function Dashboard() {
                   className="dash-preview-html"
                   dangerouslySetInnerHTML={{ __html: backendPreviewHtml(previewResult.preview.html || "") }}
                   style={{
-                    background: "#fff", color: T.ink, border: "1px solid var(--border)",
+                    background: "var(--bg-card)", color: T.ink, border: "1px solid var(--border)",
                     borderRadius: 6, padding: 14, overflowX: "auto",
                     fontSize: 14, lineHeight: 1.45,
                   }}
@@ -1311,7 +1410,7 @@ export default function Dashboard() {
             <style>{`
               .dash-preview-html table { border-collapse: collapse; width: 100%; min-width: 520px; }
               .dash-preview-html th, .dash-preview-html td { border: 1px solid #9ca3af; padding: 8px 10px; vertical-align: top; }
-              .dash-preview-html th { background: #f1f5f9; font-weight: 700; }
+              .dash-preview-html th { background: var(--bg-subtle); font-weight: 700; }
               .dash-preview-html img { max-width: 100%; height: auto; }
             `}</style>
           </div>

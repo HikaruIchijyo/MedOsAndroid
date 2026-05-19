@@ -45,6 +45,27 @@ import firstaid
 
 router = APIRouter(prefix="/search", tags=["search"])
 
+# Endpoint-level result cache. Keyed by (q_lower, scopes, grouped, limit, fast).
+# Repeated identical queries return instantly (sub-millisecond) regardless of
+# how heavy the underlying FTS5 work was on the first call.
+import collections
+_UNIFIED_CACHE_MAX = 512
+_unified_search_cache: "collections.OrderedDict[tuple, dict]" = collections.OrderedDict()
+
+def _cache_get(key):
+    if key in _unified_search_cache:
+        _unified_search_cache.move_to_end(key)
+        return _unified_search_cache[key]
+    return None
+
+def _cache_put(key, value):
+    if key in _unified_search_cache:
+        _unified_search_cache.move_to_end(key)
+        return
+    _unified_search_cache[key] = value
+    if len(_unified_search_cache) > _UNIFIED_CACHE_MAX:
+        _unified_search_cache.popitem(last=False)
+
 # ── Text helpers (shared across the module) ────────────────────────────────
 
 _MEDICAL_NORMALIZATION = {
@@ -56,7 +77,7 @@ _MEDICAL_NORMALIZATION = {
 }
 
 _DASHBOARD_SCOPE_ALIASES = {
-    "all": "all", "uptodate": "uptodate", "amboss": "amboss",
+    "all": "all", "uptodate": "uptodate", "utd": "uptodate", "amboss": "amboss",
     "books": "books", "anatomy": "anatomy", "calc": "calc",
     "calculators": "calc", "meds": "drugs", "diseases": "diseases",
     "disease": "diseases", "dx": "diseases",
@@ -101,7 +122,7 @@ _BOOK_AUTHORITY = [
 _QBANK_DEFAULTS = {
     "step1": ROOT / "data" / "uworld" / "STEP-1-2026-march" / "uworldSTEP1-2026-march.db",
     "step2": ROOT / "data" / "uworld" / "STEP2-2026-march" / "uworldSTEP2-2026-march.db",
-    "step3": ROOT / "data" / "uworld" / "STEP2-2026-march" / "STEP3-2026-march" / "uworldSTEP3-2026-march.db",
+    "step3": ROOT / "data" / "uworld" / "STEP3-2026-march" / "uworldSTEP3-2026-march.db",
 }
 _CLINICCONS_REFERENCE_DB = ROOT / "data" / "cliniccons_disease_reference.sqlite"
 _GLOBAL_SEARCH_DB = ROOT / "data" / "global_search.sqlite"
@@ -117,6 +138,12 @@ def _normalize(text: str) -> str:
 
 def _like_escape(text: str) -> str:
     return (text or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _prefix_upper_bound(text: str) -> str | None:
+    if not text:
+        return None
+    return text[:-1] + chr(ord(text[-1]) + 1)
 
 
 def _source_group(item: dict) -> str:
@@ -202,6 +229,14 @@ def _american_spelling_variant(value: str) -> str | None:
     return text if text != value else None
 
 
+def _medical_query_variants(value: str) -> tuple[str, ...]:
+    key = _normalize(value)
+    variants: list[str] = []
+    if re.search(r"\bdiabetic mellitus\b", key):
+        variants.append(re.sub(r"\bdiabetic mellitus\b", "diabetes mellitus", key))
+    return tuple(variants)
+
+
 def _abbr_suggestion(query: str) -> str | None:
     suggestions = _abbr_suggestions(query, 1)
     return suggestions[0] if suggestions else None
@@ -217,6 +252,17 @@ def _could_be_abbrev_query(query: str) -> bool:
     if not compact or len(compact) < 2 or len(compact) > 6:
         return False
     return " " not in (query or "").strip()
+
+
+def _allow_glossary_abbrev_scan(query: str) -> bool:
+    clean = (query or "").strip()
+    compact = re.sub(r"[^A-Za-z0-9]", "", clean)
+    if not compact or " " in clean:
+        return False
+    if any(ch.isdigit() for ch in compact):
+        return True
+    letters = re.sub(r"[^A-Za-z]", "", compact)
+    return len(compact) <= 3 or bool(letters and letters.upper() == letters)
 
 
 def _phrase_acronym(value: str) -> str:
@@ -336,6 +382,8 @@ def _abbr_suggestions(query: str, limit: int = 5) -> list[str]:
     indexed = _abbr_suggestions_from_index(q, limit)
     if indexed:
         return indexed[:limit]
+    if not _allow_glossary_abbrev_scan(q):
+        return []
     if not GLOSSARY_DB.exists():
         return []
     cached = list(_abbr_suggestion_map().get(_normal_abbr(q), ()))
@@ -460,6 +508,97 @@ def _index_suggestion(qn: str, scopes: set[str]) -> str | None:
     except Exception:
         return None
     return None
+
+
+def _index_suggestions(qn: str, scopes: set[str], limit: int = 5) -> list[str]:
+    if not qn or not _GLOBAL_SEARCH_DB.exists():
+        return []
+    upper = _prefix_upper_bound(qn)
+    if not upper:
+        return []
+    out: list[str] = []
+    seen: set[str] = {qn}
+
+    def add(value: str | None) -> None:
+        suggestion = _display_suggestion(value)
+        key = _normalize(suggestion or "")
+        if not suggestion or not key or key in seen:
+            return
+        seen.add(key)
+        out.append(suggestion)
+
+    try:
+        c = sqlite3.connect(f"file:{_GLOBAL_SEARCH_DB}?mode=ro", uri=True)
+        c.row_factory = sqlite3.Row
+        try:
+            for r in c.execute(
+                """
+                SELECT title, source, weight
+                FROM entries
+                WHERE title_norm >= ?
+                  AND title_norm < ?
+                  AND title_norm != ?
+                ORDER BY
+                  CASE source
+                    WHEN 'firstaid' THEN 0
+                    WHEN 'drugs' THEN 1
+                    WHEN 'utd' THEN 2
+                    WHEN 'amboss' THEN 3
+                    ELSE 4
+                  END,
+                  length(title_norm),
+                  weight DESC,
+                  title
+                LIMIT ?
+                """,
+                (qn, upper, qn, max(limit * 5, 25)),
+            ).fetchall():
+                if not _index_scope_allowed(scopes, r["source"]):
+                    continue
+                add(r["title"])
+                if len(out) >= limit:
+                    return out
+
+            if len(qn) >= 2:
+                for r in c.execute(
+                    """
+                    SELECT term, weight
+                    FROM suggestions
+                    WHERE term_norm >= ?
+                      AND term_norm < ?
+                      AND term_norm != ?
+                    ORDER BY length(term_norm), weight DESC, term
+                    LIMIT ?
+                    """,
+                    (qn, upper, qn, max(limit * 2, 10)),
+                ).fetchall():
+                    add(r["term"])
+                    if len(out) >= limit:
+                        return out
+        finally:
+            c.close()
+    except Exception:
+        return out
+    return out
+
+
+def _search_suggestions(query: str, qn: str, scopes: set[str], limit: int = 5) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = {_normalize(query)}
+    compact = re.sub(r"[^A-Za-z0-9]", "", query or "")
+    abbr_first = _looks_like_abbreviation(query) or any(ch.isdigit() for ch in compact)
+    abbr_values = _abbr_suggestions(query, limit)
+    index_values = _index_suggestions(qn, scopes, limit)
+    values = [*abbr_values, *index_values] if abbr_first else [*index_values, *abbr_values]
+    for value in values:
+        key = _normalize(value)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(value)
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _query_global_index(query: str, qn: str, scopes: set[str], limit: int) -> list[dict] | None:
@@ -746,6 +885,11 @@ def _glossary_expansions(q: str, limit: int = 6) -> list[str]:
 def _query_variants(query: str) -> list[str]:
     variants = [query]
     seen = {_normalize(query)}
+    for variant in _medical_query_variants(query):
+        key = _normalize(variant)
+        if key and key not in seen:
+            seen.add(key)
+            variants.append(variant)
     abbr_expansions = _abbr_suggestions(query)
     expansions = abbr_expansions if abbr_expansions else _glossary_expansions(query)
     for expansion in expansions:
@@ -2021,17 +2165,84 @@ def _glossary_chip(term: str) -> Optional[dict]:
 
 
 def warm_search_indexes() -> None:
-    """Load compact search catalogs before the first interactive keystroke."""
+    """Light warm-up - cheap catalogs + OS page cache for every search SQLite.
+    Runs synchronously at boot (~1-2s) so the backend is responsive quickly.
+    The heavier query-level warm-up is dispatched to a background thread."""
     try:
         _disease_catalog()
         _cliniccons_image_catalog()
         _uworld_exhibit_catalog()
         _anatomy_catalog()
         _lexi_calc_catalog()
-        if BOOK_CHAPTER_INDEX_DB.exists():
-            _query_book_chapters("lupus", 8)
     except Exception:
         pass
+
+    # Touch every per-source SQLite with a tiny query so its pages are hot.
+    _touch_queries: list[tuple[Path, str]] = [
+        (GLOSSARY_DB,            "SELECT term FROM glossary LIMIT 1"),
+        (BOOK_CHAPTER_INDEX_DB,  "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (LIBRARY_INDEX_DB,       "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (CONCEPT_LINKS_DB,       "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (DRUG_REF_DB,            "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (LEXI_CALC_DB,           "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (STEP1_DB_PATH,          "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (STEP2_DB_PATH,          "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (STEP3_DB_PATH,          "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (ROOT / "data" / "global_search.sqlite",
+                                 "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+        (ROOT / "data" / "firstaid_index.sqlite",
+                                 "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1"),
+    ]
+    for db_path, sql in _touch_queries:
+        try:
+            if not db_path or not Path(db_path).exists():
+                continue
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+            try:
+                con.execute(sql).fetchone()
+            finally:
+                con.close()
+        except Exception:
+            pass
+
+    # Run ONE full end-to-end search synchronously so the OS page cache is
+    # fully hot for FTS5 indexes BEFORE the backend accepts requests. Without
+    # this, the first user query takes 2-3s and the frontend (1800ms timeout)
+    # aborts it and shows "No results". Adds ~2-3s to boot but makes every
+    # subsequent query - cached or not - finish in single-digit hundreds of ms.
+    try:
+        unified_search(q="diabetes", scopes="all", grouped=False, limit=36, fast=False)
+        unified_search(q="diabetes", scopes="all", grouped=False, limit=12, fast=True)
+    except Exception:
+        pass
+
+    # Kick the remaining warm-up off in a background thread - it can take its
+    # time without affecting either boot or first-search latency.
+    import threading
+    threading.Thread(target=_warm_full_async, daemon=True, name="search-warm-full").start()
+
+
+def _warm_full_async() -> None:
+    """Background-thread warm-up. Pre-runs the most common medical queries
+    against the EXACT parameter shapes the frontend home-page search uses
+    (grouped=false + both fast=true,limit=12 AND fast=false,limit=36), so the
+    first user keystroke hits a warm cache and returns in single-digit ms."""
+    _common_queries = (
+        "diabetes", "hypertension", "myocardial infarction", "sepsis",
+        "asthma", "pneumonia", "thyroid", "metformin", "aspirin",
+        "lupus", "chf", "uti",
+    )
+    # Frontend home page hits both shapes per keystroke - warm both.
+    _shapes = (
+        {"grouped": False, "limit": 12, "fast": True},
+        {"grouped": False, "limit": 36, "fast": False},
+    )
+    for warm_query in _common_queries:
+        for shape in _shapes:
+            try:
+                unified_search(q=warm_query, scopes="all", **shape)
+            except Exception:
+                pass
 
 
 def _firstaid_ref_from_item(item: dict) -> dict:
@@ -2336,16 +2547,22 @@ def unified_search(
     qn      = _normalize(query)
     scope_s = _scope_set(scopes)
 
+    cache_key = (query.lower(), scopes, grouped, limit, fast)
+    _cached = _cache_get(cache_key)
+    if _cached is not None:
+        return _cached
+
     # Definition chip (from abbreviation / exact term match)
     definition = _glossary_chip(query) or _glossary_chip(qn)
 
     if not grouped:
         index_results = _query_global_index(query, qn, scope_s, limit)
         if index_results is not None:
-            return {
+            suggestions = _search_suggestions(query, qn, scope_s)
+            _result = {
                 "query": query,
-                "suggestion": _abbr_suggestion(query) or _index_suggestion(qn, scope_s),
-                "suggestions": _abbr_suggestions(query),
+                "suggestion": suggestions[0] if suggestions else _index_suggestion(qn, scope_s),
+                "suggestions": suggestions,
                 "definition": definition,
                 "results": [
                     {
@@ -2357,6 +2574,8 @@ def unified_search(
                     for r in index_results
                 ],
             }
+            _cache_put(cache_key, _result)
+            return _result
 
     query_variants = _query_variants(query)
     if fast and not _looks_like_abbreviation(query):
@@ -2541,10 +2760,10 @@ def unified_search(
                 if not (r.get("scope") == "books" and r.get("kind") == "chapter")
             ][:max(limit - reserve, 0)]
             flat_ranked = (non_chapter + chapter_hits[:reserve])[:limit]
-        return {
+        _result = {
             "query": query,
             "suggestion": suggestion,
-            "suggestions": _abbr_suggestions(query),
+            "suggestions": _search_suggestions(query, qn, scope_s),
             "definition": definition,
             "results": [
                 {
@@ -2556,6 +2775,8 @@ def unified_search(
                 for r in flat_ranked
             ],
         }
+        _cache_put(cache_key, _result)
+        return _result
 
     # Group by source
     groups: dict[str, list[dict]] = {
@@ -2578,13 +2799,16 @@ def unified_search(
                 entry["preview"] = item["preview"]
             groups[grp].append(entry)
 
-    return {
+    _result = {
         "query": query,
         "suggestion": suggestion,
+        "suggestions": _search_suggestions(query, qn, scope_s),
         "definition": definition,
         "groups": groups,
         "total": sum(len(v) for v in groups.values()),
     }
+    _cache_put(cache_key, _result)
+    return _result
 
 
 @router.get("/related")

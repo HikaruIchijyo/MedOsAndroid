@@ -4,6 +4,7 @@ import { Search, ChevronRight, ChevronDown, X, BookOpen, ArrowLeft, Menu } from 
 import { getBackendUrl } from "@/lib/api";
 import { useSearchParams } from "next/navigation";
 import { recordRecent } from "@/lib/useRecent";
+import { useDarkMode } from "@/components/common/useDarkMode";
 
 interface TocNode {
   id: number;
@@ -101,6 +102,7 @@ export default function AmbossReader() {
   const [loading, setLoading]         = useState(false);
   const [history, setHistory]         = useState<Article[]>([]);
   const [tocOpen, setTocOpen]         = useState(false);
+  const [darkModeOn]                  = useDarkMode();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tocPanelRef = useRef<HTMLDivElement>(null);
@@ -229,6 +231,8 @@ export default function AmbossReader() {
     window.history.replaceState(null, "", "/amboss");
   }
 
+  const articleTheme = darkModeOn ? "dark" : "light";
+
   return (
     <div className="amboss-reader-shell">
       {/* ── Backdrop overlay when TOC drawer is open on mobile ── */}
@@ -347,15 +351,16 @@ export default function AmbossReader() {
 
             <div className="amboss-article-content">
               <iframe
-                key={article.id}
+                key={`${article.id}-${articleTheme}`}
                 ref={iframeRef}
                 // Load from the backend so relative URLs inside the decrypted
                 // article (images/fonts/late base64-decoded assets) resolve
                 // against localhost:8000 rather than about:srcdoc.
-                src={`${getBackendUrl()}/amboss/article/${article.id}`}
+                src={`${getBackendUrl()}/amboss/article/${article.id}?theme=${articleTheme}`}
                 sandbox="allow-scripts allow-same-origin"
                 onLoad={() => setLoading(false)}
                 className="amboss-article-iframe"
+                style={{ background: darkModeOn ? "#0f172a" : "#ffffff" }}
                 title={article.title}
               />
             </div>

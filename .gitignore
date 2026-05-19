@@ -17,6 +17,7 @@ __pycache__/
 *.pyo
 .venv/
 venv/
+tools/
 
 # ── Backend generated indexes (rebuilt on first run) ─────────────────────────
 app/backend/*.sqlite3

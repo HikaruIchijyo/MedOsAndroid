@@ -239,8 +239,8 @@ function DefinitionPopover({
       ? { left: 12, right: 12, bottom: 12, width: "auto", maxHeight: "70dvh", overflowY: "auto" }
       : { ...clampPopoverPosition(pos.left, pos.top + 18), width: 340 }),
     zIndex: 9999,
-    background: "rgba(255,255,255,0.98)",
-    border: "1px solid #cfd8e6",
+    background: "color-mix(in srgb, var(--bg-card) 98%, transparent)",
+    border: "1px solid var(--border)",
     borderRadius: isSheet ? "14px 14px 0 0" : 10,
     boxShadow: "0 18px 48px rgba(15,23,42,0.18)",
     backdropFilter: "blur(10px)",
@@ -277,24 +277,24 @@ function DefinitionPopover({
 
       {/* Term + expansion */}
       <div style={{ marginBottom: def.definition ? 7 : 0 }}>
-        <span style={{ fontWeight: 800, fontSize: 16, color: "#111827", lineHeight: 1.2 }}>
+        <span style={{ fontWeight: 800, fontSize: 16, color: "var(--text-primary)", lineHeight: 1.2 }}>
           {def.term}
         </span>
         {def.expansion && def.expansion !== def.term && (
-          <span style={{ fontSize: 12, color: "#64748b", marginLeft: 8 }}>
+          <span style={{ fontSize: 12, color: "var(--text-muted)", marginLeft: 8 }}>
             — {def.expansion}
           </span>
         )}
       </div>
 
       {def.definition && (
-        <p style={{ fontSize: 13, color: "#475569", margin: "0 0 0", lineHeight: 1.55 }}>
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 0", lineHeight: 1.55 }}>
           {def.definition.slice(0, 340)}
         </p>
       )}
 
       {sourceLink && (
-        <div style={{ marginTop: 11, paddingTop: 11, borderTop: "1px solid #e2e8f0" }}>
+        <div style={{ marginTop: 11, paddingTop: 11, borderTop: "1px solid var(--border)" }}>
           <a
             href={sourceLink}
             onClick={event => {
@@ -414,24 +414,24 @@ export function useDefinitionTooltips(containerRef: React.RefObject<HTMLElement 
         popover.style.cssText = `
           position:fixed; z-index:9999;
           width:340px;
-          background:rgba(255,255,255,0.98);
-          border:1px solid #cfd8e6;
+          background:var(--bg-card);
+          border:1px solid var(--border);
           border-radius:10px;
           box-shadow:0 18px 48px rgba(15,23,42,0.18);
           padding:12px 14px;
           pointer-events:auto;
           font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-          font-size:13px; color:#1e293b;
+          font-size:13px; color:var(--text-secondary);
         `;
         popover.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px">
             <span style="font-size:10px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;color:${tok.text}">${tok.badge}</span>
             <span style="font-size:9px;font-weight:900;text-transform:uppercase;color:${tok.text};background:${tok.badgeBg};border:1px solid ${tok.badgeBorder};border-radius:4px;padding:2px 6px">${def.source}</span>
           </div>
-          <strong style="font-size:15px;color:#111827;line-height:1.2">${def.term}</strong>
-          ${def.expansion && def.expansion !== def.term ? `<span style="font-size:12px;color:#64748b;margin-left:7px">— ${def.expansion}</span>` : ""}
-          ${def.definition ? `<p style="margin:6px 0 0;color:#475569;line-height:1.5;font-size:12px">${def.definition.slice(0, 280)}</p>` : ""}
-          ${sourceLink ? `<div style="margin-top:11px;padding-top:11px;border-top:1px solid #e2e8f0"><a class="medos-definition-source-link" data-source="${def.source}" data-source-id="${def.source_id || ""}" href="${sourceLink}" style="display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;text-align:center;padding:8px 10px;background:${tok.badgeBg};border:1px solid ${tok.badgeBorder};border-radius:7px;color:${tok.text};font-weight:800;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none">${def.source === "firstaid" ? "Read First Aid" : "Open full article"} →</a></div>` : ""}
+          <strong style="font-size:15px;color:var(--text-primary);line-height:1.2">${def.term}</strong>
+          ${def.expansion && def.expansion !== def.term ? `<span style="font-size:12px;color:var(--text-muted);margin-left:7px">— ${def.expansion}</span>` : ""}
+          ${def.definition ? `<p style="margin:6px 0 0;color:var(--text-secondary);line-height:1.5;font-size:12px">${def.definition.slice(0, 280)}</p>` : ""}
+          ${sourceLink ? `<div style="margin-top:11px;padding-top:11px;border-top:1px solid var(--border)"><a class="medos-definition-source-link" data-source="${def.source}" data-source-id="${def.source_id || ""}" href="${sourceLink}" style="display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;text-align:center;padding:8px 10px;background:${tok.badgeBg};border:1px solid ${tok.badgeBorder};border-radius:7px;color:${tok.text};font-weight:800;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none">${def.source === "firstaid" ? "Read First Aid" : "Open full article"} →</a></div>` : ""}
         `;
         const sourceAnchor = popover.querySelector<HTMLAnchorElement>(".medos-definition-source-link");
         sourceAnchor?.addEventListener("click", event => {

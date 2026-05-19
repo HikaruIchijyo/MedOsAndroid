@@ -77,7 +77,7 @@ export default function StructurePanel({ meshName, diseases, onClose, onSelectDi
   return (
     <div style={{
       position: "absolute", right: 0, top: 0, bottom: 0,
-      width: 320, background: "rgba(255,255,255,0.95)",
+      width: 320, background: "color-mix(in srgb, var(--bg-card) 95%, transparent)",
       borderLeft: "1px solid var(--border)",
       display: "flex", flexDirection: "column",
       backdropFilter: "blur(12px)",
@@ -90,7 +90,7 @@ export default function StructurePanel({ meshName, diseases, onClose, onSelectDi
       <div style={{ padding: "16px 16px 12px", borderBottom: "1px solid var(--border)", borderLeft: `3px solid var(--accent)` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h3 style={{ fontSize: 14, fontWeight: 800, color: "#2d3748", marginBottom: 4, lineHeight: 1.3 }}>
+            <h3 style={{ fontSize: 14, fontWeight: 800, color: "var(--text-primary)", marginBottom: 4, lineHeight: 1.3 }}>
               {displayName}
             </h3>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -100,7 +100,7 @@ export default function StructurePanel({ meshName, diseases, onClose, onSelectDi
               )}
             </div>
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "1px solid var(--border)", borderRadius: 6, cursor: "pointer", color: "#718096", padding: "4px 6px", flexShrink: 0, fontSize: 16 }}>
+          <button onClick={onClose} style={{ background: "none", border: "1px solid var(--border)", borderRadius: 6, cursor: "pointer", color: "var(--text-muted)", padding: "4px 6px", flexShrink: 0, fontSize: 16 }}>
             <X size={16} />
           </button>
         </div>
@@ -131,9 +131,9 @@ export default function StructurePanel({ meshName, diseases, onClose, onSelectDi
                 Anatomy Definition
               </p>
               {definition ? (
-                <p style={{ fontSize: 13, color: "#4a5568", lineHeight: 1.7 }}>{definition}</p>
+                <p style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.7 }}>{definition}</p>
               ) : (
-                <p style={{ fontSize: 13, color: "#a0aec0", fontStyle: "italic" }}>
+                <p style={{ fontSize: 13, color: "var(--text-muted)", fontStyle: "italic" }}>
                   Definition not available. Search &quot;{displayName}&quot; in medical references.
                 </p>
               )}
@@ -192,9 +192,9 @@ export default function StructurePanel({ meshName, diseases, onClose, onSelectDi
                     onClick={() => onSelectDisease(d)}
                     style={{
                       textAlign: "left", padding: "11px 12px",
-                      background: "#ffffff", border: "1px solid var(--border)",
+                      background: "var(--bg-card)", border: "1px solid var(--border)",
                       borderRadius: 8, cursor: "pointer", width: "100%",
-                      color: "#2d3748",
+                      color: "var(--text-primary)",
                     }}
                     onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = "var(--red)"; }}
                     onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = "var(--border)"; }}

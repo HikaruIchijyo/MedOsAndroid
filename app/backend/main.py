@@ -19,7 +19,7 @@ from functools import lru_cache
 from urllib.parse import quote, unquote
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -174,6 +174,7 @@ async def lifespan(_app: FastAPI):
             except Exception as e:
                 print(f"[reference] warm-up skipped: {e}")
         threading.Thread(target=_warm_reference, daemon=True).start()
+    _auth.ensure_admin_user()
     yield
     print("[shutdown] MedOS backend stopped.")
 
@@ -348,7 +349,7 @@ async def _gemini(prompt: str) -> str:
     """Send a prompt to Gemini 1.5 Flash and return the text response."""
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=503,
-            detail="GEMINI_API_KEY not configured in backend/.env")
+            detail="AI features are paused in this build. Coming soon.")
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
             f"{GEMINI_URL}?key={GEMINI_API_KEY}",
@@ -372,35 +373,36 @@ def root():
     }
 
 
-# ─── Auth gate endpoints ──────────────────────────────────────────────────
-# Mirrored under /api/* by the nginx prefix strip — the frontend always
-# calls /api/auth/login, /api/auth/logout, /api/me.
+# ─── Auth endpoints ───────────────────────────────────────────────────────
 from fastapi import Request as _AuthRequest, Response as _AuthResponse
 
 
 @app.post("/auth/login", response_model=_auth.MeResponse)
 def auth_login(body: _auth.LoginRequest, response: _AuthResponse):
     if not _auth.GATE_ENABLED:
-        # Dev mode — accept anything, return the legacy identity.
+        # Dev mode: accept any credentials, set a cookie so the Next.js middleware
+        # doesn't redirect back to /login on every request.
+        _auth.set_session_cookie(response, {
+            "username": "local",
+            "display_name": _auth.LEGACY_USER_NAME,
+            "is_admin": True,
+        })
         return _auth.MeResponse(
             authenticated=True,
             name=_auth.LEGACY_USER_NAME,
             email=_auth.LEGACY_USER_EMAIL,
+            is_admin=True,
             gate_enabled=False,
         )
-    if not _auth.constant_time_eq(body.access_code, _auth.ACCESS_CODE):
-        # Generic message — don't leak whether the code or the name was at fault.
-        from fastapi import HTTPException, status
+    user = _auth.verify_credentials(body.username, body.password)
+    if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials")
-    try:
-        payload = _auth.set_session_cookie(response, body.display_name)
-    except ValueError as e:
-        from fastapi import HTTPException, status
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    payload = _auth.set_session_cookie(response, user)
     return _auth.MeResponse(
         authenticated=True,
         name=payload.get("name"),
         email=payload.get("email"),
+        is_admin=bool(user.get("is_admin", False)),
         gate_enabled=True,
     )
 
@@ -413,12 +415,52 @@ def auth_logout(response: _AuthResponse):
 
 @app.get("/me", response_model=_auth.MeResponse)
 def auth_me(request: _AuthRequest):
+    email = getattr(request.state, "user_email", None)
     return _auth.MeResponse(
-        authenticated=bool(getattr(request.state, "user_email", None)) and _auth.GATE_ENABLED,
+        authenticated=bool(email) and _auth.GATE_ENABLED,
         name=getattr(request.state, "user_name", None),
-        email=getattr(request.state, "user_email", None),
+        email=email,
+        is_admin=getattr(request.state, "user_is_admin", False),
         gate_enabled=_auth.GATE_ENABLED,
     )
+
+
+# ─── Admin: user management ───────────────────────────────────────────────
+# Dev mode (no SESSION_SECRET): open to all. Prod mode: admin cookie required.
+
+@app.get("/admin/users")
+def admin_list_users(request: _AuthRequest):
+    if _auth.GATE_ENABLED:
+        _auth.require_admin(request)
+    return _auth.list_users()
+
+
+@app.post("/admin/users", status_code=201)
+def admin_create_user(body: _auth.CreateUserRequest, request: _AuthRequest):
+    if _auth.GATE_ENABLED:
+        _auth.require_admin(request)
+    try:
+        return _auth.create_user(body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/admin/users/{user_id}")
+def admin_update_user(user_id: int, body: _auth.UpdateUserRequest, request: _AuthRequest):
+    if _auth.GATE_ENABLED:
+        _auth.require_admin(request)
+    if not _auth.update_user(user_id, body):
+        raise HTTPException(status_code=404, detail="user not found")
+    return {"ok": True}
+
+
+@app.delete("/admin/users/{user_id}")
+def admin_delete_user(user_id: int, request: _AuthRequest):
+    if _auth.GATE_ENABLED:
+        _auth.require_admin(request)
+    if not _auth.delete_user(user_id):
+        raise HTTPException(status_code=404, detail="user not found")
+    return {"ok": True}
 
 
 @app.get("/health")
@@ -486,7 +528,7 @@ async def chat(req: ChatRequest):
     # Gemini direct path — no RAG retrieval, pure LLM
     if model_id == "gemini":
         if not GEMINI_API_KEY:
-            raise HTTPException(status_code=503, detail="GEMINI_API_KEY not configured")
+            raise HTTPException(status_code=503, detail="AI features are paused in this build. Coming soon.")
         prompt = f"""You are a concise medical assistant for clinical reference and USMLE preparation.
 Answer the following question accurately. Use clear structure (bullet points or short paragraphs).
 If uncertain, say so explicitly rather than guessing.
@@ -503,7 +545,7 @@ Answer:"""
     # NVIDIA NIM RAG path (default)
     if not rag_chain:
         raise HTTPException(status_code=503,
-            detail="RAG not ready — check NVIDIA_API_KEY and VECTORSTORE_PATH in .env")
+            detail="AI features are paused in this build. Coming soon.")
     try:
         result = rag_chain.invoke({"query": req.question})
         sources = [
@@ -543,7 +585,7 @@ async def chat_nvidia_direct(req: NvidiaDirectRequest):
     image_mime to send an image with the question.
     """
     if not NVIDIA_API_KEY:
-        raise HTTPException(status_code=503, detail="NVIDIA_API_KEY not set in .env")
+        raise HTTPException(status_code=503, detail="AI features are paused in this build. Coming soon.")
 
     model_name = (req.model or NVIDIA_MODEL or "google/gemma-4-31b-it").strip()
 

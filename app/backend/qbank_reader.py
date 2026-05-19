@@ -92,7 +92,7 @@ _DB_CONFIG: dict[DB_KEY, tuple[str, str, str]] = {
 _DEFAULT_DB_DIRS: dict[DB_KEY, Path] = {
     "step1": BASE.parent.parent / "data" / "uworld" / "STEP-1-2026-march",
     "step2": BASE.parent.parent / "data" / "uworld" / "STEP2-2026-march",
-    "step3": BASE.parent.parent / "data" / "uworld" / "STEP2-2026-march" / "STEP3-2026-march",
+    "step3": BASE.parent.parent / "data" / "uworld" / "STEP3-2026-march",
 }
 
 _ALL_DBS: tuple[DB_KEY, ...] = ("step1", "step2", "step3")
@@ -742,23 +742,47 @@ def _build_question(row: sqlite3.Row, fts_rows: list[sqlite3.Row], answer_rows: 
         if i < len(choices) and not choices[i] and re.search(r"(?i)<(?:img|video|audio)\b", choice_html):
             choices[i] = "Image answer"
 
-    media_names = (
-        _split_media(row["mediaName"])
-        + _html_media_names(stem_html)
-    )
+    # q.media = only the declared primary question media (mediaName).
+    # Stem-embedded images are intentionally excluded: the frontend exhibit panel
+    # already surfaces them via mediaLinksFromHtml(stem_html), and including them
+    # here would render the image twice (once inline in the stem, once in the grid).
+    q_media_names = _split_media(row["mediaName"])
     deduped_media: list[str] = []
     seen_media: set[str] = set()
-    for name in media_names:
+    for name in q_media_names:
         key = name.lower()
         if key in seen_media:
             continue
         seen_media.add(key)
         deduped_media.append(name)
+
+    # explanation_media = supplementary media shown AFTER the user answers.
+    # We only include otherMedias items that are NOT already embedded inline in
+    # explanation_html — those render via the HTML renderer and need no grid entry.
+    expl_html_set = set(n.lower() for n in _html_media_names(explanation_html))
+    deduped_expl_media: list[str] = []
+    seen_expl: set[str] = set()
+    for name in _split_media(row["otherMedias"]):
+        key = name.lower()
+        if key in seen_expl or key in expl_html_set:
+            continue
+        seen_expl.add(key)
+        deduped_expl_media.append(name)
     subject = row["subject_name"] if "subject_name" in row.keys() else ""
     system = row["system_name"] if "system_name" in row.keys() else ""
     tags = _derive_tags(row["title"] or "", subject or "", system or "")
     group = _system_group(system or "")
     detail = _system_detail(system or "")
+
+    # Consecutive question metadata: parentQId == id means this is a series parent;
+    # parentQId != id means this must follow its parent in order.
+    parent_qid = None
+    question_type = None
+    if "parentQId" in row.keys():
+        raw_parent = row["parentQId"]
+        parent_qid = int(raw_parent) if raw_parent else None
+    if "questionType" in row.keys():
+        question_type = int(row["questionType"]) if row["questionType"] else 1
 
     return {
         "id":          row["id"],
@@ -777,9 +801,15 @@ def _build_question(row: sqlite3.Row, fts_rows: list[sqlite3.Row], answer_rows: 
         "system_group": group,
         "system_detail": detail,
         "tags":        tags,
+        "parentQId":   parent_qid,
+        "questionType": question_type,
         "media": [
             {"name": name, "url": f"/qbank/media/{row['id']}/{name}"}
             for name in deduped_media
+        ],
+        "explanation_media": [
+            {"name": name, "url": f"/qbank/media/{row['id']}/{name}"}
+            for name in deduped_expl_media
         ],
         "answer_stats": {
             "taken": row["pplTaken"] if "pplTaken" in row.keys() else None,
@@ -794,7 +824,8 @@ def _build_question(row: sqlite3.Row, fts_rows: list[sqlite3.Row], answer_rows: 
 def _fetch_full_question(c: sqlite3.Connection, qid: int) -> dict:
     qrow = c.execute(
         "SELECT q.id, q.question, q.explanation, q.title, q.corrAns, q.subId, q.sysId, q.pplTaken, q.corrTaken, "
-        "q.mediaName, q.otherMedias, subj.name AS subject_name, sys.name AS system_name "
+        "q.mediaName, q.otherMedias, q.parentQId, q.questionType, q.questionFormatType, "
+        "subj.name AS subject_name, sys.name AS system_name "
         "FROM Questions q "
         "LEFT JOIN Subjects subj ON subj.id=q.subId "
         "LEFT JOIN Systems sys ON sys.id=q.sysId "
@@ -933,7 +964,8 @@ def _append_included_ids(where: str, include_ids: str | None) -> str:
 def _question_select(where: str, order: str) -> str:
     return (
         "SELECT q.id, q.question, q.explanation, q.title, q.corrAns, q.subId, q.sysId, q.pplTaken, q.corrTaken, "
-        "q.mediaName, q.otherMedias, subj.name AS subject_name, sys.name AS system_name "
+        "q.mediaName, q.otherMedias, q.parentQId, q.questionType, q.questionFormatType, "
+        "subj.name AS subject_name, sys.name AS system_name "
         "FROM Questions q "
         "LEFT JOIN Subjects subj ON subj.id=q.subId "
         "LEFT JOIN Systems sys ON sys.id=q.sysId "
@@ -1222,6 +1254,35 @@ def question(qid: int, db: DB_KEY = Query(default="step2")):
     return q
 
 
+@router.get("/questions/batch")
+def questions_batch(
+    ids: str = Query(..., min_length=1, max_length=2000),
+    db: DB_KEY = Query(default="step2"),
+):
+    """Fetch multiple questions by ID in a single request.
+
+    Used by the frontend to bulk-prefetch explanation HTML for completed blocks
+    so navigating through review mode doesn't require a per-question round-trip.
+    """
+    qids: list[int] = []
+    seen: set[int] = set()
+    for part in ids.split(","):
+        part = part.strip()
+        if part.isdigit():
+            qid = int(part)
+            if qid > 0 and qid not in seen:
+                seen.add(qid)
+                qids.append(qid)
+        if len(qids) >= 50:
+            break
+    c = _conn(db)
+    try:
+        result = [_fetch_full_question(c, qid) for qid in qids]
+    finally:
+        c.close()
+    return [q for q in result if q]
+
+
 @router.get("/random")
 def random_question(
     db: DB_KEY = Query(default="step2"),
@@ -1271,6 +1332,13 @@ def question_list(
         where = _append_included_ids(where, include_ids)
         where = _append_excluded_ids(where, exclude_ids)
 
+        # Exclude child questions from top-level selection so they don't appear
+        # as standalone questions — children are appended right after their parent below.
+        # Skip this filter when include_ids is set (explicit ID list from user/dashboard).
+        if not _parse_exclude_ids(include_ids):
+            child_filter = "(q.parentQId IS NULL OR q.parentQId = 0 OR q.parentQId = q.id)"
+            where = f"{where} AND {child_filter}" if where.startswith("WHERE") else f"WHERE {child_filter}"
+
         total = c.execute(
             "SELECT COUNT(*) FROM Questions q "
             "LEFT JOIN Subjects subj ON subj.id=q.subId "
@@ -1286,8 +1354,8 @@ def question_list(
             "random": "ORDER BY RANDOM()",
         }[sort]
         rows = c.execute(_question_select(where, f"{order} LIMIT ? OFFSET ?"), params + [limit, offset]).fetchall()
-        questions = []
-        for r in rows:
+
+        def _build_with_fts(r: sqlite3.Row) -> dict:
             fts = c.execute(
                 "SELECT c2type, c1content FROM Search_content "
                 "WHERE c4contentId=? AND c2type IN (1,2,3) ORDER BY c2type, docid",
@@ -1297,7 +1365,27 @@ def question_list(
                 "SELECT answerId, answerText FROM Answers WHERE qId=? ORDER BY answerId",
                 (r["id"],),
             ).fetchall()
-            questions.append(_build_question(r, fts, answers))
+            return _build_question(r, fts, answers)
+
+        questions = []
+        for r in rows:
+            q_dict = _build_with_fts(r)
+            questions.append(q_dict)
+
+            # If this is a series parent (parentQId == id), fetch its children
+            # in order and append them immediately so they follow the parent.
+            qid = r["id"]
+            parent_qid = r["parentQId"]
+            if parent_qid and int(parent_qid) == qid:
+                child_rows = c.execute(
+                    _question_select(
+                        "WHERE q.parentQId=? AND q.id != ?",
+                        "ORDER BY q.id",
+                    ),
+                    (qid, qid),
+                ).fetchall()
+                for cr in child_rows:
+                    questions.append(_build_with_fts(cr))
     finally:
         c.close()
 
