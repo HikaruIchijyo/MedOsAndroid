@@ -188,7 +188,7 @@ MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
 | `indexes` | Search (cross-source `entries_fts`), Glossary |
 | `drug-core` | Drugs list, monograph, dosing rules, interactions, renal adjustments |
 | `mksap19`, `nbme`, `uworld-*`, `mehlman`, `boardvitals`, `amboss-qbank` | Q-Bank: subjects, questions, answers, explanations, references |
-| `sanford`, `lexi`, `rxnorm`, `umls-lite` | tables in the pack browser (their own screens land as they are wired) |
+| `sanford`, `lexi`, `rxnorm`, `umls`, `umls-lite` | tables in the pack browser (their own screens land as they are wired) |
 | `acls`, `ao`, `anatomy` | files in the pack browser: text previews in the app, PDF/EPUB/image/model opened with the app the user has |
 
 Every installed pack is also reachable as a whole: **Settings › Data & packs** → tap the pack →

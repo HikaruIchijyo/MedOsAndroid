@@ -143,7 +143,7 @@ stripped), so every path in a pack matches the path the app expects.
 | 13 | `sanford` | 1,248 antimicrobial topics + search + disease reference | 0.12 GB | ✔ |
 | 14 | `drug-core` | `drug_reference.sqlite` + openFDA labels | 0.20 GB | ✔ |
 | 15 | `rxnorm` | full RxNorm | 0.96 GB | ✔ |
-| 16 | `umls` | full UMLS (optional) | 4.51 GB | |
+| 16 | `umls` | full UMLS (optional) | 4.51 GB | ✔ |
 | 17 | `umls-lite` | 259 MB subset for small devices | 0.26 GB | ✔ |
 | 18 | `indexes` | global search, book chapters, reference lookup/entities, First Aid, glossary, concept graph, q-bank visual indexes | 0.61 GB | ✔ |
 | 19 | `acls` | AHA 2025 ACLS + BLS manuals (PDF/EPUB) and images | 0.18 GB | ✔ |
