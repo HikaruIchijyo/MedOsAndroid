@@ -3,6 +3,7 @@ package com.medos.mobile.data
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.medos.mobile.ui.theme.Accent
 import com.medos.mobile.ui.theme.ThemeMode
 
 /** Tiny key/value contract. Android = SharedPreferences, Desktop = java.util.prefs. */
@@ -22,6 +23,8 @@ enum class AppIcon(val id: String, val label: String, val blurb: String) {
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
+    val accent: Accent = Accent.Teal,
+    val dynamicColor: Boolean = false,
     val readerScale: Float = 1.0f,
     val readerFont: ReaderFont = ReaderFont.Sans,
     val appIcon: AppIcon = AppIcon.Cross,
@@ -44,6 +47,8 @@ class AppViewModel(private val storage: SettingsStorage) {
 
     private fun load() = AppSettings(
         themeMode = storage.read("theme")?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
+        accent = storage.read("accent")?.let { runCatching { Accent.valueOf(it) }.getOrNull() } ?: Accent.Teal,
+        dynamicColor = storage.read("dynamic_color")?.toBooleanStrictOrNull() ?: false,
         readerScale = storage.read("reader_scale")?.toFloatOrNull() ?: 1f,
         readerFont = storage.read("reader_font")?.let { runCatching { ReaderFont.valueOf(it) }.getOrNull() } ?: ReaderFont.Sans,
         appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Cross,
@@ -58,6 +63,8 @@ class AppViewModel(private val storage: SettingsStorage) {
     private fun save(key: String, value: String, update: AppSettings.() -> AppSettings) { storage.write(key, value); settings = settings.update() }
 
     fun setTheme(m: ThemeMode) = save("theme", m.name) { copy(themeMode = m) }
+    fun setAccent(a: Accent) = save("accent", a.name) { copy(accent = a) }
+    fun setDynamicColor(v: Boolean) = save("dynamic_color", v.toString()) { copy(dynamicColor = v) }
     fun cycleTheme() = setTheme(ThemeMode.entries[(settings.themeMode.ordinal + 1) % ThemeMode.entries.size])
     fun setScale(v: Float) { val c = v.coerceIn(0.8f, 1.4f); save("reader_scale", c.toString()) { copy(readerScale = c) } }
     fun setFont(f: ReaderFont) = save("reader_font", f.name) { copy(readerFont = f) }

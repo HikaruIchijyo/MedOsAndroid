@@ -21,7 +21,10 @@ import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.sheets.SheetPage
+import com.medos.mobile.dynamicColorSupported
+import com.medos.mobile.ui.theme.Accent
 import com.medos.mobile.ui.theme.Med
+import com.medos.mobile.ui.theme.swatch
 import com.medos.mobile.ui.theme.LocalNavColors
 import com.medos.mobile.ui.theme.ThemeMode
 import kotlin.math.roundToInt
@@ -59,6 +62,7 @@ fun AppearanceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
         ThemeMode.Dark -> "Deep slate surfaces, easy on the eyes."
         ThemeMode.Black -> "Pure black for OLED screens. Saves battery."
     }
+    val dynamicAvailable = dynamicColorSupported()
     SubScreen("Appearance", "Theme and display", onBack) {
         item {
             Section("Theme") {
@@ -67,8 +71,31 @@ fun AppearanceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ThemeMode.entries.forEach { m -> ThemeTile(m, m == settings.themeMode, Modifier.weight(1f)) { vm.setTheme(m) } }
                         }
-                        Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (settings.dynamicColor && dynamicAvailable) "Wallpaper colours from Material You, in ${settings.themeMode.label.lowercase()} mode."
+                            else note,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
+                }
+            }
+        }
+        if (dynamicAvailable) {
+            item {
+                Section("Material You") {
+                    SwitchCard(
+                        Icons.Rounded.Palette, Med.extras.violet,
+                        "Wallpaper colours",
+                        "Take the system palette instead of the brand accent",
+                        settings.dynamicColor, vm::setDynamicColor,
+                    )
+                }
+            }
+        }
+        if (!settings.dynamicColor || !dynamicAvailable) {
+            item {
+                Section("Accent") {
+                    MedCard { Box(Modifier.padding(14.dp)) { AccentPicker(settings.accent, vm::setAccent) } }
                 }
             }
         }
@@ -105,6 +132,32 @@ fun AppIconPicker(selected: AppIcon, onSelect: (AppIcon) -> Unit) {
             "Android 13+ also shows a themed (monochrome) version when you turn on themed icons.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
+    }
+}
+
+/** Four brand accents, each shown in the primary colour it produces in the current mode. */
+@Composable
+fun AccentPicker(selected: Accent, onSelect: (Accent) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Accent.entries.forEach { a ->
+            val on = a == selected
+            Column(
+                Modifier.weight(1f).clip(MaterialTheme.shapes.large)
+                    .background(if (on) cs.primaryContainer.copy(alpha = 0.4f) else cs.surfaceContainerLow)
+                    .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, MaterialTheme.shapes.large)
+                    .clickable { onSelect(a) }.padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(a.swatch()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (on) Icon(Icons.Rounded.Check, "Selected", Modifier.size(18.dp), tint = Color.White)
+                }
+                Text(a.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
     }
 }
 

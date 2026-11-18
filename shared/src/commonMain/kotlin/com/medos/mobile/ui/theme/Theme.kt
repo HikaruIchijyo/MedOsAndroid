@@ -5,10 +5,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.SystemBarsEffect
+import com.medos.mobile.rememberSystemColorScheme
 
 enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark("Dark"), Black("AMOLED") }
+
+/** Brand accent. Neutrals never change with it; only the primary roles do. */
+enum class Accent(val label: String) {
+    Teal("Teal"), Blue("Blue"), Violet("Violet"), Amber("Amber");
+
+    internal val light: AccentRoles get() = when (this) {
+        Teal -> AccentRoles(Color(0xFF0F766E), Color.White, Color(0xFFD3F0EB), Color(0xFF053F3A))
+        Blue -> AccentRoles(Color(0xFF1B5E9E), Color.White, Color(0xFFD6E7FA), Color(0xFF0A2B4A))
+        Violet -> AccentRoles(Color(0xFF6A4BC4), Color.White, Color(0xFFE6DDFB), Color(0xFF2A1A55))
+        Amber -> AccentRoles(Color(0xFF9A5B00), Color.White, Color(0xFFFFE3B8), Color(0xFF3D2600))
+    }
+
+    internal val dark: AccentRoles get() = when (this) {
+        Teal -> AccentRoles(Color(0xFF4FD1C0), Color(0xFF00201C), Color(0xFF12403B), Color(0xFFB9F2EA))
+        Blue -> AccentRoles(Color(0xFF8FC2F5), Color(0xFF00213A), Color(0xFF0E3556), Color(0xFFCDE5FF))
+        Violet -> AccentRoles(Color(0xFFC4B0FF), Color(0xFF2A1A55), Color(0xFF3A2A66), Color(0xFFE9E1FF))
+        Amber -> AccentRoles(Color(0xFFF5C56B), Color(0xFF3D2600), Color(0xFF4A3208), Color(0xFFFFE7BE))
+    }
+}
+
+internal data class AccentRoles(val primary: Color, val onPrimary: Color, val container: Color, val onContainer: Color)
 
 /** Muted category colour. Used ONLY for small icon chips, dots and category labels. */
 @Immutable data class Tone(val fg: Color) { val bg: Color get() = fg.copy(alpha = 0.14f) }
@@ -30,10 +53,12 @@ object Med { val extras: MedExtras @Composable get() = LocalMedExtras.current }
 /** Floating nav bar / dock colours. Dark = raised slate with shadow. AMOLED = near-black with a bright edge, no shadow. */
 @Immutable data class NavColors(val container: Color, val border: Color, val selected: Color, val onSelected: Color, val idle: Color, val elevated: Boolean)
 val LocalNavColors = staticCompositionLocalOf { NavColors(Color.Black, Color.Gray, Color.DarkGray, Color.White, Color.Gray, false) }
-private fun navColors(mode: ThemeMode, dark: Boolean) = when {
-    mode == ThemeMode.Black -> NavColors(Color(0xFF0A0D0E), Color(0xFF2A3135), Color(0xFF123B38), Color(0xFFB9F2EA), Color(0xFF8FA0A4), false)
-    dark -> NavColors(Color(0xFF111A1E), Color(0xFF26343A), Color(0xFF2F4A52), Color(0xFFCBF3EC), Color(0xFF9AAAAE), true)
-    else -> NavColors(Color.White, Color(0xFFD6DEE0), Color(0xFFD3F0EB), Color(0xFF053F3A), Color(0xFF566366), true)
+
+/** Nav colours follow the active scheme, so an accent or wallpaper palette reaches the floating bar too. */
+private fun navColors(mode: ThemeMode, dark: Boolean, scheme: ColorScheme) = when {
+    mode == ThemeMode.Black -> NavColors(Color(0xFF0A0D0E), Color(0xFF2A3135), scheme.primaryContainer, scheme.onPrimaryContainer, scheme.onSurfaceVariant, false)
+    dark -> NavColors(Color(0xFF111A1E), Color(0xFF26343A), scheme.primaryContainer, scheme.onPrimaryContainer, scheme.onSurfaceVariant, true)
+    else -> NavColors(Color.White, Color(0xFFD6DEE0), scheme.primaryContainer, scheme.onPrimaryContainer, scheme.onSurfaceVariant, true)
 }
 
 private val LightScheme = lightColorScheme(
@@ -62,24 +87,59 @@ private val DarkScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF243238), error = Color(0xFFFFB4AB),
 )
 
-/** True AMOLED: pure black canvas, near-black raised surfaces. */
-private val BlackScheme = DarkScheme.copy(
+/** True AMOLED: pure black canvas, near-black raised surfaces, accent roles kept. */
+private fun ColorScheme.amoled(): ColorScheme = copy(
     background = Color.Black, surface = Color.Black,
     surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0A0B0B),
     surfaceContainer = Color(0xFF101213), surfaceContainerHigh = Color(0xFF161819),
     surfaceContainerHighest = Color(0xFF1E2122), surfaceVariant = Color(0xFF161819),
-    outlineVariant = Color(0xFF232627), primaryContainer = Color(0xFF0E3733),
+    outlineVariant = Color(0xFF232627),
 )
+
+/** The neutral base for a mode, with only the primary roles taken from [accent]. */
+private fun accentScheme(accent: Accent, dark: Boolean, amoled: Boolean): ColorScheme {
+    val base = when {
+        amoled -> DarkScheme.amoled()
+        dark -> DarkScheme
+        else -> LightScheme
+    }
+    val a = if (dark) accent.dark else accent.light
+    return base.copy(
+        primary = a.primary, onPrimary = a.onPrimary,
+        primaryContainer = a.container, onPrimaryContainer = a.onContainer,
+    )
+}
+
+/** Swatch colour for pickers: the accent's primary in the mode currently on screen. */
+@Composable
+fun Accent.swatch(): Color {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (dark) this.dark.primary else this.light.primary
+}
 
 private val MedShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * @param dynamicColor Material You: use the wallpaper palette (Android 12+). Ignored where unsupported.
+ * @param accent brand accent when [dynamicColor] is off or unavailable.
+ */
 @Composable
-fun MedTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun MedTheme(
+    mode: ThemeMode,
+    dynamicColor: Boolean = false,
+    accent: Accent = Accent.Teal,
+    content: @Composable () -> Unit,
+) {
     val dark = when (mode) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Light -> false; else -> true }
-    val scheme = when { mode == ThemeMode.Black -> BlackScheme; dark -> DarkScheme; else -> LightScheme }
+    val system = if (dynamicColor) rememberSystemColorScheme(dark) else null
+    val scheme = when {
+        mode == ThemeMode.Black -> (system ?: accentScheme(accent, true, amoled = true)).amoled()
+        system != null -> system
+        else -> accentScheme(accent, dark, amoled = false)
+    }
     SystemBarsEffect(dark)
     MaterialTheme(colorScheme = scheme, typography = MedTypography, shapes = MedShapes) {
         // MaterialTheme does not provide LocalContentColor itself — components such as Surface do.
@@ -88,7 +148,7 @@ fun MedTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalContentColor provides scheme.onSurface,
             LocalMedExtras provides if (dark) DarkExtras else LightExtras,
-            LocalNavColors provides navColors(mode, dark),
+            LocalNavColors provides navColors(mode, dark, scheme),
             content = content,
         )
     }

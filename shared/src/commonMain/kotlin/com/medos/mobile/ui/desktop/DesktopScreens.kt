@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.screens.AccentPicker
 import com.medos.mobile.ui.screens.AppIconPicker
 import com.medos.mobile.ui.screens.GenericCalcBody
 import com.medos.mobile.ui.screens.ThemeTile
@@ -242,6 +243,8 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                         MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ThemeMode.entries.forEach { m -> ThemeTile(m, m == settings.themeMode, Modifier.weight(1f)) { vm.setTheme(m) } }
                         } }
+                        SectionLabel("Accent")
+                        MedCard { Box(Modifier.padding(14.dp)) { AccentPicker(settings.accent, vm::setAccent) } }
                         SectionLabel("App icon")
                         MedCard { Box(Modifier.padding(14.dp)) { AppIconPicker(settings.appIcon, vm::setAppIcon) } }
                     }
