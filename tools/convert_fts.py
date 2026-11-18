@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Convert a source SQLite DB's FTS4 tables to FTS5 and drop spellfix1 tables.
+"""Convert a source SQLite DB's FTS3/FTS4 tables to FTS5 and drop spellfix1 tables.
 
-Android's bundled SQLite has FTS5 but neither FTS4 nor spellfix1, so any source DB using
+Android's bundled SQLite has FTS5 but neither FTS3, FTS4 nor spellfix1, so any source DB using
 those modules must be rewritten before it ships. This tool:
 
-  * rebuilds each FTS4 virtual table as an equivalent FTS5 table (same columns/tokenizer,
+  * rebuilds each FTS3/FTS4 virtual table as an equivalent FTS5 table (same columns/tokenizer,
     'porter' -> 'porter unicode61', plus prefix='2 3 4' for prefix search),
   * drops every spellfix1 virtual table and its shadow tables,
   * copies all other tables verbatim,
@@ -13,6 +13,9 @@ those modules must be rewritten before it ships. This tool:
 Usage:
   python3 tools/convert_fts.py INPUT.db OUTPUT.db
   python3 tools/convert_fts.py --check INPUT.db            # report, no output needed
+
+A database with no FTS3/FTS4 and no spellfix1 is reported as clean and left alone by the pack
+builder, which only rewrites files that need it.
 """
 import argparse
 import os
@@ -22,8 +25,10 @@ import sys
 
 FTS5_QUERY = "SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE 'CREATE VIRTUAL TABLE%' AND lower(sql) LIKE '%using fts5%'"
 
+# FTS3 and FTS4 declare their columns the same way and keep the same shadow tables; both are
+# absent from Android's bundled SQLite, so both are rebuilt as FTS5.
 FTS4_RE = re.compile(
-    r"CREATE\s+VIRTUAL\s+TABLE\s+['\"]?([^'\"\s(]+)['\"]?\s+USING\s+fts4\s*\((.*)\)",
+    r"CREATE\s+VIRTUAL\s+TABLE\s+['\"]?([^'\"\s(]+)['\"]?\s+USING\s+fts[34]\s*\((.*)\)",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -63,7 +68,7 @@ def find_virtual(src: sqlite3.Connection):
         "SELECT name, sql FROM sqlite_master WHERE type='table' AND sql LIKE 'CREATE VIRTUAL TABLE%'"
     ):
         low = (sql or "").lower()
-        if "using fts4" in low:
+        if "using fts4" in low or "using fts3" in low:
             fts4.append((name, sql))
         elif "using spellfix1" in low:
             spell.append(name)
@@ -82,7 +87,7 @@ def shadow_tables(src: sqlite3.Connection, base: str):
 
 def report(src: sqlite3.Connection, label: str):
     fts4, spell = find_virtual(src)
-    print(f"  {label}: {len(fts4)} FTS4 table(s), {len(spell)} spellfix1 table(s)")
+    print(f"  {label}: {len(fts4)} FTS3/FTS4 table(s), {len(spell)} spellfix1 table(s)")
     for name, sql in fts4:
         n = src.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
         print(f"    - {name}: {n} rows -> {parse_fts4(sql)[2]}")
@@ -108,7 +113,7 @@ def convert(inp: str, out: str):
     # spellfix1 also creates helpers like spellfix1_index_<hash> that reference its shadow
     # tables; skip any object named for these modules so silent WARNs don't pile up.
     for typ, name in src.execute("SELECT type, name FROM sqlite_master WHERE sql IS NOT NULL"):
-        if name.startswith("spellfix1_") or name.startswith("fts4"):
+        if name.startswith("spellfix1_") or name.startswith("fts3") or name.startswith("fts4"):
             skip.add(name)
 
     # Plain tables + indexes (except virtual/shadow) copied verbatim.
@@ -137,7 +142,7 @@ def convert(inp: str, out: str):
             ph = ",".join("?" for _ in cols)
             dst.executemany(f'INSERT INTO "{name}" VALUES ({ph})', rows)
 
-    # Rebuild FTS4 tables as FTS5.
+    # Rebuild FTS3/FTS4 tables as FTS5.
     for name, sql in fts4:
         parsed = parse_fts4(sql)
         if not parsed:
