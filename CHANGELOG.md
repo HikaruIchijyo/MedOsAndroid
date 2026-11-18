@@ -20,6 +20,9 @@ is the GitHub Actions run number that produced the pre-release. The format follo
   per build with `SHA256SUMS.txt` and generated release notes.
 
 ### Changed
+- APK size: CI now builds the release variant with R8 full mode, resource shrinking and
+  `en`-only resources, signed with a fresh throwaway keystore per run. Unused icons are stripped
+  from `material-icons-extended`. Each pre-release reports the APK size and largest entries.
 - Build numbering: every CI run publishes version `0.1.<build>` as a pre-release tagged
   `v0.1.<build>`; older pre-releases and tags are retired automatically.
 - Documentation refreshed for the clean restart and the phased roadmap.
