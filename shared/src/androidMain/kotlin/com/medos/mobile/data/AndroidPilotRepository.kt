@@ -92,7 +92,8 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
                 db.rawQuery(
                     "SELECT i.indication_text, r.fixed_dose_low, r.mg_per_kg_low, r.mg_per_kg_high, " +
                         "COALESCE(r.dose_unit,'mg'), r.dose_basis, r.divisions_per_day, r.frequency_code, " +
-                        "r.max_mg_per_day, r.max_mg_per_dose, r.route, r.population, " +
+                        "r.max_mg_per_day, r.max_mg_per_dose, r.max_mg_per_kg_day, r.max_mg_per_kg_dose, " +
+                        "r.min_age_years, r.max_age_years, r.max_weight_kg, r.route, r.population, " +
                         "COALESCE(r.review_status,'unreviewed'), COALESCE(r.rx_ready,0), r.source_name " +
                         "FROM drug_dosing_rules r LEFT JOIN drug_indications i ON i.id = r.indication_id " +
                         "WHERE r.drug_id = ? ORDER BY (COALESCE(r.rx_ready,0)=1) DESC, r.id",
@@ -109,11 +110,16 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
                         frequencyCode = c.getString(7),
                         maxPerDayMg = if (c.isNull(8)) null else c.getDouble(8),
                         maxPerDoseMg = if (c.isNull(9)) null else c.getDouble(9),
-                        route = c.getString(10),
-                        population = c.getString(11) ?: "adult",
-                        reviewStatus = c.getString(12) ?: "unreviewed",
-                        rxReady = c.getInt(13) == 1,
-                        sourceName = c.getString(14),
+                        maxPerKgDayMg = if (c.isNull(10)) null else c.getDouble(10),
+                        maxPerKgDoseMg = if (c.isNull(11)) null else c.getDouble(11),
+                        minAgeYears = if (c.isNull(12)) null else c.getDouble(12),
+                        maxAgeYears = if (c.isNull(13)) null else c.getDouble(13),
+                        maxWeightKg = if (c.isNull(14)) null else c.getDouble(14),
+                        route = c.getString(15),
+                        population = c.getString(16) ?: "adult",
+                        reviewStatus = c.getString(17) ?: "unreviewed",
+                        rxReady = c.getInt(18) == 1,
+                        sourceName = c.getString(19),
                     )
                 }
 

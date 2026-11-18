@@ -43,7 +43,7 @@ fun ScreenHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? 
 }
 
 @Composable
-fun MedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null) {
+fun MedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, tonal: Boolean = false, icon: ImageVector? = null) {
     val shape = RoundedCornerShape(15.dp)
     val content: @Composable RowScope.() -> Unit = {
         if (icon != null) { Icon(icon, text.ifEmpty { null }, Modifier.size(18.dp)); if (text.isNotEmpty()) Spacer(Modifier.width(8.dp)) }
@@ -52,6 +52,9 @@ fun MedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     if (primary) Button(
         onClick, modifier.height(48.dp), shape = shape, content = content,
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+    ) else if (tonal) Button(
+        onClick, modifier.height(48.dp), shape = shape, content = content,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
     ) else OutlinedButton(onClick, modifier.height(48.dp), shape = shape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
 }
 
@@ -112,5 +115,18 @@ fun DockDivider() = Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(2
 
 /** Full-width action row pinned to the bottom of detail screens (Submit, Copy dose, ...). */
 @Composable
-fun BottomActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    Row(modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = LocalBarLift.current).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+fun BottomActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val nav = LocalNavColors.current
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().imePadding().navigationBarsPadding()
+            .padding(bottom = LocalBarLift.current)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .then(if (nav.elevated) Modifier.shadow(14.dp, shape, ambientColor = Color.Black.copy(0.25f), spotColor = Color.Black.copy(0.4f)) else Modifier)
+            .clip(shape).background(nav.container).border(1.dp, nav.border, shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
