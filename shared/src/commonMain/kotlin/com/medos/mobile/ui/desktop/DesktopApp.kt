@@ -92,7 +92,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
             ) {
                 Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
                     when (current) {
-                        "home" -> DesktopHome(go, data.modules.count { it.installed }, { drawer = SheetPage.Modules(false) }, pilot)
+                        "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, pilot)
                         "clinical" -> DesktopClinical(settings.readerScale)
                         "calculators" -> DesktopCalculators(calc)
                         "search" -> DesktopSearch(pilot) { drawer = SheetPage.Peek(it) }
@@ -165,7 +165,7 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
             RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
         }
         Spacer(Modifier.weight(1f))
-        RailItem(Icons.Rounded.Folder, "Modules", drawer is SheetPage.Modules || drawer is SheetPage.ConfirmRemove, labels) { openDrawer(SheetPage.Modules(false)) }
+        RailItem(Icons.Rounded.Folder, "Modules", drawer is SheetPage.Modules, labels) { openDrawer(SheetPage.Modules(false)) }
         RailItem(Icons.Rounded.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
         RailItem(Icons.Rounded.Bookmarks, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
         RailItem(Icons.Rounded.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }

@@ -33,7 +33,7 @@ fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onO
             ItemCard(Icons.Rounded.StickyNote2, x.green, "Notes", "Highlights and notes", { onNavigate("notes") })
         }
         Section("Data") {
-            ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "$installedModules installed · install, update or remove", { onOpenPage(SheetPage.Modules()) })
+            ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "$installedModules bundled data pack · provenance and integrity", { onOpenPage(SheetPage.Modules()) })
             ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "$logCount events · filter, copy and clear", { onNavigate("logs") })
         }
         Section("App") {

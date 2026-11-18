@@ -13,6 +13,8 @@ data class DataStatus(
     val provenance: List<ProvenanceRow>,
     val counts: Map<String, Int>,
     val tests: List<DataSelfTest>,
+    /** Exact size of the bundled database file in bytes (0 when nothing is bundled). */
+    val sizeBytes: Long = 0L,
 )
 
 /** Which live table proves each provenance ledger row. */

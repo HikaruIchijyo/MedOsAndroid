@@ -60,7 +60,6 @@ class ReaderState {
  * Everything that changes state also writes to [logs], so the Logs screen is always meaningful.
  */
 class AppData {
-    val modules = mutableStateListOf<Module>().apply { addAll(SampleData.modules) }
     /** Starts empty — only real events from this session are recorded. */
     val logs = mutableStateListOf<LogEntry>()
     val calc = CalcState()

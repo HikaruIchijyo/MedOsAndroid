@@ -131,7 +131,7 @@ fun LibraryScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (Sh
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 BigCard("Reader", "${docs.size} First Aid documents", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("reader") }
-                BigCard("Get books", "Optional content packs", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
+                BigCard("Data pack", "Bundled content and integrity", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
             }
         }
         item { SectionLabel("Bundled content") }

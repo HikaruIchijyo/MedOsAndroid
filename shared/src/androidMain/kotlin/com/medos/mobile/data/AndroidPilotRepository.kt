@@ -20,11 +20,13 @@ private fun sha256(bytes: ByteArray): String =
 class AndroidPilotRepository(context: Context) : PilotRepository {
     private val db: SQLiteDatabase
     private var fingerprint: String = ""
+    private var sizeBytes: Long = 0L
 
     init {
         val target = File(context.filesDir, "pilot.db")
         val bundled = context.assets.open("pilot.db").use { it.readBytes() }
         fingerprint = sha256(bundled)
+        sizeBytes = bundled.size.toLong()
         // The pilot schema changes between releases (e.g. drug tables were added in Phase 5).
         // A copy-once check would leave an old DB behind and crash the dose screen with
         // "no such table: drugs". Recopy whenever the bundled bytes differ from the on-device copy.
@@ -331,6 +333,6 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
             )
         }
         val counts = tableCounts()
-        DataStatus(fingerprint, ledger, counts, buildSelfTests(ledger, counts))
+        DataStatus(fingerprint, ledger, counts, buildSelfTests(ledger, counts), sizeBytes)
     }.getOrElse { DataStatus(fingerprint, emptyList(), emptyMap(), emptyList()) }
 }

@@ -73,9 +73,10 @@ private fun NavListItem(title: String, selected: Boolean, onClick: () -> Unit) {
 
 // ───────────── Home ─────────────
 @Composable
-fun DesktopHome(go: (String) -> Unit, installed: Int, onManage: () -> Unit, pilot: PilotRepository) {
+fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, pilot: PilotRepository) {
     val x = Med.extras
     val docs = remember(pilot) { pilot.allDocuments() }
+    val bundled = remember(pilot) { pilot.dataStatus().provenance.isNotEmpty() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             H1("Good evening"); Muted("Bundled reference content.")
@@ -88,8 +89,8 @@ fun DesktopHome(go: (String) -> Unit, installed: Int, onManage: () -> Unit, pilo
             }
             Spacer(Modifier.height(8.dp)); SectionLabel("Content")
             MedCard {
-                FlatRow("$installed modules installed", "Install, update or remove content", last = true,
-                    lead = { IconChip(Icons.Rounded.Folder, x.blue, 28.dp) }, trailing = { OutlinedButton(onManage) { Text("Manage") } }, onClick = onManage)
+                FlatRow("${if (bundled) 1 else 0} bundled data pack", "Provenance and integrity", last = true,
+                    lead = { IconChip(Icons.Rounded.Folder, x.blue, 28.dp) }, trailing = { OutlinedButton(onManage) { Text("View") } }, onClick = onManage)
             }
         }
     }

@@ -23,7 +23,6 @@ sealed interface SheetPage {
     data object More : SheetPage
     data class Modules(val back: Boolean = true) : SheetPage
     data class Logs(val back: Boolean = true) : SheetPage
-    data class ConfirmRemove(val module: Module, val back: Boolean) : SheetPage
     data object OpenTabs : SheetPage
     data object ReaderTools : SheetPage
     data object CalcResult : SheetPage
@@ -41,28 +40,14 @@ class SheetEnv(
 fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
     val clipboard = LocalClipboardManager.current
+    val status = remember(env.pilot) { env.pilot.dataStatus() }
+    val bundled = status.provenance.isNotEmpty()
     when (p) {
-        SheetPage.More -> MoreSheet(env.unpinned, data.modules.count { it.installed }, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate)
-        is SheetPage.Modules -> ModulesSheet(
-            data.modules, p.back, onBack = { env.onPage(SheetPage.More) },
-            onInstall = { m ->
-                data.modules.indexOfFirst { it.name == m.name }.takeIf { it >= 0 }?.let { data.modules[it] = m.copy(installed = true) }
-                data.log(LogLevel.Info, "Modules", "${m.name} installed (${m.sizeMb.fmt(1)} MB)")
-            },
-            onRemove = { m -> env.onPage(SheetPage.ConfirmRemove(m, p.back)) },
-            onRefresh = { data.log(LogLevel.Info, "Modules", "Checked for updates · all content is current") },
-        )
+        SheetPage.More -> MoreSheet(env.unpinned, if (bundled) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate)
+        is SheetPage.Modules -> ModulesSheet(status, p.back, onBack = { env.onPage(SheetPage.More) })
         is SheetPage.Logs -> LogsSheet(
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },
             onCopy = { clipboard.setText(AnnotatedString(data.logsAsText())) },
-        )
-        is SheetPage.ConfirmRemove -> ConfirmRemoveSheet(
-            p.module, onCancel = { env.onPage(SheetPage.Modules(p.back)) },
-            onConfirm = {
-                data.modules.indexOfFirst { it.name == p.module.name }.takeIf { it >= 0 }?.let { data.modules[it] = data.modules[it].copy(installed = false) }
-                data.log(LogLevel.Warn, "Modules", "${p.module.name} removed")
-                env.onPage(SheetPage.Modules(p.back))
-            },
         )
         SheetPage.OpenTabs -> OpenTabsSheet(
             data.openTopics, data.activeTopic,

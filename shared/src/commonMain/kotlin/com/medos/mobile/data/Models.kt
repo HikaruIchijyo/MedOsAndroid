@@ -6,8 +6,6 @@ data class ContentItem(val title: String, val source: Source, val kind: String, 
 enum class CalcCategory(val label: String) { BodyMetrics("Body metrics"), Renal("Renal"), AcidBase("Acid-base") }
 data class Calculator(val title: String, val subtitle: String, val category: CalcCategory)
 
-data class Module(val name: String, val desc: String, val sizeMb: Float, val meta: String?, val installed: Boolean, val primaryAction: String? = null)
-
 enum class LogLevel(val label: String) { Info("Info"), Warn("Warn"), Error("Error") }
 data class LogEntry(val time: String, val level: LogLevel, val tag: String, val message: String)
 
@@ -32,15 +30,6 @@ data class QSubject(val name: String, val questions: Int, val percent: Int, val 
 
 /** Replace with real repositories. UI only depends on these shapes. */
 object SampleData {
-    val modules = listOf(
-        Module("Drug Reference", "Monographs, dosing, interactions, boxed warnings", 201.0f, "2,663 drugs", true, "Open"),
-        Module("Glossary", "Abbreviations and definitions", 11.6f, null, true),
-        Module("Diseases", "Clinical conditions and guidelines", 3.0f, null, true),
-        Module("Library", "Books and PDFs", 126.8f, null, true, "Add books"),
-        Module("Reference", "Term lookups, abbreviations and definitions", 108.7f, null, true),
-        Module("Pharmacology Atlas", "Mechanisms, drug classes and pathways", 88.0f, null, false),
-    )
-
     // Q-Bank catalogue (demo numbers)
     val providers = listOf(
         QProvider("amboss", "AMBOSS", "Library-linked", 0),
