@@ -96,7 +96,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                         "clinical" -> DesktopClinical(settings.readerScale)
                         "calculators" -> DesktopCalculators(calc)
                         "search" -> DesktopSearch { drawer = SheetPage.Peek(it) }
-                        "settings" -> DesktopSettings(settings, vm)
+                        "settings" -> DesktopSettings(settings, vm, pilot)
                         "qbank" -> Centered { QBankScreen(pilot, data, go, null) }
                         "question" -> Centered { QuestionScreen(pilot, data) { go("qbank") } }
                         "library" -> Centered { LibraryScreen(go, { drawer = it }, null) }

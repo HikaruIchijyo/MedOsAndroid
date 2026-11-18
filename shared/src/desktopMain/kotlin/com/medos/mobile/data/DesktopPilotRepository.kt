@@ -59,4 +59,6 @@ class DesktopPilotRepository : PilotRepository {
     override fun quizSubjects(): List<QuizSubject> = emptyList()
 
     override fun quizQuestions(subjectId: Int): List<QuizQuestion> = emptyList()
+
+    override fun dataStatus(): DataStatus = DataStatus("desktop-in-memory", emptyList(), emptyMap(), emptyList())
 }

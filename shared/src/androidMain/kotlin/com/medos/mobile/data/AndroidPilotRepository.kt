@@ -19,10 +19,12 @@ private fun sha256(bytes: ByteArray): String =
  */
 class AndroidPilotRepository(context: Context) : PilotRepository {
     private val db: SQLiteDatabase
+    private var fingerprint: String = ""
 
     init {
         val target = File(context.filesDir, "pilot.db")
         val bundled = context.assets.open("pilot.db").use { it.readBytes() }
+        fingerprint = sha256(bundled)
         // The pilot schema changes between releases (e.g. drug tables were added in Phase 5).
         // A copy-once check would leave an old DB behind and crash the dose screen with
         // "no such table: drugs". Recopy whenever the bundled bytes differ from the on-device copy.
@@ -305,4 +307,30 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
         while (c.moveToNext()) out += GlossaryEntry(c.getString(0), c.getString(1))
         out
     }
+
+    /** Live counts for the tables the self-tests and status view care about. */
+    private fun tableCounts(): Map<String, Int> {
+        val tables = listOf(
+            "glossary", "glossary_fts", "documents", "document_sections", "drugs",
+            "drug_dosing_rules", "quiz_subjects", "quiz_questions", "quiz_answers", "quiz_source_meta",
+        )
+        return tables.associateWith { t ->
+            runCatching {
+                db.rawQuery("SELECT count(*) FROM $t", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            }.getOrDefault(0)
+        }
+    }
+
+    override fun dataStatus(): DataStatus = runCatching {
+        val ledger = mutableListOf<ProvenanceRow>()
+        db.rawQuery(
+            "SELECT dataset, source_file, selector, rows, built_at FROM pilot_provenance ORDER BY dataset", null,
+        ).use { c ->
+            while (c.moveToNext()) ledger += ProvenanceRow(
+                c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getString(4),
+            )
+        }
+        val counts = tableCounts()
+        DataStatus(fingerprint, ledger, counts, buildSelfTests(ledger, counts))
+    }.getOrElse { DataStatus(fingerprint, emptyList(), emptyList(), emptyList()) }
 }

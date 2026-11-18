@@ -81,4 +81,7 @@ interface PilotRepository {
 
     /** Complete verbatim questions for a subject, with answers and source explanations. */
     fun quizQuestions(subjectId: Int): List<QuizQuestion>
+
+    /** Build-time provenance ledger, live table counts, DB fingerprint and self-tests. */
+    fun dataStatus(): DataStatus
 }

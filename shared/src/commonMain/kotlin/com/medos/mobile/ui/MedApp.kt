@@ -128,6 +128,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
+                    r == "settings/data" -> DataStatusScreen(pilot, back)
                     r == "settings/about" -> AboutSettings(back)
                 }
             }

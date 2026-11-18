@@ -203,12 +203,12 @@ fun DesktopPlaceholder(f: Feature) {
 
 // ───────────── Settings: categories | detail ─────────────
 @Composable
-fun DesktopSettings(settings: AppSettings, vm: AppViewModel) {
+fun DesktopSettings(settings: AppSettings, vm: AppViewModel, pilot: PilotRepository) {
     var cat by remember { mutableStateOf("Appearance") }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(210.dp).fillMaxHeight().padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Settings", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-            listOf("Appearance", "Window", "Reading", "About").forEach { c -> NavListItem(c, c == cat) { cat = c } }
+            listOf("Appearance", "Window", "Reading", "Data", "About").forEach { c -> NavListItem(c, c == cat) { cat = c } }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
@@ -237,6 +237,25 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel) {
                             Text("A−"); Slider(settings.readerScale, { vm.setScale(it) }, Modifier.weight(1f), valueRange = 0.8f..1.4f, steps = 5); Text("A+")
                         } }
                         Muted("${(settings.readerScale * 100).roundToInt()}%")
+                    }
+                    "Data" -> {
+                        val status = remember(pilot) { pilot.dataStatus() }
+                        SectionLabel("Integrity self-test")
+                        MedCard {
+                            if (status.tests.isEmpty()) Muted("No bundled data is available on desktop. Open Data status in the Android app.", Modifier.padding(16.dp))
+                            else status.tests.forEach { t ->
+                                FlatRow("${if (t.passed) "✓" else "✗"} ${t.name}", t.detail, last = false)
+                            }
+                        }
+                        SectionLabel("Provenance ledger")
+                        MedCard {
+                            if (status.provenance.isEmpty()) Muted("No provenance ledger is bundled on desktop.", Modifier.padding(16.dp))
+                            else status.provenance.forEach { r ->
+                                FlatRow("${r.dataset} · ${r.rows} rows", "${r.sourceFile} · ${r.selector}", last = false)
+                            }
+                        }
+                        SectionLabel("Fingerprint")
+                        MedCard { FlatRow("SHA-256", status.fingerprint.ifBlank { "unavailable" }, last = true) }
                     }
                     else -> { SectionLabel("App"); MedCard { FlatRow("Version", "1.0.0 (1)", last = true) } }
                 }
