@@ -111,3 +111,20 @@ screens still use sample content until Phase 5.
   a manifest of SHA256/size/row counts; CI regenerates packs when sources change.
 - Add a **Data status / self-test view** showing loaded modules, row counts and a sample query so
   you can confirm the data layer works at a glance.
+
+### Pilot DB provenance (must fix)
+
+- The current `pilot.db` is **hand-written placeholder content**, not extracted from any real source.
+  Verified: none of its 20 glossary definitions nor its 4-section hyponatremia article appear
+  verbatim in any sample DB; `global_search.sqlite` has real UpToDate hyponatremia topics with
+  different titles, and `glossary.db` stores expansions (e.g. ABG → "Arterial blood gases") with
+  mostly empty `definition` fields.
+- Requirement: every bundled pilot row must be a **verbatim, traceable subset** of a real source DB,
+  carrying `source` + `source_id` provenance, so it can be checked and later swapped for the full
+  module. No hand-written medical content in any shipped DB.
+- Practical notes: `glossary.db` has only ~2,668 rows with non-empty definitions, and common
+  abbreviations (ABG, SIADH, eGFR) have expansions only — so a real-data glossary pilot must pick
+  terms that do have definitions or pull them from another real source in the same DB (e.g. First
+  Aid rows). Article sections should come from `book_chapter_index.sqlite` (367 hyponatremia FTS
+  hits) or the UpToDate `utdasset.sqlite` in the full zip, with a real href/external_id from
+  `global_search.sqlite`.
