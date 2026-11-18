@@ -32,7 +32,7 @@ sealed interface SheetPage {
 
 /** Everything a sheet page might need. [onNavigate] closes the sheet first, [onClose] just closes it. */
 class SheetEnv(
-    val data: AppData, val settings: AppSettings, val vm: AppViewModel, val pilot: PilotRepository, val unpinned: List<Feature>,
+    val data: AppData, val settings: AppSettings, val vm: AppViewModel, val repo: MedRepository, val unpinned: List<Feature>,
     val onPage: (SheetPage?) -> Unit, val onNavigate: (String) -> Unit, val onClose: () -> Unit,
 )
 
@@ -40,10 +40,9 @@ class SheetEnv(
 fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
     val clipboard = LocalClipboardManager.current
-    val status = remember(env.pilot) { env.pilot.dataStatus() }
-    val bundled = status.provenance.isNotEmpty()
+    val status = remember(env.repo) { env.repo.dataStatus() }
     when (p) {
-        SheetPage.More -> MoreSheet(env.unpinned, if (bundled) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate)
+        SheetPage.More -> MoreSheet(env.unpinned, if (status.installed) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate)
         is SheetPage.Modules -> ModulesSheet(status, p.back, onBack = { env.onPage(SheetPage.More) })
         is SheetPage.Logs -> LogsSheet(
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },
@@ -57,12 +56,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onNew = { env.onNavigate("search") },
         )
         SheetPage.ReaderTools -> {
-            val docs = remember(env.pilot) { env.pilot.allDocuments() }
+            val docs = remember(env.repo) { env.repo.allDocuments() }
             val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
             ReaderToolsSheet(doc, data.reader, env.settings, env.vm, env.onClose)
         }
         SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory)
-        SheetPage.DoseSheet -> DoseSheet(env.pilot, onOpenMonograph = { env.onNavigate("drug") })
+        SheetPage.DoseSheet -> DoseSheet(env.repo, onOpenMonograph = { env.onNavigate("drug") })
         is SheetPage.Peek -> {
             var saved by remember(p.item.title) { mutableStateOf(false) }
             QuickPeekSheet(
@@ -77,12 +76,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, pilot: PilotRepository, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
+fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
     if (page == null) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { onPage(null); after() } }
-    val env = SheetEnv(data, settings, vm, pilot, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
+    val env = SheetEnv(data, settings, vm, repo, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
 
     ModalBottomSheet(
         onDismissRequest = { onPage(null) }, sheetState = state,

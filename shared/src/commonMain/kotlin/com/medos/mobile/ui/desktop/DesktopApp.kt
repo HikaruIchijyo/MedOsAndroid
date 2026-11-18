@@ -50,7 +50,7 @@ private fun tabFor(id: String): OpenTab = when (id) {
  * Screens are in DesktopScreens.kt. Spec: design/DESKTOP.md
  */
 @Composable
-fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: PilotRepository) {
+fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository) {
     var current by rememberSaveable { mutableStateOf("home") }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
@@ -91,19 +91,19 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
             ) {
                 Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
                     when (current) {
-                        "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, pilot)
-                        "clinical" -> DesktopClinical(settings.readerScale, pilot, data)
+                        "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, repo)
+                        "clinical" -> DesktopClinical(settings.readerScale, repo, data)
                         "calculators" -> DesktopCalculators(calc)
-                        "search" -> DesktopSearch(pilot) { drawer = SheetPage.Peek(it) }
-                        "settings" -> DesktopSettings(settings, vm, pilot)
-                        "qbank" -> Centered { QBankScreen(pilot, data, go, null) }
-                        "question" -> Centered { QuestionScreen(pilot, data) { go("qbank") } }
-                        "library" -> Centered { LibraryScreen(pilot, go, { drawer = it }, null) }
-                        "drugs" -> Centered { DrugsScreen(pilot, go) { go("home") } }
-                        "dose" -> Centered { DoseScreen(pilot, { go("home") }) { go("drugs") } }
+                        "search" -> DesktopSearch(repo) { drawer = SheetPage.Peek(it) }
+                        "settings" -> DesktopSettings(settings, vm, repo)
+                        "qbank" -> Centered { QBankScreen(repo, data, go, null) }
+                        "question" -> Centered { QuestionScreen(repo, data) { go("qbank") } }
+                        "library" -> Centered { LibraryScreen(repo, go, { drawer = it }, null) }
+                        "drugs" -> Centered { DrugsScreen(repo, go) { go("home") } }
+                        "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }
                         "acls" -> Centered { AclsScreen { go("home") } }
-                        "glossary" -> Centered { GlossaryScreen(pilot) { go("home") } }
-                        "diseases" -> Centered { DiseasesScreen(pilot, data, go) { go("home") } }
+                        "glossary" -> Centered { GlossaryScreen(repo) { go("home") } }
+                        "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
@@ -112,7 +112,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                 }
                 if (settings.showTopTabs) TopTabs(open.map(::tabFor), current, go, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
                 if (settings.showDock && hasDock) FloatingPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
-                    DockFor(current, go, settings.readerScale, vm::setScale, calc, data, pilot) { drawer = it }
+                    DockFor(current, go, settings.readerScale, vm::setScale, calc, data, repo) { drawer = it }
                 }
             }
         }
@@ -128,7 +128,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                     .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) {
-                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, pilot, emptyList(), { drawer = it }, onNavigate = { r -> go(r) }, onClose = { drawer = null })) }
+                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, repo, emptyList(), { drawer = it }, onNavigate = { r -> go(r) }, onClose = { drawer = null })) }
                 IconButton({ drawer = null }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
             }
         }
@@ -234,7 +234,7 @@ private fun TopTabs(tabs: List<OpenTab>, current: String, onSelect: (String) -> 
 @Composable
 private fun DockFor(
     current: String, go: (String) -> Unit, scale: Float, onScale: (Float) -> Unit,
-    calc: CalcState, data: AppData, pilot: PilotRepository, onPage: (SheetPage) -> Unit,
+    calc: CalcState, data: AppData, repo: MedRepository, onPage: (SheetPage) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
     when (current) {
@@ -246,7 +246,7 @@ private fun DockFor(
             DockButton(Feature.Acls.icon, "Emergency") { go("acls") }
         }
         "clinical" -> {
-            val docs = remember(pilot) { pilot.allDocuments() }
+            val docs = remember(repo) { repo.allDocuments() }
             val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
             val item = doc?.let { ContentItem(it.title, Source.UpToDate, it.subtitle) }
             val bookmarked = item?.let { data.isBookmarked(it.title) } ?: false

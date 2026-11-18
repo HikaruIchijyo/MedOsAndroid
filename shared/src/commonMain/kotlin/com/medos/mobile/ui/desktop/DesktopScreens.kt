@@ -74,30 +74,30 @@ private fun NavListItem(title: String, selected: Boolean, onClick: () -> Unit) {
 
 // ───────────── Home ─────────────
 @Composable
-fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, pilot: PilotRepository) {
+fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, repo: MedRepository) {
     val x = Med.extras
-    val docs = remember(pilot) { pilot.allDocuments() }
-    val bundled = remember(pilot) { pilot.dataStatus().provenance.isNotEmpty() }
+    val docs = remember(repo) { repo.allDocuments() }
+    val installed = remember(repo) { repo.dataStatus().installed }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            H1("Good evening"); Muted("Bundled reference content.")
-            Spacer(Modifier.height(8.dp)); SectionLabel("Bundled documents")
+            H1("Good evening"); Muted(if (installed) "Reference content from your imported pack." else "No content pack installed yet.")
+            Spacer(Modifier.height(8.dp)); SectionLabel("Documents")
             MedCard {
-                if (docs.isEmpty()) Muted("No documents are bundled on this device.", Modifier.padding(16.dp))
+                if (docs.isEmpty()) Muted("No documents available. Import a content pack to fill the library.", Modifier.padding(16.dp))
                 else docs.forEachIndexed { i, d ->
                     FlatRow(d.title, d.subtitle, last = i == docs.lastIndex, lead = { Dot(x.green.fg) }) { go("clinical") }
                 }
             }
             Spacer(Modifier.height(8.dp)); SectionLabel("Content")
             MedCard {
-                FlatRow("${if (bundled) 1 else 0} bundled data pack", "Provenance and integrity", last = true,
+                FlatRow(if (installed) "1 content pack installed" else "No content pack installed", "Integrity and fingerprint", last = true,
                     lead = { IconChip(Icons.Rounded.Folder, x.blue, 28.dp) }, trailing = { OutlinedButton(onManage) { Text("View") } }, onClick = onManage)
             }
         }
     }
 }
 
-// ───────────── Clinical: bundled topic list | verbatim reader ─────────────
+// ───────────── Clinical: topic list | verbatim reader ─────────────
 @Composable
 private fun highlighted(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
     if (!enabled || term.length < 2) return AnnotatedString(text)
@@ -111,21 +111,21 @@ private fun highlighted(text: String, term: String, enabled: Boolean, color: Col
 }
 
 @Composable
-fun DesktopClinical(scale: Float, pilot: PilotRepository, data: AppData) {
+fun DesktopClinical(scale: Float, repo: MedRepository, data: AppData) {
     val amber = Med.extras.amber.fg
-    val docs = remember(pilot) { pilot.allDocuments() }
+    val docs = remember(repo) { repo.allDocuments() }
     val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Bundled topics", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-            if (docs.isEmpty()) Muted("No documents are bundled on this device.")
+            Text("Topics", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+            if (docs.isEmpty()) Muted("No documents available.")
             else docs.forEach { d -> NavListItem(d.title, d.id == doc?.id) { data.activeDocumentId = d.id } }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (doc == null) {
-                    Muted("No topic is bundled on this device.")
+                    Muted("No topic available. Import a content pack to read topics here.")
                 } else {
                     Muted(doc.subtitle)
                     Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp), color = MaterialTheme.colorScheme.onSurface)
@@ -193,9 +193,9 @@ fun DesktopCalculators(calc: CalcState) {
 
 // ───────────── Search / placeholder ─────────────
 @Composable
-fun DesktopSearch(pilot: PilotRepository, onPeek: (ContentItem) -> Unit = {}) {
+fun DesktopSearch(repo: MedRepository, onPeek: (ContentItem) -> Unit = {}) {
     var q by remember { mutableStateOf("") }
-    val hits = remember(q, pilot) { if (q.trim().length < 2) emptyList() else pilot.search(q) }
+    val hits = remember(q, repo) { if (q.trim().length < 2) emptyList() else repo.search(q) }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             H1("Search")
@@ -224,7 +224,7 @@ fun DesktopPlaceholder(f: Feature) {
 
 // ───────────── Settings: categories | detail ─────────────
 @Composable
-fun DesktopSettings(settings: AppSettings, vm: AppViewModel, pilot: PilotRepository) {
+fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository) {
     var cat by remember { mutableStateOf("Appearance") }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(210.dp).fillMaxHeight().padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -260,19 +260,19 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, pilot: PilotReposit
                         Muted("${(settings.readerScale * 100).roundToInt()}%")
                     }
                     "Data" -> {
-                        val status = remember(pilot) { pilot.dataStatus() }
+                        val status = remember(repo) { repo.dataStatus() }
                         SectionLabel("Integrity self-test")
                         MedCard {
-                            if (status.tests.isEmpty()) Muted("No bundled data is available on desktop. Open Data status in the Android app.", Modifier.padding(16.dp))
+                            if (status.tests.isEmpty()) Muted("No content pack is installed.", Modifier.padding(16.dp))
                             else status.tests.forEach { t ->
                                 FlatRow("${if (t.passed) "✓" else "✗"} ${t.name}", t.detail, last = false)
                             }
                         }
-                        SectionLabel("Provenance ledger")
+                        SectionLabel("Installed tables")
                         MedCard {
-                            if (status.provenance.isEmpty()) Muted("No provenance ledger is bundled on desktop.", Modifier.padding(16.dp))
-                            else status.provenance.forEach { r ->
-                                FlatRow("${r.dataset} · ${r.rows} rows", "${r.sourceFile} · ${r.selector}", last = false)
+                            if (status.counts.isEmpty()) Muted("Nothing installed.", Modifier.padding(16.dp))
+                            else status.counts.entries.sortedBy { it.key }.forEach { (table, rows) ->
+                                FlatRow(table, "$rows rows", last = false)
                             }
                         }
                         SectionLabel("Fingerprint")

@@ -31,23 +31,26 @@ private val DesktopBreakpoint = 840.dp
 
 /** Entry point shared by Android and Desktop. Each platform passes its own [SettingsStorage]. */
 @Composable
-fun MedApp(storage: SettingsStorage, pilot: PilotRepository) {
+fun MedApp(storage: SettingsStorage, repo: MedRepository) {
     val vm = remember { AppViewModel(storage) }
     val data = rememberAppData()
     val settings = vm.settings
-    // Seed diagnostics from the real bundled data pack instead of fake historical events.
+    // Seed diagnostics from what is actually installed — no invented history.
     LaunchedEffect(Unit) {
-        val st = pilot.dataStatus()
-        val rows = st.provenance.sumOf { it.rows }
-        val failed = st.tests.count { !it.passed }
-        data.log(
-            if (failed == 0) LogLevel.Info else LogLevel.Warn, "Data",
-            "Bundled pack ready · $rows verbatim rows · ${st.tests.size - failed}/${st.tests.size} checks passed · sha ${st.fingerprint.take(8)}",
-        )
+        val st = repo.dataStatus()
+        if (!st.installed) {
+            data.log(LogLevel.Info, "Data", "No content pack installed · the app ships no medical data")
+        } else {
+            val failed = st.tests.count { !it.passed }
+            data.log(
+                if (failed == 0) LogLevel.Info else LogLevel.Warn, "Data",
+                "Pack ready · ${st.rowCount} rows · ${st.tests.size - failed}/${st.tests.size} checks passed · sha ${st.fingerprint.take(8)}",
+            )
+        }
     }
     MedTheme(settings.themeMode) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, pilot) else PhoneApp(settings, vm, data, pilot)
+            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo) else PhoneApp(settings, vm, data, repo)
         }
     }
 }
@@ -72,7 +75,7 @@ private fun parentTab(route: String): String? = when {
 }
 
 @Composable
-private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: PilotRepository) {
+private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository) {
     val router = remember { Router("home") }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val route = router.route
@@ -103,29 +106,29 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
             ) { r ->
                 when {
                     // main tabs (when unpinned they behave as detail screens with a back arrow)
-                    r == "home" -> HomeScreen(settings, data, pilot, open, onSheet, vm::cycleTheme)
-                    r == "search" -> SearchScreen(pilot, open, onSheet, backIfDetail(r))
-                    r == "library" -> LibraryScreen(pilot, open, onSheet, backIfDetail(r))
-                    r == "qbank" -> QBankScreen(pilot, data, open, backIfDetail(r))
-                    r == "clinical" -> ClinicalScreen(pilot, data, open, backIfDetail(r))
+                    r == "home" -> HomeScreen(settings, data, repo, open, onSheet, vm::cycleTheme)
+                    r == "search" -> SearchScreen(repo, open, onSheet, backIfDetail(r))
+                    r == "library" -> LibraryScreen(repo, open, onSheet, backIfDetail(r))
+                    r == "qbank" -> QBankScreen(repo, data, open, backIfDetail(r))
+                    r == "clinical" -> ClinicalScreen(repo, data, open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
-                    r == "dose" -> DoseScreen(pilot, back) { router.push("drug") }
-                    r == "drugs" -> DrugsScreen(pilot, open, back)
+                    r == "dose" -> DoseScreen(repo, back) { router.push("drug") }
+                    r == "drugs" -> DrugsScreen(repo, open, back)
                     r == "acls" -> AclsScreen(back)
-                    r == "glossary" -> GlossaryScreen(pilot, back)
-                    r == "diseases" -> DiseasesScreen(pilot, data, open, back)
+                    r == "glossary" -> GlossaryScreen(repo, back)
+                    r == "diseases" -> DiseasesScreen(repo, data, open, back)
                     // detail screens
-                    r == "reader" -> ReaderScreen(data, settings, vm, pilot, onSheet, open, back)
-                    r == "question" -> QuestionScreen(pilot, data, back)
+                    r == "reader" -> ReaderScreen(data, settings, vm, repo, onSheet, open, back)
+                    r == "question" -> QuestionScreen(repo, data, back)
                     r.startsWith("question:") -> {
                         val parts = r.removePrefix("question:").split(":")
                         parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizSubjectId = it }
                         data.activeQuizQuestionId = parts.getOrNull(1)?.toIntOrNull()
-                        QuestionScreen(pilot, data, back)
+                        QuestionScreen(repo, data, back)
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
-                    r == "drug" -> DrugScreen(pilot, back, { router.push("dose") }, onSheet)
+                    r == "drug" -> DrugScreen(repo, back, { router.push("dose") }, onSheet)
                     r.startsWith("calc:") -> CalcSpec.find(r.removePrefix("calc:"))?.let { GenericCalcScreen(it, back) }
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
@@ -137,7 +140,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
-                    r == "settings/data" -> DataStatusScreen(pilot, back)
+                    r == "settings/data" -> DataStatusScreen(repo, back)
                     r == "settings/about" -> AboutSettings(back)
                 }
             }
@@ -147,7 +150,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, pilot, Feature.entries.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
+            AppSheetHost(sheet, data, settings, vm, repo, Feature.entries.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
         }
     }
 }

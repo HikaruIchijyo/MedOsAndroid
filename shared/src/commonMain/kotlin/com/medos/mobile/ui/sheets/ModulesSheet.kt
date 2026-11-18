@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.DataStatus
 import com.medos.mobile.data.fmt
+import com.medos.mobile.data.rowCount
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 
@@ -22,38 +23,37 @@ private fun formatSize(bytes: Long) = when {
 }
 
 /**
- * The app ships a single bundled core data pack. Earlier builds showed a fake catalogue of
- * installable modules; here everything comes from the real data status — its provenance ledger,
- * row counts, size, fingerprint and integrity checks. Optional downloadable packs are a later phase.
+ * What is installed right now. The app itself carries no medical data: every dataset below comes
+ * from a pack the user imported, with its live row counts, size, fingerprint and integrity checks.
  */
 @Composable
 fun ModulesSheet(status: DataStatus, back: Boolean, onBack: () -> Unit) {
     val x = Med.extras
-    val bundled = status.provenance.isNotEmpty()
-    val rows = status.provenance.sumOf { it.rows }
+    val installed = status.installed
     val failed = status.tests.count { !it.passed }
     SheetColumn {
-        SheetHeader("Modules", if (bundled) "1 bundled data pack" else "No bundled data", onBack.takeIf { back })
+        SheetHeader("Modules", if (installed) "1 content pack" else "No content installed", onBack.takeIf { back })
         MedCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     IconChip(Icons.Rounded.Inventory2, x.green, size = 42.dp)
                     Column(Modifier.weight(1f)) {
-                        Text("Core data pack", style = MaterialTheme.typography.titleMedium)
+                        Text(if (installed) "Content pack" else "No content pack", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Verbatim reference content, bundled and verified on device",
+                            if (installed) "Verbatim reference content, verified on device"
+                            else "Import a pack to add reference content, drugs and questions",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     StatusBadge(
-                        if (!bundled) "Missing" else if (failed == 0) "Ready" else "Check failed",
+                        if (!installed) "Not installed" else if (failed == 0) "Ready" else "Check failed",
                         if (failed == 0) x.teal.fg else x.amber.fg,
                         if (failed == 0) x.teal.bg else x.amber.bg,
                     )
                 }
-                if (bundled) {
+                if (installed) {
                     Text(
-                        "${formatSize(status.sizeBytes)} · $rows verbatim rows · ${status.provenance.size} datasets",
+                        "${formatSize(status.sizeBytes)} · ${status.rowCount} verbatim rows · ${status.counts.size} tables",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
@@ -63,17 +63,14 @@ fun ModulesSheet(status: DataStatus, back: Boolean, onBack: () -> Unit) {
                 }
             }
         }
-        if (bundled) {
-            SectionLabel("Included datasets")
+        if (installed) {
+            SectionLabel("Installed tables")
             MedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    status.provenance.forEach { row ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(row.dataset, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                Text("${row.rows} rows", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("From ${row.sourceFile}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    status.counts.entries.sortedBy { it.key }.forEach { (table, rows) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(table, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text("$rows rows", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -87,7 +84,8 @@ fun ModulesSheet(status: DataStatus, back: Boolean, onBack: () -> Unit) {
             }
         }
         Text(
-            "Optional downloadable content packs are not yet available. Full provenance and self-tests are in Settings > Data status.",
+            if (installed) "Full integrity checks and the pack fingerprint are in Settings > Data status."
+            else "Content packs are imported from Settings > Modules. Nothing is bundled with the app.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

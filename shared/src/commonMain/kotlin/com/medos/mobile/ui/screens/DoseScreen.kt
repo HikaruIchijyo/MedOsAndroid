@@ -27,9 +27,9 @@ import com.medos.mobile.ui.theme.*
  * per day) is shown with the result, and unreviewed doses stay marked UNCONFIRMED.
  */
 @Composable
-fun DoseScreen(pilot: PilotRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) {
+fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) {
     val x = Med.extras
-    val drugs = remember { pilot.realDrugs() }
+    val drugs = remember { repo.realDrugs() }
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }

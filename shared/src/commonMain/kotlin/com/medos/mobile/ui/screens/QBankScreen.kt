@@ -25,16 +25,16 @@ import com.medos.mobile.ui.theme.Tone
 private fun Muted(t: String, m: Modifier = Modifier) =
     Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** Q-Bank browser over the verbatim MKSAP subset bundled in pilot.db. */
+/** Q-Bank browser over the verbatim MKSAP subset bundled in repo.db. */
 @Composable
-fun QBankScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
+fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
     val tone = x.amber
-    val subjects = remember { pilot.quizSubjects() }
+    val subjects = remember { repo.quizSubjects() }
     var selected by remember(subjects) { mutableStateOf(subjects.firstOrNull()?.id) }
     var tutor by remember { mutableStateOf(true) }
     val chosen = subjects.firstOrNull { it.id == selected }
-    val bundledTotal = subjects.sumOf { it.bundledCount }
+    val bundledTotal = subjects.sumOf { it.questionCount }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -74,8 +74,8 @@ fun QBankScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit,
                             Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             if (on) Icon(Icons.Rounded.CheckCircle, null, tint = tone.fg, modifier = Modifier.size(20.dp))
                         }
-                        Muted("${s.bundledCount} of ${s.sourceCount} questions bundled")
-                        MedProgress(s.bundledCount.toFloat() / s.sourceCount.coerceAtLeast(1), Modifier.padding(top = 6.dp), tone.fg)
+                        Muted("${s.questionCount} of ${s.sourceCount} questions bundled")
+                        MedProgress(s.questionCount.toFloat() / s.sourceCount.coerceAtLeast(1), Modifier.padding(top = 6.dp), tone.fg)
                     }
                 }
             }
@@ -87,11 +87,11 @@ fun QBankScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit,
                 }
             }
             item {
-                SolidButton("Start ${chosen?.bundledCount ?: 0} questions", Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth()) {
+                SolidButton("Start ${chosen?.questionCount ?: 0} questions", Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth()) {
                     chosen?.let {
                         data.activeQuizSubjectId = it.id
                         data.activeQuizQuestionId = null
-                        data.log(LogLevel.Info, "Q-Bank", "Started ${it.name} (${it.bundledCount} questions, ${if (tutor) "tutor" else "timed"})")
+                        data.log(LogLevel.Info, "Q-Bank", "Started ${it.name} (${it.questionCount} questions, ${if (tutor) "tutor" else "timed"})")
                         onOpen("question")
                     }
                 }

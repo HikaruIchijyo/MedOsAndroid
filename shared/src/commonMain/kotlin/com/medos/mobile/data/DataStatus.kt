@@ -1,51 +1,37 @@
 package com.medos.mobile.data
 
-/** One row of the pilot DB's build-time provenance ledger. */
-data class ProvenanceRow(
-    val dataset: String, val sourceFile: String, val selector: String, val rows: Int, val builtAt: String,
-)
-
 data class DataSelfTest(val name: String, val passed: Boolean, val detail: String)
 
-/** A snapshot of the bundled data: its fingerprint, build ledger, live counts and self-tests. */
+/**
+ * A snapshot of the imported data: what is installed, how big it is, and whether it is consistent.
+ *
+ * With no pack installed [installed] is false and everything else is empty — the app ships no data.
+ */
 data class DataStatus(
-    val fingerprint: String,
-    val provenance: List<ProvenanceRow>,
-    val counts: Map<String, Int>,
-    val tests: List<DataSelfTest>,
-    /** Exact size of the bundled database file in bytes (0 when nothing is bundled). */
+    val installed: Boolean = false,
+    /** SHA-256 of the installed pack file, empty when nothing is installed. */
+    val fingerprint: String = "",
+    /** Live row counts per table in the installed pack. */
+    val counts: Map<String, Int> = emptyMap(),
+    val tests: List<DataSelfTest> = emptyList(),
+    /** Exact size of the installed pack in bytes (0 when nothing is installed). */
     val sizeBytes: Long = 0L,
 )
 
-/** Which live table proves each provenance ledger row. */
-private val ledgerTable = mapOf(
-    "glossary" to "glossary",
-    "documents" to "documents",
-    "drug_subset" to "drugs",
-    "qbank_subset" to "quiz_questions",
-)
+/** Total number of rows across the installed pack. */
+val DataStatus.rowCount: Int get() = counts.values.sum()
 
 /**
- * Compare the build-time ledger against the data actually in the DB. These are cheap,
- * on-device checks that the bundled pack is complete and internally consistent.
+ * Cheap, on-device consistency checks over the installed pack: every content table that the UI
+ * reads must be present, and derived tables must not lag behind their source.
  */
-fun buildSelfTests(provenance: List<ProvenanceRow>, counts: Map<String, Int>): List<DataSelfTest> {
+fun buildSelfTests(counts: Map<String, Int>): List<DataSelfTest> {
+    if (counts.isEmpty()) return emptyList()
     val tests = mutableListOf<DataSelfTest>()
-    for (row in provenance) {
-        val table = ledgerTable[row.dataset]
-        val actual = table?.let { counts[it] }
-        tests += when {
-            table == null -> DataSelfTest("${row.dataset} ledger", false, "No live table mapped to this dataset")
-            actual == null -> DataSelfTest("${row.dataset} rows", false, "Live count missing for $table")
-            else -> DataSelfTest("${row.dataset} rows", actual == row.rows, "ledger ${row.rows} · live $actual in $table")
-        }
-    }
-    val indexed = counts["glossary_fts"] ?: 0
-    tests += DataSelfTest("Search index", indexed > 0, "FTS5 index holds $indexed terms")
+    val indexed = counts["search_index"] ?: 0
+    tests += DataSelfTest("Search index", indexed > 0, "FTS5 index holds $indexed rows")
     val q = counts["quiz_questions"] ?: 0
     val a = counts["quiz_answers"] ?: 0
-    val m = counts["quiz_source_meta"] ?: 0
     tests += DataSelfTest("Question answers", q == 0 || a >= q, "$a answers for $q questions")
-    tests += DataSelfTest("Question provenance", q == 0 || m >= q, "$m metadata rows for $q questions")
     return tests
 }

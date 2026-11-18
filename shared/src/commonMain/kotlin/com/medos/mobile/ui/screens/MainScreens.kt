@@ -30,7 +30,7 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 
 // ───────── Home ─────────
 @Composable
-fun HomeScreen(settings: AppSettings, data: AppData, pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
+fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
     val x = Med.extras
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -59,7 +59,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, pilot: PilotRepository, onO
         }
         if (settings.showRecents) {
             item { SectionLabel("Bundled content") }
-            pilot.allDocuments().firstOrNull()?.let { d ->
+            repo.allDocuments().firstOrNull()?.let { d ->
                 item {
                     ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
                         data.activeDocumentId = d.id
@@ -67,16 +67,16 @@ fun HomeScreen(settings: AppSettings, data: AppData, pilot: PilotRepository, onO
                     })
                 }
             }
-            pilot.quizSubjects().firstOrNull()?.let { s ->
+            repo.quizSubjects().firstOrNull()?.let { s ->
                 item {
-                    ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.bundledCount} bundled questions", {
+                    ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.questionCount} questions", {
                         data.activeQuizSubjectId = s.id
                         data.activeQuizQuestionId = null
                         onOpen("qbank")
                     })
                 }
             }
-            pilot.realDrugs().firstOrNull()?.let { d ->
+            repo.realDrugs().firstOrNull()?.let { d ->
                 item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug") }) }
             }
         }
@@ -85,13 +85,13 @@ fun HomeScreen(settings: AppSettings, data: AppData, pilot: PilotRepository, onO
 
 // ───────── Search ─────────
 @Composable
-fun SearchScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     var q by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf<Source?>(null) }
     val query = q.trim()
-    // Only real, provenance-tracked rows reach search results — no demo catalogue.
+    // Only rows from imported content reach search results — no demo catalogue.
     val hits = remember(query, filter) {
-        pilot.search(query).filter { filter == null || it.source == filter }
+        repo.search(query).filter { filter == null || it.source == filter }
             .distinctBy { "${it.source.label}:${it.title}" }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -120,23 +120,23 @@ fun SearchScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (She
 
 // ───────── Library ─────────
 @Composable
-fun LibraryScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun LibraryScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
-    val docs = remember(pilot) { pilot.allDocuments() }
-    val subjects = remember(pilot) { pilot.quizSubjects() }
-    val drugs = remember(pilot) { pilot.realDrugs() }
-    val counts = remember(pilot) { pilot.dataStatus().counts }
+    val docs = remember(repo) { repo.allDocuments() }
+    val subjects = remember(repo) { repo.quizSubjects() }
+    val drugs = remember(repo) { repo.realDrugs() }
+    val counts = remember(repo) { repo.dataStatus().counts }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Library", "Bundled reference content", onBack) }
+        item { ScreenHeader("Library", "Imported reference content", onBack) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BigCard("Reader", "${docs.size} First Aid documents", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("reader") }
-                BigCard("Data pack", "Bundled content and integrity", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
+                BigCard("Reader", "${docs.size} documents", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("reader") }
+                BigCard("Content", "Installed packs and integrity", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
             }
         }
-        item { SectionLabel("Bundled content") }
+        item { SectionLabel("Installed content") }
         item {
-            ItemCard(Icons.Rounded.Description, x.green, "First Aid documents",
+            ItemCard(Icons.Rounded.Description, x.green, "Reference documents",
                 "${docs.size} documents · ${counts["document_sections"] ?: 0} verbatim sections") { onOpen("reader") }
         }
         item {
@@ -145,13 +145,13 @@ fun LibraryScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (Sh
         }
         item {
             ItemCard(Icons.Rounded.Quiz, x.amber, "MKSAP Q-Bank",
-                "${subjects.sumOf { it.bundledCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
+                "${subjects.sumOf { it.questionCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
         }
         item {
             ItemCard(Icons.Rounded.Translate, x.blue, "Glossary",
-                "${pilot.glossaryCount()} indexed terms") { onOpen("glossary") }
+                "${repo.glossaryCount()} indexed terms") { onOpen("glossary") }
         }
-        item { Muted("Bundled rows are verbatim, provenance-tracked copies of the source databases. Additional content arrives as optional packs.") }
+        item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
     }
 }
 

@@ -42,7 +42,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         item {
             Section("Data and support") {
                 ItemCard(Icons.Rounded.Inventory2, x.green, "Data status", "Provenance, integrity self-test, fingerprint", { onOpen("settings/data") })
-                ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "Bundled data pack, provenance and integrity", { onSheet(SheetPage.Modules(back = false)) })
+                ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "Installed content, size and integrity", { onSheet(SheetPage.Modules(back = false)) })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
             }
         }
@@ -191,7 +191,7 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
 fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     val x = Med.extras
     SubScreen("Home and feedback", "Recent items and haptics", onBack) {
-        item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show bundled content on Home", "Quick links to bundled reference data", settings.showRecents, vm::setRecents) } }
+        item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show recent content on Home", "Quick links to recently opened content", settings.showRecents, vm::setRecents) } }
         item { Section("Feedback") { SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics) } }
     }
 }

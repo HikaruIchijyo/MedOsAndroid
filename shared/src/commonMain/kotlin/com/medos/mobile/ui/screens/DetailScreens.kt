@@ -44,9 +44,9 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bottomBar = bottomBar)
 
 // ───────── Q-Bank question ─────────
-/** Question player over the verbatim MKSAP questions bundled in pilot.db. */
+/** Question player over the verbatim MKSAP questions bundled in repo.db. */
 @Composable
-fun QuestionScreen(pilot: PilotRepository, data: AppData, onBack: () -> Unit) {
+fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     var sel by remember(data.activeQuizSubjectId) { mutableStateOf<Int?>(null) }   // selected answerId
     var submitted by remember(data.activeQuizSubjectId) { mutableStateOf(false) }
     var flagged by remember { mutableStateOf(false) }
@@ -55,10 +55,10 @@ fun QuestionScreen(pilot: PilotRepository, data: AppData, onBack: () -> Unit) {
     val x = Med.extras
     val tone = x.amber
     val subjectName = remember(data.activeQuizSubjectId) {
-        pilot.quizSubjects().firstOrNull { it.id == data.activeQuizSubjectId }?.name
+        repo.quizSubjects().firstOrNull { it.id == data.activeQuizSubjectId }?.name
     }
     val questions = remember(data.activeQuizSubjectId) {
-        data.activeQuizSubjectId?.let { pilot.quizQuestions(it) } ?: emptyList()
+        data.activeQuizSubjectId?.let { repo.quizQuestions(it) } ?: emptyList()
     }
     var idx by remember(questions) {
         mutableIntStateOf(
@@ -187,15 +187,15 @@ private fun highlightFirst(text: String, term: String, enabled: Boolean, color: 
 }
 
 @Composable
-fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: PilotRepository, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val reader = data.reader
     val amber = Med.extras.amber.fg
     val scale = settings.readerScale
     val family = when (settings.readerFont) { ReaderFont.Sans -> FontFamily.Default; ReaderFont.Serif -> FontFamily.Serif; ReaderFont.Mono -> FontFamily.Monospace }
     val body = (15f * scale).sp; val line = (24f * scale).sp
     val list = rememberLazyListState()
-    // Article bodies come from the verbatim First Aid documents in pilot.db.
-    val docs = remember(pilot) { pilot.allDocuments() }
+    // Article bodies come from the verbatim First Aid documents in repo.db.
+    val docs = remember(repo) { repo.allDocuments() }
     val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
     val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
@@ -255,9 +255,9 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: 
 // ───────── Clinical ─────────
 /** Clinical topics are the verbatim bundled documents; tapping one opens that exact document. */
 @Composable
-fun ClinicalScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
+fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
-    val docs = remember(pilot) { pilot.allDocuments() }
+    val docs = remember(repo) { repo.allDocuments() }
     val topics = remember(query, docs) {
         docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
     }
@@ -357,9 +357,9 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
 
 // ───────── Drugs ─────────
 @Composable
-fun DrugsScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun DrugsScreen(repo: MedRepository, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val drugs = remember(pilot) { pilot.realDrugs() }
+    val drugs = remember(repo) { repo.realDrugs() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
         item { SearchField(q, { q = it }, "Search drugs") }
@@ -368,11 +368,11 @@ fun DrugsScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onBack: () -> 
 }
 
 @Composable
-fun DrugScreen(pilot: PilotRepository, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit) {
+fun DrugScreen(repo: MedRepository, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit) {
     val tabs = listOf("Dosing", "Interactions", "Renal")
     var tab by remember { mutableStateOf(tabs[0]) }
     val x = Med.extras
-    val drugs = remember { pilot.realDrugs() }
+    val drugs = remember { repo.realDrugs() }
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
@@ -473,9 +473,9 @@ fun AclsScreen(onBack: () -> Unit) {
 // ───────── Diseases / Glossary ─────────
 /** Topics are the verbatim bundled documents — no hand-written condition list. */
 @Composable
-fun DiseasesScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val docs = remember(pilot) { pilot.allDocuments() }
+    val docs = remember(repo) { repo.allDocuments() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Diseases", "Bundled First Aid topics", onBack) }
         item { SearchField(q, { q = it }, "Search topics") }
@@ -490,13 +490,13 @@ fun DiseasesScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Un
 }
 
 @Composable
-fun GlossaryScreen(pilot: PilotRepository, onBack: () -> Unit) {
+fun GlossaryScreen(repo: MedRepository, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    // Phase 2 pilot: this screen is backed by the real SQLite file via PilotRepository.
-    val entries = remember(q, pilot) { pilot.searchGlossary(q) }
+    // Phase 2 repo: this screen is backed by the real SQLite file via MedRepository.
+    val entries = remember(q, repo) { repo.searchGlossary(q) }
     val groups = entries.groupBy { it.term.firstOrNull()?.uppercaseChar() ?: '#' }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { ScreenHeader("Glossary", "Abbreviations and definitions · ${pilot.glossaryCount()} terms", onBack) }
+        item { ScreenHeader("Glossary", "Abbreviations and definitions · ${repo.glossaryCount()} terms", onBack) }
         item { SearchField(q, { q = it }, "Search terms") }
         if (entries.isEmpty()) item { Muted("No terms match “${q.trim()}”.", Modifier.padding(16.dp)) }
         groups.forEach { (letter, group) ->

@@ -150,10 +150,10 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val share = rememberShareAction()
     var open by remember { mutableStateOf<Int?>(null) }
     val faq = listOf(
-        "What content is included?" to "A small bundled pack of verbatim First Aid documents, drug dosing rules, a glossary and MKSAP questions. See Settings > Data status for provenance and integrity checks.",
-        "Can I add more content?" to "Optional downloadable content packs are not available yet. The bundled pack is verified on device at startup.",
+        "What content is included?" to "Nothing by default. Content arrives as packs you import: UpToDate, AMBOSS, Lexi, Sanford, drug references and question banks. Settings > Data status shows row counts and integrity checks.",
+        "Can I add more content?" to "Yes. Each pack is imported separately and can be removed again; the app works with any subset.",
         "Which Q-Bank questions are available?" to "Ten complete MKSAP questions per subject across 12 subjects, with answers and source explanations.",
-        "Is the dose calculator a prescription?" to "No. Doses are derived from verbatim bundled drug rules and stay unconfirmed until you verify them. Always check your local protocol.",
+        "Is the dose calculator a prescription?" to "No. Doses are derived from verbatim imported drug rules and stay unconfirmed until you verify them. Always check your local protocol.",
     )
     SubScreen("Help and feedback", "Guides, report a problem", onBack) {
         item { Section("Quick fixes") {

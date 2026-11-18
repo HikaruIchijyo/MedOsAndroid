@@ -178,9 +178,9 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
 // ───────────────────────── Drug dose ─────────────────────────
 /** Compact quick-dose sheet over the same real data as the full dose screen. */
 @Composable
-fun DoseSheet(pilot: PilotRepository, onOpenMonograph: () -> Unit) {
+fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit) {
     val x = Med.extras
-    val drugs = remember { pilot.realDrugs() }
+    val drugs = remember { repo.realDrugs() }
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }

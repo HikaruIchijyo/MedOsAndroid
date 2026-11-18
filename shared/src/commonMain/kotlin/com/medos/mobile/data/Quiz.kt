@@ -1,7 +1,7 @@
 package com.medos.mobile.data
 
-/** A real MKSAP subject. [sourceCount] is the whole bank; [bundledCount] is our verbatim subset. */
-data class QuizSubject(val id: Int, val name: String, val sourceCount: Int, val bundledCount: Int)
+/** A question-bank subject. [sourceCount] is the whole bank; [questionCount] is what is imported. */
+data class QuizSubject(val id: Int, val name: String, val sourceCount: Int, val questionCount: Int)
 
 data class QuizAnswer(val answerId: Int, val text: String, val correctPercentage: Int?)
 
@@ -21,8 +21,8 @@ data class QuizQuestion(
 )
 
 /**
- * Bundled rows keep the source's `medos-plain:` HTML marker verbatim. Render it as readable
- * text at display time; the stored data is never altered.
+ * Source rows keep the `medos-plain:` HTML marker verbatim. Render it as readable text at display
+ * time; the stored data is never altered.
  */
 fun quizDisplayText(raw: String?): String {
     if (raw == null) return ""

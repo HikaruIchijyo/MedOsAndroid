@@ -1,12 +1,11 @@
 package com.medos.mobile.data
 
 /**
- * Phase 2 pilot data contract.
+ * Data contract between the UI and whatever backs it.
  *
- * One screen (Glossary) and the Reader are backed by a real SQLite file so we can prove the
- * DB path end to end before the full data layer (Phase 3) lands. The schema here is deliberately
- * tiny and will be replaced when the production schema is finalised — the UI only depends on
- * these types, so that swap does not touch any screen.
+ * The app ships no medical data. Every row the UI shows comes from a pack the user imported
+ * (see docs/PLAN.md, phase 6). Until a pack is installed the repository is empty and the screens
+ * say so — no placeholder or demo content is ever fabricated here.
  */
 
 data class GlossaryEntry(val term: String, val definition: String)
@@ -16,8 +15,8 @@ data class ReaderSection(val heading: String, val body: String)
 data class ReaderDocument(val id: String, val title: String, val subtitle: String, val sections: List<ReaderSection>)
 
 /**
- * A dose rule extracted verbatim from the drug reference. [provenance] encodes source_name,
- * review_status and rx_ready so the UI can mark unreviewed doses as unconfirmed (safety gate).
+ * A dose rule extracted verbatim from the drug reference. [reviewStatus] and [rxReady] carry the
+ * source's own review flags so the UI can mark unreviewed doses as unconfirmed (safety gate).
  */
 data class RealDoseRule(
     val indication: String,
@@ -48,14 +47,14 @@ data class RealDrug(
     val interactions: List<String>, val source: String,
 )
 
-/** A real-data search result; [route] is the screen it opens. */
-data class PilotSearchHit(
+/** A search result from imported content; [route] is the screen it opens. */
+data class SearchHit(
     val title: String, val kind: String, val summary: String,
     val source: Source, val route: String,
 )
 
-interface PilotRepository {
-    /** Number of indexed glossary terms — shown in the pilot screen header. */
+interface MedRepository {
+    /** Number of indexed glossary terms, 0 when no pack is installed. */
     fun glossaryCount(): Int
 
     /**
@@ -67,21 +66,37 @@ interface PilotRepository {
     /** Full document body for the reader, or null if the id is unknown. */
     fun document(id: String): ReaderDocument?
 
-    /** Every bundled reader document with its real sections. */
+    /** Every reader document available from the installed packs. */
     fun allDocuments(): List<ReaderDocument>
 
-    /** Real drug subset with verbatim dosing rules for the dose screen (Phase 5). */
+    /** Drugs with verbatim dosing rules from the installed drug pack. */
     fun realDrugs(): List<RealDrug>
 
-    /** Cross-content search over real bundled data (drugs, glossary). */
-    fun search(query: String): List<PilotSearchHit>
+    /** Cross-content search over imported content. */
+    fun search(query: String): List<SearchHit>
 
-    /** Verbatim MKSAP subject list with real question counts. */
+    /** Verbatim subject list with real question counts. */
     fun quizSubjects(): List<QuizSubject>
 
     /** Complete verbatim questions for a subject, with answers and source explanations. */
     fun quizQuestions(subjectId: Int): List<QuizQuestion>
 
-    /** Build-time provenance ledger, live table counts, DB fingerprint and self-tests. */
+    /** What is installed: live counts, integrity checks, size and fingerprint. */
     fun dataStatus(): DataStatus
+}
+
+/**
+ * Repository with nothing installed. Used until the user imports a pack; every query returns an
+ * empty result so the UI can render its empty state instead of inventing content.
+ */
+object EmptyMedRepository : MedRepository {
+    override fun glossaryCount(): Int = 0
+    override fun searchGlossary(query: String): List<GlossaryEntry> = emptyList()
+    override fun document(id: String): ReaderDocument? = null
+    override fun allDocuments(): List<ReaderDocument> = emptyList()
+    override fun realDrugs(): List<RealDrug> = emptyList()
+    override fun search(query: String): List<SearchHit> = emptyList()
+    override fun quizSubjects(): List<QuizSubject> = emptyList()
+    override fun quizQuestions(subjectId: Int): List<QuizQuestion> = emptyList()
+    override fun dataStatus(): DataStatus = DataStatus()
 }
