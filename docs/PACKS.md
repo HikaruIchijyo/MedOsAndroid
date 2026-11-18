@@ -120,16 +120,20 @@ The same rules apply: temp folder, then a rename; a failed import leaves the ins
 
 ### On the phone
 
-`MainActivity.onStart()` runs a bootstrap thread once storage access is granted:
+`MainActivity` only moves files: once storage access is granted, any pack file (`.zip`,
+`.db`, `.sqlite`, `.sqlite3`) in `Download/Buddy` is moved to `/sdcard/MedOs` (Buddy copies
+downloads there, and the app is not allowed to write into `Download` itself), and then it
+hands over to the UI. The import itself runs in the app's own import controller on the IO
+dispatcher, never on the main thread:
 
-1. any pack file (`.zip`, `.db`, `.sqlite`, `.sqlite3`) in `Download/Buddy` is moved to
-   `/sdcard/MedOs` (Buddy copies downloads there, and the app is not allowed to write into
-   `Download` itself);
-2. `pending()` compares each file with the installed pack (manifest version for a zip, size and
-   mtime for a bare database) and imports only new or different versions — re-running it is cheap
-   and never reinstalls the same version;
-3. the repository is invalidated, so Home, Search, Library, Drugs and Q-Bank show the
-   new content without a restart.
+1. the import folder is scanned, and the **import log sheet opens by itself** the moment
+   something is imported, so a multi-GB pack is never unpacking behind a still screen;
+2. `pending()` compares each file with the installed pack (manifest version for a zip, size
+   and mtime for a bare database) and imports only new or different versions — re-running it
+   is cheap and never reinstalls the same version;
+3. progress is reported in real files and bytes, every line is also appended to
+   `/sdcard/MedOs/import.log`, and the repository is invalidated once per batch, so Home,
+   Search, Library, Drugs and Q-Bank show the new content without a restart.
 
 The same flow is available by hand in **Settings › Modules**: *Scan folder* lists
 what is waiting, *Import* installs it with a progress line, and each installed pack can
