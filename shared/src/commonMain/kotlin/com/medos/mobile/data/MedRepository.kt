@@ -39,6 +39,10 @@ data class RealDoseRule(
     val reviewStatus: String,
     val rxReady: Boolean,
     val sourceName: String?,
+    /** Upper bound of a source dose range; [fixedMg] is its lower bound. */
+    val fixedHighMg: Double? = null,
+    /** The source's own dosing text for this rule, verbatim. */
+    val notes: String? = null,
 )
 data class RealRenalAdjust(val crclMin: Double?, val crclMax: Double?, val factor: Double?, val text: String)
 data class RealDrug(
@@ -83,6 +87,12 @@ interface MedRepository {
 
     /** What is installed: live counts, integrity checks, size and fingerprint. */
     fun dataStatus(): DataStatus
+
+    /**
+     * Drop any cached state after packs are installed or removed, so the next query sees the new
+     * files. Repositories that hold nothing open do not need to override this.
+     */
+    fun invalidate() {}
 }
 
 /**

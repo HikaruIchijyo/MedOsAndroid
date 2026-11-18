@@ -12,3 +12,6 @@ __pycache__/
 # Converter scratch: compiled Java sidecars, extracted work trees, pack output
 tools/build/
 *.part
+
+# Kotlin toolchain scratch
+.kotlin/

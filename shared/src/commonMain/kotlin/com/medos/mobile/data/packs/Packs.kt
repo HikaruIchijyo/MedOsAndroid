@@ -1,0 +1,102 @@
+package com.medos.mobile.data.packs
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * The manifest written by `tools/prepare_packs.py` (schema v2), read back on the device.
+ *
+ * It is the pack's own record of what it contains: every file with its SHA-256, the row count of
+ * every table, and where each file came from. The importer trusts nothing else.
+ */
+@Serializable
+data class PackEntryInfo(
+    val path: String,
+    val bytes: Long = 0,
+    val sha256: String = "",
+    val method: String = "",
+)
+
+@Serializable
+data class PackTableInfo(val name: String, val rows: Long? = null)
+
+@Serializable
+data class PackProvenance(val source: String = "", val files: Int = 0, val bytes: Long = 0)
+
+@Serializable
+data class PackManifest(
+    @SerialName("schema_version") val schemaVersion: Int = 0,
+    val id: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val source: String = "",
+    val licence: String = "",
+    val version: String = "",
+    val generated: String = "",
+    @SerialName("install_bytes") val installBytes: Long = 0,
+    val entries: List<PackEntryInfo> = emptyList(),
+    val tables: Map<String, List<PackTableInfo>> = emptyMap(),
+    val provenance: List<PackProvenance> = emptyList(),
+) {
+    /** Every SQLite file in the pack, pack-relative. */
+    val databasePaths: List<String>
+        get() = entries.map { it.path }.filter { it.endsWith(".sqlite") || it.endsWith(".db") || it.endsWith(".sqlite3") }
+}
+
+object PackJson {
+    /** Manifest files are written by our own builder, but stay lenient so a newer field never breaks an older app. */
+    val format = Json { ignoreUnknownKeys = true; isLenient = true }
+    const val SCHEMA_VERSION = 2
+    const val MANIFEST = "manifest.json"
+}
+
+/** A pack that is installed on this device. */
+data class InstalledPack(
+    val manifest: PackManifest,
+    val directory: String,
+    val bytesOnDisk: Long,
+) {
+    val id: String get() = manifest.id
+    val title: String get() = manifest.title.ifBlank { manifest.id }
+}
+
+/** Result of importing one `.zip`. [message] is written for the user, never a stack trace. */
+data class PackImportResult(
+    val packId: String,
+    val ok: Boolean,
+    val message: String,
+    val bytes: Long = 0,
+    val files: Int = 0,
+)
+
+/**
+ * The installed packs on this device. Packs live in plain files under [root] (one directory per
+ * pack), never inside the APK: the app ships no medical data at all.
+ */
+interface PackStore {
+    val root: String
+
+    fun installed(): List<InstalledPack>
+
+    fun find(id: String): InstalledPack?
+
+    /** Absolute path of [relPath] inside pack [id], or null when the pack or file is missing. */
+    fun file(id: String, relPath: String): String?
+
+    fun remove(id: String): Boolean
+}
+
+/** A pack zip waiting to be imported. */
+data class PackFile(val path: String, val name: String, val bytes: Long)
+
+/** Imports packs from `.zip` files the user put on the device. */
+interface PackInstaller {
+    /** Zip files waiting in [folder], newest first. */
+    fun findPacks(folder: String): List<PackFile>
+
+    /** Zips in [folder] that are new or a different version than what is installed. */
+    fun pending(folder: String): List<PackFile>
+
+    fun importZip(zipPath: String): PackImportResult
+}

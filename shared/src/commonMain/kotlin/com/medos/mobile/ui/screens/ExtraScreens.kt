@@ -157,7 +157,7 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val faq = listOf(
         "What content is included?" to "Nothing by default. Content arrives as packs you import: UpToDate, AMBOSS, Lexi, Sanford, drug references and question banks. Settings > Data status shows row counts and integrity checks.",
         "Can I add more content?" to "Yes. Each pack is imported separately and can be removed again; the app works with any subset.",
-        "Which Q-Bank questions are available?" to "Ten complete MKSAP questions per subject across 12 subjects, with answers and source explanations.",
+        "Which Q-Bank questions are available?" to "Every complete question of the Q-bank packs you imported, with source answers, explanations and references.",
         "Is the dose calculator a prescription?" to "No. Doses are derived from verbatim imported drug rules and stay unconfirmed until you verify them. Always check your local protocol.",
     )
     SubScreen("Help and feedback", "Guides, report a problem", onBack) {

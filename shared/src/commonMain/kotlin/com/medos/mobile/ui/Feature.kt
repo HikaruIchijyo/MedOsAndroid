@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.medos.mobile.data.AppFlags
 import com.medos.mobile.data.AppSettings
 
 /**
@@ -16,7 +17,7 @@ enum class Feature(
     Home("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home, "Your overview"),
     Search("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search, "Find anything"),
     Library("library", "Library", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "Reference content from your packs"),
-    QBank("qbank", "Q-Bank", Icons.Rounded.Quiz, Icons.Outlined.Quiz, "MKSAP questions by subject, with explanations"),
+    QBank("qbank", "Q-Bank", Icons.Rounded.Quiz, Icons.Outlined.Quiz, "Questions by bank and subject, with explanations"),
     Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
     Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),
     Calculators("calculators", "Calculators", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "Scores and dosing calculators", barLabel = "Calc"),
@@ -26,7 +27,12 @@ enum class Feature(
     Diseases("diseases", "Diseases", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "Clinical conditions and guidelines");
 
     val shortLabel: String get() = barLabel ?: label
-    companion object { fun fromRoute(r: String) = entries.firstOrNull { it.route == r } }
+    companion object {
+        /** Every destination the user can reach today (see [AppFlags]). */
+        val visible: List<Feature> get() = entries.filter { it != Dose || AppFlags.doseCalculatorVisible }
+
+        fun fromRoute(r: String) = visible.firstOrNull { it.route == r }
+    }
 }
 
 fun AppSettings.pinnedFeatures(): List<Feature> = pinnedRoutes.mapNotNull(Feature::fromRoute)

@@ -33,7 +33,7 @@ private val DesktopBreakpoint = 840.dp
 
 /** Entry point shared by Android and Desktop. Each platform passes its own [SettingsStorage]. */
 @Composable
-fun MedApp(storage: SettingsStorage, repo: MedRepository) {
+fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = null) {
     val vm = remember { AppViewModel(storage) }
     val data = rememberAppData()
     val settings = vm.settings
@@ -54,7 +54,7 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository) {
     }
     MedTheme(settings.themeMode, settings.dynamicColor, settings.accent) {
         // One icon choice reaches every place the mark is drawn, plus the launcher (above).
-        CompositionLocalProvider(LocalAppIcon provides settings.appIcon) {
+        CompositionLocalProvider(LocalAppIcon provides settings.appIcon, LocalPacks provides packs) {
             BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo) else PhoneApp(settings, vm, data, repo)
             }
@@ -126,9 +126,15 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "drugs" -> DrugsScreen(repo, open, back)
                     r == "acls" -> AclsScreen(back)
                     r == "glossary" -> GlossaryScreen(repo, back)
+                    r.startsWith("glossary:") -> GlossaryScreen(repo, back, r.removePrefix("glossary:"))
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, repo, onSheet, open, back)
+                    r.startsWith("reader:") -> {
+                        // A search hit opens its own topic: the reader reads it from the pack.
+                        data.activeDocumentId = r.removePrefix("reader:")
+                        ReaderScreen(data, settings, vm, repo, onSheet, open, back)
+                    }
                     r == "question" -> QuestionScreen(repo, data, back)
                     r.startsWith("question:") -> {
                         val parts = r.removePrefix("question:").split(":")
@@ -138,6 +144,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
                     r == "drug" -> DrugScreen(repo, back, { router.push("dose") }, onSheet)
+                    r.startsWith("drug:") -> DrugScreen(
+                        repo, back, { router.push("dose") }, onSheet,
+                        drugId = r.removePrefix("drug:").toIntOrNull(),
+                    )
                     r.startsWith("calc:") -> {
                         val spec = CalcSpec.find(r.removePrefix("calc:"))
                         if (spec != null) GenericCalcScreen(spec, back) else CalculatorsScreen(open, back)
@@ -163,7 +173,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, repo, Feature.entries.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
+            AppSheetHost(sheet, data, settings, vm, repo, Feature.visible.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
         }
     }
 }

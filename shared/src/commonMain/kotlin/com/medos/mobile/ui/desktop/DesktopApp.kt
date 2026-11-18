@@ -38,8 +38,8 @@ private data class OpenTab(val id: String, val title: String, val icon: ImageVec
 
 private fun tabFor(id: String): OpenTab = when (id) {
     "home" -> OpenTab(id, "Home", Icons.Rounded.Home)
-    "clinical" -> OpenTab(id, "Hyponatremia", Feature.Clinical.icon)
-    "calculators" -> OpenTab(id, "eGFR", Feature.Calculators.icon)
+    "clinical" -> OpenTab(id, "Reader", Feature.Clinical.icon)
+    "calculators" -> OpenTab(id, "Calculators", Feature.Calculators.icon)
     "settings" -> OpenTab(id, "Settings", Icons.Rounded.Settings)
     "bookmarks" -> OpenTab(id, "Bookmarks", Icons.Rounded.Bookmarks)
     else -> Feature.fromRoute(id)?.let { OpenTab(id, it.label, it.icon) } ?: OpenTab(id, id, Icons.Rounded.Home)
@@ -60,8 +60,11 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
             // detail routes used by the phone shell map onto the desktop sections
             val id = when {
-                raw == "reader" -> "clinical"; raw == "egfr" || raw.startsWith("calc:") -> "calculators"
-                raw == "drug" -> "drugs"; raw == "question" -> "qbank"; else -> raw
+                raw == "reader" || raw.startsWith("reader:") -> "clinical"
+                raw == "egfr" || raw.startsWith("calc:") -> "calculators"
+                raw == "drug" || raw.startsWith("drug:") -> "drugs"
+                raw == "question" || raw.startsWith("question:") -> "qbank"
+                else -> raw
             }
             if (id !in open) open.add(id); current = id; drawer = null
         }
@@ -109,7 +112,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "drugs" -> Centered { DrugsScreen(repo, go) { go("home") } }
                         "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }
                         "acls" -> Centered { AclsScreen { go("home") } }
-                        "glossary" -> Centered { GlossaryScreen(repo) { go("home") } }
+                        "glossary" -> Centered { GlossaryScreen(repo, { go("home") }) }
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
@@ -170,7 +173,7 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
             RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
         }
         HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        listOf(Feature.Calculators, Feature.Dose, Feature.Drugs, Feature.Acls).forEach { f ->
+        listOf(Feature.Calculators, Feature.Drugs, Feature.Acls).forEach { f ->
             RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
         }
         Spacer(Modifier.weight(1f))

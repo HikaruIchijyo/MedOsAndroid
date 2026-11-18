@@ -1,0 +1,167 @@
+# Content packs
+
+The app ships **no medical data**. Everything it shows is read from a pack the user
+imported: a `.zip` on the phone's shared storage, built once from the source databases
+by `tools/prepare_packs.py` on a computer.
+
+This document is the contract between the builder, the installer and the readers.
+
+---
+
+## 1. What a pack is
+
+A pack is an ordinary zip file:
+
+```
+drug-core.zip
+├── data/drug_reference.sqlite        # verbatim source database, FTS5
+├── data/...                          # any number of files
+└── manifest.json                     # last entry: hashes, sizes, row counts
+```
+
+Rules the builder follows, and the installer enforces:
+
+- **Verbatim.** Rows are copied row-for-row from the decrypted source. The only
+  transforms are lossless ones the readers can reverse or ignore: HTML → text for
+  display (`HtmlText.kt`), and WAL/SHM sidecars merged into the main file.
+- **Nothing invented.** No summary, no rephrasing, no "representative sample". A pack
+  contains either the whole selected table or nothing.
+- **FTS5 only.** Every full-text table is FTS5. The one cross-source index,
+  `entries_fts`, lives only in `global_search.sqlite`; a pack's own index uses its own
+  name (`topics_fts`, `glossary_fts`, `drug_fts`, …).
+- **Self-describing.** `manifest.json` lists every file with its SHA-256 and byte size,
+  the row count of every table, and where the content came from.
+
+### manifest.json
+
+```json
+{
+  "schema_version": 2,
+  "id": "drug-core",
+  "title": "Drug reference",
+  "summary": "…",
+  "source": "…",
+  "licence": "personal use",
+  "version": "2026.11",
+  "generated": "2026-11-18",
+  "install_bytes": 210000000,
+  "entries": [
+    {"path": "data/drug_reference.sqlite", "bytes": 209000000,
+     "sha256": "…", "method": "deflate"}
+  ],
+  "tables": {
+    "data/drug_reference.sqlite": [
+      {"name": "drugs", "rows": 2663},
+      {"name": "drug_dosing_rules", "rows": 35773}
+    ]
+  },
+  "provenance": {"…": "where each file came from"}
+}
+```
+
+`schema_version` must equal `PackJson.SCHEMA_VERSION` in the app; anything else is
+refused with a clear message instead of being half-read.
+
+---
+
+## 2. Where packs live
+
+| | Path |
+|---|---|
+| phone, zip inbox | `/sdcard/MedOs/*.zip` |
+| phone, installed | `/sdcard/MedOs/packs/<id>/manifest.json` + `data/…` |
+| phone, import log | `/sdcard/MedOs/import.log` |
+| desktop | `~/MedOs/` with the same layout |
+
+Packs are ordinary files on shared storage: they can be copied over USB, inspected
+with any SQLite tool, backed up, and deleted. Nothing is copied into the app's private
+storage, so uninstalling the app does not throw away a 5 GB download.
+
+The app reads them in place with the bundled SQLite driver
+(`androidx.sqlite:sqlite-bundled`), the same FTS5 build on the phone and on the
+desktop, whatever the system SQLite happens to support.
+
+---
+
+## 3. Import
+
+`JvmPackInstaller.importZip()` (shared by Android and desktop):
+
+1. Read `manifest.json` from the zip. No manifest → "not a MedOS pack".
+2. Check `schema_version` and that `id` is a safe folder name.
+3. Check free space against `install_bytes` (plus 10 % headroom).
+4. Unpack into a sibling temp folder `.import-<id>-<nanoTime>`, hashing every file as
+   it is written and comparing size and SHA-256 with the manifest. A file the manifest
+   does not list, a missing file, a size or hash mismatch → the import stops, the temp
+   folder is deleted, and the pack already installed stays exactly as it was.
+5. Only when everything verifies: the old `<id>/` is renamed aside, the temp folder is
+   renamed into place, and the old one is deleted.
+
+So an interrupted import — killed process, full disk, unplugged cable — never leaves a
+half-installed pack behind. Every step is appended to `/sdcard/MedOs/import.log`.
+
+### On the phone
+
+`MainActivity.onStart()` runs a bootstrap thread once storage access is granted:
+
+1. any `.zip` in `Download/Buddy` is moved to `/sdcard/MedOs` (Buddy copies downloads
+   there, and the app is not allowed to write into `Download` itself);
+2. `pending()` compares each zip's manifest with the installed one and imports only
+   new or different versions — re-running it is cheap and never reinstalls the same
+   version;
+3. the repository is invalidated, so Home, Search, Library, Drugs and Q-Bank show the
+   new content without a restart.
+
+The same flow is available by hand in **Settings › Data & packs**: *Scan folder* lists
+what is waiting, *Import* installs it with a progress line, and each installed pack can
+be removed again to free the space.
+
+### Permissions
+
+- Android 11+ (API 30): `MANAGE_EXTERNAL_STORAGE`, requested once with a jump to the
+  system screen. Packs are gigabytes, so they stay where the user put them instead of
+  being copied into app storage.
+- Android 10 and below: legacy `READ/WRITE_EXTERNAL_STORAGE`.
+
+---
+
+## 4. Building a pack
+
+```sh
+# one pack
+python3 tools/prepare_packs.py --archive medos-universal-desktop.zip \
+        --out ~/packs --pack drug-core
+
+# every pack that does not need the content password
+python3 tools/prepare_packs.py --archive medos-universal-desktop.zip \
+        --out ~/packs --all
+
+# check a zip before shipping it
+python3 tools/prepare_packs.py --verify ~/packs/drug-core.zip
+```
+
+`--verify` re-reads the manifest and re-hashes every entry, and fails on a missing or
+extra file. Run it on every pack after a build; it is the same check the phone does.
+
+Two packs (`uptodate` payload, `amboss`) additionally need the content password, which
+is never stored in the repository:
+
+```sh
+MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
+```
+
+---
+
+## 5. What each pack feeds
+
+| Pack | Read by |
+|---|---|
+| `uptodate` | Reader (topics, outline, disclosure), Search, UpToDate source |
+| `indexes` | Search (cross-source `entries_fts`), Glossary |
+| `drug-core` | Drugs list, monograph, dosing rules, interactions, renal adjustments |
+| `mksap19`, `nbme`, `uworld-*`, `mehlman`, `boardvitals`, `amboss-qbank` | Q-Bank: subjects, questions, answers, explanations, references |
+| `sanford`, `lexi`, `rxnorm` | drugs and reference tables (readers land as their screens are wired) |
+| `acls`, `ao`, `anatomy`, `umls-lite` | reference tables |
+
+A screen whose pack is missing shows an empty state that says so and points at
+**Settings › Data & packs** — it never falls back to bundled or invented content.

@@ -44,7 +44,7 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bottomBar = bottomBar)
 
 // ───────── Q-Bank question ─────────
-/** Question player over the verbatim MKSAP questions bundled in repo.db. */
+/** Question player over the verbatim questions of the imported Q-bank packs. */
 @Composable
 fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     var sel by remember(data.activeQuizSubjectId) { mutableStateOf<Int?>(null) }   // selected answerId
@@ -75,7 +75,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
             item {
                 ScreenHeader(
                     if (total == 0) "Question" else "Question ${idx + 1} of $total",
-                    listOfNotNull("MKSAP 19", subjectName, q?.sourceId).joinToString(" · "), onBack,
+                    listOfNotNull(q?.sourceKind, subjectName, q?.sourceId).joinToString(" · "), onBack,
                 ) {
                     StatusBadge("${pad2(secs / 60)}:${pad2(secs % 60)}", tone.fg, tone.bg)
                     IconButton({ flagged = !flagged }) {
@@ -194,16 +194,17 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
     val family = when (settings.readerFont) { ReaderFont.Sans -> FontFamily.Default; ReaderFont.Serif -> FontFamily.Serif; ReaderFont.Mono -> FontFamily.Monospace }
     val body = (15f * scale).sp; val line = (24f * scale).sp
     val list = rememberLazyListState()
-    // Article bodies come from the verbatim First Aid documents in repo.db.
+    // Article bodies come from the imported packs; the list is only headers, the body loads on demand.
     val docs = remember(repo) { repo.allDocuments() }
-    val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+    val activeId = data.activeDocumentId ?: docs.firstOrNull()?.id
+    val doc = remember(activeId, repo) { activeId?.let { repo.document(it) } }
     val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
     LaunchedEffect(reader.jumpTo) { reader.jumpTo?.let { list.animateScrollToItem(it); reader.jumpTo = null } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = lazyPad(!reader.focusMode), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                ScreenHeader("Reader", doc?.subtitle ?: "Bundled documents", onBack) {
+                ScreenHeader("Reader", doc?.subtitle ?: "Imported documents", onBack) {
                     FilledTonalIconButton({ onSheet(SheetPage.OpenTabs) }, shape = RoundedCornerShape(13.dp)) { Text("${data.openTopics.size}", style = MaterialTheme.typography.labelLarge) }
                     IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
                 }
@@ -211,13 +212,13 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
             if (doc == null) {
                 item {
                     MedCard {
-                        Text("No reader documents are bundled on this device. Reopen the app or reinstall it to load the content pack.",
+                        Text("No reader documents are on this device. Import a content pack in Settings › Data & packs.",
                             Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             } else {
                 item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
-                if (docs.size > 1) {
+                if (docs.size in 2..12) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(docs) { d -> FilterChip(d.id == doc.id, { data.activeDocumentId = d.id }, { Text(d.title) }) }
@@ -253,7 +254,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 }
 
 // ───────── Clinical ─────────
-/** Clinical topics are the verbatim bundled documents; tapping one opens that exact document. */
+/** Clinical topics are the verbatim documents of the imported packs; tapping one opens it. */
 @Composable
 fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -262,8 +263,8 @@ fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
         docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Clinical", "Bundled First Aid topics", onBack) }
-        item { Muted("Source: First Aid 2026 · verbatim bundled documents", Modifier.padding(horizontal = 4.dp)) }
+        item { ScreenHeader("Clinical", "Topics from your packs", onBack) }
+        item { Muted("Verbatim documents from the imported packs", Modifier.padding(horizontal = 4.dp)) }
         item { SearchField(query, { query = it }, "Search clinical topics") }
         items(topics) { d ->
             ItemCard(Icons.Rounded.Folder, Med.extras.teal, d.title, d.subtitle, {
@@ -293,7 +294,6 @@ fun CalculatorsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
                 items(CalcCategory.entries) { c -> FilterChip(category == c, { category = if (category == c) null else c }, { Text(c.label) }) }
             }
         }
-        if (category == null && query.isBlank()) item { CalcCard("DOSING", x.violet, Icons.Rounded.Vaccines, "Dose calculator", "Weight, renal function and indication") { onOpen("dose") } }
         items(list) { c ->
             val icon = when (c.category) { CalcCategory.BodyMetrics -> Icons.Rounded.Accessibility; CalcCategory.Renal -> Icons.Rounded.WaterDrop; CalcCategory.AcidBase -> Icons.Rounded.Science }
             CalcCard(c.category.label.uppercase(), c.category.tone(), icon, c.title, c.subtitle) { onOpen(if (c.title.startsWith("eGFR")) "egfr" else "calc:${c.title}") }
@@ -363,17 +363,20 @@ fun DrugsScreen(repo: MedRepository, onOpen: (String) -> Unit, onBack: () -> Uni
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
         item { SearchField(q, { q = it }, "Search drugs") }
-        items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug") }) }
+        items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }
     }
 }
 
 @Composable
-fun DrugScreen(repo: MedRepository, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit) {
+fun DrugScreen(
+    repo: MedRepository, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit,
+    drugId: Int? = null,
+) {
     val tabs = listOf("Dosing", "Interactions", "Renal")
     var tab by remember { mutableStateOf(tabs[0]) }
     val x = Med.extras
-    val drugs = remember { repo.realDrugs() }
-    var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
+    val drugs = remember(repo) { repo.realDrugs() }
+    var drug by remember(drugs, drugId) { mutableStateOf(drugs.firstOrNull { it.drugId == drugId } ?: drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -381,7 +384,7 @@ fun DrugScreen(repo: MedRepository, onBack: () -> Unit, onOpenDose: () -> Unit, 
         if (drugs.isEmpty()) {
             item {
                 MedCard {
-                    Text("No drug data is available on this device. Reopen the app or reinstall it to load the drug pack.",
+                    Text("No drug data is available on this device. Import the Drug reference pack in Settings › Data & packs.",
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -391,18 +394,19 @@ fun DrugScreen(repo: MedRepository, onBack: () -> Unit, onOpenDose: () -> Unit, 
             item { SectionLabel("Population / dose basis") }
             item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
             item { Segmented(tabs, tab, { it }, { tab = it }) }
-            item { ColorRow("Quick dose", "Weight-based, in a sheet", Icons.Rounded.Vaccines, x.violet) { onSheet(SheetPage.DoseSheet) } }
-            item { ColorRow("Open dose calculator", "Weight and renal based", Icons.Rounded.Calculate, x.teal, onOpenDose) }
             when (tab) {
                 "Dosing" -> items(rules) { r ->
                     val basis = when {
                         r.perKgLowMg != null -> "${r.perKgLowMg}${r.perKgHighMg?.takeIf { it > r.perKgLowMg }?.let { "–$it" } ?: ""} mg/kg · ${r.doseBasis ?: "basis not stated"}"
-                        r.fixedMg != null -> "fixed ${formatMg(r.fixedMg)}"
+                        r.fixedMg != null -> "fixed ${formatMg(r.fixedMg)}" +
+                            (r.fixedHighMg?.takeIf { it > r.fixedMg }?.let { "–${formatMg(it)}" } ?: "") +
+                            (r.doseUnit.takeIf { it != "mg" }?.let { " $it" } ?: "")
                         else -> "dose from source"
                     }
                     val intv = r.intervalHours()
                     ItemCard(null, x.violet, r.indication,
-                        listOfNotNull(basis, intv?.let { "every $it h" }, "source: ${r.sourceName ?: "unknown"}", r.reviewStatus).joinToString(" · "))
+                        listOfNotNull(basis, intv?.let { "every $it h" }, "source: ${r.sourceName ?: "unknown"}", r.reviewStatus, r.notes)
+                            .joinToString(" · "))
                 }
                 "Interactions" -> items(drug?.interactions ?: emptyList()) { t -> ItemCard(Icons.Rounded.WarningAmber, x.amber, t) }
                 else -> items(drug?.renal ?: emptyList()) { t ->
@@ -471,13 +475,13 @@ fun AclsScreen(onBack: () -> Unit) {
 }
 
 // ───────── Diseases / Glossary ─────────
-/** Topics are the verbatim bundled documents — no hand-written condition list. */
+/** Topics are the verbatim documents of the imported packs — no hand-written condition list. */
 @Composable
 fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
     val docs = remember(repo) { repo.allDocuments() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Diseases", "Bundled First Aid topics", onBack) }
+        item { ScreenHeader("Diseases", "Topics from your packs", onBack) }
         item { SearchField(q, { q = it }, "Search topics") }
         items(docs.filter { it.title.contains(q.trim(), true) }) { d ->
             ItemCard(Icons.Rounded.MonitorHeart, Med.extras.blue, d.title, d.subtitle, {
@@ -485,13 +489,13 @@ fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
                 onOpen("reader")
             })
         }
-        if (docs.isEmpty()) item { Muted("No topics are bundled on this device.", Modifier.padding(16.dp)) }
+        if (docs.isEmpty()) item { Muted("No topics are on this device. Import a content pack in Settings › Data & packs.", Modifier.padding(16.dp)) }
     }
 }
 
 @Composable
-fun GlossaryScreen(repo: MedRepository, onBack: () -> Unit) {
-    var q by remember { mutableStateOf("") }
+fun GlossaryScreen(repo: MedRepository, onBack: () -> Unit, initialQuery: String = "") {
+    var q by remember(initialQuery) { mutableStateOf(initialQuery) }
     // Phase 2 repo: this screen is backed by the real SQLite file via MedRepository.
     val entries = remember(q, repo) { repo.searchGlossary(q) }
     val groups = entries.groupBy { it.term.firstOrNull()?.uppercaseChar() ?: '#' }

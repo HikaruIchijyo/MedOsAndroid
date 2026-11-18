@@ -23,7 +23,7 @@ import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.*
 
 /**
- * Dose calculator over the bundled real drug subset. A rule's basis (fixed vs mg/kg, per dose vs
+ * Dose calculator over the drug reference pack's verbatim rules. A rule's basis (fixed vs mg/kg, per dose vs
  * per day) is shown with the result, and unreviewed doses stay marked UNCONFIRMED.
  */
 @Composable
@@ -50,7 +50,7 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
             if (drugs.isEmpty()) {
                 item {
                     MedCard {
-                        Text("No drug data is available on this device. Reopen the app or reinstall it to load the drug pack.",
+                        Text("No drug data is available on this device. Import the Drug reference pack in Settings › Data & packs.",
                             Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }

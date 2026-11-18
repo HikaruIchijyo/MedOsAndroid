@@ -25,7 +25,7 @@ import com.medos.mobile.ui.theme.Tone
 private fun Muted(t: String, m: Modifier = Modifier) =
     Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** Q-Bank browser over the verbatim MKSAP subset bundled in repo.db. */
+/** Q-Bank browser over the verbatim questions of every imported Q-bank pack. */
 @Composable
 fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
@@ -41,15 +41,15 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         contentPadding = listPadding(main = onBack == null),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { ScreenHeader("Q-Bank", "MKSAP 19 · verbatim bundled questions", onBack) }
+        item { ScreenHeader("Q-Bank", "Questions from your imported packs", onBack) }
         item {
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         IconChip(Icons.Rounded.Quiz, tone, size = 40.dp)
                         Column(Modifier.weight(1f)) {
-                            Text("MKSAP 19", style = MaterialTheme.typography.titleMedium)
-                            Muted("Source: medos-mksap19-qbank.db")
+                            Text("Question banks", style = MaterialTheme.typography.titleMedium)
+                            Muted(if (subjects.isEmpty()) "No bank installed" else "${subjects.size} banks on this device")
                         }
                         StatusBadge("Verbatim", x.green.fg, x.green.bg)
                     }
@@ -60,7 +60,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (subjects.isEmpty()) {
             item {
                 MedCard {
-                    Text("No question data is available on this device. Reopen the app or reinstall it to load the Q-bank pack.",
+                    Text("No question data is available on this device. Import a Q-bank pack in Settings › Data & packs.",
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }

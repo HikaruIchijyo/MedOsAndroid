@@ -198,7 +198,7 @@ private fun Swatch(bg: Color, card: Color, modifier: Modifier) {
 @Composable
 fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     val pinned = settings.pinnedFeatures()
-    val available = Feature.entries.filter { it !in pinned }
+    val available = Feature.visible.filter { it !in pinned }
     val full = pinned.size >= MaxPinned
     SubScreen("Navigation", "Choose what lives in the bottom bar", onBack) {
         item { Section("Preview") { MedCard { Box(Modifier.padding(12.dp)) { BarPreview(pinned) } } } }

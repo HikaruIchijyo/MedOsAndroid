@@ -2,6 +2,8 @@ package com.medos.mobile.ui.desktop
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -117,11 +119,23 @@ fun DesktopClinical(scale: Float, repo: MedRepository, data: AppData) {
     val amber = Med.extras.amber.fg
     val docs = remember(repo) { repo.allDocuments() }
     val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+    var filter by rememberSaveable { mutableStateOf("") }
+    // Tens of thousands of topics: only the visible rows are composed.
+    val shown = remember(docs, filter) {
+        val q = filter.trim()
+        if (q.isEmpty()) docs else docs.filter { it.title.contains(q, ignoreCase = true) }
+    }
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.width(250.dp).fillMaxHeight().padding(start = 32.dp, end = 12.dp)) {
             Text("Topics", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-            if (docs.isEmpty()) Muted("No documents available.")
-            else docs.forEach { d -> NavListItem(d.title, d.id == doc?.id) { data.activeDocumentId = d.id } }
+            SearchField(filter, { filter = it }, "Filter topics")
+            LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (docs.isEmpty()) item { Muted("No documents available.") }
+                else if (shown.isEmpty()) item { Muted("No topic matches “$filter”.") }
+                items(shown, key = { it.id }) { d ->
+                    NavListItem(d.title, d.id == doc?.id) { data.activeDocumentId = d.id }
+                }
+            }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {

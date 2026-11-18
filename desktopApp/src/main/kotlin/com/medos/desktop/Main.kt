@@ -9,13 +9,25 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.medos.mobile.data.DesktopSettingsStorage
-import com.medos.mobile.data.EmptyMedRepository
+import com.medos.mobile.data.SqliteMedRepository
+import com.medos.mobile.data.packs.JvmPackInstaller
+import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.ui.MedApp
+import com.medos.mobile.ui.PackSources
+import java.io.File
 
 fun main() = application {
     val state = rememberWindowState(size = DpSize(1280.dp, 820.dp))
     val icon = BitmapPainter(useResource("icon-512.png", ::loadImageBitmap))
+
+    // Same layout as the phone: ~/MedOs/<pack>.zip is imported, ~/MedOs/packs/<id>/ is installed.
+    val root = File(System.getProperty("user.home"), "MedOs")
+    val store = JvmPackStore(File(root, "packs").absolutePath)
+    val installer = JvmPackInstaller(store)
+    val repo = SqliteMedRepository(store)
+    root.mkdirs()
+
     Window(onCloseRequest = ::exitApplication, title = "MedOS", icon = icon, state = state) {
-        MedApp(DesktopSettingsStorage(), EmptyMedRepository)
+        MedApp(DesktopSettingsStorage(), repo, PackSources(store, installer, root.absolutePath))
     }
 }

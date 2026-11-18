@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Content packs stay on shared storage (/sdcard/MedOs) so they can be copied over USB and
+         imported; nothing is bundled in the APK. All-files access on 30+, legacy read/write on 29-. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <application android:label="MedOS" android:icon="@mipmap/icon_b" android:roundIcon="@mipmap/icon_b"
-        android:theme="@style/Theme.MedOS" android:supportsRtl="true">
+        android:theme="@style/Theme.MedOS" android:supportsRtl="true" android:requestLegacyExternalStorage="true">
         <!-- No launcher filter here: the launcher entry is whichever activity-alias below is enabled (app icon choice). -->
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"/>

@@ -32,6 +32,10 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 @Composable
 fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
     val x = Med.extras
+    // Loaded once per repository: Home shows the first item of each kind as a way in.
+    val docs = remember(repo) { repo.allDocuments() }
+    val subjects = remember(repo) { repo.quizSubjects() }
+    val drugs = remember(repo) { repo.realDrugs() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -51,7 +55,6 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionLabel("Quick tools")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ColorTile("Dose calc", Icons.Rounded.Vaccines, x.violet, Modifier.weight(1f)) { onOpen("dose") }
                     ColorTile("Calculators", Icons.Rounded.Calculate, x.teal, Modifier.weight(1f)) { onOpen("calculators") }
                     ColorTile("Emergency", Icons.Rounded.Emergency, x.rose, Modifier.weight(1f)) { onOpen("acls") }
                 }
@@ -59,9 +62,6 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
         }
         if (settings.showRecents) {
             item { SectionLabel("From your content") }
-            val docs = repo.allDocuments()
-            val subjects = repo.quizSubjects()
-            val drugs = repo.realDrugs()
             if (docs.isEmpty() && subjects.isEmpty() && drugs.isEmpty()) item {
                 ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
                     onSheet(SheetPage.Modules(back = false))
@@ -85,7 +85,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                 }
             }
             drugs.firstOrNull()?.let { d ->
-                item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug") }) }
+                item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug:${d.drugId}") }) }
             }
         }
     }
@@ -108,7 +108,7 @@ fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetP
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(filter == null, { filter = null }, { Text("All") }) }
-                items(listOf(Source.Drugs, Source.Glossary, Source.QBank)) { s -> FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text(s.label) }) }
+                items(listOf(Source.UpToDate, Source.Drugs, Source.Glossary)) { s -> FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text(s.label) }) }
             }
         }
         when {
@@ -133,7 +133,6 @@ fun LibraryScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (Sheet
     val docs = remember(repo) { repo.allDocuments() }
     val subjects = remember(repo) { repo.quizSubjects() }
     val drugs = remember(repo) { repo.realDrugs() }
-    val counts = remember(repo) { repo.dataStatus().counts }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Library", "Imported reference content", onBack) }
         item {
@@ -145,14 +144,14 @@ fun LibraryScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (Sheet
         item { SectionLabel("Installed content") }
         item {
             ItemCard(Icons.Rounded.Description, x.green, "Reference documents",
-                "${docs.size} documents · ${counts["document_sections"] ?: 0} verbatim sections") { onOpen("reader") }
+                "${docs.size} documents from your packs") { onOpen("reader") }
         }
         item {
             ItemCard(Icons.Rounded.Medication, x.violet, "Drug reference",
-                "${drugs.size} drugs · ${counts["drug_dosing_rules"] ?: 0} dosing rules") { onOpen("drugs") }
+                "${drugs.size} drugs · ${drugs.sumOf { it.rules.size }} dosing rules") { onOpen("drugs") }
         }
         item {
-            ItemCard(Icons.Rounded.Quiz, x.amber, "MKSAP Q-Bank",
+            ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank",
                 "${subjects.sumOf { it.questionCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
         }
         item {

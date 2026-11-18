@@ -8,25 +8,34 @@ the same code is designed to boot on desktop and other platforms with minimal ex
 
 ---
 
-## Current state — Phase 5 (wiring screens to real data)
+## Current state — Phase 6 (content packs)
 
-The app launches on Android and ships a small SQLite pilot database built by
-`tools/build_pilot_db.py` as a **verbatim, traceable subset of the real source DBs** — no
-hand-written medical text. Every table carries `source`/`source_id`/`pilot_file` provenance and a
-`pilot_provenance` ledger records exactly which rows were selected.
+The app ships **no medical data at all**. Every row it shows is read from a *content pack* the
+user imported: a `.zip` on shared storage (`/sdcard/MedOs` on the phone, `~/MedOs` on the
+desktop), verified file by file against its own manifest before it is used. Packs are verbatim,
+traceable copies of the source databases — nothing is written, summarised or sampled by hand.
+See [`docs/PACKS.md`](docs/PACKS.md) for the format and the import contract.
 
-- **Glossary** (from **More**) reads 20 real abbreviation/definition rows from `glossary.db`.
-  Search uses **FTS5** with a single `LIKE` fallback — no FTS4 anywhere.
-- **Reader** (from **Clinical**) loads real First Aid 2026 region bodies from
-  `firstaid_index.sqlite` (SIADH, acute kidney injury, nephrotic syndrome).
-- A **drug subset** (5 real drugs from `drug_reference.sqlite`, with all their dosing rules,
-  indications and renal/hepatic adjustments) is bundled for the dose screen.
+- **Import** (Settings › Data & packs, or automatically on launch): `.zip` packs are verified
+  (SHA-256 per file, row counts, schema version) and installed into `packs/<id>/`; a failed or
+  interrupted import leaves the previous version untouched. Log: `/sdcard/MedOs/import.log`.
+- **Reader** reads UpToDate topics from the `uptodate` pack: title, outline, disclosure and the
+  full body, on demand, straight from the pack's SQLite file.
+- **Search** queries the `indexes` pack's FTS5 `entries_fts` (the one cross-source index) and the
+  glossary's own index, and only offers hits the app can open.
+- **Drugs** lists every drug of the `drug-core` pack with its verbatim dosing rules, renal
+  adjustments and interactions. Unreviewed source doses stay marked `UNCONFIRMED`.
+- **Q-Bank** discovers every installed pack that carries `Questions`/`Answers` and plays the
+  questions verbatim, with source answers, explanations and references.
+- **Glossary** searches 33k real terms from `glossary.db`.
+- Every full-text table is **FTS5**; only `global_search.sqlite` has `entries_fts`.
 - Navigation uses the shared `Router`, Android system back and **swipe-from-left-edge** back, so
-  every screen has a way out.
-- One screen is wired at a time. Everything else still uses sample content until Phase 5 finishes.
+  every screen has a way out. Material You plus 8 accents, in Light, Dark and AMOLED.
+- The desktop build uses the same screens (`shared/src/commonMain/.../ui/desktop`) with the same
+  pack layout, so what works on the phone is checked on a big screen too.
 
-> UI code depends only on the `PilotRepository` interface, so swapping the pilot for a full
-> downloadable module does not touch any screen.
+The standalone dose calculator is currently hidden (`AppFlags.doseCalculatorVisible`); the drug
+list, monographs and their dosing rules remain available.
 
 ---
 
@@ -35,12 +44,14 @@ hand-written medical text. Every table carries `source`/`source_id`/`pilot_file`
 ```
 shared/
   commonMain/      every screen, theme, sheet, model and repository contract
-  androidMain/     Android back handler, system bars, share, SQLite pilot repository
-  desktopMain/     desktop host hooks and a temporary in-memory pilot stand-in
-androidApp/        MainActivity — nothing but wiring
+  jvmCommonMain/   pack store/installer, SQLite repository, HTML→text (Android + desktop)
+  androidMain/     Android back handler, system bars, share, settings storage
+  desktopMain/     desktop settings storage
+androidApp/        MainActivity — storage permission, bootstrap import, wiring
 desktopApp/        Main.kt — nothing but wiring
+tools/             prepare_packs.py (build + verify packs), extract_utd.py, extract_amboss.py
 design/            desktop shell specification and preview
-docs/              DATABASES.md (all 19 DBs) and DRUG_DATA.md (drug schema + dose contract)
+docs/              PACKS.md (format + import), PLAN.md, DATABASES.md, DRUG_DATA.md
 .github/workflows  build.yml — checks, APK build, pre-release publishing
 ```
 
@@ -88,11 +99,12 @@ The full database map and the drug-dosing contract live in
 | Phase | Goal | Status |
 | --- | --- | --- |
 | 1 | Clean GitHub restart — no old history, releases or tags | done |
-| 2 | Mobile pilot: one DB-backed screen + reader, back/swipe-back, CI | **in progress** |
-| 3 | Data layer: module registry, one small FTS5 global index, drug dosing improvements | planned |
-| 4 | Data prep: extract packs, convert every FTS4 table to FTS5, SHA256 manifest | planned |
-| 5 | Wire remaining screens one by one | planned |
-| 6 | Mobile build and device verification | planned |
-| 7 | Desktop and other platforms from the same shared code | planned |
+| 2 | Mobile pilot: one DB-backed screen + reader, back/swipe-back, CI | done |
+| 3 | Data layer: module registry, one small FTS5 global index, drug dosing improvements | done |
+| 4 | Data prep: extract packs, convert every FTS4 table to FTS5, SHA256 manifest | done |
+| 5 | Wire remaining screens one by one | done |
+| 6 | Content packs: build, import on device, readers over imported data | done (see `docs/PLAN.md`) |
+| 7 | On-device converter, background import, optional direct-archive import | planned |
+| 8 | Secrets cleanup before any public flip | before public |
 
 Toolchain: Kotlin 2.1.0, Compose Multiplatform 1.7.3, AGP 8.7.3, Gradle 8.11.1, JDK 17.
