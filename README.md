@@ -8,21 +8,25 @@ the same code is designed to boot on desktop and other platforms with minimal ex
 
 ---
 
-## Current state — Phase 2 (mobile pilot)
+## Current state — Phase 5 (wiring screens to real data)
 
-The app launches on Android and ships a small, real SQLite pilot database:
+The app launches on Android and ships a small SQLite pilot database built by
+`tools/build_pilot_db.py` as a **verbatim, traceable subset of the real source DBs** — no
+hand-written medical text. Every table carries `source`/`source_id`/`pilot_file` provenance and a
+`pilot_provenance` ledger records exactly which rows were selected.
 
-- **Glossary** (from **More**) reads its terms from the bundled database. Search uses **FTS5**
-  with a single `LIKE` fallback — no FTS4 anywhere.
-- **Reader** (from **Clinical**) loads its article body from that same database, so we can verify
-  content rendering against real rows before the full data layer arrives.
+- **Glossary** (from **More**) reads 20 real abbreviation/definition rows from `glossary.db`.
+  Search uses **FTS5** with a single `LIKE` fallback — no FTS4 anywhere.
+- **Reader** (from **Clinical**) loads real First Aid 2026 region bodies from
+  `firstaid_index.sqlite` (SIADH, acute kidney injury, nephrotic syndrome).
+- A **drug subset** (5 real drugs from `drug_reference.sqlite`, with all their dosing rules,
+  indications and renal/hepatic adjustments) is bundled for the dose screen.
 - Navigation uses the shared `Router`, Android system back and **swipe-from-left-edge** back, so
   every screen has a way out.
-- One screen is wired at a time. Everything else still uses sample content until Phase 5.
+- One screen is wired at a time. Everything else still uses sample content until Phase 5 finishes.
 
-> The database schema is intentionally tiny for the pilot and will be replaced in Phase 3 once
-> the production schema is agreed. UI code only depends on the `PilotRepository` interface, so
-> that swap does not touch any screen.
+> UI code depends only on the `PilotRepository` interface, so swapping the pilot for a full
+> downloadable module does not touch any screen.
 
 ---
 

@@ -7,6 +7,11 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 ## Unreleased
 
 ### Added
+- Real-data pilot DB: `tools/build_pilot_db.py` rebuilds `pilot.db` as a verbatim subset of the real
+  sources (20 glossary rows from `glossary.db`, 3 First Aid reader articles, 5 drugs with full
+  dosing/indication/adjustment tables from `drug_reference.sqlite`). Every row carries provenance
+  columns plus a `pilot_provenance` ledger; a post-build check asserts every cell matches its source.
+  No hand-written medical content remains in the bundled DB.
 - Phase 4 data prep: `tools/prepare_data.py` batch-converts every FTS4/spellfix1 source DB to
   FTS5, copies already-FTS5 DBs verbatim, enforces the single-global-index rule, and writes
   `data/manifest.json` with a SHA256/size/inventory for all 19 prepared files. All 6 Q-bank/DDx
