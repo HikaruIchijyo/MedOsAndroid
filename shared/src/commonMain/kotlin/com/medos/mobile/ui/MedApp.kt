@@ -117,7 +117,6 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "diseases" -> DiseasesScreen(pilot, data, open, back)
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, pilot, onSheet, open, back)
-                    r == "pdf" -> PdfScreen(back)
                     r == "question" -> QuestionScreen(pilot, data, back)
                     r.startsWith("question:") -> {
                         val parts = r.removePrefix("question:").split(":")

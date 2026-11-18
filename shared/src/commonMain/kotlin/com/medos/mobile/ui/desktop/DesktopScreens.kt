@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
@@ -96,35 +97,48 @@ fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, pilot: PilotReposito
     }
 }
 
-// ───────────── Clinical: topic list | reader ─────────────
-private val topics = listOf("Hyponatremia: Evaluation of adults", "Treatment of hyponatremia", "Hypernatremia in adults", "Hypokalemia: Causes", "Vitamin D deficiency", "Thyroid nodules")
+// ───────────── Clinical: bundled topic list | verbatim reader ─────────────
+@Composable
+private fun highlighted(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
+    if (!enabled || term.length < 2) return AnnotatedString(text)
+    val at = text.indexOf(term, ignoreCase = true)
+    if (at < 0) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text.substring(0, at))
+        withStyle(SpanStyle(background = color.copy(alpha = 0.35f))) { append(text.substring(at, at + term.length)) }
+        append(text.substring(at + term.length))
+    }
+}
 
 @Composable
-fun DesktopClinical(scale: Float) {
-    var sel by remember { mutableIntStateOf(0) }
+fun DesktopClinical(scale: Float, pilot: PilotRepository, data: AppData) {
     val amber = Med.extras.amber.fg
+    val docs = remember(pilot) { pilot.allDocuments() }
+    val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Endocrinology", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
-            topics.forEachIndexed { i, t -> NavListItem(t, i == sel) { sel = i } }
+            Text("Bundled topics", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+            if (docs.isEmpty()) Muted("No documents are bundled on this device.")
+            else docs.forEach { d -> NavListItem(d.title, d.id == doc?.id) { data.activeDocumentId = d.id } }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Muted("UpToDate · Endocrinology")
-                Text(topics[sel], style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp), color = MaterialTheme.colorScheme.onSurface)
-                val body = (13.5f * scale).sp; val line = (21.5f * scale).sp
-                if (sel == 0) {
-                    Text(buildAnnotatedString {
-                        append("Hyponatremia is defined as a ")
-                        withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append("serum sodium concentration below 135 mmol/L") }
-                        append(". It is the most common electrolyte disorder in hospitalized patients.")
-                    }, fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Initial assessment", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Confirm true hypotonic hyponatremia with serum osmolality, then assess volume status and urine studies to narrow the cause.", fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Severity", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Symptoms and the tempo of onset guide how quickly sodium should be corrected.", fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface)
-                } else Muted("Article content for this topic loads from the UpToDate module once installed.")
+                if (doc == null) {
+                    Muted("No topic is bundled on this device.")
+                } else {
+                    Muted(doc.subtitle)
+                    Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp), color = MaterialTheme.colorScheme.onSurface)
+                    SearchField(data.reader.highlightTerm, { data.reader.highlightTerm = it }, "Highlight a word or phrase")
+                    val body = (13.5f * scale).sp; val line = (21.5f * scale).sp
+                    doc.sections.forEachIndexed { i, s ->
+                        if (i > 0) Text(s.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            highlighted(s.body, data.reader.highlightTerm, data.reader.highlighting, amber),
+                            fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }

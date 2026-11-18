@@ -54,7 +54,6 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
     var current by rememberSaveable { mutableStateOf("home") }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
-    var bookmarked by remember { mutableStateOf(false) }
     val calc = data.calc
 
     val go: (String) -> Unit = { raw ->
@@ -62,7 +61,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
             // detail routes used by the phone shell map onto the desktop sections
             val id = when {
                 raw == "reader" -> "clinical"; raw == "egfr" || raw.startsWith("calc:") -> "calculators"
-                raw == "drug" -> "drugs"; raw == "question" -> "qbank"; raw == "pdf" -> "library"; else -> raw
+                raw == "drug" -> "drugs"; raw == "question" -> "qbank"; else -> raw
             }
             if (id !in open) open.add(id); current = id; drawer = null
         }
@@ -93,7 +92,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                 Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
                     when (current) {
                         "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, pilot)
-                        "clinical" -> DesktopClinical(settings.readerScale)
+                        "clinical" -> DesktopClinical(settings.readerScale, pilot, data)
                         "calculators" -> DesktopCalculators(calc)
                         "search" -> DesktopSearch(pilot) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, pilot)
@@ -113,7 +112,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                 }
                 if (settings.showTopTabs) TopTabs(open.map(::tabFor), current, go, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
                 if (settings.showDock && hasDock) FloatingPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
-                    DockFor(current, go, settings.readerScale, vm::setScale, bookmarked, { bookmarked = !bookmarked }, calc)
+                    DockFor(current, go, settings.readerScale, vm::setScale, calc, data, pilot) { drawer = it }
                 }
             }
         }
@@ -233,7 +232,10 @@ private fun TopTabs(tabs: List<OpenTab>, current: String, onSelect: (String) -> 
 }
 
 @Composable
-private fun DockFor(current: String, go: (String) -> Unit, scale: Float, onScale: (Float) -> Unit, bookmarked: Boolean, onBookmark: () -> Unit, calc: CalcState) {
+private fun DockFor(
+    current: String, go: (String) -> Unit, scale: Float, onScale: (Float) -> Unit,
+    calc: CalcState, data: AppData, pilot: PilotRepository, onPage: (SheetPage) -> Unit,
+) {
     val clipboard = LocalClipboardManager.current
     when (current) {
         "home" -> {
@@ -244,23 +246,37 @@ private fun DockFor(current: String, go: (String) -> Unit, scale: Float, onScale
             DockButton(Feature.Acls.icon, "Emergency") { go("acls") }
         }
         "clinical" -> {
+            val docs = remember(pilot) { pilot.allDocuments() }
+            val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+            val item = doc?.let { ContentItem(it.title, Source.UpToDate, it.subtitle) }
+            val bookmarked = item?.let { data.isBookmarked(it.title) } ?: false
             DockButton(Icons.Rounded.Remove, null) { onScale(scale - 0.1f) }
             Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DockButton(Icons.Rounded.Add, null) { onScale(scale + 0.1f) }
             DockDivider()
-            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, active = bookmarked, onClick = onBookmark)
-            DockButton(Icons.Rounded.Highlight, null) { /* TODO highlight selection */ }
-            DockButton(Icons.Rounded.Notes, null) { /* TODO add note */ }
-            DockButton(Icons.Rounded.Share, null) { /* TODO share */ }
+            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, active = bookmarked) {
+                item?.let { data.toggleBookmark(it) }
+            }
+            DockButton(Icons.Rounded.Highlight, null, active = data.reader.highlighting) {
+                data.reader.highlighting = !data.reader.highlighting
+            }
+            DockButton(Icons.Rounded.Notes, null) { go("notes") }
+            DockButton(Icons.Rounded.Share, null) {
+                doc?.let { d ->
+                    val text = buildString {
+                        append(d.title); append('\n'); append(d.subtitle); append("\n\n")
+                        d.sections.forEach { s -> append(s.heading); append('\n'); append(s.body); append("\n\n") }
+                    }.trim()
+                    clipboard.setText(AnnotatedString(text))
+                }
+            }
             DockDivider()
-            DockButton(Icons.Rounded.Toc, "Outline") { /* TODO outline panel */ }
+            DockButton(Icons.Rounded.Toc, "Outline") { onPage(SheetPage.ReaderTools) }
         }
         "calculators" -> {
             DockButton(Icons.Rounded.RestartAlt, "Reset") { calc.reset() }
             DockButton(Icons.Rounded.ContentCopy, "Copy result", primary = true) { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }
-            DockButton(Icons.Rounded.History, "History") { /* TODO */ }
-            DockDivider()
-            DockButton(Icons.Rounded.SwapHoriz, "Units") { /* TODO */ }
+            DockButton(Icons.Rounded.History, "History") { onPage(SheetPage.CalcResult) }
         }
     }
 }

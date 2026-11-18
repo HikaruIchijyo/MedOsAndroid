@@ -252,46 +252,6 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: 
     }
 }
 
-// ───────── PDF reader (dock + page scrubber, no nav bar) ─────────
-@Composable
-fun PdfScreen(onBack: () -> Unit) {
-    var page by remember { mutableFloatStateOf(142f) }
-    var night by remember { mutableStateOf(true) }
-    val amber = Med.extras.amber.fg
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 160.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { ScreenHeader("First Aid 2024", "Page ${page.roundToInt()} of 712", onBack) { IconButton({}) { Icon(Icons.Rounded.Search, "Search in book") } } }
-            item {
-                // TODO(agent): replace with a real renderer (android.graphics.pdf.PdfRenderer or a PDF library) per page.
-                MedCard {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Renal · Electrolyte disturbances", style = MaterialTheme.typography.titleMedium)
-                        listOf(0.92f, 1f, 0.9f, 1f, 0.7f, 1f, 0.85f, 1f, 0.6f, 1f, 0.95f, 0.8f).forEachIndexed { i, w ->
-                            Box(Modifier.fillMaxWidth(w).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (i == 3) amber.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant))
-                        }
-                    }
-                }
-            }
-        }
-        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MedCard(Modifier.padding(horizontal = 16.dp)) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Muted("1"); Slider(page, { page = it }, Modifier.weight(1f), valueRange = 1f..712f); Muted("712")
-                }
-            }
-            BottomDock {
-                DockButton(Icons.Rounded.GridView) { /* TODO thumbnails */ }
-                DockButton(Icons.Rounded.Search) { /* TODO search */ }
-                DockButton(Icons.Rounded.Highlight) { /* TODO highlight */ }
-                DockButton(Icons.Rounded.BookmarkBorder) { /* TODO bookmark */ }
-                DockDivider()
-                DockButton(Icons.Rounded.DarkMode, active = night) { night = !night }
-                DockButton(Icons.Rounded.MoreHoriz) {}
-            }
-        }
-    }
-}
-
 // ───────── Clinical ─────────
 /** Clinical topics are the verbatim bundled documents; tapping one opens that exact document. */
 @Composable
