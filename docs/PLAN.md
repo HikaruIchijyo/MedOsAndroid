@@ -264,7 +264,48 @@ Core set only: 16.65 GB installed, about 6–7 GB as pack files.
 
 ---
 
-## 6. Secrets, and what a public repo would expose
+## 6. Encryption, compression and keys in the app
+
+### First, the arithmetic
+
+Encryption never makes anything smaller. The archive is small because it is
+**deflated**, and it is also encrypted; the deflate does all of the shrinking and
+the encryption adds bytes back. Concretely, for the UpToDate/AMBOSS payloads:
+
+    stored  = base64( AES( gzip(html) ) )  ≈ 1.33 × gzip(html) + 32 bytes
+    deflate = deflate(html)               ≈ 1.00 × gzip(html)
+
+So an encrypted pack is about a third **larger** than the same pack compressed and
+unencrypted. Every pack stays compressed; encryption is a separate choice and can
+only be added on top, never instead.
+
+### What a built-in key actually buys
+
+- An APK is a zip: constants are readable with `jadx` or `apktool` in minutes, and
+  a public repo shows them as plain source. Android Keystore protects keys
+  *generated on the device*, not keys you compile in.
+- Therefore a key in the app is **obfuscation, not protection**. It stops another
+  app from casually reading your packs; it stops nobody who is determined.
+- It also cannot protect licensed content: a key that ships with the app is public
+  by definition, so the pack format must never rely on it.
+
+### Decision (three modes, one format)
+
+| Mode | What it does | Size | Secret in app | Use |
+|---|---|---|---|---|
+| **A. Compressed (default)** | Packs are deflate-zipped; `media.zip` read in place; DBs vacuumed | smallest | none | everything, always |
+| **B. Direct archive (opt-in)** | The app imports the original encrypted archive and decrypts on the fly: ZipCrypto for entries, AES+gzip for UpToDate/AMBOSS payloads, then the normal conversion | same as A after conversion, but needs ~2× disk while working | archive keys + content password | you, on this phone, if you want zero PC tooling |
+| **C. Device-wrapped** | A pack built on the phone is encrypted with a random key kept in the Android Keystore | same | no hardcoded key | packs that should not leave the phone |
+
+Mode B is what you asked for, and it is planned as **7.9**: the keys are injected
+at build time from an untracked `local.properties` entry (never a literal in the
+source, never in the public repo), the feature sits behind a build flag that is
+off in the release variant, and the screen says plainly that the key is public.
+Mode A stays the default because it is smaller, needs no secret and cannot leak.
+
+---
+
+## 7. Secrets, and what a public repo would expose
 
 What is safe today:
 
@@ -278,22 +319,49 @@ What is safe today:
 What is **not** safe today and must be fixed before the repo goes public:
 
 1. `tools/prepare_packs.py` contains the recovered archive keys as a constant.
-2. `docs/PLAN.md` (this file) contains the UpToDate/AMBOSS content password.
-3. Both are in the git history, not just the current tree.
+2. `docs/PLAN.md` used to contain the content password; it is redacted now, but
+   the old commits still carry it.
 
-Plan: read both from environment variables / a local untracked `.env`, redact the
-docs, then rewrite the two paths out of history (`git filter-repo`) **before**
-flipping visibility, or keep the repo private. Also add a CI check that fails if
-a pack, DB or `.env` is ever committed.
+Plan: read both from environment variables / an untracked `.env`, then rewrite the
+two paths out of history (`git filter-repo`) **before** flipping visibility, or
+keep the repo private. Add a CI check that fails if a pack, DB, `.env` or key
+literal is ever committed.
 
-Would a public repo reveal anything else? No: the converter is just code, and
-knowing *how* a pack is built does not give anyone the archive or the passwords.
-But the keys plus the archive decrypt everything, so they are treated as
-radioactive: never in the APK, never in git, never in a log line.
+If mode B is built, the same keys exist in a personal APK by design. That is a
+deliberate, documented exposure: the release variant keeps them out, the personal
+build keeps them in.
 
 ---
 
-## 7. First step on your go-ahead
+## 8. Roadmap: what is done, what is left
+
+| Phase | What | Status |
+|---|---|---|
+| 5.1–5.5 | Desktop shell, pilot removal, icons, Material You | **done** |
+| 5.6 | Back / swipe audit, no dead ends | **done** |
+| 5.7 | Back stops at Home, icon everywhere, 8 accents | **done** |
+| 6.0 | Converter core (`prepare_packs.py`, `ZipDec`, `AesDec`, `extract_utd`, `extract_amboss`, FTS5, manifest v2) | **done** |
+| 6.1 | `uptodate` pack + reader contract | pack building now |
+| 6.2 | `amboss` + `amboss-qbank` | next |
+| 6.3 | `uworld-step1/2/3/internal`, `nbme`, `mehlman`, `boardvitals`, `mksap19` | |
+| 6.4 | `lexi`, `drug-core`, `rxnorm`, `umls`/`umls-lite`, `acls`, `ao`, `anatomy` | |
+| 6.5 | `indexes` pack, global search over imported packs only | pack **done**, wiring left |
+| 6.6 | Import UI: `.db`/`.zip`, storage picker, streaming, progress, SHA256 + schema check, pack list with size and delete | |
+| 6.7 | Readers: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, monographs, Q-bank runner with explanations | |
+| 6.8 | `books` + `anki` (28.8 GB, last: they need the most free space) | |
+| 7.1–7.5 | On-device converter screen, foreground service, output to `/sdcard/MedOS/packs` | |
+| 7.6–7.7 | Auto-detect on launch/resume, SAF folder access, rescan | |
+| 7.8 | FTS5 on device (system SQLite vs bundled driver) | |
+| 7.9 | Mode B: direct-archive import with build-injected keys | |
+| 8.0 | Secrets cleanup: env vars, history purge, CI guard | before any public flip |
+
+Order matters: 7.1–7.4 come before the readers, because without a PC the phone
+converter is the only way you can produce a pack; the desktop CLI keeps building
+the release packs in parallel and its output is what the phone is checked against.
+
+---
+
+## 9. First step on your go-ahead
 
 Phase 7.1–7.4 (converter screen + `/sdcard/MedOS/packs` output) comes before the
 reader work, because with no PC it is the only way you can make a pack. The
