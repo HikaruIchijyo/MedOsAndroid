@@ -312,12 +312,13 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
 
 // ───────── Drugs ─────────
 @Composable
-fun DrugsScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun DrugsScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
+    val drugs = remember(pilot) { pilot.realDrugs() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
         item { SearchField(q, { q = it }, "Search drugs") }
-        items(Content.drugs.filter { it.first.contains(q.trim(), true) }) { (name, cls) -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, name, cls, { onOpen("drug") }) }
+        items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug") }) }
     }
 }
 

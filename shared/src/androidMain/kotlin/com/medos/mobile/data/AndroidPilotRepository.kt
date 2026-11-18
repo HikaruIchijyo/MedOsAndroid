@@ -3,20 +3,35 @@ package com.medos.mobile.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
+import java.security.MessageDigest
+
+/** Fingerprint the bundled DB so an upgraded install replaces an old-schema copy in filesDir. */
+private fun sha256(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
 /**
  * Android implementation of the Phase 2 pilot repository.
  *
- * The bundled `pilot.db` is copied to the app's private files directory on first launch and
- * opened read-only. FTS5 is the primary search path; a single LIKE query is the only fallback.
+ * The bundled `pilot.db` is copied to the app's private files directory and opened read-only.
+ * The copy is refreshed whenever the bundled bytes change, so an upgrade cannot leave an
+ * old-schema DB behind. Glossary search uses FTS5 with a single LIKE fallback; cross-content
+ * search queries the real drug and glossary tables.
  */
 class AndroidPilotRepository(context: Context) : PilotRepository {
     private val db: SQLiteDatabase
 
     init {
         val target = File(context.filesDir, "pilot.db")
-        if (!target.exists()) {
-            context.assets.open("pilot.db").use { input -> target.outputStream().use { out -> input.copyTo(out) } }
+        val bundled = context.assets.open("pilot.db").use { it.readBytes() }
+        // The pilot schema changes between releases (e.g. drug tables were added in Phase 5).
+        // A copy-once check would leave an old DB behind and crash the dose screen with
+        // "no such table: drugs". Recopy whenever the bundled bytes differ from the on-device copy.
+        val fresh = target.exists() && runCatching { sha256(target.readBytes()) == sha256(bundled) }.getOrDefault(false)
+        if (!fresh) {
+            // Remove any journal sidecars so SQLite cannot replay state from the old DB.
+            File(target.absolutePath + "-wal").delete()
+            File(target.absolutePath + "-shm").delete()
+            target.writeBytes(bundled)
         }
         db = SQLiteDatabase.openDatabase(target.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
     }
@@ -61,7 +76,9 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
     }
 
     /** Map the bundled real drug subset (built by tools/build_pilot_db.py) into dose models. */
-    override fun realDrugs(): List<RealDrug> {
+    override fun realDrugs(): List<RealDrug> = runCatching { loadDrugs() }.getOrElse { emptyList() }
+
+    private fun loadDrugs(): List<RealDrug> {
         val out = mutableListOf<RealDrug>()
         db.rawQuery(
             "SELECT drug_id, generic_name, COALESCE(drug_class,'') FROM drugs ORDER BY generic_name", null,
@@ -130,6 +147,36 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
             }
         }
         return out
+    }
+
+    /** Real search across the bundled drug and glossary tables (Phase 5). */
+    override fun search(query: String): List<PilotSearchHit> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val like = "%$q%"
+        return runCatching {
+            val out = mutableListOf<PilotSearchHit>()
+            db.rawQuery(
+                "SELECT generic_name, COALESCE(drug_class,'') FROM drugs " +
+                    "WHERE generic_name LIKE ? OR COALESCE(drug_class,'') LIKE ? " +
+                    "ORDER BY generic_name LIMIT 100",
+                arrayOf(like, like),
+            ).use { c ->
+                while (c.moveToNext()) out += PilotSearchHit(
+                    c.getString(0), "Drug", c.getString(1), Source.Drugs, "drug",
+                )
+            }
+            db.rawQuery(
+                "SELECT term, definition FROM glossary WHERE term LIKE ? OR definition LIKE ? " +
+                    "ORDER BY term LIMIT 100",
+                arrayOf(like, like),
+            ).use { c ->
+                while (c.moveToNext()) out += PilotSearchHit(
+                    c.getString(0), "Glossary", c.getString(1), Source.Glossary, "glossary",
+                )
+            }
+            out
+        }.getOrElse { emptyList() }
     }
 
     override fun document(id: String): ReaderDocument? {

@@ -6,6 +6,16 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 
 ## Unreleased
 
+### Fixed
+- Dose screen no longer crashes after upgrading an install: `AndroidPilotRepository` fingerprints
+  the bundled `pilot.db` with SHA-256 and replaces the on-device copy when it changes (also
+  clearing stale `-wal`/`-shm` sidecars). The previous copy-once logic left a pre-drug schema in
+  `filesDir`, causing `no such table: drugs` when opening the dose screen. Drug reads are also
+  guarded so a bad DB shows a friendly empty state instead of crashing.
+- Search now finds real bundled drugs (e.g. amoxicillin): `SearchScreen` merges `PilotRepository`
+  results with the demo catalogue, adds a Glossary filter, and the Drugs list reads real drugs.
+  Previously both screens searched only hardcoded `SampleData`.
+
 ### Added
 - Phase 5 dose screen wired to real data: `PilotRepository.realDrugs()` maps the bundled drug subset
   (dosing rules, indications, renal adjustments and interactions) into the UI. Every dose shows its

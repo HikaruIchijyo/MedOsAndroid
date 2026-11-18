@@ -94,14 +94,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                 when {
                     // main tabs (when unpinned they behave as detail screens with a back arrow)
                     r == "home" -> HomeScreen(settings, data, open, onSheet, vm::cycleTheme)
-                    r == "search" -> SearchScreen(open, onSheet, backIfDetail(r))
+                    r == "search" -> SearchScreen(pilot, open, onSheet, backIfDetail(r))
                     r == "library" -> LibraryScreen(open, onSheet, backIfDetail(r))
                     r == "qbank" -> QBankScreen(data, open, backIfDetail(r))
                     r == "clinical" -> ClinicalScreen(open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
                     r == "dose" -> DoseScreen(pilot, back) { router.push("drug") }
-                    r == "drugs" -> DrugsScreen(open, back)
+                    r == "drugs" -> DrugsScreen(pilot, open, back)
                     r == "acls" -> AclsScreen(back)
                     r == "glossary" -> GlossaryScreen(pilot, back)
                     r == "diseases" -> DiseasesScreen(open, back)

@@ -43,6 +43,12 @@ data class RealDrug(
     val interactions: List<String>, val source: String,
 )
 
+/** A real-data search result; [route] is the screen it opens. */
+data class PilotSearchHit(
+    val title: String, val kind: String, val summary: String,
+    val source: Source, val route: String,
+)
+
 interface PilotRepository {
     /** Number of indexed glossary terms — shown in the pilot screen header. */
     fun glossaryCount(): Int
@@ -58,4 +64,7 @@ interface PilotRepository {
 
     /** Real drug subset with verbatim dosing rules for the dose screen (Phase 5). */
     fun realDrugs(): List<RealDrug>
+
+    /** Cross-content search over real bundled data (drugs, glossary). */
+    fun search(query: String): List<PilotSearchHit>
 }

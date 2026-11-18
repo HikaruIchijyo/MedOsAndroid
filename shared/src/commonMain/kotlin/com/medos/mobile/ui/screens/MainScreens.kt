@@ -70,12 +70,17 @@ fun HomeScreen(settings: AppSettings, data: AppData, onOpen: (String) -> Unit, o
 
 // ───────── Search ─────────
 @Composable
-fun SearchScreen(onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun SearchScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     var q by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf<Source?>(null) }
     val query = q.trim()
-    val hits = remember(query, filter) {
-        if (query.length < 2) emptyList() else SampleData.searchable.filter { it.title.contains(query, true) && (filter == null || it.source == filter) }
+    val realHits = remember(query) { pilot.search(query) }
+    val hits = remember(query, filter, realHits) {
+        val demo = if (query.length < 2) emptyList()
+        else SampleData.searchable.filter { it.title.contains(query, true) && (filter == null || it.source == filter) }
+        val real = realHits.filter { filter == null || it.source == filter }
+            .map { ContentItem(it.title, it.source, it.kind, it.summary) }
+        (demo + real).distinctBy { "${it.source.label}:${it.title}" }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Search", null, onBack) }
@@ -83,7 +88,7 @@ fun SearchScreen(onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack:
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(filter == null, { filter = null }, { Text("All") }) }
-                items(listOf(Source.UpToDate, Source.Drugs, Source.QBank)) { s -> FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text(s.label) }) }
+                items(listOf(Source.UpToDate, Source.Drugs, Source.Glossary, Source.QBank)) { s -> FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text(s.label) }) }
             }
         }
         when {
@@ -93,7 +98,7 @@ fun SearchScreen(onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack:
                 item { Muted("Long-press a result for a quick peek", Modifier.padding(start = 4.dp)) }
                 items(hits) { h ->
                     ResultRow(h.title, "${h.source.label} · ${h.kind}", h.source.tone(),
-                        { onOpen(when (h.source) { Source.Drugs -> "drug"; Source.Calculators -> if (h.title.startsWith("eGFR")) "egfr" else "calc:${h.title}"; else -> "reader" }) },
+                        { onOpen(when (h.source) { Source.Drugs -> "drug"; Source.Glossary -> "glossary"; Source.Calculators -> if (h.title.startsWith("eGFR")) "egfr" else "calc:${h.title}"; else -> "reader" }) },
                         onLongClick = { onSheet(SheetPage.Peek(h)) })
                 }
             }

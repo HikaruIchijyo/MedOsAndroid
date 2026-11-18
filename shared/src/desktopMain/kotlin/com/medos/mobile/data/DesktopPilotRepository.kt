@@ -45,4 +45,11 @@ class DesktopPilotRepository : PilotRepository {
 
     // The real drug module is a downloadable pack planned for Phase 8 (other platforms).
     override fun realDrugs(): List<RealDrug> = emptyList()
+
+    override fun search(query: String): List<PilotSearchHit> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        return glossary.filter { it.term.contains(q, true) || it.definition.contains(q, true) }
+            .map { PilotSearchHit(it.term, "Glossary", it.definition, Source.Glossary, "glossary") }
+    }
 }
