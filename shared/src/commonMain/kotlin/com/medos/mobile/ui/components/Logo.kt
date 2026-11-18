@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -22,8 +23,14 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.AppIcon
 
 /**
+ * The icon the user picked in Settings. Every [MedLogo] in the app follows it, so the mark
+ * in the Home header, the desktop sidebar and the launcher all show the same design.
+ */
+val LocalAppIcon = staticCompositionLocalOf { AppIcon.Cross }
+
+/**
  * The MedOS mark, same geometry as the launcher icon (cross on a 108 grid).
- *  - [variant] picks which of the three launcher designs to draw
+ *  - [variant] picks a specific launcher design; null (the default) follows [LocalAppIcon]
  *  - default: gradient mark on the dark rounded tile (what the launcher shows)
  *  - framed = false: just the mark, scaled up (headers, sidebar)
  *  - mono = true: one colour ([tint]) with a real cut-out in [hole] colour (like the themed launcher icon)
@@ -31,16 +38,17 @@ import com.medos.mobile.data.AppIcon
 @Composable
 fun MedLogo(
     logoSize: Dp = 44.dp, modifier: Modifier = Modifier, framed: Boolean = true, mono: Boolean = false,
-    variant: AppIcon = AppIcon.Cross,
+    variant: AppIcon? = null,
     tint: Color = MaterialTheme.colorScheme.primary, hole: Color = MaterialTheme.colorScheme.surface,
 ) {
+    val icon = variant ?: LocalAppIcon.current
     Canvas(modifier.size(logoSize)) {
         val s = this.size.minDimension
         val grid = if (framed) 108f else 64f
         val shift = if (framed) 0f else -22f
         val u = s / grid
         fun p(v: Float) = (v + shift) * u
-        when (variant) {
+        when (icon) {
             AppIcon.Cross -> drawCross(s, u, framed, mono, tint, hole, ::p)
             AppIcon.Shield -> drawShield(s, u, framed, mono, tint, ::p)
             AppIcon.Monogram -> drawMonogram(s, u, framed, mono, tint, ::p)

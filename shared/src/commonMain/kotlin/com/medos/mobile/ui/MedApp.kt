@@ -20,6 +20,7 @@ import com.medos.mobile.data.*
 import com.medos.mobile.ui.components.BarItem
 import com.medos.mobile.ui.components.edgeSwipeBack
 import com.medos.mobile.ui.components.FloatingNavBar
+import com.medos.mobile.ui.components.LocalAppIcon
 import com.medos.mobile.ui.components.LocalBarLift
 import com.medos.mobile.ui.components.NavBarHeight
 import com.medos.mobile.ui.desktop.DesktopApp
@@ -52,8 +53,11 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository) {
         }
     }
     MedTheme(settings.themeMode, settings.dynamicColor, settings.accent) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo) else PhoneApp(settings, vm, data, repo)
+        // One icon choice reaches every place the mark is drawn, plus the launcher (above).
+        CompositionLocalProvider(LocalAppIcon provides settings.appIcon) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo) else PhoneApp(settings, vm, data, repo)
+            }
         }
     }
 }
@@ -92,7 +96,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val navigateBack: () -> Unit = { if (sheet != null) sheet = null else router.back() }
     PlatformBackHandler(enabled = sheet != null || router.canGoBack, navigateBack)
 
-    val open: (String) -> Unit = { r -> if (r in pinnedRoutes) router.tab(r) else router.push(r) }
+    // A top-level destination is a tab: switching to it resets history instead of stacking
+    // it, so back (button or edge swipe) never walks through the tabs you visited.
+    val open: (String) -> Unit = { r -> if (Feature.fromRoute(r) != null) router.tab(r) else router.push(r) }
     val back: () -> Unit = { router.back() }
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
     val onSheet: (SheetPage) -> Unit = { sheet = it }

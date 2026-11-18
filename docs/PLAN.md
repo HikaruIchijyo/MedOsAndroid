@@ -177,6 +177,13 @@ over whatever is installed.
 
 One commit + push each, CI checked before the next.
 
+### Phase 5.7 — corrections from the device pass
+| # | Work |
+|---|---|
+| 5.7a | **Back never switches tabs.** A top-level destination (Home, Search, Library, Q-Bank, Clinical, Dose, Drugs, Calculators, ACLS, Glossary, Diseases) is a *tab*, not a history entry: opening one resets the stack to `[home, tab]`, so back and the left-edge swipe go straight Home instead of walking through every tab visited. Detail routes (reader, question, drug monograph, a `calc:` screen, settings pages) still push and pop within their tab. |
+| 5.7b | **The chosen app icon is the app's icon everywhere.** `LocalAppIcon` carries the Settings choice to every `MedLogo` (Home header, desktop sidebar, pickers), and the platform setter keeps the launcher / taskbar icon in step. Before this, only the launcher changed and the in-app mark stayed on Cross. |
+| 5.7c | **Eight accents instead of four** (Teal, Blue, Indigo, Violet, Green, Amber, Orange, Rose), each with its own light and dark primary roles, correct on Light, Dark and AMOLED. Picker is a 4-column grid so eight fit without cramping. |
+
 ### Phase 6 — data pipeline and packs
 | # | Work |
 |---|---|

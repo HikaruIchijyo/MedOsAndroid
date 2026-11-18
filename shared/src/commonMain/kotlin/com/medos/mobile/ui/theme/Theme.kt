@@ -14,20 +14,29 @@ enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark
 
 /** Brand accent. Neutrals never change with it; only the primary roles do. */
 enum class Accent(val label: String) {
-    Teal("Teal"), Blue("Blue"), Violet("Violet"), Amber("Amber");
+    Teal("Teal"), Blue("Blue"), Indigo("Indigo"), Violet("Violet"),
+    Green("Green"), Amber("Amber"), Orange("Orange"), Rose("Rose");
 
     internal val light: AccentRoles get() = when (this) {
         Teal -> AccentRoles(Color(0xFF0F766E), Color.White, Color(0xFFD3F0EB), Color(0xFF053F3A))
         Blue -> AccentRoles(Color(0xFF1B5E9E), Color.White, Color(0xFFD6E7FA), Color(0xFF0A2B4A))
+        Indigo -> AccentRoles(Color(0xFF3F51B5), Color.White, Color(0xFFE0E4FB), Color(0xFF161C4A))
         Violet -> AccentRoles(Color(0xFF6A4BC4), Color.White, Color(0xFFE6DDFB), Color(0xFF2A1A55))
+        Green -> AccentRoles(Color(0xFF15803D), Color.White, Color(0xFFD5F2DE), Color(0xFF04331A))
         Amber -> AccentRoles(Color(0xFF9A5B00), Color.White, Color(0xFFFFE3B8), Color(0xFF3D2600))
+        Orange -> AccentRoles(Color(0xFFB34A00), Color.White, Color(0xFFFFDFC7), Color(0xFF3D1800))
+        Rose -> AccentRoles(Color(0xFFB0185C), Color.White, Color(0xFFFBD9E6), Color(0xFF3F0A22))
     }
 
     internal val dark: AccentRoles get() = when (this) {
         Teal -> AccentRoles(Color(0xFF4FD1C0), Color(0xFF00201C), Color(0xFF12403B), Color(0xFFB9F2EA))
         Blue -> AccentRoles(Color(0xFF8FC2F5), Color(0xFF00213A), Color(0xFF0E3556), Color(0xFFCDE5FF))
+        Indigo -> AccentRoles(Color(0xFFAAB6F5), Color(0xFF141A47), Color(0xFF262E66), Color(0xFFDFE3FF))
         Violet -> AccentRoles(Color(0xFFC4B0FF), Color(0xFF2A1A55), Color(0xFF3A2A66), Color(0xFFE9E1FF))
+        Green -> AccentRoles(Color(0xFF6EDB8F), Color(0xFF04240F), Color(0xFF124A26), Color(0xFFC6F5D3))
         Amber -> AccentRoles(Color(0xFFF5C56B), Color(0xFF3D2600), Color(0xFF4A3208), Color(0xFFFFE7BE))
+        Orange -> AccentRoles(Color(0xFFFFB27A), Color(0xFF3A1700), Color(0xFF4E2200), Color(0xFFFFDFC7))
+        Rose -> AccentRoles(Color(0xFFF79ABF), Color(0xFF3F0A22), Color(0xFF5A1232), Color(0xFFFBD9E6))
     }
 }
 

@@ -136,27 +136,32 @@ fun AppIconPicker(selected: AppIcon, onSelect: (AppIcon) -> Unit) {
     }
 }
 
-/** Four brand accents, each shown in the primary colour it produces in the current mode. */
+/** Brand accents, each shown in the primary colour it produces in the current mode. */
 @Composable
 fun AccentPicker(selected: Accent, onSelect: (Accent) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Accent.entries.forEach { a ->
-            val on = a == selected
-            Column(
-                Modifier.weight(1f).clip(MaterialTheme.shapes.large)
-                    .background(if (on) cs.primaryContainer.copy(alpha = 0.4f) else cs.surfaceContainerLow)
-                    .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, MaterialTheme.shapes.large)
-                    .clickable { onSelect(a) }.padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier.size(34.dp).clip(CircleShape).background(a.swatch()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (on) Icon(Icons.Rounded.Check, "Selected", Modifier.size(18.dp), tint = Color.White)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Accent.entries.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { a ->
+                    val on = a == selected
+                    Column(
+                        Modifier.weight(1f).clip(MaterialTheme.shapes.large)
+                            .background(if (on) cs.primaryContainer.copy(alpha = 0.4f) else cs.surfaceContainerLow)
+                            .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, MaterialTheme.shapes.large)
+                            .clickable { onSelect(a) }.padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(a.swatch()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (on) Icon(Icons.Rounded.Check, "Selected", Modifier.size(18.dp), tint = Color.White)
+                        }
+                        Text(a.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
                 }
-                Text(a.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
