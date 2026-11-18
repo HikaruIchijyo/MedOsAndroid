@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberShareAction
 import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.screens.readerSectionItemIndex
 import com.medos.mobile.ui.screens.tone
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.ThemeMode
@@ -248,26 +249,27 @@ fun DoseSheet(pilot: PilotRepository, onOpenMonograph: () -> Unit) {
 }
 
 // ───────────────────────── Reader tools ─────────────────────────
-val ReaderOutline = listOf("Definition", "Initial assessment", "Severity", "Treatment")
-/** LazyColumn item index of each outline section in ReaderScreen. */
-val ReaderOutlineIndex = listOf(2, 3, 5, 7)
-
+/** Outline and settings for the active bundled document — no hardcoded medical headings. */
 @Composable
-fun ReaderToolsSheet(title: String, reader: ReaderState, settings: AppSettings, vm: AppViewModel, onClose: () -> Unit) {
+fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSettings, vm: AppViewModel, onClose: () -> Unit) {
     val x = Med.extras
+    val sections = doc?.sections.orEmpty()
     SheetColumn {
-        SheetHeader("Reader tools", title) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+        SheetHeader("Reader tools", doc?.title ?: "Reader") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         SectionLabel("Outline")
-        MedCard {
-            ReaderOutline.forEachIndexed { i, name ->
+        if (sections.isEmpty()) {
+            Muted("No sections are bundled for this document.")
+        } else MedCard {
+            sections.forEachIndexed { i, section ->
                 val on = i == reader.section
+                val name = "${i + 1}. ${section.heading.ifBlank { "Section ${i + 1}" }}"
                 Text(
                     name, Modifier.fillMaxWidth().background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                        .clickable { reader.section = i; reader.jumpTo = ReaderOutlineIndex[i]; onClose() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        .clickable { reader.section = i; reader.jumpTo = readerSectionItemIndex(i); onClose() }.padding(horizontal = 16.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.titleMedium,
                     color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )
-                if (i < ReaderOutline.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (i < sections.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
         SectionLabel("Text")

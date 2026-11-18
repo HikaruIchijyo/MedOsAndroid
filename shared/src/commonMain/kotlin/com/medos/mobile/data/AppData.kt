@@ -48,6 +48,7 @@ class CalcState {
 class ReaderState {
     var bookmarked by mutableStateOf(false)
     var highlighting by mutableStateOf(true)
+    var highlightTerm by mutableStateOf("")
     var focusMode by mutableStateOf(false)
     /** Reader tools sheet writes a LazyColumn item index here; the reader scrolls and clears it. */
     var jumpTo by mutableStateOf<Int?>(null)
@@ -80,6 +81,7 @@ class AppData {
     var activeBank by mutableStateOf<QBank?>(null)
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
     var activeQuizQuestionId by mutableStateOf<Int?>(null)
+    var activeDocumentId by mutableStateOf<String?>(null)
 
     // Saved content
     val bookmarks = mutableStateListOf<ContentItem>()

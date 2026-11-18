@@ -262,6 +262,25 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
         }
     }.getOrElse { emptyList() }
 
+    /** All bundled reader documents (First Aid regions) with their verbatim sections. */
+    override fun allDocuments(): List<ReaderDocument> = runCatching {
+        db.rawQuery("SELECT id, title, subtitle FROM documents ORDER BY id", null).use { c ->
+            val out = mutableListOf<ReaderDocument>()
+            while (c.moveToNext()) {
+                val docId = c.getString(0)
+                val sections = mutableListOf<ReaderSection>()
+                db.rawQuery(
+                    "SELECT heading, body FROM document_sections WHERE doc_id = ? ORDER BY ord",
+                    arrayOf(docId),
+                ).use { s ->
+                    while (s.moveToNext()) sections += ReaderSection(s.getString(0), s.getString(1))
+                }
+                out += ReaderDocument(docId, c.getString(1), c.getString(2), sections)
+            }
+            out
+        }
+    }.getOrElse { emptyList() }
+
     override fun document(id: String): ReaderDocument? {
         db.rawQuery("SELECT id, title, subtitle FROM documents WHERE id = ?", arrayOf(id)).use { c ->
             if (!c.moveToFirst()) return null

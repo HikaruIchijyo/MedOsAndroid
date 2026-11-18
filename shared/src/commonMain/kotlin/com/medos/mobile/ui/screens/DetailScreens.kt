@@ -168,6 +168,24 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, onC
 }
 
 // ───────── Topic reader (dock, no nav bar) ─────────
+/**
+ * LazyColumn item index of a section's body in ReaderScreen: header (0), title (1),
+ * document switcher (2), highlight field (3), then heading+body pairs. Section 0 has
+ * no heading, so its body is item 4; each later section's body is 4 + 2*k.
+ */
+fun readerSectionItemIndex(k: Int): Int = 4 + 2 * k
+
+private fun highlightFirst(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
+    if (!enabled || term.length < 2) return AnnotatedString(text)
+    val at = text.indexOf(term, ignoreCase = true)
+    if (at < 0) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text.substring(0, at))
+        withStyle(SpanStyle(background = color.copy(alpha = 0.35f))) { append(text.substring(at, at + term.length)) }
+        append(text.substring(at + term.length))
+    }
+}
+
 @Composable
 fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: PilotRepository, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val reader = data.reader
@@ -176,37 +194,46 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: 
     val family = when (settings.readerFont) { ReaderFont.Sans -> FontFamily.Default; ReaderFont.Serif -> FontFamily.Serif; ReaderFont.Mono -> FontFamily.Monospace }
     val body = (15f * scale).sp; val line = (24f * scale).sp
     val list = rememberLazyListState()
-    // Phase 2 pilot: article body comes from the SQLite file, not from hardcoded UI text.
-    val doc = remember(pilot) {
-        pilot.document("hyponatremia") ?: ReaderDocument("hyponatremia", "Hyponatremia", "", emptyList())
-    }
-    val topic = ContentItem(doc.title, Source.UpToDate, "Topic", doc.sections.firstOrNull()?.body.orEmpty())
-    val bookmarked = data.isBookmarked(topic.title)
+    // Article bodies come from the verbatim First Aid documents in pilot.db.
+    val docs = remember(pilot) { pilot.allDocuments() }
+    val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+    val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
+    val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
     LaunchedEffect(reader.jumpTo) { reader.jumpTo?.let { list.animateScrollToItem(it); reader.jumpTo = null } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = lazyPad(!reader.focusMode), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                ScreenHeader("UpToDate", doc.subtitle, onBack) {
+                ScreenHeader("Reader", doc?.subtitle ?: "Bundled documents", onBack) {
                     FilledTonalIconButton({ onSheet(SheetPage.OpenTabs) }, shape = RoundedCornerShape(13.dp)) { Text("${data.openTopics.size}", style = MaterialTheme.typography.labelLarge) }
                     IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
                 }
             }
-            item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
-            val firstBody = doc.sections.firstOrNull()?.body.orEmpty()
-            item {
-                val marker = "serum sodium concentration below 135 mmol/L"
-                val at = firstBody.indexOf(marker)
-                Text(buildAnnotatedString {
-                    if (reader.highlighting && at >= 0) {
-                        append(firstBody.substring(0, at))
-                        withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append(marker) }
-                        append(firstBody.substring(at + marker.length))
-                    } else append(firstBody)
-                }, fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface)
-            }
-            doc.sections.drop(1).forEach { section ->
-                item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
-                item { Text(section.body, fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface) }
+            if (doc == null) {
+                item {
+                    MedCard {
+                        Text("No reader documents are bundled on this device. Reopen the app or reinstall it to load the content pack.",
+                            Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            } else {
+                item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
+                if (docs.size > 1) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(docs) { d -> FilterChip(d.id == doc.id, { data.activeDocumentId = d.id }, { Text(d.title) }) }
+                        }
+                    }
+                } else item { Spacer(Modifier.height(0.dp)) }
+                item { SearchField(reader.highlightTerm, { reader.highlightTerm = it }, "Highlight a word or phrase") }
+                doc.sections.forEachIndexed { k, section ->
+                    if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
+                    item {
+                        Text(
+                            highlightFirst(section.body, reader.highlightTerm, reader.highlighting, amber),
+                            fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
         if (reader.focusMode) {
@@ -216,7 +243,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: 
             Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DockButton(Icons.Rounded.Add) { vm.setScale(scale + 0.1f) }
             DockDivider()
-            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, active = bookmarked) { data.toggleBookmark(topic) }
+            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, active = bookmarked) { topic?.let { data.toggleBookmark(it) } }
             DockButton(Icons.Rounded.Highlight, active = reader.highlighting) { reader.highlighting = !reader.highlighting }
             DockButton(Icons.Rounded.Notes) { onOpen("notes") }
             DockDivider()

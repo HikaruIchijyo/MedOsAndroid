@@ -71,7 +71,11 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onCloseAll = { data.openTopics.clear() },
             onNew = { env.onNavigate("search") },
         )
-        SheetPage.ReaderTools -> ReaderToolsSheet("Hyponatremia: Evaluation of adults", data.reader, env.settings, env.vm, env.onClose)
+        SheetPage.ReaderTools -> {
+            val docs = remember(env.pilot) { env.pilot.allDocuments() }
+            val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+            ReaderToolsSheet(doc, data.reader, env.settings, env.vm, env.onClose)
+        }
         SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory)
         SheetPage.DoseSheet -> DoseSheet(env.pilot, onOpenMonograph = { env.onNavigate("drug") })
         is SheetPage.Peek -> {

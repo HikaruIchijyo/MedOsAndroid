@@ -67,6 +67,9 @@ interface PilotRepository {
     /** Full document body for the reader, or null if the id is unknown. */
     fun document(id: String): ReaderDocument?
 
+    /** Every bundled reader document with its real sections. */
+    fun allDocuments(): List<ReaderDocument>
+
     /** Real drug subset with verbatim dosing rules for the dose screen (Phase 5). */
     fun realDrugs(): List<RealDrug>
 
