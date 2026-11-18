@@ -4,3 +4,7 @@ build/
 local.properties
 .idea/
 captures/
+
+# Python bytecode from data-prep tools
+__pycache__/
+*.pyc
