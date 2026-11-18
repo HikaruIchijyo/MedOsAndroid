@@ -66,8 +66,8 @@ class MainActivity : ComponentActivity() {
     /**
      * Puts the packs where the user expects them and installs whatever is new:
      *
-     * 1. any `.zip` Buddy copied into `Download/Buddy` is moved into `/sdcard/MedOs`;
-     * 2. every zip in `/sdcard/MedOs` that is new or a newer version is installed into
+     * 1. any pack file Buddy copied into `Download/Buddy` is moved into `/sdcard/MedOs`;
+     * 2. every pack file in `/sdcard/MedOs` that is new or a newer version is installed into
      *    `/sdcard/MedOs/packs/<id>/`, verified file by file against its manifest;
      * 3. a line per step is appended to `/sdcard/MedOs/import.log`.
      */
@@ -79,7 +79,11 @@ class MainActivity : ComponentActivity() {
         try {
             root.mkdirs()
             val inbox = File(Environment.getExternalStorageDirectory(), "Download/Buddy")
-            val zips = inbox.listFiles { f -> f.isFile && f.name.endsWith(".zip", ignoreCase = true) }.orEmpty()
+            // Buddy can only write into Download/Buddy, the app only into its own folder: the hand-off
+            // is a rename of every pack file, .zip packs and bare .db databases alike.
+            val zips = inbox.listFiles { f ->
+                f.isFile && listOf(".zip", ".db", ".sqlite", ".sqlite3").any { f.name.endsWith(it, ignoreCase = true) }
+            }.orEmpty()
             for (zip in zips) {
                 val dest = File(root, zip.name)
                 when {
@@ -93,7 +97,7 @@ class MainActivity : ComponentActivity() {
             if (pending.isEmpty()) line("no new packs")
             for (zip in pending) {
                 line("importing ${zip.name} (${zip.bytes / 1_000_000} MB)")
-                val result = installer.importZip(zip.path)
+                val result = installer.importFile(zip.path)
                 line(
                     if (result.ok) "installed ${result.packId}: ${result.files} files, ${result.bytes / 1_000_000} MB"
                     else "failed ${result.packId}: ${result.message}",

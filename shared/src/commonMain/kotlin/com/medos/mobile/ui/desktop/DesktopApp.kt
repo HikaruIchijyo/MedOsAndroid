@@ -42,7 +42,11 @@ private fun tabFor(id: String): OpenTab = when (id) {
     "calculators" -> OpenTab(id, "Calculators", Feature.Calculators.icon)
     "settings" -> OpenTab(id, "Settings", Icons.Rounded.Settings)
     "bookmarks" -> OpenTab(id, "Bookmarks", Icons.Rounded.Bookmarks)
-    else -> Feature.fromRoute(id)?.let { OpenTab(id, it.label, it.icon) } ?: OpenTab(id, id, Icons.Rounded.Home)
+    else -> when {
+        id.startsWith("data:") -> OpenTab(id, "Pack", Icons.Rounded.Inventory2)
+        id.startsWith("table:") -> OpenTab(id, id.substringAfterLast('|'), Icons.Rounded.TableChart)
+        else -> Feature.fromRoute(id)?.let { OpenTab(id, it.label, it.icon) } ?: OpenTab(id, id, Icons.Rounded.Home)
+    }
 }
 
 /**
@@ -117,10 +121,23 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
-                        else -> DesktopUnavailable(
-                            Feature.fromRoute(current)?.label ?: current.replaceFirstChar { it.uppercase() },
-                            Feature.fromRoute(current)?.blurb,
-                        ) { go("home") }
+                        // Pack browser: every table of an imported pack, for content without its own screen.
+                        else -> if (current.startsWith("data:")) {
+                            val packId = current.removePrefix("data:")
+                            Centered { PackScreen(repo, packId, { rel, t -> go("table:$packId|$rel|$t") }, { go("settings") }) }
+                        } else if (current.startsWith("table:")) {
+                            val parts = current.removePrefix("table:").split("|", limit = 3)
+                            if (parts.size == 3) {
+                                Centered { TableScreen(repo, parts[0], parts[1], parts[2]) { go("data:${parts[0]}") } }
+                            } else {
+                                DesktopUnavailable("Table", "The address of this table is incomplete.") { go("home") }
+                            }
+                        } else {
+                            DesktopUnavailable(
+                                Feature.fromRoute(current)?.label ?: current.replaceFirstChar { it.uppercase() },
+                                Feature.fromRoute(current)?.blurb,
+                            ) { go("home") }
+                        }
                     }
                 }
                 if (settings.showTopTabs) TopTabs(open.map(::tabFor), current, go, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))

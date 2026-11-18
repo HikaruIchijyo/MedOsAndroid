@@ -346,8 +346,8 @@ build keeps them in.
 | 6.3 | `uworld-step1/2/3/internal`, `nbme`, `mehlman`, `boardvitals`, `mksap19` | packs **done** |
 | 6.4 | `lexi`, `drug-core`, `rxnorm`, `umls`/`umls-lite`, `acls`, `ao`, `anatomy` | `drug-core`/`rxnorm`/`lexi` **done**, rest building |
 | 6.5 | `indexes` pack, global search over imported packs only | **done** (111 MB pack, search reads it) |
-| 6.6 | Import UI: `.db`/`.zip`, storage picker, streaming, progress, SHA256 + schema check, pack list with size and delete | **done** for `.zip`: verify-on-import, pending list, delete, `/sdcard/MedOs/import.log` |
-| 6.7 | Readers: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, monographs, Q-bank runner with explanations | **done** except UpToDate TOC/DDx polish |
+| 6.6 | Import UI: `.db`/`.zip`, storage picker, streaming, progress, SHA256 + schema check, pack list with size and delete | **done**: `.zip` verified per file, bare `.db` wrapped on device, pending list, delete, pack table browser, `/sdcard/MedOs/import.log` |
+| 6.7 | Readers: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, monographs, Q-bank runner with explanations | **done** for topic, monographs and Q-Bank; TOC/DDx polish and the generic table browser done |
 | 6.8 | `books` + `anki` (28.8 GB, last: they need the most free space) | |
 | 7.1–7.5 | On-device converter screen, foreground service, output to `/sdcard/MedOs/packs` | |
 | 7.6–7.7 | Auto-detect on launch/resume, SAF folder access, rescan | |

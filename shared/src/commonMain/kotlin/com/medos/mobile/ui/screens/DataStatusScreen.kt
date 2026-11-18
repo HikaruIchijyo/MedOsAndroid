@@ -1,5 +1,6 @@
 package com.medos.mobile.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -11,6 +12,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.PackFileKind
 import com.medos.mobile.data.packs.PackFile
 import com.medos.mobile.data.packs.PackImportResult
 import com.medos.mobile.ui.LocalPacks
@@ -26,11 +28,11 @@ private fun Muted(t: String, m: Modifier = Modifier) =
 
 /**
  * Everything about the content on this device: which packs are installed, importing new ones from
- * a `.zip`, and the integrity checks over what is installed. The app ships no data, so this screen
+ * a pack `.zip` or a bare SQLite `.db`, and the integrity checks over what is installed. The app ships no data, so this screen
  * is the only way content gets in.
  */
 @Composable
-fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
+fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit, onOpenPack: (String) -> Unit = {}) {
     val x = Med.extras
     val packs = LocalPacks.current
     val scope = rememberCoroutineScope()
@@ -86,7 +88,12 @@ fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
                             }
                         }
                         installed.forEach { pack ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onOpenPack("data:${pack.id}") }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
                                 Icon(Icons.Rounded.Inventory2, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(pack.title, style = MaterialTheme.typography.labelLarge)
@@ -96,7 +103,7 @@ fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
                             }
                         }
                         if (installed.isEmpty()) {
-                            Muted("Copy a pack zip to the import folder below, then tap Import.")
+                            Muted("Copy a pack .zip or a .db file to the import folder below, then tap Import.")
                         }
                     }
                 }
@@ -138,7 +145,7 @@ fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
                                                 results = emptyList()
                                                 for (zip in queue) {
                                                     busy = zip.name
-                                                    val r = withContext(Dispatchers.IO) { packs.installer.importZip(zip.path) }
+                                                    val r = withContext(Dispatchers.IO) { packs.installer.importFile(zip.path) }
                                                     results = results + r
                                                 }
                                                 busy = null
@@ -151,7 +158,7 @@ fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
                                 }
                             }
                             if (scanned && found.isEmpty() && busy == null) {
-                                Muted("No new packs waiting. Copy a pack zip here and tap Scan folder.")
+                                Muted("No new packs waiting. Copy a pack .zip or a .db file to ${packs?.importFolder ?: "the import folder"} and tap Scan folder.")
                             }
                             if (busy != null) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -161,16 +168,19 @@ fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
                             }
                             found.forEach { zip ->
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
+                                    Icon(
+                                        if (zip.kind == PackFileKind.Database) Icons.Rounded.Storage else Icons.Rounded.FolderZip,
+                                        null, tint = x.teal.fg, modifier = Modifier.size(20.dp),
+                                    )
                                     Column(Modifier.weight(1f)) {
                                         Text(zip.name, style = MaterialTheme.typography.labelLarge)
-                                        Muted(gb(zip.bytes))
+                                        Muted(gb(zip.bytes) + if (zip.kind == PackFileKind.Database) " · SQLite database" else " · pack")
                                     }
                                     TextButton(
                                         onClick = {
                                             scope.launch {
                                                 busy = zip.name
-                                                val r = withContext(Dispatchers.IO) { packs.installer.importZip(zip.path) }
+                                                val r = withContext(Dispatchers.IO) { packs.installer.importFile(zip.path) }
                                                 results = results + r
                                                 busy = null
                                                 found = found - zip
@@ -243,7 +253,7 @@ fun DataStatusScreen(repo: MedRepository, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${target.title}?") },
-            text = { Text("The pack files are deleted from ${packs.importFolder}. You can import the zip again at any time.") },
+            text = { Text("The pack files are deleted from ${packs.importFolder}. You can import them again at any time.") },
             confirmButton = {
                 TextButton({
                     val ok = packs.store.remove(target.id)

@@ -89,10 +89,35 @@ interface MedRepository {
     fun dataStatus(): DataStatus
 
     /**
+     * Every readable table of one installed pack, grouped by the database file it lives in.
+     *
+     * This is how content whose screens are not written yet stays reachable: nothing a pack
+     * contains is unreachable, and every row can be read exactly as the source stored it.
+     */
+    fun packTables(packId: String): List<PackTableRef>
+
+    /** One page of rows from a pack table, read verbatim. Null when the pack or table is gone. */
+    fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage?
+
+    /**
      * Drop any cached state after packs are installed or removed, so the next query sees the new
      * files. Repositories that hold nothing open do not need to override this.
      */
     fun invalidate() {}
+}
+
+/** A table inside an installed pack. [rows] comes from the pack's manifest. */
+data class PackTableRef(
+    val packId: String, val packTitle: String,
+    val relPath: String, val table: String, val rows: Int?,
+)
+
+/** Rows as text, with the column names the source table declares. */
+data class TablePage(
+    val columns: List<String>, val rows: List<List<String?>>,
+    val offset: Int, val total: Int?,
+) {
+    val hasMore: Boolean get() = total != null && offset + rows.size < total
 }
 
 /**
@@ -109,4 +134,6 @@ object EmptyMedRepository : MedRepository {
     override fun quizSubjects(): List<QuizSubject> = emptyList()
     override fun quizQuestions(subjectId: Int): List<QuizQuestion> = emptyList()
     override fun dataStatus(): DataStatus = DataStatus()
+    override fun packTables(packId: String): List<PackTableRef> = emptyList()
+    override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null
 }

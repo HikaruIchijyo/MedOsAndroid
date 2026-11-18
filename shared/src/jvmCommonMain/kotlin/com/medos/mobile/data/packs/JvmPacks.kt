@@ -1,5 +1,6 @@
 package com.medos.mobile.data.packs
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.serialization.decodeFromString
 import java.io.File
 import java.io.FileOutputStream
@@ -76,16 +77,25 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     override fun findPacks(folder: String): List<PackFile> {
         val dir = File(folder)
         if (!dir.isDirectory) return emptyList()
-        return dir.listFiles { f -> f.isFile && f.name.endsWith(".zip", ignoreCase = true) }
+        return dir.listFiles { f -> f.isFile && kindOf(f.name) != null }
             ?.sortedByDescending { it.lastModified() }
-            ?.map { PackFile(it.absolutePath, it.name, it.length()) }
+            ?.map { PackFile(it.absolutePath, it.name, it.length(), kindOf(it.name)!!) }
             ?: emptyList()
     }
 
-    override fun pending(folder: String): List<PackFile> = findPacks(folder).filter { zip ->
-        val manifest = readManifest(zip.path) ?: return@filter true
-        val installed = store.find(manifest.id) ?: return@filter true
-        installed.manifest.version != manifest.version || installed.manifest.installBytes != manifest.installBytes
+    override fun pending(folder: String): List<PackFile> = findPacks(folder).filter { file ->
+        val (id, version) = when (file.kind) {
+            PackFileKind.Zip -> {
+                val m = readManifest(file.path) ?: return@filter true
+                m.id to m.version
+            }
+            PackFileKind.Database -> {
+                val db = File(file.path)
+                databaseId(db.name) to databaseVersion(db)
+            }
+        }
+        val installed = store.find(id) ?: return@filter true
+        installed.manifest.version != version
     }
 
     /** The manifest inside [zipPath] without unpacking anything, or null when it is not a pack. */
@@ -98,10 +108,29 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }.getOrNull()
 
-    override fun importZip(zipPath: String): PackImportResult {
-        val zipFile = File(zipPath)
-        if (!zipFile.isFile) return PackImportResult("", false, "File not found: ${zipFile.name}")
+    override fun importFile(path: String): PackImportResult {
+        val file = File(path)
+        if (!file.isFile) return PackImportResult("", false, "File not found: ${file.name}")
+        return when (kindOf(file.name)) {
+            PackFileKind.Zip -> importZip(file)
+            PackFileKind.Database -> importDatabase(file)
+            null -> PackImportResult(
+                "", false,
+                "${file.name} is not a pack: import a .zip pack or a SQLite .db file",
+            )
+        }
+    }
 
+    private fun kindOf(name: String): PackFileKind? {
+        val n = name.lowercase()
+        return when {
+            n.endsWith(".zip") -> PackFileKind.Zip
+            n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3") -> PackFileKind.Database
+            else -> null
+        }
+    }
+
+    fun importZip(zipFile: File): PackImportResult {
         java.util.zip.ZipFile(zipFile).use { zip ->
             val manifestEntry = zip.getEntry(PackJson.MANIFEST)
                 ?: return PackImportResult("", false, "${zipFile.name} has no ${PackJson.MANIFEST}; not a MedOS pack")
@@ -175,21 +204,180 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     PackJson.format.encodeToString(PackManifest.serializer(), manifest),
                 )
 
-                val target = File(root, manifest.id)
-                val old = File(root, ".old-${manifest.id}-${System.nanoTime()}")
-                if (target.exists() && !target.renameTo(old)) {
-                    return PackImportResult(manifest.id, false, "Could not replace the installed ${manifest.id} pack")
-                }
-                if (!tmp.renameTo(target)) {
-                    if (old.exists()) old.renameTo(target)
-                    return PackImportResult(manifest.id, false, "Could not move the pack into place")
-                }
-                old.deleteRecursively()
+                val moved = moveIntoPlace(tmp, manifest.id)
+                if (moved != null) return moved
                 return PackImportResult(manifest.id, true, "Installed ${manifest.title.ifBlank { manifest.id }}", bytes, files)
             } finally {
                 if (tmp.exists()) tmp.deleteRecursively()
             }
         }
+    }
+
+    /**
+     * A single SQLite file the user dropped in the import folder.
+     *
+     * It is wrapped in a pack on the spot: the file is copied verbatim (WAL and SHM sidecars
+     * included, so nothing uncommitted is lost), hashed, and its table list and row counts are read
+     * from the file itself. The manifest is therefore a true record of what the file contains —
+     * nothing about it is guessed.
+     *
+     * A raw database keeps its own full-text tables as they are; only packs we build convert FTS4
+     * to FTS5. Rows are always readable through the pack browser, whatever index it carries.
+     */
+    private fun importDatabase(source: File): PackImportResult {
+        val id = databaseId(source.name)
+        val root = File(store.root).apply { mkdirs() }
+        val needed = source.length() + (source.length() / 10)
+        if (root.usableSpace in 1 until needed) {
+            return PackImportResult(id, false, "Not enough space: ${gb(needed)} needed, ${gb(root.usableSpace)} free")
+        }
+
+        val tmp = File(root, ".import-$id-${System.nanoTime()}")
+        val rel = "data/${source.name}"
+        try {
+            val out = File(tmp, rel)
+            out.parentFile?.mkdirs()
+            val digest = MessageDigest.getInstance("SHA-256")
+            var bytes = 0L
+            source.inputStream().use { input ->
+                FileOutputStream(out).use { output ->
+                    val buf = ByteArray(1 shl 20)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        digest.update(buf, 0, n)
+                        output.write(buf, 0, n)
+                        bytes += n
+                    }
+                }
+            }
+            if (bytes != source.length()) {
+                return PackImportResult(id, false, "${source.name} changed while it was being copied; try again")
+            }
+            val sha = digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+
+            // SQLite keeps recent writes in -wal/-shm next to the database. Copying only the main
+            // file would silently drop them, so they travel with it and are listed in the manifest.
+            val entries = ArrayList<PackEntryInfo>()
+            entries += PackEntryInfo(rel, bytes, sha, "stored")
+            for (suffix in listOf("-wal", "-shm")) {
+                val side = File(source.parentFile, source.name + suffix)
+                if (!side.isFile) continue
+                val sideRel = "data/${side.name}"
+                val sideOut = File(tmp, sideRel)
+                side.copyTo(sideOut, overwrite = true)
+                entries += PackEntryInfo(sideRel, sideOut.length(), sha256(sideOut), "stored")
+            }
+
+            val tables = tableCounts(out)
+            if (tables.isEmpty()) {
+                return PackImportResult(id, false, "${source.name} has no tables; it is not a SQLite database")
+            }
+
+            val title = titleFor(source.name.substringBeforeLast('.'))
+            val manifest = PackManifest(
+                schemaVersion = PackJson.SCHEMA_VERSION,
+                id = id,
+                title = title,
+                summary = "SQLite database imported from ${source.name}",
+                source = source.name,
+                licence = "imported by the user",
+                version = databaseVersion(source),
+                generated = java.time.LocalDate.now().toString(),
+                installBytes = entries.sumOf { it.bytes },
+                entries = entries,
+                tables = mapOf(rel to tables),
+                provenance = listOf(PackProvenance(source.name, entries.size, entries.sumOf { it.bytes })),
+            )
+            File(tmp, PackJson.MANIFEST).writeText(
+                PackJson.format.encodeToString(PackManifest.serializer(), manifest),
+            )
+            moveIntoPlace(tmp, id)?.let { return it }
+            return PackImportResult(
+                id, true, "Imported ${manifest.title}", manifest.installBytes, entries.size,
+            )
+        } finally {
+            if (tmp.exists()) tmp.deleteRecursively()
+        }
+    }
+
+    /** Table names and row counts read from the file itself. Empty when it is not a database. */
+    private fun tableCounts(db: File): List<PackTableInfo> = runCatching {
+        val driver = BundledSQLiteDriver()
+        val connection = driver.open(db.absolutePath)
+        try {
+            val out = ArrayList<PackTableInfo>()
+            connection.prepare(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            ).use { st ->
+                val names = ArrayList<String>()
+                while (st.step()) names += st.getText(0)
+                for (name in names) {
+                    val escaped = name.replace("\"", "\"\"")
+                    val rows = runCatching {
+                        connection.prepare("SELECT count(*) FROM \"$escaped\"").use { c ->
+                            if (c.step()) c.getLong(0) else null
+                        }
+                    }.getOrNull()
+                    out += PackTableInfo(name, rows)
+                }
+            }
+            out
+        } finally {
+            runCatching { connection.close() }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+    }
+
+    /** A folder-safe id from a file name: "Drug Reference (2026).db" → "drug-reference-2026". */
+    private fun databaseId(fileName: String): String {
+        val slug = fileName.lowercase()
+            .map { if (it.isLetterOrDigit()) it else '-' }
+            .joinToString("")
+            .trim('-')
+            .replace(Regex("-+"), "-")
+            .take(56)
+            .trim('-')
+        return if (slug.isNotEmpty() && JvmPackStore.validId(slug)) slug else "db-" + slug.take(40).ifEmpty { "import" }
+    }
+
+    /** Changes whenever the file changes, so a newer copy of the same database imports again. */
+    private fun databaseVersion(db: File): String = "${db.length()}-${db.lastModified()}"
+
+    private fun titleFor(fileName: String): String = fileName
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .split(' ')
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        .ifBlank { fileName }
+
+    /** Swaps the temp folder into place, keeping the old pack if anything fails. */
+    private fun moveIntoPlace(tmp: File, id: String): PackImportResult? {
+        val root = tmp.parentFile ?: return PackImportResult(id, false, "Could not install the pack")
+        val target = File(root, id)
+        val old = File(root, ".old-$id-${System.nanoTime()}")
+        if (target.exists() && !target.renameTo(old)) {
+            return PackImportResult(id, false, "Could not replace the installed $id pack")
+        }
+        if (!tmp.renameTo(target)) {
+            if (old.exists()) old.renameTo(target)
+            return PackImportResult(id, false, "Could not move the pack into place")
+        }
+        old.deleteRecursively()
+        return null
     }
 
     /** Rejects absolute paths, `..` and empty segments: a pack may only write inside its own folder. */

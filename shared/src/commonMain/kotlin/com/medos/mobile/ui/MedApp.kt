@@ -128,6 +128,16 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "glossary" -> GlossaryScreen(repo, back)
                     r.startsWith("glossary:") -> GlossaryScreen(repo, back, r.removePrefix("glossary:"))
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
+                    // every table of an imported pack, for content whose own screen is not written yet
+                    r.startsWith("data:") -> {
+                        val packId = r.removePrefix("data:")
+                        PackScreen(repo, packId, { rel, t -> router.push("table:$packId|$rel|$t") }, back)
+                    }
+                    r.startsWith("table:") -> {
+                        val parts = r.removePrefix("table:").split("|", limit = 3)
+                        if (parts.size == 3) TableScreen(repo, parts[0], parts[1], parts[2], back)
+                        else PackScreen(repo, parts.firstOrNull().orEmpty(), { rel, t -> router.push("table:${parts[0]}|$rel|$t") }, back)
+                    }
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, repo, onSheet, open, back)
                     r.startsWith("reader:") -> {
@@ -162,7 +172,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
-                    r == "settings/data" -> DataStatusScreen(repo, back)
+                    r == "settings/data" -> DataStatusScreen(repo, back) { router.push(it) }
                     r == "settings/about" -> AboutSettings(back, router::push)
                     r == "settings/licenses" -> LicensesScreen(back)
                 }

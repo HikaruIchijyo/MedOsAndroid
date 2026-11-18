@@ -85,7 +85,7 @@ desktop, whatever the system SQLite happens to support.
 
 ## 3. Import
 
-`JvmPackInstaller.importZip()` (shared by Android and desktop):
+`JvmPackInstaller.importFile()` (shared by Android and desktop):
 
 1. Read `manifest.json` from the zip. No manifest → "not a MedOS pack".
 2. Check `schema_version` and that `id` is a safe folder name.
@@ -100,21 +100,42 @@ desktop, whatever the system SQLite happens to support.
 So an interrupted import — killed process, full disk, unplugged cable — never leaves a
 half-installed pack behind. Every step is appended to `/sdcard/MedOs/import.log`.
 
+### A single SQLite file
+
+A pack is not required: a `.db`, `.sqlite` or `.sqlite3` file dropped in the import folder is
+wrapped in a pack on the spot.
+
+- The file is copied **verbatim**, with its `-wal` and `-shm` sidecars, so nothing uncommitted is
+  lost. It is hashed while copying and listed in a generated `manifest.json` under `data/`.
+- The pack id comes from the file name (`Drug Reference (2026).db` → `drug-reference-2026`), the
+  version from the file's size and modification time, so a newer copy of the same database is
+  imported again while an unchanged one is skipped.
+- Table names and row counts are read from the file itself; if it has no tables the import is
+  refused as "not a SQLite database".
+- A raw database keeps whatever full-text tables it has — only packs we build convert FTS4 to
+  FTS5. Its rows are always readable through the pack browser, and its tables are searchable by
+  the app only where a screen knows the schema.
+
+The same rules apply: temp folder, then a rename; a failed import leaves the installed pack alone.
+
 ### On the phone
 
 `MainActivity.onStart()` runs a bootstrap thread once storage access is granted:
 
-1. any `.zip` in `Download/Buddy` is moved to `/sdcard/MedOs` (Buddy copies downloads
-   there, and the app is not allowed to write into `Download` itself);
-2. `pending()` compares each zip's manifest with the installed one and imports only
-   new or different versions — re-running it is cheap and never reinstalls the same
-   version;
+1. any pack file (`.zip`, `.db`, `.sqlite`, `.sqlite3`) in `Download/Buddy` is moved to
+   `/sdcard/MedOs` (Buddy copies downloads there, and the app is not allowed to write into
+   `Download` itself);
+2. `pending()` compares each file with the installed pack (manifest version for a zip, size and
+   mtime for a bare database) and imports only new or different versions — re-running it is cheap
+   and never reinstalls the same version;
 3. the repository is invalidated, so Home, Search, Library, Drugs and Q-Bank show the
    new content without a restart.
 
 The same flow is available by hand in **Settings › Data & packs**: *Scan folder* lists
 what is waiting, *Import* installs it with a progress line, and each installed pack can
-be removed again to free the space.
+be removed again to free the space. Tapping an installed pack opens its **table browser**:
+every table the pack declares, read row by row, so content without a dedicated screen is
+still reachable.
 
 ### Permissions
 

@@ -469,6 +469,58 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
     }
 
+    // ───────────── generic table browser ─────────────
+
+    /**
+     * The tables the pack itself declares in its manifest, minus SQLite's own bookkeeping and the
+     * shadow tables of an FTS5 index (they are search internals, not content).
+     */
+    override fun packTables(packId: String): List<PackTableRef> {
+        val pack = store.find(packId) ?: return emptyList()
+        val out = ArrayList<PackTableRef>()
+        for ((rel, tables) in pack.manifest.tables) {
+            for (t in tables) {
+                if (isInternalTable(t.name)) continue
+                out += PackTableRef(packId, pack.title, rel, t.name, t.rows?.toInt())
+            }
+        }
+        return out.sortedWith(compareBy({ it.relPath }, { it.table.lowercase() }))
+    }
+
+    private fun isInternalTable(name: String): Boolean {
+        val n = name.lowercase()
+        if (n.startsWith("sqlite_")) return true
+        // FTS5 shadow tables: <index>_data, _idx, _content, _docsize, _config, _segments, _segdir, _stat
+        return listOf("_data", "_idx", "_content", "_docsize", "_config", "_segments", "_segdir", "_stat")
+            .any { n.endsWith(it) }
+    }
+
+    override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? {
+        val conn = db(packId, relPath) ?: return null
+        val safeTable = table.replace("\"", "\"\"")
+        val total = conn.rows("SELECT count(*) FROM \"$safeTable\"") { st ->
+            if (st.step()) st.getLong(0).toInt() else null
+        }
+        val columns = ArrayList<String>()
+        val rows = ArrayList<List<String?>>()
+        conn.rows("SELECT * FROM \"$safeTable\" LIMIT ? OFFSET ?", listOf(limit, offset)) { st ->
+            for (i in 0 until st.getColumnCount()) columns += st.getColumnName(i)
+            while (st.step()) {
+                rows += (0 until st.getColumnCount()).map { i -> cellText(st, i) }
+            }
+        }
+        if (columns.isEmpty()) return null
+        return TablePage(columns, rows, offset, total)
+    }
+
+    /** A cell as text: numbers and text as stored, blobs as their size (never dumped into the UI). */
+    private fun cellText(st: SQLiteStatement, i: Int): String? {
+        if (st.isNull(i)) return null
+        return runCatching { st.getText(i) }.getOrElse {
+            runCatching { "<blob ${st.getBlob(i).size} bytes>" }.getOrDefault(null)
+        }
+    }
+
     private fun gb(n: Long) = "%.1f GB".format(n / 1e9)
 
     companion object {

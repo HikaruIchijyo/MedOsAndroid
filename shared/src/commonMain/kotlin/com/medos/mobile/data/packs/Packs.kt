@@ -87,16 +87,32 @@ interface PackStore {
     fun remove(id: String): Boolean
 }
 
-/** A pack zip waiting to be imported. */
-data class PackFile(val path: String, val name: String, val bytes: Long)
+/** What a file in the import folder is: a built pack archive, or a single SQLite database. */
+enum class PackFileKind { Zip, Database }
 
-/** Imports packs from `.zip` files the user put on the device. */
+/** A file waiting to be imported. */
+data class PackFile(
+    val path: String,
+    val name: String,
+    val bytes: Long,
+    val kind: PackFileKind = PackFileKind.Zip,
+)
+
+/**
+ * Imports packs from the files the user put on the device.
+ *
+ * Two shapes are accepted: a built pack `.zip` (its own manifest is the contract) and a single
+ * SQLite file (`.db`, `.sqlite`, `.sqlite3`), which is wrapped in a pack on the spot — the manifest
+ * is generated from the file itself, so a database the user already has can be read without
+ * building a pack on a computer first.
+ */
 interface PackInstaller {
-    /** Zip files waiting in [folder], newest first. */
+    /** Pack files waiting in [folder], newest first. */
     fun findPacks(folder: String): List<PackFile>
 
-    /** Zips in [folder] that are new or a different version than what is installed. */
+    /** Files in [folder] that are new or a different version than what is installed. */
     fun pending(folder: String): List<PackFile>
 
-    fun importZip(zipPath: String): PackImportResult
+    /** Import [path], whether it is a pack zip or a bare SQLite database. */
+    fun importFile(path: String): PackImportResult
 }
