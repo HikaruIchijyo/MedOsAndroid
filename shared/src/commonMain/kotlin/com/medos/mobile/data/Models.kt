@@ -38,14 +38,6 @@ object SampleData {
         ContentItem("Causes of vitamin D deficiency and resistance", Source.UpToDate, "Topic"),
         ContentItem("Meropenem", Source.Drugs, "Reference"),
     )
-    val calculators = listOf(
-        Calculator("BMI", "Body mass index: weight (kg) / height² (m²)", CalcCategory.BodyMetrics),
-        Calculator("Ideal Body Weight", "Devine formula for adult drug dosing", CalcCategory.BodyMetrics),
-        Calculator("Body Surface Area", "Mosteller formula for chemotherapy and paediatric dosing", CalcCategory.BodyMetrics),
-        Calculator("eGFR (CKD-EPI)", "CKD-EPI equations using creatinine or cystatin C", CalcCategory.Renal),
-        Calculator("Creatinine Clearance", "Cockcroft-Gault for drug dose adjustment", CalcCategory.Renal),
-        Calculator("Anion Gap", "Na⁺ − (Cl⁻ + HCO₃⁻) with albumin correction", CalcCategory.AcidBase),
-    )
     val modules = listOf(
         Module("Drug Reference", "Monographs, dosing, interactions, boxed warnings", 201.0f, "2,663 drugs", true, "Open"),
         Module("Glossary", "Abbreviations and definitions", 11.6f, null, true),
@@ -64,7 +56,7 @@ object SampleData {
         ContentItem("Treatment of hyponatremia", Source.UpToDate, "Topic", "Hypertonic saline for severe symptoms; limit correction to avoid osmotic demyelination."),
         ContentItem("Meropenem", Source.Drugs, "Reference", "Carbapenem antibiotic. Renal dose adjustment below CrCl 50 mL/min."),
     ) + recents +
-        calculators.map { ContentItem(it.title, Source.Calculators, it.category.label, it.subtitle) } +
+        calculatorCatalog().map { ContentItem(it.title, Source.Calculators, it.category.label, it.subtitle) } +
         specialties.map { ContentItem(it, Source.UpToDate, "Specialty") }
 
     // Q-Bank catalogue (demo numbers)

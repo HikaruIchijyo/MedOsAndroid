@@ -133,10 +133,11 @@ fun DesktopClinical(scale: Float) {
 @Composable
 fun DesktopCalculators(calc: CalcState) {
     var sel by remember { mutableStateOf("eGFR (CKD-EPI)") }
-    val picked = SampleData.calculators.first { it.title == sel }
+    val catalog = remember { calculatorCatalog() }
+    val picked = catalog.first { it.title == sel }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(220.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SampleData.calculators.groupBy { it.category }.forEach { (cat, list) ->
+            catalog.groupBy { it.category }.forEach { (cat, list) ->
                 SectionLabel(cat.label)
                 list.forEach { c -> NavListItem(c.title, c.title == sel) { sel = c.title } }
             }

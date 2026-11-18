@@ -322,7 +322,7 @@ fun CalculatorsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var category by remember { mutableStateOf<CalcCategory?>(null) }
     val x = Med.extras
     val list = remember(query, category) {
-        SampleData.calculators.filter { (category == null || it.category == category) && (it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true)) }
+        calculatorCatalog().filter { (category == null || it.category == category) && (it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true)) }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Calculators", null, onBack) }
