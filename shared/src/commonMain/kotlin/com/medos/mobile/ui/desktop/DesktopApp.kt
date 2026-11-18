@@ -92,10 +92,10 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
             ) {
                 Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
                     when (current) {
-                        "home" -> DesktopHome(go, data.modules.count { it.installed }) { drawer = SheetPage.Modules(false) }
+                        "home" -> DesktopHome(go, data.modules.count { it.installed }, { drawer = SheetPage.Modules(false) }, pilot)
                         "clinical" -> DesktopClinical(settings.readerScale)
                         "calculators" -> DesktopCalculators(calc)
-                        "search" -> DesktopSearch { drawer = SheetPage.Peek(it) }
+                        "search" -> DesktopSearch(pilot) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, pilot)
                         "qbank" -> Centered { QBankScreen(pilot, data, go, null) }
                         "question" -> Centered { QuestionScreen(pilot, data) { go("qbank") } }

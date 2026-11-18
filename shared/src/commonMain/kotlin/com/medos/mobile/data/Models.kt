@@ -32,12 +32,6 @@ data class QSubject(val name: String, val questions: Int, val percent: Int, val 
 
 /** Replace with real repositories. UI only depends on these shapes. */
 object SampleData {
-    val recents = listOf(
-        ContentItem("Patient education: H. pylori tests (The Basics)", Source.UpToDate, "Topic"),
-        ContentItem("Patient education: H. pylori infection (The Basics)", Source.UpToDate, "Topic"),
-        ContentItem("Causes of vitamin D deficiency and resistance", Source.UpToDate, "Topic"),
-        ContentItem("Meropenem", Source.Drugs, "Reference"),
-    )
     val modules = listOf(
         Module("Drug Reference", "Monographs, dosing, interactions, boxed warnings", 201.0f, "2,663 drugs", true, "Open"),
         Module("Glossary", "Abbreviations and definitions", 11.6f, null, true),
@@ -46,18 +40,6 @@ object SampleData {
         Module("Reference", "Term lookups, abbreviations and definitions", 108.7f, null, true),
         Module("Pharmacology Atlas", "Mechanisms, drug classes and pathways", 88.0f, null, false),
     )
-    val specialties = listOf(
-        "Allergy and Immunology", "Anesthesiology", "Calculators", "Cardiovascular Medicine", "Dermatology",
-        "Drug Information", "Emergency Medicine (Adult and Pediatric)", "Endocrinology and Diabetes",
-        "Family Medicine and General Practice", "Gastroenterology and Hepatology",
-    )
-    val searchable: List<ContentItem> = listOf(
-        ContentItem("Hyponatremia", Source.UpToDate, "Topic", "Serum sodium below 135 mmol/L. Assess volume status and osmolality first; correction speed depends on symptoms and tempo of onset.", listOf("Na < 135 mmol/L", "Most common electrolyte disorder")),
-        ContentItem("Treatment of hyponatremia", Source.UpToDate, "Topic", "Hypertonic saline for severe symptoms; limit correction to avoid osmotic demyelination."),
-        ContentItem("Meropenem", Source.Drugs, "Reference", "Carbapenem antibiotic. Renal dose adjustment below CrCl 50 mL/min."),
-    ) + recents +
-        calculatorCatalog().map { ContentItem(it.title, Source.Calculators, it.category.label, it.subtitle) } +
-        specialties.map { ContentItem(it, Source.UpToDate, "Specialty") }
 
     // Q-Bank catalogue (demo numbers)
     val providers = listOf(

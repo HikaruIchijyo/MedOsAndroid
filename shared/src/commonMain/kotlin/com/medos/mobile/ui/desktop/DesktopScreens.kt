@@ -73,17 +73,17 @@ private fun NavListItem(title: String, selected: Boolean, onClick: () -> Unit) {
 
 // ───────────── Home ─────────────
 @Composable
-fun DesktopHome(go: (String) -> Unit, installed: Int, onManage: () -> Unit) {
+fun DesktopHome(go: (String) -> Unit, installed: Int, onManage: () -> Unit, pilot: PilotRepository) {
     val x = Med.extras
+    val docs = remember(pilot) { pilot.allDocuments() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            H1("Good evening"); Muted("Pick up where you left off.")
-            Spacer(Modifier.height(8.dp)); SectionLabel("Continue")
+            H1("Good evening"); Muted("Bundled reference content.")
+            Spacer(Modifier.height(8.dp)); SectionLabel("Bundled documents")
             MedCard {
-                SampleData.recents.forEachIndexed { i, r ->
-                    FlatRow(r.title, "${r.source.label} · ${r.kind}", last = i == SampleData.recents.lastIndex, lead = { Dot(r.source.tone().fg) }) {
-                        go(if (r.source == Source.Drugs) "drugs" else "clinical")
-                    }
+                if (docs.isEmpty()) Muted("No documents are bundled on this device.", Modifier.padding(16.dp))
+                else docs.forEachIndexed { i, d ->
+                    FlatRow(d.title, d.subtitle, last = i == docs.lastIndex, lead = { Dot(x.green.fg) }) { go("clinical") }
                 }
             }
             Spacer(Modifier.height(8.dp)); SectionLabel("Content")
@@ -178,9 +178,9 @@ fun DesktopCalculators(calc: CalcState) {
 
 // ───────────── Search / placeholder ─────────────
 @Composable
-fun DesktopSearch(onPeek: (ContentItem) -> Unit = {}) {
+fun DesktopSearch(pilot: PilotRepository, onPeek: (ContentItem) -> Unit = {}) {
     var q by remember { mutableStateOf("") }
-    val hits = remember(q) { if (q.trim().length < 2) emptyList() else SampleData.searchable.filter { it.title.contains(q.trim(), true) } }
+    val hits = remember(q, pilot) { if (q.trim().length < 2) emptyList() else pilot.search(q) }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             H1("Search")
@@ -188,7 +188,12 @@ fun DesktopSearch(onPeek: (ContentItem) -> Unit = {}) {
             when {
                 q.trim().length < 2 -> Muted("Type at least 2 characters")
                 hits.isEmpty() -> Muted("No results for “${q.trim()}”")
-                else -> MedCard { hits.forEachIndexed { i, h -> FlatRow(h.title, "${h.source.label} · ${h.kind}", last = i == hits.lastIndex, lead = { Dot(h.source.tone().fg) }) { onPeek(h) } } }
+                else -> MedCard {
+                    hits.forEachIndexed { i, h ->
+                        val item = ContentItem(h.title, h.source, h.kind, h.summary)
+                        FlatRow(h.title, "${h.source.label} · ${h.kind}", last = i == hits.lastIndex, lead = { Dot(h.source.tone().fg) }) { onPeek(item) }
+                    }
+                }
             }
         }
     }
