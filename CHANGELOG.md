@@ -61,11 +61,9 @@ screens still use sample content until Phase 5.
 - **Phase 6 — content readability:** optimise the DB text for reading — split dense monograph/dosing
   prose (e.g. amoxicillin dosing) into short bullet points and structured sections, so long drug
   entries become scannable instead of a wall of text.
-- **Phase 7 — theming:** Monet/dynamic colour theming across **all** themes (Light, Dark, AMOLED),
-  with a consistent set of accent colours available and readable in every theme.
-- **Phase 8 — mobile verification:** install the APK and walk every screen and gesture, in every
-  theme.
-- **Phase 9 — other platforms:** enable the existing desktop target, then further thin shells.
-- **Phase 10 — ABI-split APKs:** in the CI workflow, split the release build into separate `v8a`
-  (`arm64-v8a`) and `v7a` (`armeabi-v7a`) APKs, each carrying only its own native libraries, to
-  shrink each download further. Plan only until this phase is reached.
+- **Phase 7 — polish, verify & ship (theming + mobile verification + ABI splits):** Monet/dynamic
+  colour theming across **all** themes (Light, Dark, AMOLED) with a consistent accent palette that
+  stays readable in each; then install the APK and walk every screen and gesture in every theme;
+  finally split the release build in CI into separate `v8a` (`arm64-v8a`) and `v7a`
+  (`armeabi-v7a`) APKs so each download carries only its own native libraries.
+- **Phase 8 — other platforms:** enable the existing desktop target, then further thin shells.
