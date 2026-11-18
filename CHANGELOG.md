@@ -59,3 +59,6 @@ screens still use sample content until Phase 5.
 - **Phase 5 — remaining screens:** wired one at a time, each verified before the next.
 - **Phase 6 — mobile verification:** install the APK and walk every screen and gesture.
 - **Phase 7 — other platforms:** enable the existing desktop target, then further thin shells.
+- **Phase 8 — ABI-split APKs (planned, next phase):** split the release build in the CI workflow
+  into separate `v8a` (`arm64-v8a`) and `v7a` (`armeabi-v7a`) APKs, each carrying only its own
+  native libraries, to shrink each download further. Plan only — no code in this phase.
