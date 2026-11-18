@@ -15,13 +15,18 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.SheetHandle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Every pop-up is one page. Phone: pages of a bottom sheet. Desktop: pages of the right drawer. */
 sealed interface SheetPage {
     data object More : SheetPage
     data class Modules(val back: Boolean = true) : SheetPage
+    data class Import(val back: Boolean = true) : SheetPage
     data class Logs(val back: Boolean = true) : SheetPage
     data object OpenTabs : SheetPage
     data object ReaderTools : SheetPage
@@ -32,7 +37,8 @@ sealed interface SheetPage {
 
 /** Everything a sheet page might need. [onNavigate] closes the sheet first, [onClose] just closes it. */
 class SheetEnv(
-    val data: AppData, val settings: AppSettings, val vm: AppViewModel, val repo: MedRepository, val unpinned: List<Feature>,
+    val data: AppData, val settings: AppSettings, val vm: AppViewModel, val repo: MedRepository,
+    val import: ImportController, val unpinned: List<Feature>,
     val onPage: (SheetPage?) -> Unit, val onNavigate: (String) -> Unit, val onClose: () -> Unit,
 )
 
@@ -40,10 +46,12 @@ class SheetEnv(
 fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
     val clipboard = LocalClipboardManager.current
-    val status = remember(env.repo) { env.repo.dataStatus() }
+    // Read from the shared snapshot instead of opening SQLite files during composition.
+    val status = LocalRepoData.current.status
     when (p) {
         SheetPage.More -> MoreSheet(env.unpinned, if (status.installed) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
-        is SheetPage.Modules -> ModulesSheet(status, p.back, onBack = { env.onPage(SheetPage.More) })
+        is SheetPage.Modules -> ModulesSheet(env.import, p.back, onBack = { env.onPage(SheetPage.More) }, onOpenPack = { env.onNavigate("data:$it") })
+        is SheetPage.Import -> ImportSheet(env.import, onClose = env.onClose)
         is SheetPage.Logs -> LogsSheet(
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },
             onCopy = { clipboard.setText(AnnotatedString(data.logsAsText())) },
@@ -57,8 +65,14 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onCloseSheet = env.onClose,
         )
         SheetPage.ReaderTools -> {
-            val docs = remember(env.repo) { env.repo.allDocuments() }
-            val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+            // The outline needs the document's sections, which only the full read has: the cached
+            // allDocuments() list carries titles. Load it off the main thread.
+            val repo = env.repo
+            val doc by produceState<ReaderDocument?>(null, repo, data.activeDocumentId) {
+                value = withContext(Dispatchers.IO) {
+                    data.activeDocumentId?.let { repo.document(it) } ?: repo.allDocuments().firstOrNull()
+                }
+            }
             ReaderToolsSheet(doc, data.reader, env.settings, env.vm, env.onClose)
         }
         SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory, onClose = env.onClose)
@@ -78,12 +92,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
+fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
     if (page == null) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { onPage(null); after() } }
-    val env = SheetEnv(data, settings, vm, repo, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
+    val env = SheetEnv(data, settings, vm, repo, import, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
 
     ModalBottomSheet(
         onDismissRequest = { onPage(null) }, sheetState = state,

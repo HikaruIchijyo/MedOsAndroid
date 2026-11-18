@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.Tone
@@ -30,7 +31,7 @@ private fun Muted(t: String, m: Modifier = Modifier) =
 fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
     val tone = x.amber
-    val subjects = remember { repo.quizSubjects() }
+    val subjects = LocalRepoData.current.quizSubjects
     var selected by remember(subjects) { mutableStateOf(subjects.firstOrNull()?.id) }
     var tutor by remember { mutableStateOf(true) }
     val chosen = subjects.firstOrNull { it.id == selected }
@@ -60,7 +61,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (subjects.isEmpty()) {
             item {
                 MedCard {
-                    Text("No question data is available on this device. Import a Q-bank pack in Settings › Data & packs.",
+                    Text("No question data is available on this device. Import a Q-bank pack in Settings › Modules.",
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }

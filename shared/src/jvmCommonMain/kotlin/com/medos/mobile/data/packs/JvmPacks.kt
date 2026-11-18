@@ -19,16 +19,27 @@ class JvmPackStore(override val root: String) : PackStore {
 
     private fun rootDir() = File(root)
 
-    override fun installed(): List<InstalledPack> {
-        val dirs = rootDir().listFiles() ?: return emptyList()
-        return dirs.filter { it.isDirectory && !it.name.startsWith(".") }
+    private val lock = Any()
+
+    /** One manifest read per folder, kept until the manifest file itself changes. */
+    private class Cached(val mtime: Long, val length: Long, val pack: InstalledPack)
+
+    private val byDir = HashMap<String, Cached>()
+    private var all: List<InstalledPack>? = null
+
+    override fun installed(): List<InstalledPack> = synchronized(lock) {
+        all?.let { return it }
+        val dirs = rootDir().listFiles() ?: run { all = emptyList(); return emptyList() }
+        val list = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
             .mapNotNull { dir -> read(dir) }
             .sortedBy { it.title.lowercase() }
+        all = list
+        list
     }
 
     override fun find(id: String): InstalledPack? {
         if (!validId(id)) return null
-        return read(File(rootDir(), id))
+        return synchronized(lock) { read(File(rootDir(), id)) }
     }
 
     override fun file(id: String, relPath: String): String? {
@@ -44,18 +55,33 @@ class JvmPackStore(override val root: String) : PackStore {
     override fun remove(id: String): Boolean {
         if (!validId(id)) return false
         val dir = File(rootDir(), id)
-        return dir.isDirectory && dir.deleteRecursively()
+        val ok = dir.isDirectory && dir.deleteRecursively()
+        invalidate()
+        return ok
+    }
+
+    override fun invalidate() = synchronized(lock) {
+        byDir.clear()
+        all = null
     }
 
     private fun read(dir: File): InstalledPack? {
         val manifestFile = File(dir, PackJson.MANIFEST)
         if (!manifestFile.isFile) return null
+        val mtime = manifestFile.lastModified()
+        val length = manifestFile.length()
+        byDir[dir.name]?.let { if (it.mtime == mtime && it.length == length) return it.pack }
         val manifest = runCatching {
             PackJson.format.decodeFromString<PackManifest>(manifestFile.readText())
         }.getOrNull() ?: return null
         if (manifest.id.isBlank() || manifest.id != dir.name) return null
-        val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        return InstalledPack(manifest, dir.absolutePath, bytes)
+        // The manifest already records the installed size: walking tens of thousands of files on
+        // every list would make the Modules screen crawl. Only a manifest without it is measured.
+        val bytes = if (manifest.installBytes > 0) manifest.installBytes
+        else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val pack = InstalledPack(manifest, dir.absolutePath, bytes)
+        byDir[dir.name] = Cached(mtime, length, pack)
+        return pack
     }
 
     companion object {
@@ -108,16 +134,25 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }.getOrNull()
 
-    override fun importFile(path: String): PackImportResult {
+    override fun importFile(path: String, progress: (ImportProgress) -> Unit): PackImportResult {
         val file = File(path)
         if (!file.isFile) return PackImportResult("", false, "File not found: ${file.name}")
         return when (kindOf(file.name)) {
-            PackFileKind.Zip -> importZip(file)
-            PackFileKind.Database -> importDatabase(file)
+            PackFileKind.Zip -> importZip(file, progress)
+            PackFileKind.Database -> importDatabase(file, progress)
             null -> PackImportResult(
                 "", false,
                 "${file.name} is not a pack: import a .zip pack or a SQLite .db file",
             )
+        }
+    }
+
+    override fun appendLog(line: String) {
+        runCatching {
+            val packs = File(store.root)
+            val folder = packs.parentFile ?: packs
+            folder.mkdirs()
+            File(folder, "import.log").appendText(line + "\n")
         }
     }
 
@@ -130,7 +165,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }
 
-    fun importZip(zipFile: File): PackImportResult {
+    fun importZip(zipFile: File, progress: (ImportProgress) -> Unit = {}): PackImportResult {
         java.util.zip.ZipFile(zipFile).use { zip ->
             val manifestEntry = zip.getEntry(PackJson.MANIFEST)
                 ?: return PackImportResult("", false, "${zipFile.name} has no ${PackJson.MANIFEST}; not a MedOS pack")
@@ -157,6 +192,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     "Not enough space: ${gb(needed)} needed, ${gb(root.usableSpace)} free",
                 )
             }
+
+            val totalFiles = expected.size
+            val totalBytes = if (manifest.installBytes > 0) manifest.installBytes else expected.values.sumOf { it.bytes }
+            progress(ImportProgress(zipFile.name, "unpacking", 0, totalFiles, 0, totalBytes))
 
             val tmp = File(root, ".import-${manifest.id}-${System.nanoTime()}")
             var files = 0
@@ -195,6 +234,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     }
                     files++
                     bytes += size
+                    // Every 32 files is often enough to look live without flooding the UI thread.
+                    if (files % 32 == 0 || files == totalFiles) {
+                        progress(ImportProgress(zipFile.name, "verifying", files, totalFiles, bytes, totalBytes))
+                    }
                 }
                 val missing = expected.keys.filter { !File(tmp, it).isFile }
                 if (missing.isNotEmpty()) {
@@ -224,7 +267,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
      * A raw database keeps its own full-text tables as they are; only packs we build convert FTS4
      * to FTS5. Rows are always readable through the pack browser, whatever index it carries.
      */
-    private fun importDatabase(source: File): PackImportResult {
+    private fun importDatabase(source: File, progress: (ImportProgress) -> Unit = {}): PackImportResult {
         val id = databaseId(source.name)
         val root = File(store.root).apply { mkdirs() }
         val needed = source.length() + (source.length() / 10)
@@ -234,11 +277,13 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
 
         val tmp = File(root, ".import-$id-${System.nanoTime()}")
         val rel = "data/${source.name}"
+        progress(ImportProgress(source.name, "copying", 0, 1, 0, source.length()))
         try {
             val out = File(tmp, rel)
             out.parentFile?.mkdirs()
             val digest = MessageDigest.getInstance("SHA-256")
             var bytes = 0L
+            var lastReport = 0L
             source.inputStream().use { input ->
                 FileOutputStream(out).use { output ->
                     val buf = ByteArray(1 shl 20)
@@ -248,6 +293,11 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                         digest.update(buf, 0, n)
                         output.write(buf, 0, n)
                         bytes += n
+                        // A bare .db can be gigabytes; report per 32 MB so the bar moves.
+                        if (bytes - lastReport >= 32L shl 20) {
+                            lastReport = bytes
+                            progress(ImportProgress(source.name, "copying", 0, 1, bytes, source.length()))
+                        }
                     }
                 }
             }
@@ -269,6 +319,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 entries += PackEntryInfo(sideRel, sideOut.length(), sha256(sideOut), "stored")
             }
 
+            progress(ImportProgress(source.name, "reading tables", 0, 1, bytes, source.length()))
             val tables = tableCounts(out)
             if (tables.isEmpty()) {
                 return PackImportResult(id, false, "${source.name} has no tables; it is not a SQLite database")
@@ -377,6 +428,8 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             return PackImportResult(id, false, "Could not move the pack into place")
         }
         old.deleteRecursively()
+        // The folder list and manifest cache are now stale; the next read must see this pack.
+        store.invalidate()
         return null
     }
 

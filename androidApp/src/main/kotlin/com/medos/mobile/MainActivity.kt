@@ -19,10 +19,8 @@ import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
+import com.medos.mobile.ui.StartupImport
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -64,18 +62,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Puts the packs where the user expects them and installs whatever is new:
+     * Hands the packs over, then lets the UI do the import:
      *
      * 1. any pack file Buddy copied into `Download/Buddy` is moved into `/sdcard/MedOs`;
-     * 2. every pack file in `/sdcard/MedOs` that is new or a newer version is installed into
-     *    `/sdcard/MedOs/packs/<id>/`, verified file by file against its manifest;
-     * 3. a line per step is appended to `/sdcard/MedOs/import.log`.
+     * 2. [StartupImport] is raised, so `MedApp` scans `/sdcard/MedOs` and imports whatever is new
+     *    on the IO dispatcher with its log sheet open — never on this thread, never behind a still
+     *    screen, and every step is written to `/sdcard/MedOs/import.log`.
      */
     private fun bootstrap() {
-        val log = StringBuilder()
-        fun line(text: String) {
-            log.append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())).append(' ').append(text).append('\n')
-        }
         try {
             root.mkdirs()
             val inbox = File(Environment.getExternalStorageDirectory(), "Download/Buddy")
@@ -86,28 +80,12 @@ class MainActivity : ComponentActivity() {
             }.orEmpty()
             for (zip in zips) {
                 val dest = File(root, zip.name)
-                when {
-                    dest.exists() -> line("kept ${dest.name}; left ${zip.name} in Download/Buddy")
-                    zip.renameTo(dest) -> line("moved ${zip.name} to ${dest.parent}")
-                    else -> line("could not move ${zip.name}")
-                }
+                if (!dest.exists()) zip.renameTo(dest)
             }
-
-            val pending = installer.pending(root.absolutePath)
-            if (pending.isEmpty()) line("no new packs")
-            for (zip in pending) {
-                line("importing ${zip.name} (${zip.bytes / 1_000_000} MB)")
-                val result = installer.importFile(zip.path)
-                line(
-                    if (result.ok) "installed ${result.packId}: ${result.files} files, ${result.bytes / 1_000_000} MB"
-                    else "failed ${result.packId}: ${result.message}",
-                )
-            }
-            repo.invalidate()
-        } catch (t: Throwable) {
-            line("error: ${t.message ?: t::class.simpleName}")
+        } catch (_: Throwable) {
+            // The import sheet reports what it finds; a move that fails just leaves the file behind.
         } finally {
-            runCatching { File(root, "import.log").appendText(log.toString()) }
+            runOnUiThread { StartupImport.requested = true }
         }
     }
 

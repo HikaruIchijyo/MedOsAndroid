@@ -45,8 +45,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         }
         item {
             Section("Data and support") {
-                ItemCard(Icons.Rounded.Inventory2, x.green, "Data status", "Provenance, integrity self-test, fingerprint", { onOpen("settings/data") })
-                ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "Installed content, size and integrity", { onSheet(SheetPage.Modules(back = false)) })
+                ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
             }
         }

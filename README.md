@@ -16,7 +16,7 @@ desktop), verified file by file against its own manifest before it is used. Pack
 traceable copies of the source databases — nothing is written, summarised or sampled by hand.
 See [`docs/PACKS.md`](docs/PACKS.md) for the format and the import contract.
 
-- **Import** (Settings › Data & packs, or automatically on launch): `.zip` packs are verified
+- **Import** (Settings › Modules, or automatically on launch): `.zip` packs are verified
   (SHA-256 per file, row counts, schema version) and installed into `packs/<id>/`; a failed or
   interrupted import leaves the previous version untouched. Log: `/sdcard/MedOs/import.log`.
 - **Reader** reads UpToDate topics from the `uptodate` pack: title, outline, disclosure and the

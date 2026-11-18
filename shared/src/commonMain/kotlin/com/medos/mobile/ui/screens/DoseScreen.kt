@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.*
 
@@ -29,7 +30,7 @@ import com.medos.mobile.ui.theme.*
 @Composable
 fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) {
     val x = Med.extras
-    val drugs = remember { repo.realDrugs() }
+    val drugs = LocalRepoData.current.drugs
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
@@ -50,7 +51,7 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
             if (drugs.isEmpty()) {
                 item {
                     MedCard {
-                        Text("No drug data is available on this device. Import the Drug reference pack in Settings › Data & packs.",
+                        Text("No drug data is available on this device. Import the Drug reference pack in Settings › Modules.",
                             Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }

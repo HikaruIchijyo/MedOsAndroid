@@ -5,6 +5,8 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.PackStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.security.MessageDigest
 
 /**
@@ -18,6 +20,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private val driver = BundledSQLiteDriver()
     private val connections = mutableMapOf<String, SQLiteConnection>()
+
+    private val _changes = MutableStateFlow(0)
+    override val changes: StateFlow<Int> = _changes
 
     // ───────────── connections ─────────────
 
@@ -421,6 +426,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             connections.values.forEach { runCatching { it.close() } }
             connections.clear()
         }
+        // Tells the UI its snapshot is stale; the reload happens off the main thread.
+        _changes.value = _changes.value + 1
     }
 
     // ───────────── status ─────────────

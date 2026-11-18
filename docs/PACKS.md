@@ -131,7 +131,7 @@ The same rules apply: temp folder, then a rename; a failed import leaves the ins
 3. the repository is invalidated, so Home, Search, Library, Drugs and Q-Bank show the
    new content without a restart.
 
-The same flow is available by hand in **Settings › Data & packs**: *Scan folder* lists
+The same flow is available by hand in **Settings › Modules**: *Scan folder* lists
 what is waiting, *Import* installs it with a progress line, and each installed pack can
 be removed again to free the space. Tapping an installed pack opens its **table browser**:
 every table the pack declares, read row by row, so content without a dedicated screen is
@@ -191,9 +191,9 @@ MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
 | `sanford`, `lexi`, `rxnorm`, `umls`, `umls-lite` | tables in the pack browser (their own screens land as they are wired) |
 | `acls`, `ao`, `anatomy` | files in the pack browser: text previews in the app, PDF/EPUB/image/model opened with the app the user has |
 
-Every installed pack is also reachable as a whole: **Settings › Data & packs** → tap the pack →
+Every installed pack is also reachable as a whole: **Settings › Modules** → tap the pack →
 its tables (read row by row) and its files (text previewed, anything else handed to another app).
 A pack is never a black box, even before its dedicated screen exists.
 
 A screen whose pack is missing shows an empty state that says so and points at
-**Settings › Data & packs** — it never falls back to bundled or invented content.
+**Settings › Modules** — it never falls back to bundled or invented content.

@@ -1,5 +1,8 @@
 package com.medos.mobile.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * Data contract between the UI and whatever backs it.
  *
@@ -58,6 +61,13 @@ data class SearchHit(
 )
 
 interface MedRepository {
+    /**
+     * Bumped every time the installed packs change. The UI keeps one snapshot of the heavy lists
+     * (documents, drugs, subjects) and reloads it when this changes, so an import is visible
+     * immediately instead of after the next app start.
+     */
+    val changes: StateFlow<Int>
+
     /** Number of indexed glossary terms, 0 when no pack is installed. */
     fun glossaryCount(): Int
 
@@ -166,6 +176,8 @@ data class TablePage(
  * empty result so the UI can render its empty state instead of inventing content.
  */
 object EmptyMedRepository : MedRepository {
+    override val changes: StateFlow<Int> = MutableStateFlow(0)
+
     override fun glossaryCount(): Int = 0
     override fun searchGlossary(query: String): List<GlossaryEntry> = emptyList()
     override fun document(id: String): ReaderDocument? = null

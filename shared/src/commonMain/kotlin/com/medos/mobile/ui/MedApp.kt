@@ -38,10 +38,25 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     val data = rememberAppData()
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
+    val scope = rememberCoroutineScope()
+    // The heavy lists are read once, off the main thread, and shared by every screen.
+    val repoData = remember(repo) { RepoData(repo) }
+    val import = remember(repo, packs) { ImportController(repo, packs, data, scope) }
+    var startupLogged by remember { mutableStateOf(false) }
+
     LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon.id) }
-    // Seed diagnostics from what is actually installed — no invented history.
-    LaunchedEffect(Unit) {
-        val st = repo.dataStatus()
+
+    // Reloads on first composition and again whenever a pack is installed or removed, so an import
+    // shows up everywhere without restarting the app. All the disk reads happen on Dispatchers.IO.
+    LaunchedEffect(repo, repoData) {
+        repo.changes.collect { repoData.reload() }
+    }
+
+    // Seed diagnostics once, from what is actually installed — no invented history.
+    LaunchedEffect(repoData.revision) {
+        if (repoData.revision == 0 || startupLogged) return@LaunchedEffect
+        startupLogged = true
+        val st = repoData.status
         if (!st.installed) {
             data.log(LogLevel.Info, "Data", "No content pack installed · the app ships no medical data")
         } else {
@@ -52,11 +67,26 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             )
         }
     }
+
+    // The platform shell hands the import over once storage is reachable, so the scan and the
+    // import happen with the log sheet open instead of behind the user's back.
+    LaunchedEffect(StartupImport.requested) {
+        if (StartupImport.requested) {
+            StartupImport.requested = false
+            import.autoImport()
+        }
+    }
+
     MedTheme(settings.themeMode, settings.dynamicColor, settings.accent) {
         // One icon choice reaches every place the mark is drawn, plus the launcher (above).
-        CompositionLocalProvider(LocalAppIcon provides settings.appIcon, LocalPacks provides packs) {
+        CompositionLocalProvider(
+            LocalAppIcon provides settings.appIcon,
+            LocalPacks provides packs,
+            LocalRepoData provides repoData,
+        ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo) else PhoneApp(settings, vm, data, repo)
+                if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo, import)
+                else PhoneApp(settings, vm, data, repo, import)
             }
         }
     }
@@ -82,7 +112,7 @@ private fun parentTab(route: String): String? = when {
 }
 
 @Composable
-private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository) {
+private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository, import: ImportController) {
     val router = remember { Router("home") }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val route = router.route
@@ -93,7 +123,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val showBar = !focus && (route in pinnedRoutes || (parent != null && parent in pinnedRoutes))
     val activeTab = if (route in pinnedRoutes) route else parent
 
-    val navigateBack: () -> Unit = { if (sheet != null) sheet = null else router.back() }
+    // An import opens its log sheet by itself, over whatever the user is looking at.
+    LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) sheet = SheetPage.Import() }
+    val closeSheet: (SheetPage?) -> Unit = { import.sheetOpen = false; sheet = it }
+
+    val navigateBack: () -> Unit = { if (sheet != null) closeSheet(null) else router.back() }
     PlatformBackHandler(enabled = sheet != null || router.canGoBack, navigateBack)
 
     // A top-level destination is a tab: switching to it resets history instead of stacking
@@ -187,7 +221,6 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
-                    r == "settings/data" -> DataStatusScreen(repo, back) { router.push(it) }
                     r == "settings/about" -> AboutSettings(back, router::push)
                     r == "settings/licenses" -> LicensesScreen(back)
                 }
@@ -198,7 +231,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, repo, Feature.visible.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
+            AppSheetHost(sheet, data, settings, vm, repo, import, Feature.visible.filter { it !in pinned }, onPage = closeSheet, onNavigate = open)
         }
     }
 }

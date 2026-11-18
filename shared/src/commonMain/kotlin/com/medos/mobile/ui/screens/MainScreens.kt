@@ -21,9 +21,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -32,10 +36,11 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 @Composable
 fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
     val x = Med.extras
-    // Loaded once per repository: Home shows the first item of each kind as a way in.
-    val docs = remember(repo) { repo.allDocuments() }
-    val subjects = remember(repo) { repo.quizSubjects() }
-    val drugs = remember(repo) { repo.realDrugs() }
+    // Read from the snapshot loaded once off the main thread, not from the database here.
+    val rd = LocalRepoData.current
+    val docs = rd.documents
+    val subjects = rd.quizSubjects
+    val drugs = rd.drugs
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -97,10 +102,23 @@ fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetP
     var q by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf<Source?>(null) }
     val query = q.trim()
-    // Only rows from imported content reach search results — no demo catalogue.
-    val hits = remember(query, filter) {
-        repo.search(query).filter { filter == null || it.source == filter }
+    var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+
+    // Typing no longer queries the packs on the UI thread: each keystroke waits 180 ms, then the
+    // search runs on IO, so a slow SD card cannot stall the keyboard.
+    LaunchedEffect(query, filter, repo) {
+        if (query.length < 2) {
+            hits = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(180)
+        val found = withContext(Dispatchers.IO) { repo.search(query) }
+        hits = found.filter { filter == null || it.source == filter }
             .distinctBy { "${it.source.label}:${it.title}" }
+        searching = false
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Search", null, onBack) }
@@ -113,6 +131,12 @@ fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetP
         }
         when {
             query.length < 2 -> item { Muted("Type at least 2 characters", Modifier.padding(top = 24.dp)) }
+            searching && hits.isEmpty() -> item {
+                Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Muted("Searching…")
+                }
+            }
             hits.isEmpty() -> item { Muted("No results for “$query”", Modifier.padding(top = 24.dp)) }
             else -> {
                 item { Muted("Long-press a result for a quick peek", Modifier.padding(start = 4.dp)) }
@@ -130,9 +154,10 @@ fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetP
 @Composable
 fun LibraryScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
-    val docs = remember(repo) { repo.allDocuments() }
-    val subjects = remember(repo) { repo.quizSubjects() }
-    val drugs = remember(repo) { repo.realDrugs() }
+    val rd = LocalRepoData.current
+    val docs = rd.documents
+    val subjects = rd.quizSubjects
+    val drugs = rd.drugs
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Library", "Imported reference content", onBack) }
         item {
@@ -156,7 +181,7 @@ fun LibraryScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (Sheet
         }
         item {
             ItemCard(Icons.Rounded.Translate, x.blue, "Glossary",
-                "${repo.glossaryCount()} indexed terms") { onOpen("glossary") }
+                "${rd.glossaryCount} indexed terms") { onOpen("glossary") }
         }
         item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
     }

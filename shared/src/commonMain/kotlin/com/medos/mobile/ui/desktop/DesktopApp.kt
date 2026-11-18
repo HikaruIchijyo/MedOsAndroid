@@ -26,12 +26,16 @@ import com.medos.mobile.ui.screens.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
 import com.medos.mobile.ui.components.MedLogo
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.sheets.SheetPageContent
 import com.medos.mobile.ui.sheets.SheetEnv
 import com.medos.mobile.ui.theme.Med
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private data class OpenTab(val id: String, val title: String, val icon: ImageVector)
@@ -55,11 +59,15 @@ private fun tabFor(id: String): OpenTab = when (id) {
  * Screens are in DesktopScreens.kt. Spec: design/DESKTOP.md
  */
 @Composable
-fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository) {
+fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository, import: ImportController) {
     var current by rememberSaveable { mutableStateOf("home") }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
     val calc = data.calc
+
+    // An import opens its log in the drawer, like the phone opens its sheet.
+    LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) drawer = SheetPage.Import() }
+    val closeDrawer: (SheetPage?) -> Unit = { import.sheetOpen = false; drawer = it }
 
     val go: (String) -> Unit = { raw ->
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
@@ -71,7 +79,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                 raw == "question" || raw.startsWith("question:") -> "qbank"
                 else -> raw
             }
-            if (id !in open) open.add(id); current = id; drawer = null
+            if (id !in open) open.add(id); current = id; closeDrawer(null)
         }
     }
     val closeTab: (String) -> Unit = { id ->
@@ -92,7 +100,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                 it.type != KeyEventType.KeyDown -> false
                 it.isCtrlPressed && it.key == Key.K -> { go("search"); true }
                 // Esc closes the drawer first, then falls back to Home, so no screen is a dead end.
-                it.key == Key.Escape && drawer != null -> { drawer = null; true }
+                it.key == Key.Escape && drawer != null -> { closeDrawer(null); true }
                 it.key == Key.Escape && current != "home" -> { go("home"); true }
                 else -> false
             }
@@ -165,15 +173,15 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         if (d != null) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
-                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { drawer = null },
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { closeDrawer(null) },
             )
             Box(
                 Modifier.align(Alignment.CenterEnd).padding(10.dp).width(340.dp).fillMaxHeight()
                     .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) {
-                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, repo, emptyList(), { drawer = it }, onNavigate = { r -> go(r) }, onClose = { drawer = null })) }
-                IconButton({ drawer = null }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
+                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, repo, import, emptyList(), closeDrawer, onNavigate = { r -> go(r) }, onClose = { closeDrawer(null) })) }
+                IconButton({ closeDrawer(null) }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
             }
         }
     }
@@ -290,8 +298,12 @@ private fun DockFor(
             DockButton(Feature.Acls.icon, "Emergency") { go("acls") }
         }
         "clinical" -> {
-            val docs = remember(repo) { repo.allDocuments() }
-            val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+            val docs = LocalRepoData.current.documents
+            val activeId = data.activeDocumentId ?: docs.firstOrNull()?.id
+            // Share needs the body, so read the full topic on IO rather than the titles-only list.
+            val doc by produceState<ReaderDocument?>(null, repo, activeId) {
+                value = withContext(Dispatchers.IO) { activeId?.let { repo.document(it) } }
+            }
             val item = doc?.let { ContentItem(it.title, Source.UpToDate, it.subtitle) }
             val bookmarked = item?.let { data.isBookmarked(it.title) } ?: false
             DockButton(Icons.Rounded.Remove, null) { onScale(scale - 0.1f) }

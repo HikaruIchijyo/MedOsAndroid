@@ -85,6 +85,12 @@ interface PackStore {
     fun file(id: String, relPath: String): String?
 
     fun remove(id: String): Boolean
+
+    /**
+     * Drop whatever this store cached about the packs on disk. Called after a pack is installed or
+     * removed, so the next [installed] sees the new folder instead of a stale list.
+     */
+    fun invalidate() {}
 }
 
 /** What a file in the import folder is: a built pack archive, or a single SQLite database. */
@@ -96,6 +102,20 @@ data class PackFile(
     val name: String,
     val bytes: Long,
     val kind: PackFileKind = PackFileKind.Zip,
+)
+
+/**
+ * How far one import has got. Reported from the import thread, so the UI can show real progress
+ * instead of a spinner that says nothing: a multi-GB pack takes minutes and silence looks frozen.
+ */
+data class ImportProgress(
+    val fileName: String,
+    /** What the importer is doing right now, in words ("copying", "verifying", "reading tables"). */
+    val stage: String,
+    val doneFiles: Int = 0,
+    val totalFiles: Int = 0,
+    val doneBytes: Long = 0,
+    val totalBytes: Long = 0,
 )
 
 /**
@@ -113,6 +133,12 @@ interface PackInstaller {
     /** Files in [folder] that are new or a different version than what is installed. */
     fun pending(folder: String): List<PackFile>
 
-    /** Import [path], whether it is a pack zip or a bare SQLite database. */
-    fun importFile(path: String): PackImportResult
+    /**
+     * Import [path], whether it is a pack zip or a bare SQLite database. [progress] is called from
+     * the importing thread with real counts, so the caller can show what is happening.
+     */
+    fun importFile(path: String, progress: (ImportProgress) -> Unit = {}): PackImportResult
+
+    /** Append one line to the import log kept next to the packs (`/sdcard/MedOs/import.log`). */
+    fun appendLog(line: String) {}
 }

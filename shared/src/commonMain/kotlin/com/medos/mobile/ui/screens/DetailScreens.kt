@@ -29,12 +29,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.medos.mobile.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -54,11 +57,13 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(1000); secs++ } }
     val x = Med.extras
     val tone = x.amber
-    val subjectName = remember(data.activeQuizSubjectId) {
-        repo.quizSubjects().firstOrNull { it.id == data.activeQuizSubjectId }?.name
-    }
-    val questions = remember(data.activeQuizSubjectId) {
-        data.activeQuizSubjectId?.let { repo.quizQuestions(it) } ?: emptyList()
+    val subjectName = LocalRepoData.current.quizSubjects.firstOrNull { it.id == data.activeQuizSubjectId }?.name
+    // Questions, answers and references for a whole block are read once, off the main thread:
+    // building them inside composition is what used to freeze the screen for a second.
+    val questions by produceState(emptyList<QuizQuestion>(), repo, data.activeQuizSubjectId) {
+        value = withContext(Dispatchers.IO) {
+            data.activeQuizSubjectId?.let { repo.quizQuestions(it) } ?: emptyList()
+        }
     }
     var idx by remember(questions) {
         mutableIntStateOf(
@@ -195,9 +200,13 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
     val body = (15f * scale).sp; val line = (24f * scale).sp
     val list = rememberLazyListState()
     // Article bodies come from the imported packs; the list is only headers, the body loads on demand.
-    val docs = remember(repo) { repo.allDocuments() }
+    val docs = LocalRepoData.current.documents
     val activeId = data.activeDocumentId ?: docs.firstOrNull()?.id
-    val doc = remember(activeId, repo) { activeId?.let { repo.document(it) } }
+    // Parsing a topic's HTML is heavy: it runs on IO, and the header shows a quiet "Loading" until
+    // it lands instead of blocking the whole screen.
+    val doc by produceState<ReaderDocument?>(null, repo, activeId) {
+        value = withContext(Dispatchers.IO) { activeId?.let { repo.document(it) } }
+    }
     val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
     LaunchedEffect(reader.jumpTo) { reader.jumpTo?.let { list.animateScrollToItem(it); reader.jumpTo = null } }
@@ -209,24 +218,32 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                     IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
                 }
             }
-            if (doc == null) {
+            val d = doc
+            if (d == null && activeId != null) {
+                item {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Muted("Opening the topic…")
+                    }
+                }
+            } else if (d == null) {
                 item {
                     MedCard {
-                        Text("No reader documents are on this device. Import a content pack in Settings › Data & packs.",
+                        Text("No reader documents are on this device. Import a content pack in Settings › Modules.",
                             Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             } else {
-                item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
+                item { Text(d.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
                 if (docs.size in 2..12) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(docs) { d -> FilterChip(d.id == doc.id, { data.activeDocumentId = d.id }, { Text(d.title) }) }
+                            items(docs) { item -> FilterChip(item.id == d.id, { data.activeDocumentId = item.id }, { Text(item.title) }) }
                         }
                     }
                 } else item { Spacer(Modifier.height(0.dp)) }
                 item { SearchField(reader.highlightTerm, { reader.highlightTerm = it }, "Highlight a word or phrase") }
-                doc.sections.forEachIndexed { k, section ->
+                d.sections.forEachIndexed { k, section ->
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     item {
                         Text(
@@ -258,7 +275,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 @Composable
 fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
-    val docs = remember(repo) { repo.allDocuments() }
+    val docs = LocalRepoData.current.documents
     val topics = remember(query, docs) {
         docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
     }
@@ -359,7 +376,7 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
 @Composable
 fun DrugsScreen(repo: MedRepository, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val drugs = remember(repo) { repo.realDrugs() }
+    val drugs = LocalRepoData.current.drugs
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
         item { SearchField(q, { q = it }, "Search drugs") }
@@ -375,7 +392,7 @@ fun DrugScreen(
     val tabs = listOf("Dosing", "Interactions", "Renal")
     var tab by remember { mutableStateOf(tabs[0]) }
     val x = Med.extras
-    val drugs = remember(repo) { repo.realDrugs() }
+    val drugs = LocalRepoData.current.drugs
     var drug by remember(drugs, drugId) { mutableStateOf(drugs.firstOrNull { it.drugId == drugId } ?: drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
@@ -384,7 +401,7 @@ fun DrugScreen(
         if (drugs.isEmpty()) {
             item {
                 MedCard {
-                    Text("No drug data is available on this device. Import the Drug reference pack in Settings › Data & packs.",
+                    Text("No drug data is available on this device. Import the Drug reference pack in Settings › Modules.",
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -479,7 +496,7 @@ fun AclsScreen(onBack: () -> Unit) {
 @Composable
 fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val docs = remember(repo) { repo.allDocuments() }
+    val docs = LocalRepoData.current.documents
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Diseases", "Topics from your packs", onBack) }
         item { SearchField(q, { q = it }, "Search topics") }
@@ -489,18 +506,23 @@ fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
                 onOpen("reader")
             })
         }
-        if (docs.isEmpty()) item { Muted("No topics are on this device. Import a content pack in Settings › Data & packs.", Modifier.padding(16.dp)) }
+        if (docs.isEmpty()) item { Muted("No topics are on this device. Import a content pack in Settings › Modules.", Modifier.padding(16.dp)) }
     }
 }
 
 @Composable
 fun GlossaryScreen(repo: MedRepository, onBack: () -> Unit, initialQuery: String = "") {
     var q by remember(initialQuery) { mutableStateOf(initialQuery) }
-    // Phase 2 repo: this screen is backed by the real SQLite file via MedRepository.
-    val entries = remember(q, repo) { repo.searchGlossary(q) }
+    // FTS over hundreds of thousands of terms: 160 ms after the last keystroke, on IO.
+    var entries by remember { mutableStateOf<List<GlossaryEntry>>(emptyList()) }
+    LaunchedEffect(q, repo) {
+        delay(160)
+        entries = withContext(Dispatchers.IO) { repo.searchGlossary(q) }
+    }
+    val total = LocalRepoData.current.glossaryCount
     val groups = entries.groupBy { it.term.firstOrNull()?.uppercaseChar() ?: '#' }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { ScreenHeader("Glossary", "Abbreviations and definitions · ${repo.glossaryCount()} terms", onBack) }
+        item { ScreenHeader("Glossary", "Abbreviations and definitions · $total terms", onBack) }
         item { SearchField(q, { q = it }, "Search terms") }
         if (entries.isEmpty()) item { Muted("No terms match “${q.trim()}”.", Modifier.padding(16.dp)) }
         groups.forEach { (letter, group) ->

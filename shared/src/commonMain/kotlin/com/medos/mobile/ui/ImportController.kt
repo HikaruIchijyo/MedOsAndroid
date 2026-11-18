@@ -1,0 +1,186 @@
+package com.medos.mobile.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.medos.mobile.data.AppData
+import com.medos.mobile.data.LogLevel
+import com.medos.mobile.data.MedRepository
+import com.medos.mobile.data.pad2
+import com.medos.mobile.data.packs.ImportProgress
+import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.PackFile
+import com.medos.mobile.data.packs.PackImportResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+
+/**
+ * Importing packs, in one place instead of inside a screen.
+ *
+ * It lives as long as the app does: an import started from the Modules sheet keeps going when the
+ * user closes the sheet or switches tab, and the log sheet can pop up over whatever screen they are
+ * on. Every disk touch happens on [Dispatchers.IO] — scanning a folder of multi-GB archives, hashing
+ * and unpacking them, listing installed packs — so the UI thread never waits for the SD card.
+ */
+class ImportController(
+    private val repo: MedRepository,
+    private val packs: PackSources?,
+    private val data: AppData,
+    private val scope: CoroutineScope,
+) {
+
+    /** Packs on disk, as of the last [refresh]. */
+    var installed by mutableStateOf<List<InstalledPack>>(emptyList())
+        private set
+
+    /** Files in the import folder that are new or newer than what is installed. */
+    var found by mutableStateOf<List<PackFile>>(emptyList())
+        private set
+
+    /** True once the import folder has been looked at, so "nothing waiting" can be said. */
+    var scanned by mutableStateOf(false)
+        private set
+
+    /** The file being imported right now, null when idle. */
+    var busy by mutableStateOf<PackFile?>(null)
+        private set
+
+    /** Live progress of [busy], reported from the importing thread. */
+    var progress by mutableStateOf<ImportProgress?>(null)
+        private set
+
+    /** Results of this session's imports and removals, newest last. */
+    var results by mutableStateOf<List<PackImportResult>>(emptyList())
+        private set
+
+    /** Newest first. Mirrored to `/sdcard/MedOs/import.log` so it survives the app. */
+    val log = mutableStateListOf<String>()
+
+    /** True while the import log sheet should be on screen (opened automatically by an import). */
+    var sheetOpen by mutableStateOf(false)
+
+    /** A pack the user asked to remove, waiting for the confirm dialog. */
+    var removing by mutableStateOf<InstalledPack?>(null)
+
+    val importFolder: String get() = packs?.importFolder.orEmpty()
+    val canImport: Boolean get() = packs != null
+    val running: Boolean get() = busy != null
+
+    init {
+        refresh()
+    }
+
+    // ───────────── reading the device ─────────────
+
+    /** Re-read the installed list. Cheap: the store caches manifests until they change. */
+    fun refresh() {
+        val p = packs ?: return
+        scope.launch {
+            installed = withContext(Dispatchers.IO) { p.store.installed() }
+        }
+    }
+
+    /**
+     * Look for new packs in the import folder. With [importNow] it goes straight on to importing
+     * them — that is what the automatic import at start-up does.
+     */
+    fun scan(importNow: Boolean = false) {
+        val p = packs ?: return
+        scope.launch {
+            val list = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+            found = list
+            scanned = true
+            if (!importNow) return@launch
+            if (list.isEmpty()) {
+                line("No new packs in ${p.importFolder}")
+            } else {
+                importAll()
+            }
+        }
+    }
+
+    /** Start-up path: find whatever the user dropped in the folder and import it. */
+    fun autoImport() = scan(importNow = true)
+
+    // ───────────── importing ─────────────
+
+    /** Import every waiting file, one after another. */
+    fun importAll() {
+        val p = packs ?: return
+        val queue = found
+        if (queue.isEmpty() || busy != null) return
+        sheetOpen = true
+        scope.launch {
+            results = emptyList()
+            line("Import started · ${queue.size} file${if (queue.size == 1) "" else "s"} in ${p.importFolder}")
+            queue.forEach { runOne(p, it) }
+            found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+            line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
+            // Once per batch: dropping the repository caches reloads every heavy list, so doing it
+            // per file would make a 20-pack import reload them 20 times.
+            repo.invalidate()
+            refresh()
+        }
+    }
+
+    /** Import one file, the log sheet open so its progress is visible. */
+    fun importOne(file: PackFile) {
+        val p = packs ?: return
+        if (busy != null) return
+        sheetOpen = true
+        scope.launch {
+            runOne(p, file)
+            repo.invalidate()
+        }
+    }
+
+    private suspend fun runOne(p: PackSources, file: PackFile) {
+        busy = file
+        progress = ImportProgress(file.name, "starting", 0, 0, 0, file.bytes)
+        line("${file.name} · ${sizeLabel(file.bytes)}")
+        val result = withContext(Dispatchers.IO) {
+            p.installer.importFile(file.path) { pr -> progress = pr }
+        }
+        results = results + result
+        line(
+            if (result.ok) "OK · ${result.message}"
+            else "FAILED · ${result.message}",
+        )
+        data.log(if (result.ok) LogLevel.Info else LogLevel.Warn, "Packs", result.message)
+        busy = null
+        progress = null
+        found = found - file
+        installed = withContext(Dispatchers.IO) { p.store.installed() }
+    }
+
+    /** Delete an installed pack from disk. The caller confirms first. */
+    fun remove(pack: InstalledPack) {
+        val p = packs ?: return
+        removing = null
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { p.store.remove(pack.id) }
+            val message = if (ok) "Removed ${pack.title}" else "Could not remove ${pack.title}"
+            results = results + PackImportResult(pack.id, ok, message)
+            line(if (ok) "OK · $message" else "FAILED · $message")
+            data.log(if (ok) LogLevel.Info else LogLevel.Warn, "Packs", message)
+            repo.invalidate()
+            installed = withContext(Dispatchers.IO) { p.store.installed() }
+        }
+    }
+
+    /** One line in the sheet and in `import.log`, stamped like the app's own log. */
+    fun line(text: String) {
+        val t = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+        val row = "${pad2(t.hour)}:${pad2(t.minute)}:${pad2(t.second)}  $text"
+        log.add(0, row)
+        if (log.size > 400) log.removeAt(log.lastIndex)
+        val p = packs ?: return
+        scope.launch(Dispatchers.IO) { p.installer.appendLog(row) }
+    }
+}

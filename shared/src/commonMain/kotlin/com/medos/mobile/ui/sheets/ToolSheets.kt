@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberShareAction
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.screens.readerSectionItemIndex
 import com.medos.mobile.ui.screens.tone
@@ -183,7 +184,7 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
 @Composable
 fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> Unit) {
     val x = Med.extras
-    val drugs = remember { repo.realDrugs() }
+    val drugs = LocalRepoData.current.drugs
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.screens.AccentPicker
 import com.medos.mobile.ui.screens.AppIconPicker
@@ -33,6 +34,9 @@ import com.medos.mobile.ui.screens.ThemeTile
 import com.medos.mobile.ui.screens.tone
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 // ───────────── shared bits ─────────────
@@ -80,8 +84,9 @@ private fun NavListItem(title: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, repo: MedRepository) {
     val x = Med.extras
-    val docs = remember(repo) { repo.allDocuments() }
-    val installed = remember(repo) { repo.dataStatus().installed }
+    val rd = LocalRepoData.current
+    val docs = rd.documents
+    val installed = rd.status.installed
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             H1("Good evening"); Muted(if (installed) "Reference content from your imported pack." else "No content pack installed yet.")
@@ -117,8 +122,12 @@ private fun highlighted(text: String, term: String, enabled: Boolean, color: Col
 @Composable
 fun DesktopClinical(scale: Float, repo: MedRepository, data: AppData) {
     val amber = Med.extras.amber.fg
-    val docs = remember(repo) { repo.allDocuments() }
-    val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
+    val docs = LocalRepoData.current.documents
+    val activeId = data.activeDocumentId ?: docs.firstOrNull()?.id
+    // The body is parsed off the main thread; the list of titles is already in the snapshot.
+    val doc by produceState<ReaderDocument?>(null, repo, activeId) {
+        value = withContext(Dispatchers.IO) { activeId?.let { repo.document(it) } }
+    }
     var filter by rememberSaveable { mutableStateOf("") }
     // Tens of thousands of topics: only the visible rows are composed.
     val shown = remember(docs, filter) {
@@ -140,14 +149,15 @@ fun DesktopClinical(scale: Float, repo: MedRepository, data: AppData) {
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (doc == null) {
+                val d = doc
+                if (d == null) {
                     Muted("No topic available. Import a content pack to read topics here.")
                 } else {
-                    Muted(doc.subtitle)
-                    Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp), color = MaterialTheme.colorScheme.onSurface)
+                    Muted(d.subtitle)
+                    Text(d.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp), color = MaterialTheme.colorScheme.onSurface)
                     SearchField(data.reader.highlightTerm, { data.reader.highlightTerm = it }, "Highlight a word or phrase")
                     val body = (13.5f * scale).sp; val line = (21.5f * scale).sp
-                    doc.sections.forEachIndexed { i, s ->
+                    d.sections.forEachIndexed { i, s ->
                         if (i > 0) Text(s.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             highlighted(s.body, data.reader.highlightTerm, data.reader.highlighting, amber),
@@ -211,7 +221,16 @@ fun DesktopCalculators(calc: CalcState) {
 @Composable
 fun DesktopSearch(repo: MedRepository, onPeek: (ContentItem) -> Unit = {}) {
     var q by remember { mutableStateOf("") }
-    val hits = remember(q, repo) { if (q.trim().length < 2) emptyList() else repo.search(q) }
+    var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    LaunchedEffect(q, repo) {
+        val query = q.trim()
+        if (query.length < 2) {
+            hits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(180)
+        hits = withContext(Dispatchers.IO) { repo.search(query) }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             H1("Search")
@@ -290,7 +309,7 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                         Muted("${(settings.readerScale * 100).roundToInt()}%")
                     }
                     "Data" -> {
-                        val status = remember(repo) { repo.dataStatus() }
+                        val status = LocalRepoData.current.status
                         SectionLabel("Integrity self-test")
                         MedCard {
                             if (status.tests.isEmpty()) Muted("No content pack is installed.", Modifier.padding(16.dp))

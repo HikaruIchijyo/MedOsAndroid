@@ -56,11 +56,12 @@ fun PackScreen(
     }
     var query by remember(packId) { mutableStateOf("") }
     val tableList = tables.orEmpty()
-    val byFile = tableList.groupBy { it.relPath }
+    // Grouping tens of thousands of entries is not something to redo on every keystroke.
+    val byFile = remember(tableList) { tableList.groupBy { it.relPath } }
     // A database is represented by its tables; when a pack has no tables at all (PDFs, models,
     // images) every file is listed instead, so nothing is invisible either way.
     val fileList = files.orEmpty().filter { it.kind != PackEntryKind.Database || tableList.isEmpty() }
-    val byFolder = fileList.groupBy { it.folder }
+    val byFolder = remember(fileList) { fileList.groupBy { it.folder } }
     val title = files?.firstOrNull()?.packTitle ?: tableList.firstOrNull()?.packTitle ?: packId
 
     // AO carries 8,784 cached files and UpToDate tens of thousands of graphics: scrolling is not
@@ -125,7 +126,7 @@ fun PackScreen(
             item {
                 MedCard {
                     Text(
-                        "This pack is empty. Open Settings › Data & packs to check what is installed.",
+                        "This pack is empty. Open Settings › Modules to check what is installed.",
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium,
                     )
                 }
