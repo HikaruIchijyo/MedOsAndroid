@@ -21,6 +21,9 @@ import sys
 GLOSSARY_LIMIT = 20
 READER_REGION_IDS = [4159, 5261, 5253]          # SIADH, AKI, Nephrotic syndrome (First Aid)
 PILOT_DRUG_IDS = [27190, 342750, 245190, 928480, 422000]  # amoxicillin, lisinopril, furosemide, azithromycin, omeprazole
+QBANK_DB = "medos-mksap19-qbank.db"
+QBANK_PER_SUBJECT = 10                          # complete verbatim questions per subject (12 subjects)
+QBANK_SRC = "medos-plain:"                      # marker the source uses for plaintext cells
 
 DRUG_TABLES = [
     "drugs", "drug_indications", "drug_dosing_rules",
@@ -40,8 +43,7 @@ def qcol(name):
     return '"' + name.replace('"', '""') + '"'
 
 
-def create_like(dst, src, table, extra=()):
-    column_defs = [r[1] + " " + (r[2] or "") for r in src.execute(f'PRAGMA table_info("{table}")')]
+def create_like(dst, src, table, extra=(), dst_table=None):
     # Simplify: use the source's declared types but drop NOT NULL/DEFAULT to avoid PK/AI conflicts.
     clean = []
     for r in src.execute(f'PRAGMA table_info("{table}")'):
@@ -49,7 +51,7 @@ def create_like(dst, src, table, extra=()):
         clean.append(f"{qcol(nm)} {typ}")
     for name, decl in extra:
         clean.append(f"{qcol(name)} {decl}")
-    dst.execute(f'CREATE TABLE "{table}" ({", ".join(clean)})')
+    dst.execute(f'CREATE TABLE "{dst_table or table}" ({", ".join(clean)})')
 
 
 def copy_rows(src, dst, table, where, extra_values=None, src_columns=None, dst_columns=None):
@@ -68,7 +70,8 @@ def build(samples: str, out: str):
     gl = os.path.join(samples, "glossary.db")
     fa = os.path.join(samples, "firstaid_index.sqlite")
     dr = os.path.join(samples, "drug_reference.sqlite")
-    for p in (gl, fa, dr):
+    qb = os.path.join(samples, QBANK_DB)
+    for p in (gl, fa, dr, qb):
         if not os.path.exists(p):
             raise SystemExit(f"missing source DB: {p}")
 
@@ -125,12 +128,53 @@ def build(samples: str, out: str):
                   extra_values=("drug_reference.sqlite",))
     dsrc.close()
 
+    # ---- Q-bank subset: complete verbatim MKSAP 19 questions, answers, refs and metadata ----
+    # Every cell below is copied exactly as stored in the source (including its `medos-plain:`
+    # HTML marker); the app renders that text at display time. Selection is deterministic.
+    qsrc = ro(qb)
+    subjects = qsrc.execute("SELECT id, name, count FROM Subjects ORDER BY id").fetchall()
+    qids = []
+    for (sid,) in qsrc.execute("SELECT id FROM Subjects ORDER BY id"):
+        qids += [r[0] for r in qsrc.execute(
+            "SELECT id FROM Questions WHERE subId = ? ORDER BY id LIMIT ?", (sid, QBANK_PER_SUBJECT))]
+    src_ids = {r[0]: r[1] for r in qsrc.execute("SELECT qId, sourceId FROM SourceMetadata")}
+    in_qids = ",".join("?" for _ in qids)
+
+    def copy_quiz(src_table, dst_table, where_sql, params, qid_col):
+        create_like(dst, qsrc, src_table,
+                    extra=[("source", "TEXT"), ("source_id", "TEXT"), ("pilot_file", "TEXT")],
+                    dst_table=dst_table)
+        scols = cols(qsrc, src_table)
+        sel = ", ".join(qcol(c) for c in scols)
+        rows = qsrc.execute(f'SELECT {sel} FROM "{src_table}" WHERE {where_sql}', params).fetchall()
+        ins = ",".join("?" for _ in scols) + ",?,?,?"
+        data = []
+        for r in rows:
+            sid = src_ids.get(r[qid_col]) if qid_col is not None else str(r[0])
+            data.append(tuple(r) + (QBANK_DB, sid, QBANK_DB))
+        dst.executemany(f'INSERT INTO "{dst_table}" VALUES ({ins})', data)
+        return len(rows)
+
+    subject_cols = cols(qsrc, "Subjects")
+    question_cols = cols(qsrc, "Questions")
+    answer_cols = cols(qsrc, "Answers")
+    ref_cols = cols(qsrc, "Refs")
+    meta_cols = cols(qsrc, "SourceMetadata")
+    n_subj = copy_quiz("Subjects", "quiz_subjects", "1=1", (), None)
+    n_q = copy_quiz("Questions", "quiz_questions", f"id IN ({in_qids})", qids, question_cols.index("id"))
+    n_a = copy_quiz("Answers", "quiz_answers", f"qId IN ({in_qids})", qids, answer_cols.index("qId"))
+    n_r = copy_quiz("Refs", "quiz_refs", f"qId IN ({in_qids})", qids, ref_cols.index("qId"))
+    n_m = copy_quiz("SourceMetadata", "quiz_source_meta", f"qId IN ({in_qids})", qids, meta_cols.index("qId"))
+    qsrc.close()
+
     # ---- provenance ledger ----
     dst.execute("CREATE TABLE pilot_provenance(dataset TEXT, source_file TEXT, selector TEXT, rows INTEGER, built_at TEXT)")
     prov = [
         ("glossary", "glossary.db", f"first {GLOSSARY_LIMIT} distinct terms with verbatim definitions", len(grows), datetime.date.today().isoformat()),
         ("documents", "firstaid_index.sqlite", f"firstaid_regions ids {READER_REGION_IDS}", len(READER_REGION_IDS), datetime.date.today().isoformat()),
         ("drug_subset", "drug_reference.sqlite", f"drug_ids {PILOT_DRUG_IDS}", len(PILOT_DRUG_IDS), datetime.date.today().isoformat()),
+        ("qbank_subset", QBANK_DB, f"first {QBANK_PER_SUBJECT} questions per subject ({len(subjects)} subjects); complete answers/refs",
+         len(qids), datetime.date.today().isoformat()),
     ]
     dst.executemany("INSERT INTO pilot_provenance VALUES (?,?,?,?,?)", prov)
     dst.commit()
@@ -189,6 +233,23 @@ def verify(samples: str, out: str):
         if src_rows != dst_rows:
             problems.append(f"{table}: {len(dst_rows)} dst vs {len(src_rows)} src rows differ")
     d.close()
+
+    # Q-bank rows are exact copies of source rows (original columns, ignoring provenance extras).
+    qb = ro(os.path.join(samples, QBANK_DB))
+    for st, dt in [("Subjects", "quiz_subjects"), ("Questions", "quiz_questions"),
+                   ("Answers", "quiz_answers"), ("Refs", "quiz_refs"),
+                   ("SourceMetadata", "quiz_source_meta")]:
+        sc = cols(qb, st)
+        dc = [c for c in cols(p, dt) if c not in ("source", "source_id", "pilot_file")]
+        if dc != sc:
+            problems.append(f"{dt}: column mismatch {dc} vs {sc}")
+            continue
+        sel = ",".join(qcol(c) for c in sc)
+        src_all = set(qb.execute(f'SELECT {sel} FROM "{st}"').fetchall())
+        dst_rows = set(p.execute(f'SELECT {sel} FROM "{dt}"').fetchall())
+        if not dst_rows or not dst_rows <= src_all:
+            problems.append(f"{dt}: {len(dst_rows)} rows not verbatim copies of source")
+    qb.close()
 
     fts_bad = p.execute("SELECT count(*) FROM glossary_fts WHERE glossary_fts MATCH 'hyponatremia*'").fetchone()[0]
     p.close()

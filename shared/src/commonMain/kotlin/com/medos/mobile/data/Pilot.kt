@@ -72,4 +72,10 @@ interface PilotRepository {
 
     /** Cross-content search over real bundled data (drugs, glossary). */
     fun search(query: String): List<PilotSearchHit>
+
+    /** Verbatim MKSAP subject list with real question counts. */
+    fun quizSubjects(): List<QuizSubject>
+
+    /** Complete verbatim questions for a subject, with answers and source explanations. */
+    fun quizQuestions(subjectId: Int): List<QuizQuestion>
 }

@@ -52,4 +52,9 @@ class DesktopPilotRepository : PilotRepository {
         return glossary.filter { it.term.contains(q, true) || it.definition.contains(q, true) }
             .map { PilotSearchHit(it.term, "Glossary", it.definition, Source.Glossary, "glossary") }
     }
+
+    // The MKSAP question pack ships with the Android app; other platforms get it in Phase 8.
+    override fun quizSubjects(): List<QuizSubject> = emptyList()
+
+    override fun quizQuestions(subjectId: Int): List<QuizQuestion> = emptyList()
 }

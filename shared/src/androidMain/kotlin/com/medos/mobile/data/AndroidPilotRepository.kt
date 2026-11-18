@@ -185,6 +185,65 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
         }.getOrElse { emptyList() }
     }
 
+    /** Verbatim MKSAP subjects with the bundled-vs-whole-bank counts. */
+    override fun quizSubjects(): List<QuizSubject> = runCatching {
+        db.rawQuery(
+            "SELECT s.id, s.name, s.count, " +
+                "(SELECT count(*) FROM quiz_questions q WHERE q.subId = s.id) " +
+                "FROM quiz_subjects s ORDER BY s.id", null,
+        ).use { c ->
+            val out = mutableListOf<QuizSubject>()
+            while (c.moveToNext()) out += QuizSubject(c.getInt(0), c.getString(1), c.getInt(2), c.getInt(3))
+            out
+        }
+    }.getOrElse { emptyList() }
+
+    /** Complete verbatim questions for a subject, including answers, explanation and refs. */
+    override fun quizQuestions(subjectId: Int): List<QuizQuestion> = runCatching {
+        db.rawQuery(
+            "SELECT q.id, q.subId, q.corrAns, q.question, q.explanation, " +
+                "m.sourceId, m.sourceKind FROM quiz_questions q " +
+                "LEFT JOIN quiz_source_meta m ON m.qId = q.id " +
+                "WHERE q.subId = ? ORDER BY q.id", arrayOf(subjectId.toString()),
+        ).use { c ->
+            val out = mutableListOf<QuizQuestion>()
+            while (c.moveToNext()) {
+                val qid = c.getInt(0)
+                val answers = db.rawQuery(
+                    "SELECT answerId, answerText, correctPercentage FROM quiz_answers " +
+                        "WHERE qId = ? ORDER BY answerId", arrayOf(qid.toString()),
+                ).use { ac ->
+                    val list = mutableListOf<QuizAnswer>()
+                    while (ac.moveToNext()) list += QuizAnswer(
+                        ac.getInt(0), quizDisplayText(ac.getString(1)),
+                        if (ac.isNull(2)) null else ac.getInt(2),
+                    )
+                    list
+                }
+                val refs = db.rawQuery(
+                    "SELECT refTitle, refLink FROM quiz_refs WHERE qId = ? ORDER BY id",
+                    arrayOf(qid.toString()),
+                ).use { rc ->
+                    val list = mutableListOf<QuizRef>()
+                    while (rc.moveToNext()) list += QuizRef(rc.getString(0), rc.getString(1))
+                    list
+                }
+                out += QuizQuestion(
+                    id = qid,
+                    subjectId = c.getInt(1),
+                    sourceId = c.getString(5),
+                    sourceKind = c.getString(6),
+                    prompt = quizDisplayText(c.getString(3)),
+                    explanation = quizDisplayText(c.getString(4)),
+                    correctAnswerId = c.getInt(2),
+                    answers = answers,
+                    refs = refs,
+                )
+            }
+            out
+        }
+    }.getOrElse { emptyList() }
+
     override fun document(id: String): ReaderDocument? {
         db.rawQuery("SELECT id, title, subtitle FROM documents WHERE id = ?", arrayOf(id)).use { c ->
             if (!c.moveToFirst()) return null
