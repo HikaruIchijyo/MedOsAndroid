@@ -24,6 +24,27 @@ fun RealDoseRule.intervalHours(): Int? = when (frequencyCode?.lowercase()) {
     else -> divisionsPerDay?.let { d -> if (d > 0 && d <= 24) (24.0 / d).roundToInt() else null }
 }
 
+/**
+ * The adult-versus-pediatric choice is explicit, never inferred from weight: choosing a weight
+ * band for a patient is a clinical decision the user must make themselves.
+ */
+enum class DosePopulation(val label: String, val key: String) {
+    Adult("Adult · fixed", "adult"), Pediatric("Pediatric · mg/kg", "pediatric"),
+}
+
+/** Rules for the chosen population, preferring ones with a usable interval, then rx-ready ones. */
+fun rulesForPopulation(drug: RealDrug, population: DosePopulation): List<RealDoseRule> =
+    drug.rules.filter { it.population.equals(population.key, ignoreCase = true) }
+        .ifEmpty {
+            drug.rules.filter {
+                if (population == DosePopulation.Pediatric) it.perKgLowMg != null else it.fixedMg != null
+            }
+        }
+        .sortedWith(
+            compareByDescending<RealDoseRule> { it.intervalHours() != null }
+                .thenByDescending { it.rxReady },
+        )
+
 /** A calculated dose with its derivation, so the UI can show *why* a number was produced. */
 data class RealDose(
     val doseLabel: String,

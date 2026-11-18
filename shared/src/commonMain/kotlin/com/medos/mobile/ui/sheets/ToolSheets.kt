@@ -175,57 +175,77 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
 }
 
 // ───────────────────────── Drug dose ─────────────────────────
+/** Compact quick-dose sheet over the same real data as the full dose screen. */
 @Composable
-fun DoseSheet(onOpenMonograph: () -> Unit) {
+fun DoseSheet(pilot: PilotRepository, onOpenMonograph: () -> Unit) {
     val x = Med.extras
-    val drug = remember { DoseData.drugs.first() }
-    var rule by remember { mutableStateOf(drug.rules.first()) }
-    var weight by remember { mutableStateOf("70") }
+    val drugs = remember { pilot.realDrugs() }
+    var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
+    var population by remember { mutableStateOf(DosePopulation.Adult) }
+    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
+    var rule by remember(drug, population) { mutableStateOf(rules.firstOrNull()) }
+    var weight by remember { mutableStateOf("30") }
     val clipboard = LocalClipboardManager.current
-    val result = DoseEngine.calculate(drug, rule, weight.toDoubleOrNull(), 78.0)
+    val result = remember(drug, rule, weight) {
+        val d = drug ?: return@remember null
+        val r = rule ?: return@remember null
+        RealDoseEngine.compute(d, r, weight.toDoubleOrNull(), null)
+    }
+    val confirmed = rule?.let { it.rxReady && it.reviewStatus == "reviewed" } ?: false
     SheetColumn {
-        SheetHeader("Dose calculator", drug.name)
-        SectionLabel("Indication")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            drug.rules.forEach { r -> FilterChip(r == rule, { rule = r }, { Text(r.indication) }) }
-        }
-        SectionLabel("Weight")
-        OutlinedTextField(
-            weight, { weight = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.fillMaxWidth(), singleLine = true,
-            suffix = { Text("kg") }, shape = RoundedCornerShape(16.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        )
-        MedCard {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Muted("Recommended dose")
-                if (result == null) Text("Enter a weight", style = MaterialTheme.typography.bodyLarge)
-                else {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${formatDose(result.doseMg)} IV", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 36.sp, lineHeight = 40.sp))
-                        Muted("every ${result.intervalHours} hours", Modifier.padding(bottom = 6.dp))
+        SheetHeader("Dose calculator", drug?.name ?: "No drug data")
+        if (drugs.isEmpty()) {
+            Muted("No drug data is available on this device. Reopen the app to load the drug pack.")
+        } else {
+            SectionLabel("Drug")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                drugs.forEach { d -> FilterChip(d == drug, { drug = d }, { Text(d.name) }) }
+            }
+            SectionLabel("Population / dose basis")
+            Segmented(DosePopulation.entries, population, { it.label }, { population = it })
+            SectionLabel("Indication / rule")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rules.forEach { r -> FilterChip(r === rule, { rule = r }, { Text(r.indication) }) }
+            }
+            SectionLabel("Weight")
+            OutlinedTextField(
+                weight, { weight = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.fillMaxWidth(), singleLine = true,
+                suffix = { Text("kg") }, shape = RoundedCornerShape(16.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            MedCard {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Muted("Recommended dose")
+                    if (result == null) Text("Enter a weight", style = MaterialTheme.typography.bodyLarge)
+                    else {
+                        Text(result.doseLabel, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 34.sp, lineHeight = 38.sp))
+                        Muted(result.intervalHours?.let { "every $it h" } ?: "interval from source")
+                        Muted(result.basis)
+                        Muted(result.dailyLabel)
+                        result.warnings.forEach { Text(it, style = MaterialTheme.typography.labelMedium, color = x.amber.fg) }
+                        Spacer(Modifier.height(4.dp))
+                        if (confirmed) StatusBadge("Reviewed · rx-ready", x.green.fg, x.green.bg)
+                        else StatusBadge("UNCONFIRMED — parsed dose, verify before use", x.amber.fg, x.amber.bg)
                     }
-                    Muted("Adjust if CrCl < 50 mL/min")
                 }
             }
-        }
-        val warn = drug.interactions.first()
-        val title = warn.substringBefore(":"); val body = warn.substringAfter(": ", warn)
-        val shape = MaterialTheme.shapes.large
-        Row(
-            Modifier.fillMaxWidth().clip(shape).background(x.amber.fg.copy(alpha = 0.08f)).border(1.dp, x.amber.fg.copy(alpha = 0.55f), shape).padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconChip(Icons.Rounded.WarningAmber, x.amber, size = 44.dp)
-            Column { Text("$title interaction", style = MaterialTheme.typography.titleMedium); Muted(body) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MedButton("Open monograph", onOpenMonograph, Modifier.weight(1.6f), primary = true, icon = Icons.Rounded.MenuBook)
-            MedButton("", { result?.let { clipboard.setText(AnnotatedString("${drug.name} ${rule.indication}: ${formatDose(it.doseMg)} every ${it.intervalHours} h")) } }, Modifier.weight(1f), icon = Icons.Rounded.ContentCopy)
+            rule?.let { r -> Muted("Source: ${drug?.source} · ${r.sourceName ?: "unknown"} · ${r.reviewStatus}") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MedButton("Monograph", onOpenMonograph, Modifier.weight(1f), tonal = true, icon = Icons.Rounded.MenuBook)
+                MedButton("Copy dose", {
+                    result?.let {
+                        clipboard.setText(AnnotatedString(
+                            "${drug?.name}: ${it.doseLabel}" +
+                                (it.intervalHours?.let { h -> " every $h h" } ?: "") +
+                                " (${it.basis})\n${it.dailyLabel}" +
+                                it.warnings.joinToString("") { w -> "\n$w" } +
+                                "\nUNCONFIRMED — verify before use",
+                        ))
+                    }
+                }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy)
+            }
         }
     }
 }
-
-fun formatDose(mg: Double): String =
-    if (mg >= 1000) { val g = mg / 1000; if (g % 1.0 == 0.0) "${g.toInt()} g" else "${g.fmt(1)} g" } else "${mg.roundToInt()} mg"
 
 // ───────────────────────── Reader tools ─────────────────────────
 val ReaderOutline = listOf("Definition", "Initial assessment", "Severity", "Treatment")

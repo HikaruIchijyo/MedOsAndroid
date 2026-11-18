@@ -31,7 +31,6 @@ import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
-import com.medos.mobile.ui.sheets.formatDose
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.medos.mobile.ui.theme.*
@@ -323,20 +322,49 @@ fun DrugsScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onBack: () -> 
 }
 
 @Composable
-fun DrugScreen(onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit) {
-    val tabs = listOf("Dosing", "Interactions", "Warnings")
+fun DrugScreen(pilot: PilotRepository, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit) {
+    val tabs = listOf("Dosing", "Interactions", "Renal")
     var tab by remember { mutableStateOf(tabs[0]) }
     val x = Med.extras
-    val drug = DoseData.drugs.first()
+    val drugs = remember { pilot.realDrugs() }
+    var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
+    var population by remember { mutableStateOf(DosePopulation.Adult) }
+    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader(drug.name, drug.drugClass, onBack) }
-        item { Segmented(tabs, tab, { it }, { tab = it }) }
-        item { ColorRow("Quick dose", "Weight based, in a sheet", Icons.Rounded.Vaccines, x.violet) { onSheet(SheetPage.DoseSheet) } }
-        item { ColorRow("Open dose calculator", "Weight and renal based", Icons.Rounded.Calculate, x.teal, onOpenDose) }
-        when (tab) {
-            "Dosing" -> items(drug.rules) { r -> ItemCard(null, x.violet, r.indication, "${r.fixedMg?.let { formatDose(it) } ?: ""} every ${r.intervalHours} hours · max ${formatDose(r.maxDailyMg)}/day") }
-            "Interactions" -> items(drug.interactions) { t -> ItemCard(Icons.Rounded.WarningAmber, x.amber, t) }
-            else -> item { ItemCard(Icons.Rounded.WarningAmber, x.rose, "Seizure risk", "Adjust dose in renal impairment.") }
+        item { ScreenHeader(drug?.name ?: "Drug", drug?.drugClass ?: "", onBack) }
+        if (drugs.isEmpty()) {
+            item {
+                MedCard {
+                    Text("No drug data is available on this device. Reopen the app or reinstall it to load the drug pack.",
+                        Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else {
+            item { SectionLabel("Drug") }
+            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(d == drug, { drug = d }, { Text(d.name) }) } } }
+            item { SectionLabel("Population / dose basis") }
+            item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
+            item { Segmented(tabs, tab, { it }, { tab = it }) }
+            item { ColorRow("Quick dose", "Weight-based, in a sheet", Icons.Rounded.Vaccines, x.violet) { onSheet(SheetPage.DoseSheet) } }
+            item { ColorRow("Open dose calculator", "Weight and renal based", Icons.Rounded.Calculate, x.teal, onOpenDose) }
+            when (tab) {
+                "Dosing" -> items(rules) { r ->
+                    val basis = when {
+                        r.perKgLowMg != null -> "${r.perKgLowMg}${r.perKgHighMg?.takeIf { it > r.perKgLowMg }?.let { "–$it" } ?: ""} mg/kg · ${r.doseBasis ?: "basis not stated"}"
+                        r.fixedMg != null -> "fixed ${formatMg(r.fixedMg)}"
+                        else -> "dose from source"
+                    }
+                    val intv = r.intervalHours()
+                    ItemCard(null, x.violet, r.indication,
+                        listOfNotNull(basis, intv?.let { "every $it h" }, "source: ${r.sourceName ?: "unknown"}", r.reviewStatus).joinToString(" · "))
+                }
+                "Interactions" -> items(drug?.interactions ?: emptyList()) { t -> ItemCard(Icons.Rounded.WarningAmber, x.amber, t) }
+                else -> items(drug?.renal ?: emptyList()) { t ->
+                    ItemCard(Icons.Rounded.MonitorHeart, x.blue, t.text,
+                        listOfNotNull(t.crclMin?.let { "CrCl ≥ $it" }, t.crclMax?.let { "CrCl ≤ $it" }, t.factor?.let { "×$it dose" })
+                            .joinToString(" ").ifBlank { "Renal adjustment from source" })
+                }
+            }
         }
     }
 }

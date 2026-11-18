@@ -128,7 +128,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                     .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) {
-                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, emptyList(), { drawer = it }, onNavigate = { r -> go(r) }, onClose = { drawer = null })) }
+                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, pilot, emptyList(), { drawer = it }, onNavigate = { r -> go(r) }, onClose = { drawer = null })) }
                 IconButton({ drawer = null }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
             }
         }

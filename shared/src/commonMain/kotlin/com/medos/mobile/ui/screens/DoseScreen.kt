@@ -22,23 +22,6 @@ import com.medos.mobile.data.*
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.*
 
-private enum class Population(val label: String, val key: String) {
-    Adult("Adult · fixed", "adult"), Pediatric("Pediatric · mg/kg", "pediatric"),
-}
-
-/** Keep rules with a usable interval first, then rx-ready ones, then the rest. */
-private fun rulesFor(drug: RealDrug, population: Population): List<RealDoseRule> =
-    drug.rules.filter { it.population.equals(population.key, ignoreCase = true) }
-        .ifEmpty {
-            drug.rules.filter {
-                if (population == Population.Pediatric) it.perKgLowMg != null else it.fixedMg != null
-            }
-        }
-        .sortedWith(
-            compareByDescending<RealDoseRule> { it.intervalHours() != null }
-                .thenByDescending { it.rxReady },
-        )
-
 /**
  * Dose calculator over the bundled real drug subset. A rule's basis (fixed vs mg/kg, per dose vs
  * per day) is shown with the result, and unreviewed doses stay marked UNCONFIRMED.
@@ -48,8 +31,8 @@ fun DoseScreen(pilot: PilotRepository, onBack: () -> Unit, onOpenDrug: () -> Uni
     val x = Med.extras
     val drugs = remember { pilot.realDrugs() }
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
-    var population by remember { mutableStateOf(Population.Adult) }
-    val rules = remember(drug, population) { drug?.let { rulesFor(it, population) } ?: emptyList() }
+    var population by remember { mutableStateOf(DosePopulation.Adult) }
+    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
     var rule by remember(drug, population) { mutableStateOf(rules.firstOrNull()) }
     var weight by remember { mutableStateOf("30") }
     var crcl by remember { mutableStateOf("78") }
@@ -75,7 +58,7 @@ fun DoseScreen(pilot: PilotRepository, onBack: () -> Unit, onOpenDrug: () -> Uni
                 item { SectionLabel("Drug") }
                 item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(d == drug, { drug = d }, { Text(d.name) }) } } }
                 item { SectionLabel("Population / dose basis") }
-                item { Segmented(Population.entries, population, { it.label }, { population = it }) }
+                item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
                 item { SectionLabel("Indication / rule") }
                 item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(rules) { r -> FilterChip(r === rule, { rule = r }, { Text(r.indication) }) } } }
                 item {

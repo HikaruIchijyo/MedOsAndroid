@@ -110,7 +110,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "pdf" -> PdfScreen(back)
                     r == "question" -> QuestionScreen(data, back)
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
-                    r == "drug" -> DrugScreen(back, { router.push("dose") }, onSheet)
+                    r == "drug" -> DrugScreen(pilot, back, { router.push("dose") }, onSheet)
                     r.startsWith("calc:") -> CalcSpec.find(r.removePrefix("calc:"))?.let { GenericCalcScreen(it, back) }
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
@@ -131,7 +131,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, Feature.entries.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
+            AppSheetHost(sheet, data, settings, vm, pilot, Feature.entries.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
         }
     }
 }

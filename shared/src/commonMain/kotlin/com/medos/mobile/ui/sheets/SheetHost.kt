@@ -33,7 +33,7 @@ sealed interface SheetPage {
 
 /** Everything a sheet page might need. [onNavigate] closes the sheet first, [onClose] just closes it. */
 class SheetEnv(
-    val data: AppData, val settings: AppSettings, val vm: AppViewModel, val unpinned: List<Feature>,
+    val data: AppData, val settings: AppSettings, val vm: AppViewModel, val pilot: PilotRepository, val unpinned: List<Feature>,
     val onPage: (SheetPage?) -> Unit, val onNavigate: (String) -> Unit, val onClose: () -> Unit,
 )
 
@@ -73,7 +73,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
         )
         SheetPage.ReaderTools -> ReaderToolsSheet("Hyponatremia: Evaluation of adults", data.reader, env.settings, env.vm, env.onClose)
         SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory)
-        SheetPage.DoseSheet -> DoseSheet(onOpenMonograph = { env.onNavigate("drug") })
+        SheetPage.DoseSheet -> DoseSheet(env.pilot, onOpenMonograph = { env.onNavigate("drug") })
         is SheetPage.Peek -> {
             var saved by remember(p.item.title) { mutableStateOf(false) }
             val related = remember(p.item) { SampleData.searchable.filter { it.title != p.item.title && it.source == p.item.source && it.summary.isNotBlank() || (it.source == Source.Calculators && p.item.title == "Hyponatremia") }.take(2) }
@@ -89,12 +89,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
+fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, pilot: PilotRepository, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
     if (page == null) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { onPage(null); after() } }
-    val env = SheetEnv(data, settings, vm, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
+    val env = SheetEnv(data, settings, vm, pilot, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
 
     ModalBottomSheet(
         onDismissRequest = { onPage(null) }, sheetState = state,
