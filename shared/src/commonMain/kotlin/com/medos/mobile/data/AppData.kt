@@ -75,10 +75,7 @@ class AppData {
     )
     var activeTopic by mutableStateOf("t1")
 
-    // Q-Bank selection survives navigation
-    var qStep by mutableStateOf(Step.Step1)
-    var qProviderId by mutableStateOf("amboss")
-    var activeBank by mutableStateOf<QBank?>(null)
+    // Quiz selection survives navigation
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
     var activeQuizQuestionId by mutableStateOf<Int?>(null)
     var activeDocumentId by mutableStateOf<String?>(null)

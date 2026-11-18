@@ -15,43 +15,4 @@ data class OpenTopic(val id: String, val title: String, val source: String, val 
 data class NoteEntry(val source: String, val text: String)
 data class CalcHistory(val value: Int, val stage: String, val meta: String, val whenText: String)
 
-// ───────── Q-Bank ─────────
-enum class Step(val label: String, val blurb: String) {
-    Step1("Step 1", "Basic science"), Step2("Step 2 CK", "Clinical knowledge"), Step3("Step 3", "Patient management")
-}
-/** [toneIndex] indexes Med.extras.all so every provider keeps its own colour. */
-data class QProvider(val id: String, val name: String, val tag: String, val toneIndex: Int)
-data class QBank(val provider: QProvider, val step: Step, val total: Int, val used: Int, val correct: Int, val subjects: List<QSubject>) {
-    val unused get() = total - used
-    val percent get() = if (used == 0) 0 else correct * 100 / used
-    val progress get() = if (total == 0) 0f else used.toFloat() / total
-}
-data class QSubject(val name: String, val questions: Int, val percent: Int, val progress: Float)
 
-/** Replace with real repositories. UI only depends on these shapes. */
-object SampleData {
-    // Q-Bank catalogue (demo numbers)
-    val providers = listOf(
-        QProvider("amboss", "AMBOSS", "Library-linked", 0),
-        QProvider("uworld", "UWorld", "Gold standard", 5),
-        QProvider("mehlman", "Mehlman", "High-yield", 3),
-        QProvider("kaplan", "Kaplan", "Full length", 1),
-        QProvider("nbme", "NBME", "Self-assessment", 2),
-        QProvider("rx", "USMLE-Rx", "Flash + Q", 4),
-    )
-    private fun subs(vararg s: Triple<String, Int, Int>) = s.map { QSubject(it.first, it.second, it.third, (it.third / 100f)) }
-    val qbanks: List<QBank> = run {
-        fun p(id: String) = providers.first { it.id == id }
-        val s1 = subs(Triple("Cardiology", 312, 80), Triple("Nephrology", 204, 71), Triple("Endocrinology", 188, 66), Triple("Pharmacology", 260, 64))
-        val s2 = subs(Triple("Internal medicine", 540, 74), Triple("Surgery", 330, 68), Triple("Pediatrics", 280, 72), Triple("OB/GYN", 240, 65))
-        val s3 = subs(Triple("Biostatistics", 120, 77), Triple("Ethics", 160, 82), Triple("Management", 210, 69), Triple("CCS cases", 60, 58))
-        listOf(
-            QBank(p("amboss"), Step.Step1, 2800, 1284, 922, s1), QBank(p("amboss"), Step.Step2, 3200, 640, 454, s2), QBank(p("amboss"), Step.Step3, 1500, 90, 62, s3),
-            QBank(p("uworld"), Step.Step1, 3900, 2210, 1480, s1), QBank(p("uworld"), Step.Step2, 3500, 420, 298, s2), QBank(p("uworld"), Step.Step3, 1700, 0, 0, s3),
-            QBank(p("mehlman"), Step.Step1, 1200, 380, 262, s1), QBank(p("mehlman"), Step.Step2, 1400, 0, 0, s2),
-            QBank(p("kaplan"), Step.Step1, 2000, 150, 96, s1), QBank(p("kaplan"), Step.Step2, 2200, 0, 0, s2), QBank(p("kaplan"), Step.Step3, 900, 0, 0, s3),
-            QBank(p("nbme"), Step.Step1, 800, 200, 150, s1), QBank(p("nbme"), Step.Step2, 700, 0, 0, s2),
-            QBank(p("rx"), Step.Step1, 2500, 60, 41, s1), QBank(p("rx"), Step.Step2, 1800, 0, 0, s2),
-        )
-    }
-}

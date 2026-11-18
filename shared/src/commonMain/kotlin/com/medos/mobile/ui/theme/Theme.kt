@@ -15,7 +15,7 @@ enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark
 
 @Immutable
 data class MedExtras(val teal: Tone, val violet: Tone, val green: Tone, val amber: Tone, val rose: Tone, val blue: Tone) {
-    /** Stable order: Q-Bank providers pick their colour by index into this list. */
+    /** Stable tone order used for categorical colouring across screens. */
     val all: List<Tone> get() = listOf(teal, violet, green, amber, rose, blue)
 }
 

@@ -150,10 +150,10 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val share = rememberShareAction()
     var open by remember { mutableStateOf<Int?>(null) }
     val faq = listOf(
-        "How do I add books?" to "Open Library, tap Get books, then import a .pdf or a content pack (.zip) from Modules.",
-        "Why is a module missing?" to "Modules install on demand. Open More, then Modules, and tap Install.",
-        "Which Q-Bank steps are supported?" to "Step 1, Step 2 CK and Step 3. Pick the step first, then a provider.",
-        "Is the dose calculator a prescription?" to "No. Doses come from the installed Drug Reference. Always verify against local protocol.",
+        "What content is included?" to "A small bundled pack of verbatim First Aid documents, drug dosing rules, a glossary and MKSAP questions. See Settings > Data status for provenance and integrity checks.",
+        "Can I add more content?" to "Optional downloadable content packs are not available yet. The bundled pack is verified on device at startup.",
+        "Which Q-Bank questions are available?" to "Ten complete MKSAP questions per subject across 12 subjects, with answers and source explanations.",
+        "Is the dose calculator a prescription?" to "No. Doses are derived from verbatim bundled drug rules and stay unconfirmed until you verify them. Always check your local protocol.",
     )
     SubScreen("Help and feedback", "Guides, report a problem", onBack) {
         item { Section("Quick fixes") {

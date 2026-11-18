@@ -46,7 +46,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, pilot: PilotRepository, onO
                 FilledTonalIconButton(onClick = onCycleTheme, shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.Contrast, "Change theme") }
             }
         }
-        item { SearchEntry("Search UpToDate, AMBOSS, drugs, QBank", { onOpen("search") }) }
+        item { SearchEntry("Search drugs, glossary and Q-Bank", { onOpen("search") }) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionLabel("Quick tools")
