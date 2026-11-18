@@ -7,16 +7,22 @@ content password, and no Android build can ship that decryption. This tool does
 the decryption once, on the build machine, and writes the same content as plain
 columns:
 
-  topics   id, title, specialty_id, subtype, updated_ms, html, outline_html,
-           text, related_json, contributors_json, disclosure_html
-  graphics id, title, type, html, image_b64, image_mime
-  pages    id, label, file, html
-  meta     key, value
+  topics      id, title, specialty_id, subtype, updated_ms, html, outline_html,
+              text, related_json, contributors_json, disclosure_id, format_version
+  disclosures id, sha256, html
+  graphics    id, title, type, html, image_b64, image_mime
+  pages       id, label, file, html
+  meta        key, value
 
 Every value is a verbatim field of the decrypted JSON payload; `text` is the
 only derived column (tags stripped from `html`) and exists for search and
 preview. Rows whose payload fails to decrypt are reported and skipped, never
 guessed.
+
+`drugDisclosureHtml` is byte-identical on every topic (a 144 KB editorial-panel
+footer, 3.2 GB in total), so it is interned once in `disclosures` and referenced
+by `topics.disclosure_id`. Nothing is dropped: every topic still resolves to its
+exact disclosure through the join.
 
 Usage:
   python3 tools/extract_utd.py --asset data/uptodate/utdasset.sqlite \
@@ -28,6 +34,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime
+import hashlib
 import html as html_mod
 import json
 import os
@@ -120,8 +127,13 @@ def create_schema(con: sqlite3.Connection):
             text TEXT NOT NULL,
             related_json TEXT,
             contributors_json TEXT,
-            disclosure_html TEXT,
+            disclosure_id INTEGER REFERENCES disclosures(id),
             format_version INTEGER
+        );
+        CREATE TABLE disclosures (
+            id INTEGER PRIMARY KEY,
+            sha256 TEXT NOT NULL UNIQUE,
+            html TEXT NOT NULL
         );
         CREATE TABLE graphics (
             id INTEGER PRIMARY KEY,
@@ -166,6 +178,24 @@ def extract_topics(con, asset_db, aes, verbose=False, limit=None) -> tuple[int, 
     cur = src.execute("SELECT id, payload_format, payload FROM topic_asset ORDER BY id")
     ok = failed = 0
     batch = []
+    disclosures: dict[str, int] = {}
+
+    def disclosure_id(markup):
+        """Intern the editorial-panel footer; identical bytes are stored once."""
+        if not markup:
+            return None
+        digest = hashlib.sha256(markup.encode()).hexdigest()
+        known = disclosures.get(digest)
+        if known is not None:
+            return known
+        row = con.execute("SELECT id FROM disclosures WHERE sha256=?", (digest,)).fetchone()
+        if row:
+            disclosures[digest] = row[0]
+            return row[0]
+        cur2 = con.execute("INSERT INTO disclosures(sha256, html) VALUES (?,?)", (digest, markup))
+        disclosures[digest] = cur2.lastrowid
+        return cur2.lastrowid
+
     for rid, fmt, payload in cur:
         try:
             raw = aes.decrypt(rid, base64.b64decode(payload))
@@ -182,7 +212,7 @@ def extract_topics(con, asset_db, aes, verbose=False, limit=None) -> tuple[int, 
             body, doc.get("outlineHtml") or "", html_to_text(body),
             json.dumps(doc.get("relatedTopics"), ensure_ascii=False) if doc.get("relatedTopics") else None,
             json.dumps(doc.get("contributors"), ensure_ascii=False) if doc.get("contributors") else None,
-            doc.get("drugDisclosureHtml") or None, doc.get("formatVersion"),
+            disclosure_id(doc.get("drugDisclosureHtml")), doc.get("formatVersion"),
         ))
         ok += 1
         if len(batch) >= 200:
@@ -257,16 +287,69 @@ def extract_pages(con, asset_db, aes) -> int:
     return n
 
 
+def dedupe_disclosures(db: str) -> None:
+    """Split the repeated disclosure footer out of a topics.sqlite built before
+    the split existed (crash recovery). Produces exactly the layout the normal
+    build writes, so a resumed pack is identical to a fresh one."""
+    con = sqlite3.connect(db)
+    con.execute("PRAGMA journal_mode=OFF")
+    con.execute("PRAGMA synchronous=OFF")
+    cols = [r[1] for r in con.execute("PRAGMA table_info(topics)")]
+    if "disclosure_html" not in cols:
+        print("topics.sqlite already has disclosures split out")
+        con.close()
+        return
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS disclosures ("
+        " id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, html TEXT NOT NULL)"
+    )
+    if "disclosure_id" not in cols:
+        con.execute("ALTER TABLE topics ADD COLUMN disclosure_id INTEGER REFERENCES disclosures(id)")
+    seen: dict[str, int] = {}
+    plan: dict[str, str] = {}
+    n = 0
+    for markup in con.execute("SELECT disclosure_html FROM topics"):
+        n += 1
+        value = markup[0]
+        if not value:
+            continue
+        digest = hashlib.sha256(value.encode()).hexdigest()
+        if digest not in seen:
+            row = con.execute("SELECT id FROM disclosures WHERE sha256=?", (digest,)).fetchone()
+            seen[digest] = row[0] if row else con.execute(
+                "INSERT INTO disclosures(sha256, html) VALUES (?,?)", (digest, value)
+            ).lastrowid
+            plan[digest] = value
+        if n % 5000 == 0:
+            print(f"  scanned {n} topics")
+    for digest, value in plan.items():
+        cur = con.execute("UPDATE topics SET disclosure_id=? WHERE disclosure_html=?", (seen[digest], value))
+        print(f"  linked {cur.rowcount} topics to disclosure {seen[digest]}")
+    con.commit()
+    con.execute("ALTER TABLE topics DROP COLUMN disclosure_html")
+    con.commit()
+    con.execute("VACUUM")
+    con.close()
+    print(f"{db}: {len(plan)} distinct disclosures, {n} topics")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--asset", required=True, help="path to utdasset.sqlite")
+    ap.add_argument("--asset", help="path to utdasset.sqlite")
     ap.add_argument("--thumbs", help="path to thumbs.db (graphic images)")
-    ap.add_argument("--out", required=True, help="output topics.sqlite")
+    ap.add_argument("--out", help="output topics.sqlite")
     ap.add_argument("--password", default=os.environ.get("MEDOS_UTD_PASSWORD"),
                     help="UpToDate content password (or MEDOS_UTD_PASSWORD)")
     ap.add_argument("--limit", type=int, help="stop after N topics (smoke test)")
+    ap.add_argument("--dedupe-existing", metavar="TOPICS_SQLITE",
+                    help="split the disclosure footer out of an existing DB, then exit")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
+    if a.dedupe_existing:
+        dedupe_disclosures(a.dedupe_existing)
+        return
+    if not a.asset or not a.out:
+        ap.error("--asset and --out are required")
     if not a.password:
         ap.error("--password or MEDOS_UTD_PASSWORD is required")
 
@@ -293,6 +376,7 @@ def main():
     add_fts(con)
     con.execute("INSERT INTO meta VALUES (?,?)", ("topics", str(con.execute('SELECT count(*) FROM topics').fetchone()[0])))
     con.execute("INSERT INTO meta VALUES (?,?)", ("graphics", str(con.execute('SELECT count(*) FROM graphics').fetchone()[0])))
+    con.execute("INSERT INTO meta VALUES (?,?)", ("disclosures", str(con.execute('SELECT count(*) FROM disclosures').fetchone()[0])))
     con.commit()
     con.execute("PRAGMA optimize")
     con.close()
