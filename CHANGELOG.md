@@ -67,3 +67,19 @@ screens still use sample content until Phase 5.
   finally split the release build in CI into separate `v8a` (`arm64-v8a`) and `v7a`
   (`armeabi-v7a`) APKs so each download carries only its own native libraries.
 - **Phase 8 — other platforms:** enable the existing desktop target, then further thin shells.
+
+### Data distribution (how you verify without the full DBs locally)
+
+- The APK ships only the tiny `pilot.db` (~48 KB); the full prepared set is ~974 MB and is **not**
+  bundled — that is the point of the APK-shrink work.
+- **Bundle a small demo drug pack** with the Phase 5 dose screen: a few hundred common drugs with
+  dosing rules + renal/hepatic adjustments (~1–3 MB) inside the APK, so the screen works right
+  after install and can be tested with a known drug (e.g. amoxicillin).
+- **Add a Data status / self-test view** showing which packs are loaded, their row counts and a
+  sample query result, so you can confirm at a glance that the data layer works.
+- **Publish the full data as compressed module packs in a GitHub Release** under a stable data tag:
+  compress each prepared DB with zstd (text-heavy SQLite shrinks ~3–4×), split by module (drugs,
+  q-banks, books, search, concepts), and ship them alongside `data/manifest.json` (SHA256 + size).
+- The app downloads only the pack a feature needs, verifies its SHA256 against the manifest,
+  extracts it into its private files dir, and then works offline. CI refreshes the packs whenever
+  the sources change.
