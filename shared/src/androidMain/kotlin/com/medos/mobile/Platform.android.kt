@@ -2,10 +2,16 @@ package com.medos.mobile
 
 import android.app.Activity
 import android.content.Context
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.annotation.RequiresApi
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.medos.mobile.data.SettingsStorage
@@ -39,27 +45,41 @@ actual fun rememberShareAction(): (String) -> Unit {
 }
 
 @Composable
-actual fun rememberAppIconSetter(): (AppIcon) -> Unit {
+actual fun rememberAppIconSetter(): (String) -> Unit {
     val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     return remember(ctx) {
-        { choice: AppIcon ->
+        { choice: String ->
             val pm = ctx.packageManager
             val enabled = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val disabled = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            fun alias(i: AppIcon) = android.content.ComponentName(ctx.packageName, "com.medos.mobile.Icon${i.id.uppercase()}")
-            fun isOn(i: AppIcon): Boolean {
-                val st = pm.getComponentEnabledSetting(alias(i))
-                // DEFAULT means "as declared in the manifest": only the Cross alias is enabled there.
+            val ids = listOf("a", "b", "c")
+            fun alias(id: String) = android.content.ComponentName(ctx.packageName, "com.medos.mobile.Icon${id.uppercase()}")
+            fun isOn(id: String): Boolean {
+                val st = pm.getComponentEnabledSetting(alias(id))
+                // DEFAULT means "as declared in the manifest": only the Cross alias (b) is enabled there.
                 return st == enabled ||
-                    (st == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && i == AppIcon.Cross)
+                    (st == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && id == "b")
             }
-            if (!isOn(choice) || AppIcon.entries.any { it != choice && isOn(it) }) {
+            if (!isOn(choice) || ids.any { it != choice && isOn(it) }) {
                 // Enable the new alias first so there is always a launcher entry, then disable the rest.
                 pm.setComponentEnabledSetting(alias(choice), enabled, android.content.pm.PackageManager.DONT_KILL_APP)
-                AppIcon.entries.filter { it != choice }.forEach {
+                ids.filter { it != choice }.forEach {
                     pm.setComponentEnabledSetting(alias(it), disabled, android.content.pm.PackageManager.DONT_KILL_APP)
                 }
             }
         }
     }
 }
+
+actual fun dynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun dynamicScheme(dark: Boolean): ColorScheme {
+    val ctx = LocalContext.current
+    return if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+}
+
+@Composable
+actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? =
+    if (dynamicColorSupported()) dynamicScheme(dark) else null

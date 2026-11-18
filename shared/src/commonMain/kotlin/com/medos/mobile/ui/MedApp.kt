@@ -37,7 +37,7 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository) {
     val data = rememberAppData()
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
-    LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon) }
+    LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon.id) }
     // Seed diagnostics from what is actually installed — no invented history.
     LaunchedEffect(Unit) {
         val st = repo.dataStatus()
@@ -51,7 +51,7 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository) {
             )
         }
     }
-    MedTheme(settings.themeMode) {
+    MedTheme(settings.themeMode, settings.dynamicColor, settings.accent) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo) else PhoneApp(settings, vm, data, repo)
         }
