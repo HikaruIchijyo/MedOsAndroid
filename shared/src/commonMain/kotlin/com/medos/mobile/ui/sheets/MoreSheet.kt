@@ -1,0 +1,54 @@
+package com.medos.mobile.ui.sheets
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.screens.tone
+import com.medos.mobile.ui.theme.Med
+
+/** Everything not pinned to the bottom bar lives here. Items open full screens WITHOUT the nav bar. */
+@Composable
+fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit) {
+    val x = Med.extras
+    SheetColumn {
+        SheetHeader("More")
+        if (unpinned.isNotEmpty()) Section("Tools and browse") {
+            unpinned.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { f -> FeatureTile(f, Modifier.weight(1f)) { onNavigate(f.route) } }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        Section("Your content") {
+            ItemCard(Icons.Rounded.Bookmarks, x.amber, "Bookmarks", "Saved topics and pages", { onNavigate("bookmarks") })
+            ItemCard(Icons.Rounded.StickyNote2, x.green, "Notes", "Highlights and notes", { onNavigate("notes") })
+        }
+        Section("Data") {
+            ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "$installedModules installed · install, update or remove", { onOpenPage(SheetPage.Modules()) })
+            ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "$logCount events · filter, copy and clear", { onNavigate("logs") })
+        }
+        Section("App") {
+            ItemCard(Icons.Rounded.Settings, x.violet, "Settings", "Appearance, navigation and app info", { onNavigate("settings") })
+            ItemCard(Icons.Rounded.HelpOutline, x.teal, "Help and feedback", "Guides, report a problem", { onNavigate("help") })
+        }
+    }
+}
+
+@Composable
+private fun FeatureTile(f: Feature, modifier: Modifier, onClick: () -> Unit) {
+    MedCard(modifier, onClick) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconChip(f.icon, f.tone(), size = 36.dp)
+            Text(f.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        }
+    }
+}

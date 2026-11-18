@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to MedOS are documented here. Versions follow `0.1.<build>`, where `<build>`
+is the GitHub Actions run number that produced the pre-release. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Unreleased
+
+### Added
+- Clean Kotlin Multiplatform base: all UI in `shared/`, thin `androidApp/` and `desktopApp/` shells.
+- Gradle 8.11.1 wrapper and JDK 17 toolchain pinned for reproducible builds.
+- Phase 2 pilot: bundled `pilot.db` read through a shared `PilotRepository` contract.
+- Glossary screen backed by the pilot database, with FTS5 search and a single `LIKE` fallback.
+- Reader article body loaded from the pilot database instead of hardcoded UI text.
+- Cross-platform `edgeSwipeBack` modifier plus the existing system back handler.
+- `.github/workflows/build.yml`: shared-code check, APK build on green checks, single pre-release
+  per build with `SHA256SUMS.txt` and generated release notes.
+
+### Changed
+- Build numbering: every CI run publishes version `0.1.<build>` as a pre-release tagged
+  `v0.1.<build>`; older pre-releases and tags are retired automatically.
+- Documentation refreshed for the clean restart and the phased roadmap.
+
+### Fixed
+- Missing `getValue`/`clip` imports in the design export that prevented a clean first compile.
+
+## 0.1.1 — Phase 2 pilot
+
+First published pre-release of the rebuilt app. Glossary and Reader are database-backed; all other
+screens still use sample content until Phase 5.
+
+---
+
+### Phase notes
+
+- **Phase 1 — clean restart:** old history, releases and tags removed; fresh `kate` branch.
+- **Phase 2 — mobile pilot:** one screen and the reader wired to a small test DB; navigation back
+  and swipe-back; CI and pre-release publishing.
+- **Phase 3 — data layer:** repository layer, module registry, one small FTS5 global index, drug
+  dosing data improvements.
+- **Phase 4 — data prep:** convert all FTS4 tables to FTS5, build module packs and a SHA256 manifest.
+- **Phase 5 — remaining screens:** wired one at a time, each verified before the next.
+- **Phase 6 — mobile verification:** install the APK and walk every screen and gesture.
+- **Phase 7 — other platforms:** enable the existing desktop target, then further thin shells.

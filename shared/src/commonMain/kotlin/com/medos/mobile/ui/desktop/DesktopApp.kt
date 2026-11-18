@@ -1,0 +1,282 @@
+package com.medos.mobile.ui.desktop
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.medos.mobile.data.*
+import com.medos.mobile.ui.screens.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment as Al
+import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.components.IconChip
+import com.medos.mobile.ui.sheets.SheetPage
+import com.medos.mobile.ui.sheets.SheetPageContent
+import com.medos.mobile.ui.sheets.SheetEnv
+import com.medos.mobile.ui.theme.Med
+import kotlin.math.roundToInt
+
+private data class OpenTab(val id: String, val title: String, val icon: ImageVector)
+
+private fun tabFor(id: String): OpenTab = when (id) {
+    "home" -> OpenTab(id, "Home", Icons.Rounded.Home)
+    "clinical" -> OpenTab(id, "Hyponatremia", Feature.Clinical.icon)
+    "calculators" -> OpenTab(id, "eGFR", Feature.Calculators.icon)
+    "settings" -> OpenTab(id, "Settings", Icons.Rounded.Settings)
+    "bookmarks" -> OpenTab(id, "Bookmarks", Icons.Rounded.Bookmarks)
+    else -> Feature.fromRoute(id)?.let { OpenTab(id, it.label, it.icon) } ?: OpenTab(id, id, Icons.Rounded.Home)
+}
+
+/**
+ * Wide-window shell: floating sidebar | content surface with floating top tabs + contextual dock | right drawer.
+ * Screens are in DesktopScreens.kt. Spec: design/DESKTOP.md
+ */
+@Composable
+fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
+    var current by rememberSaveable { mutableStateOf("home") }
+    val open = remember { mutableStateListOf("home", "clinical", "calculators") }
+    var drawer by remember { mutableStateOf<SheetPage?>(null) }
+    var bookmarked by remember { mutableStateOf(false) }
+    val calc = data.calc
+
+    val go: (String) -> Unit = { raw ->
+        if (raw == "logs") drawer = SheetPage.Logs(false) else {
+            // detail routes used by the phone shell map onto the desktop sections
+            val id = when {
+                raw == "reader" -> "clinical"; raw == "egfr" || raw.startsWith("calc:") -> "calculators"
+                raw == "drug" -> "drugs"; raw == "question" -> "qbank"; raw == "pdf" -> "library"; else -> raw
+            }
+            if (id !in open) open.add(id); current = id; drawer = null
+        }
+    }
+    val closeTab: (String) -> Unit = { id ->
+        val i = open.indexOf(id); open.remove(id)
+        if (current == id) current = open.getOrElse(i - 1) { "home" }
+    }
+
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val canvas = if (isLight) Color(0xFFE4EAEC) else MaterialTheme.colorScheme.surfaceContainerLowest
+    val shape = RoundedCornerShape(22.dp)
+    val hasDock = current in setOf("home", "clinical", "calculators")
+    val topPad = if (settings.showTopTabs) 64.dp else 24.dp
+    val bottomPad = if (settings.showDock && hasDock) 80.dp else 24.dp
+
+    Box(
+        Modifier.fillMaxSize().background(canvas).onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.K) { go("search"); true } else false
+        },
+    ) {
+        Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Sidebar(current, settings.sidebarLabels, drawer, go) { drawer = it }
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.background)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            ) {
+                Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
+                    when (current) {
+                        "home" -> DesktopHome(go, data.modules.count { it.installed }) { drawer = SheetPage.Modules(false) }
+                        "clinical" -> DesktopClinical(settings.readerScale)
+                        "calculators" -> DesktopCalculators(calc)
+                        "search" -> DesktopSearch { drawer = SheetPage.Peek(it) }
+                        "settings" -> DesktopSettings(settings, vm)
+                        "qbank" -> Centered { QBankScreen(data, go, null) }
+                        "library" -> Centered { LibraryScreen(go, { drawer = it }, null) }
+                        "drugs" -> Centered { DrugsScreen(go) { go("home") } }
+                        "dose" -> Centered { DoseScreen({ go("home") }) { go("drugs") } }
+                        "acls" -> Centered { AclsScreen { go("home") } }
+                        "glossary" -> Centered { GlossaryScreen { go("home") } }
+                        "diseases" -> Centered { DiseasesScreen(go) { go("home") } }
+                        "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
+                        "notes" -> Centered { NotesScreen(data) { go("home") } }
+                        "help" -> Centered { HelpScreen(data, go) { go("home") } }
+                        else -> Feature.fromRoute(current)?.let { DesktopPlaceholder(it) }
+                    }
+                }
+                if (settings.showTopTabs) TopTabs(open.map(::tabFor), current, go, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+                if (settings.showDock && hasDock) FloatingPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
+                    DockFor(current, go, settings.readerScale, vm::setScale, bookmarked, { bookmarked = !bookmarked }, calc)
+                }
+            }
+        }
+
+        val d = drawer
+        if (d != null) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { drawer = null },
+            )
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(10.dp).width(340.dp).fillMaxHeight()
+                    .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            ) {
+                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, emptyList(), { drawer = it }, onNavigate = { r -> go(r) }, onClose = { drawer = null })) }
+                IconButton({ drawer = null }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
+            }
+        }
+    }
+}
+
+// ───────────── Sidebar ─────────────
+/** Phone screens reused on desktop: centred, max 760dp wide. */
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Al.TopCenter) { Box(Modifier.widthIn(max = 760.dp).fillMaxHeight()) { content() } }
+}
+
+@Composable
+private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (String) -> Unit, openDrawer: (SheetPage) -> Unit) {
+    val x = Med.extras
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier.width(if (labels) 168.dp else 56.dp).fillMaxHeight().clip(shape)
+            .background(MaterialTheme.colorScheme.background).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.padding(start = 4.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconChip(Icons.Rounded.HealthAndSafety, x.teal, size = 32.dp)
+            if (labels) Text("MedOS", style = MaterialTheme.typography.titleMedium)
+        }
+        listOf(Feature.Home, Feature.Clinical, Feature.QBank, Feature.Library, Feature.Diseases, Feature.Glossary).forEach { f ->
+            RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        listOf(Feature.Calculators, Feature.Dose, Feature.Drugs, Feature.Acls).forEach { f ->
+            RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
+        }
+        Spacer(Modifier.weight(1f))
+        RailItem(Icons.Rounded.Folder, "Modules", drawer is SheetPage.Modules || drawer is SheetPage.ConfirmRemove, labels) { openDrawer(SheetPage.Modules(false)) }
+        RailItem(Icons.Rounded.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
+        RailItem(Icons.Rounded.Bookmarks, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
+        RailItem(Icons.Rounded.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RailItem(icon: ImageVector, label: String, selected: Boolean, labels: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val item = @Composable {
+        Row(
+            Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+                .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, label, tint = fg, modifier = Modifier.size(20.dp))
+            if (labels) Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        }
+    }
+    if (labels) item() else TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState(),
+    ) { item() }
+}
+
+// ───────────── Floating pills ─────────────
+@Composable
+private fun FloatingPill(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.shadow(12.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(0.25f), spotColor = Color.Black.copy(0.35f))
+            .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp), content = content,
+    )
+}
+
+@Composable
+private fun TopTabs(tabs: List<OpenTab>, current: String, onSelect: (String) -> Unit, onClose: (String) -> Unit, modifier: Modifier) {
+    FloatingPill(modifier) {
+        tabs.forEach { t ->
+            val on = t.id == current
+            val fg = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                Modifier.height(28.dp).clip(RoundedCornerShape(16.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .clickable { onSelect(t.id) }.padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(t.icon, null, tint = fg, modifier = Modifier.size(15.dp))
+                Text(t.title, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+                if (t.id != "home") Icon(Icons.Rounded.Close, "Close tab", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(13.dp).clickable { onClose(t.id) })
+            }
+        }
+        DockButton(Icons.Rounded.Add, null) { onSelect("search") }
+        DockDivider()
+        Row(
+            Modifier.height(28.dp).clip(RoundedCornerShape(16.dp)).clickable { onSelect("search") }.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Rounded.Search, "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+            Text("Ctrl K", style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DockFor(current: String, go: (String) -> Unit, scale: Float, onScale: (Float) -> Unit, bookmarked: Boolean, onBookmark: () -> Unit, calc: CalcState) {
+    val clipboard = LocalClipboardManager.current
+    when (current) {
+        "home" -> {
+            DockButton(Icons.Rounded.PlayArrow, "Resume", primary = true) { go("clinical") }
+            DockDivider()
+            DockButton(Feature.Drugs.icon, "Dosing") { go("drugs") }
+            DockButton(Feature.Calculators.icon, "Calculators") { go("calculators") }
+            DockButton(Feature.Acls.icon, "Emergency") { go("acls") }
+        }
+        "clinical" -> {
+            DockButton(Icons.Rounded.Remove, null) { onScale(scale - 0.1f) }
+            Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DockButton(Icons.Rounded.Add, null) { onScale(scale + 0.1f) }
+            DockDivider()
+            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, active = bookmarked, onClick = onBookmark)
+            DockButton(Icons.Rounded.Highlight, null) { /* TODO highlight selection */ }
+            DockButton(Icons.Rounded.Notes, null) { /* TODO add note */ }
+            DockButton(Icons.Rounded.Share, null) { /* TODO share */ }
+            DockDivider()
+            DockButton(Icons.Rounded.Toc, "Outline") { /* TODO outline panel */ }
+        }
+        "calculators" -> {
+            DockButton(Icons.Rounded.RestartAlt, "Reset") { calc.reset() }
+            DockButton(Icons.Rounded.ContentCopy, "Copy result", primary = true) { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }
+            DockButton(Icons.Rounded.History, "History") { /* TODO */ }
+            DockDivider()
+            DockButton(Icons.Rounded.SwapHoriz, "Units") { /* TODO */ }
+        }
+    }
+}
+
+@Composable
+private fun DockButton(icon: ImageVector, label: String?, primary: Boolean = false, active: Boolean = false, onClick: () -> Unit = {}) {
+    val hi = primary || active
+    val fg = if (hi) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.height(36.dp).defaultMinSize(minWidth = 36.dp).clip(RoundedCornerShape(16.dp))
+            .background(if (hi) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = if (label != null) 12.dp else 8.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, label, tint = fg, modifier = Modifier.size(18.dp))
+        if (label != null) Text(label, Modifier.padding(start = 7.dp), style = MaterialTheme.typography.labelLarge, color = fg)
+    }
+}
+
+@Composable
+private fun DockDivider() = Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(MaterialTheme.colorScheme.outlineVariant))

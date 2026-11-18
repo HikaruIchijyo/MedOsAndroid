@@ -1,0 +1,135 @@
+package com.medos.mobile.ui
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.medos.mobile.PlatformBackHandler
+import com.medos.mobile.data.*
+import com.medos.mobile.ui.components.BarItem
+import com.medos.mobile.ui.components.FloatingNavBar
+import com.medos.mobile.ui.components.LocalBarLift
+import com.medos.mobile.ui.components.NavBarHeight
+import com.medos.mobile.ui.desktop.DesktopApp
+import com.medos.mobile.ui.screens.*
+import com.medos.mobile.ui.sheets.*
+import com.medos.mobile.ui.theme.MedTheme
+
+/** Windows at least this wide get the desktop shell (also tablets, foldables, ChromeOS, desktop JVM). */
+private val DesktopBreakpoint = 840.dp
+
+/** Entry point shared by Android and Desktop. Each platform passes its own [SettingsStorage]. */
+@Composable
+fun MedApp(storage: SettingsStorage) {
+    val vm = remember { AppViewModel(storage) }
+    val data = rememberAppData()
+    val settings = vm.settings
+    MedTheme(settings.themeMode) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data) else PhoneApp(settings, vm, data)
+        }
+    }
+}
+
+/** Minimal back stack (no navigation library, so the same code runs on Android and Desktop). */
+class Router(start: String) {
+    val stack = mutableStateListOf(start)
+    val route: String get() = stack.last()
+    val canGoBack: Boolean get() = stack.size > 1
+    /** Switch tab: Home is the root, every other tab sits directly above it. */
+    fun tab(r: String) { stack.clear(); if (r != "home") stack.add("home"); stack.add(r) }
+    fun push(r: String) { if (route != r) stack.add(r) }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+}
+
+/** Detail screens that keep the floating bar (with their parent tab highlighted) and show a dock above it. */
+private fun parentTab(route: String): String? = when {
+    route == "reader" -> "clinical"
+    route == "egfr" || route == "dose" || route.startsWith("calc:") -> "calculators"
+    route == "drug" -> "drugs"
+    else -> null
+}
+
+@Composable
+private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
+    val router = remember { Router("home") }
+    var sheet by remember { mutableStateOf<SheetPage?>(null) }
+    val route = router.route
+    val pinned = settings.pinnedFeatures()
+    val pinnedRoutes = pinned.map { it.route }
+    val parent = parentTab(route)
+    val focus = route == "reader" && data.reader.focusMode
+    val showBar = !focus && (route in pinnedRoutes || (parent != null && parent in pinnedRoutes))
+    val activeTab = if (route in pinnedRoutes) route else parent
+
+    PlatformBackHandler(enabled = sheet != null || router.canGoBack) { if (sheet != null) sheet = null else router.back() }
+
+    val open: (String) -> Unit = { r -> if (r in pinnedRoutes) router.tab(r) else router.push(r) }
+    val back: () -> Unit = { router.back() }
+    val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
+    val onSheet: (SheetPage) -> Unit = { sheet = it }
+
+    val items = pinned.map { f ->
+        BarItem(f.shortLabel, f.icon, f.idleIcon, selected = sheet == null && activeTab == f.route) { sheet = null; router.tab(f.route) }
+    } + BarItem("More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz, selected = sheet == SheetPage.More) { sheet = SheetPage.More }
+
+    CompositionLocalProvider(LocalBarLift provides if (showBar) NavBarHeight else 0.dp) {
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = route, modifier = Modifier.fillMaxSize(), label = "route",
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            ) { r ->
+                when {
+                    // main tabs (when unpinned they behave as detail screens with a back arrow)
+                    r == "home" -> HomeScreen(settings, data, open, onSheet, vm::cycleTheme)
+                    r == "search" -> SearchScreen(open, onSheet, backIfDetail(r))
+                    r == "library" -> LibraryScreen(open, onSheet, backIfDetail(r))
+                    r == "qbank" -> QBankScreen(data, open, backIfDetail(r))
+                    r == "clinical" -> ClinicalScreen(open, backIfDetail(r))
+                    r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
+                    // tools and browse
+                    r == "dose" -> DoseScreen(back) { router.push("drug") }
+                    r == "drugs" -> DrugsScreen(open, back)
+                    r == "acls" -> AclsScreen(back)
+                    r == "glossary" -> GlossaryScreen(back)
+                    r == "diseases" -> DiseasesScreen(open, back)
+                    // detail screens
+                    r == "reader" -> ReaderScreen(data, settings, vm, onSheet, open, back)
+                    r == "pdf" -> PdfScreen(back)
+                    r == "question" -> QuestionScreen(data, back)
+                    r == "egfr" -> EgfrScreen(data, onSheet, back)
+                    r == "drug" -> DrugScreen(back, { router.push("dose") }, onSheet)
+                    r.startsWith("calc:") -> CalcSpec.find(r.removePrefix("calc:"))?.let { GenericCalcScreen(it, back) }
+                    r == "logs" -> LogsScreen(data, back)
+                    r == "bookmarks" -> BookmarksScreen(data, open, back)
+                    r == "notes" -> NotesScreen(data, back)
+                    r == "help" -> HelpScreen(data, open, back)
+                    // settings
+                    r == "settings" -> SettingsHub(settings, back, router::push, onSheet)
+                    r == "settings/appearance" -> AppearanceSettings(settings, vm, back)
+                    r == "settings/navigation" -> NavigationSettings(settings, vm, back)
+                    r == "settings/reading" -> ReadingSettings(settings, vm, back)
+                    r == "settings/experience" -> ExperienceSettings(settings, vm, back)
+                    r == "settings/about" -> AboutSettings(back)
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showBar, modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
+            ) { FloatingNavBar(items, settings.haptics) }
+
+            AppSheetHost(sheet, data, settings, vm, Feature.entries.filter { it !in pinned }, onPage = { sheet = it }, onNavigate = open)
+        }
+    }
+}

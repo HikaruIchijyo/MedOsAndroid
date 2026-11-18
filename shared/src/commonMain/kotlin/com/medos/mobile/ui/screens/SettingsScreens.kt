@@ -1,0 +1,211 @@
+package com.medos.mobile.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.medos.mobile.data.*
+import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.pinnedFeatures
+import com.medos.mobile.ui.sheets.SheetPage
+import com.medos.mobile.ui.theme.Med
+import com.medos.mobile.ui.theme.LocalNavColors
+import com.medos.mobile.ui.theme.ThemeMode
+import kotlin.math.roundToInt
+
+// ───────────── Hub ─────────────
+@Composable
+fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit) {
+    val x = Med.extras
+    SubScreen("Settings", "Appearance, navigation and app info", onBack) {
+        item {
+            Section("Personalise") {
+                ItemCard(Icons.Rounded.Palette, x.violet, "Appearance", "Theme · ${settings.themeMode.label}", { onOpen("settings/appearance") })
+                ItemCard(Icons.Rounded.Tab, x.teal, "Navigation", "${settings.pinnedRoutes.size} tabs in the bottom bar", { onOpen("settings/navigation") })
+                ItemCard(Icons.Rounded.FormatSize, x.blue, "Reading", "Text size · ${(settings.readerScale * 100).roundToInt()}%", { onOpen("settings/reading") })
+                ItemCard(Icons.Rounded.Tune, x.amber, "Home and feedback", "Recent items, haptics", { onOpen("settings/experience") })
+            }
+        }
+        item {
+            Section("Data and support") {
+                ItemCard(Icons.Rounded.Folder, x.blue, "Modules", "Install, update or remove content", { onSheet(SheetPage.Modules(back = false)) })
+                ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
+            }
+        }
+        item { Section("About") { ItemCard(Icons.Rounded.Info, x.green, "About MedOS", "Version 1.0.0", { onOpen("settings/about") }) } }
+    }
+}
+
+// ───────────── Appearance ─────────────
+@Composable
+fun AppearanceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    val note = when (settings.themeMode) {
+        ThemeMode.System -> "Follows your device setting."
+        ThemeMode.Light -> "Bright surfaces with soft borders."
+        ThemeMode.Dark -> "Deep slate surfaces, easy on the eyes."
+        ThemeMode.Black -> "Pure black for OLED screens. Saves battery."
+    }
+    SubScreen("Appearance", "Theme and display", onBack) {
+        item {
+            Section("Theme") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ThemeMode.entries.forEach { m -> ThemeTile(m, m == settings.themeMode, Modifier.weight(1f)) { vm.setTheme(m) } }
+                        }
+                        Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val LIGHT_BG = Color(0xFFF5F7F8); private val LIGHT_CARD = Color.White
+private val DARK_BG = Color(0xFF0D1214); private val DARK_CARD = Color(0xFF1D292E)
+
+@Composable
+internal fun ThemeTile(mode: ThemeMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().height(64.dp).clip(shape).border(if (selected) 2.dp else 1.dp, ring, shape)) {
+            when (mode) {
+                ThemeMode.System -> Row(Modifier.fillMaxSize()) { Swatch(LIGHT_BG, LIGHT_CARD, Modifier.weight(1f)); Swatch(DARK_BG, DARK_CARD, Modifier.weight(1f)) }
+                ThemeMode.Light -> Swatch(LIGHT_BG, LIGHT_CARD, Modifier.fillMaxSize())
+                ThemeMode.Dark -> Swatch(DARK_BG, DARK_CARD, Modifier.fillMaxSize())
+                ThemeMode.Black -> Swatch(Color.Black, Color(0xFF161819), Modifier.fillMaxSize())
+            }
+        }
+        Text(mode.label, style = MaterialTheme.typography.labelMedium, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Swatch(bg: Color, card: Color, modifier: Modifier) {
+    Box(modifier.background(bg).padding(8.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(card))
+    }
+}
+
+// ───────────── Navigation (pin tabs) ─────────────
+@Composable
+fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    val pinned = settings.pinnedFeatures()
+    val available = Feature.entries.filter { it !in pinned }
+    val full = pinned.size >= MaxPinned
+    SubScreen("Navigation", "Choose what lives in the bottom bar", onBack) {
+        item { Section("Preview") { MedCard { Box(Modifier.padding(12.dp)) { BarPreview(pinned) } } } }
+        item {
+            Section("Pinned · ${pinned.size} of $MaxPinned") {
+                pinned.forEachIndexed { i, f ->
+                    ItemCard(f.icon, f.tone(), f.label) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton({ vm.movePin(f.route, -1) }, Modifier.size(32.dp), enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up", Modifier.size(20.dp)) }
+                            IconButton({ vm.movePin(f.route, 1) }, Modifier.size(32.dp), enabled = i < pinned.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move down", Modifier.size(20.dp)) }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(true, { vm.togglePin(f.route) }, enabled = f != Feature.Home)
+                        }
+                    }
+                }
+                Text("More is always the last tab. Home stays pinned.", Modifier.padding(start = 4.dp, top = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (available.isNotEmpty()) item {
+            Section("Available to pin") {
+                available.forEach { f -> SwitchCard(f.icon, f.tone(), f.label, null, false, { vm.togglePin(f.route) }, enabled = !full) }
+                if (full) Text("The bar is full. Turn one off to pin another.", Modifier.padding(start = 4.dp, top = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarPreview(pinned: List<Feature>) {
+    val nav = com.medos.mobile.ui.theme.LocalNavColors.current
+    val shape = RoundedCornerShape(22.dp)
+    val entries = pinned.map { it.icon to it.shortLabel } + (Icons.Rounded.MoreHoriz to "More")
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(nav.container).border(1.dp, nav.border, shape).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        entries.forEachIndexed { i, (icon, label) ->
+            val on = i == 0
+            val fg = if (on) nav.onSelected else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(15.dp)).background(if (on) nav.selected else Color.Transparent),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp), color = fg, maxLines = 1)
+            }
+        }
+    }
+}
+
+// ───────────── Reading ─────────────
+@Composable
+fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    val scale = settings.readerScale
+    SubScreen("Reading", "Text size for articles and explanations", onBack) {
+        item {
+            Section("Text size") {
+                MedCard {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton({ vm.setScale(scale - 0.1f) }, enabled = scale > 0.81f) { Text("A−", style = MaterialTheme.typography.labelLarge) }
+                        Slider(scale, { vm.setScale(it) }, valueRange = 0.8f..1.4f, steps = 5, modifier = Modifier.weight(1f))
+                        FilledTonalIconButton({ vm.setScale(scale + 0.1f) }, enabled = scale < 1.39f) { Text("A+", style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+            }
+        }
+        item {
+            Section("Preview · ${(scale * 100).roundToInt()}%") {
+                MedCard {
+                    Text(
+                        "Hyponatremia is defined as a serum sodium concentration below 135 mmol/L. Severity and tempo guide how quickly it should be corrected.",
+                        Modifier.padding(16.dp), fontSize = (15 * scale).sp, lineHeight = (23 * scale).sp, color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ───────────── Home and feedback ─────────────
+@Composable
+fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    val x = Med.extras
+    SubScreen("Home and feedback", "Recent items and haptics", onBack) {
+        item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show recent on Home", "Continue where you left off", settings.showRecents, vm::setRecents) } }
+        item { Section("Feedback") { SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics) } }
+    }
+}
+
+// ───────────── About ─────────────
+@Composable
+fun AboutSettings(onBack: () -> Unit) {
+    val x = Med.extras
+    SubScreen("About", "MedOS Mobile", onBack) {
+        item {
+            Section("App") {
+                ItemCard(Icons.Rounded.Info, x.green, "Version", "1.0.0 (1)")
+                ItemCard(Icons.Rounded.Gavel, x.violet, "Open source licenses", null, {})
+                ItemCard(Icons.Rounded.Mail, x.blue, "Send feedback", null, {})
+            }
+        }
+    }
+}

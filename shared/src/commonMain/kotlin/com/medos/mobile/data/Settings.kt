@@ -1,0 +1,79 @@
+package com.medos.mobile.data
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.medos.mobile.ui.theme.ThemeMode
+
+/** Tiny key/value contract. Android = SharedPreferences, Desktop = java.util.prefs. */
+interface SettingsStorage {
+    fun read(key: String): String?
+    fun write(key: String, value: String)
+}
+
+enum class ReaderFont(val label: String) { Sans("Sans"), Serif("Serif"), Mono("Mono") }
+
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.System,
+    val readerScale: Float = 1.0f,
+    val readerFont: ReaderFont = ReaderFont.Sans,
+    val haptics: Boolean = true,
+    val showRecents: Boolean = true,
+    val pinnedRoutes: List<String> = DefaultPinned,
+    // Desktop / wide-window shell
+    val sidebarLabels: Boolean = false,
+    val showTopTabs: Boolean = true,
+    val showDock: Boolean = true,
+)
+
+const val MaxPinned = 4
+val DefaultPinned = listOf("home", "search", "library", "qbank")
+
+/** Plain state holder (no Android ViewModel, so it works on desktop too). */
+class AppViewModel(private val storage: SettingsStorage) {
+    var settings by mutableStateOf(load())
+        private set
+
+    private fun load() = AppSettings(
+        themeMode = storage.read("theme")?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
+        readerScale = storage.read("reader_scale")?.toFloatOrNull() ?: 1f,
+        readerFont = storage.read("reader_font")?.let { runCatching { ReaderFont.valueOf(it) }.getOrNull() } ?: ReaderFont.Sans,
+        haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
+        showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
+        pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
+        sidebarLabels = storage.read("sidebar_labels")?.toBooleanStrictOrNull() ?: false,
+        showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: true,
+        showDock = storage.read("dock")?.toBooleanStrictOrNull() ?: true,
+    )
+
+    private fun save(key: String, value: String, update: AppSettings.() -> AppSettings) { storage.write(key, value); settings = settings.update() }
+
+    fun setTheme(m: ThemeMode) = save("theme", m.name) { copy(themeMode = m) }
+    fun cycleTheme() = setTheme(ThemeMode.entries[(settings.themeMode.ordinal + 1) % ThemeMode.entries.size])
+    fun setScale(v: Float) { val c = v.coerceIn(0.8f, 1.4f); save("reader_scale", c.toString()) { copy(readerScale = c) } }
+    fun setFont(f: ReaderFont) = save("reader_font", f.name) { copy(readerFont = f) }
+    fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
+    fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
+    fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
+    fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v) }
+    fun setDock(v: Boolean) = save("dock", v.toString()) { copy(showDock = v) }
+
+    private fun setPinned(v: List<String>) = save("pinned", v.joinToString(",")) { copy(pinnedRoutes = v) }
+
+    /** Home is locked in. Others toggle while there is room (MaxPinned). */
+    fun togglePin(route: String) {
+        val cur = settings.pinnedRoutes
+        setPinned(when {
+            route == "home" -> cur
+            route in cur -> cur - route
+            cur.size < MaxPinned -> cur + route
+            else -> cur
+        })
+    }
+    fun movePin(route: String, delta: Int) {
+        val cur = settings.pinnedRoutes.toMutableList()
+        val i = cur.indexOf(route); val j = i + delta
+        if (i < 0 || j !in cur.indices) return
+        cur.add(j, cur.removeAt(i)); setPinned(cur)
+    }
+}

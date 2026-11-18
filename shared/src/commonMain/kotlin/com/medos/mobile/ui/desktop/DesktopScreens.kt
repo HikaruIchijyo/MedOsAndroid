@@ -1,0 +1,250 @@
+package com.medos.mobile.ui.desktop
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.medos.mobile.data.*
+import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.screens.GenericCalcBody
+import com.medos.mobile.ui.screens.ThemeTile
+import com.medos.mobile.ui.screens.tone
+import com.medos.mobile.ui.theme.Med
+import com.medos.mobile.ui.theme.ThemeMode
+import kotlin.math.roundToInt
+
+// ───────────── shared bits ─────────────
+@Composable private fun H1(text: String) = Text(text, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, lineHeight = 30.sp))
+@Composable private fun Muted(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+@Composable private fun Dot(color: Color) = Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+
+/** Desktop list row: flat, hairline divider, optional selection. Put several inside one MedCard. */
+@Composable
+private fun FlatRow(
+    title: String, meta: String?, selected: Boolean = false, last: Boolean = false,
+    lead: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit = {},
+) {
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Column {
+        Row(
+            Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            lead?.invoke()
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = fg)
+                if (meta != null) Text(meta, style = MaterialTheme.typography.labelMedium, color = if (selected) fg.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            trailing?.invoke()
+        }
+        if (!last) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun NavListItem(title: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        title, Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+// ───────────── Home ─────────────
+@Composable
+fun DesktopHome(go: (String) -> Unit, installed: Int, onManage: () -> Unit) {
+    val x = Med.extras
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
+        Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            H1("Good evening"); Muted("Pick up where you left off.")
+            Spacer(Modifier.height(8.dp)); SectionLabel("Continue")
+            MedCard {
+                SampleData.recents.forEachIndexed { i, r ->
+                    FlatRow(r.title, "${r.source.label} · ${r.kind}", last = i == SampleData.recents.lastIndex, lead = { Dot(r.source.tone().fg) }) {
+                        go(if (r.source == Source.Drugs) "drugs" else "clinical")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp)); SectionLabel("Content")
+            MedCard {
+                FlatRow("$installed modules installed", "Install, update or remove content", last = true,
+                    lead = { IconChip(Icons.Rounded.Folder, x.blue, 28.dp) }, trailing = { OutlinedButton(onManage) { Text("Manage") } }, onClick = onManage)
+            }
+        }
+    }
+}
+
+// ───────────── Clinical: topic list | reader ─────────────
+private val topics = listOf("Hyponatremia: Evaluation of adults", "Treatment of hyponatremia", "Hypernatremia in adults", "Hypokalemia: Causes", "Vitamin D deficiency", "Thyroid nodules")
+
+@Composable
+fun DesktopClinical(scale: Float) {
+    var sel by remember { mutableIntStateOf(0) }
+    val amber = Med.extras.amber.fg
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Endocrinology", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+            topics.forEachIndexed { i, t -> NavListItem(t, i == sel) { sel = i } }
+        }
+        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Muted("UpToDate · Endocrinology")
+                Text(topics[sel], style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp))
+                val body = (13.5f * scale).sp; val line = (21.5f * scale).sp
+                if (sel == 0) {
+                    Text(buildAnnotatedString {
+                        append("Hyponatremia is defined as a ")
+                        withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append("serum sodium concentration below 135 mmol/L") }
+                        append(". It is the most common electrolyte disorder in hospitalized patients.")
+                    }, fontSize = body, lineHeight = line)
+                    Text("Initial assessment", style = MaterialTheme.typography.titleMedium)
+                    Text("Confirm true hypotonic hyponatremia with serum osmolality, then assess volume status and urine studies to narrow the cause.", fontSize = body, lineHeight = line)
+                    Text("Severity", style = MaterialTheme.typography.titleMedium)
+                    Text("Symptoms and the tempo of onset guide how quickly sodium should be corrected.", fontSize = body, lineHeight = line)
+                } else Muted("Article content for this topic loads from the UpToDate module once installed.")
+            }
+        }
+    }
+}
+
+// ───────────── Calculators: list | form + result ─────────────
+@Composable
+fun DesktopCalculators(calc: CalcState) {
+    var sel by remember { mutableStateOf("eGFR (CKD-EPI)") }
+    val picked = SampleData.calculators.first { it.title == sel }
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(220.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SampleData.calculators.groupBy { it.category }.forEach { (cat, list) ->
+                SectionLabel(cat.label)
+                list.forEach { c -> NavListItem(c.title, c.title == sel) { sel = c.title } }
+            }
+        }
+        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
+            Column(Modifier.widthIn(max = 540.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(picked.category.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = picked.category.tone().fg)
+                H1(picked.title); Muted(picked.subtitle)
+                if (picked.title.startsWith("eGFR")) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        OutlinedTextField(calc.age, { calc.age = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Age (years)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f), label = { Text("Creatinine (mg/dL)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(calc.female, { calc.female = true }, { Text("Female") })
+                        FilterChip(!calc.female, { calc.female = false }, { Text("Male") })
+                    }
+                    MedCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Muted("Result")
+                            val v = calc.egfr
+                            if (v == null) Text("Enter age and creatinine", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else {
+                                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("${v.roundToInt()}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 38.sp, lineHeight = 42.sp))
+                                    Muted("mL/min/1.73 m²", Modifier.padding(bottom = 6.dp))
+                                }
+                                StatusBadge(calc.stage(v), Med.extras.green.fg, Med.extras.green.bg)
+                            }
+                        }
+                    }
+                } else CalcSpec.find(picked.title)?.let { GenericCalcBody(it, Modifier.padding(top = 6.dp)) }
+            }
+        }
+    }
+}
+
+// ───────────── Search / placeholder ─────────────
+@Composable
+fun DesktopSearch(onPeek: (ContentItem) -> Unit = {}) {
+    var q by remember { mutableStateOf("") }
+    val hits = remember(q) { if (q.trim().length < 2) emptyList() else SampleData.searchable.filter { it.title.contains(q.trim(), true) } }
+    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
+        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            H1("Search")
+            SearchField(q, { q = it }, "Topic, medication, score or question")
+            when {
+                q.trim().length < 2 -> Muted("Type at least 2 characters")
+                hits.isEmpty() -> Muted("No results for “${q.trim()}”")
+                else -> MedCard { hits.forEachIndexed { i, h -> FlatRow(h.title, "${h.source.label} · ${h.kind}", last = i == hits.lastIndex, lead = { Dot(h.source.tone().fg) }) { onPeek(h) } } }
+            }
+        }
+    }
+}
+
+@Composable
+fun DesktopPlaceholder(f: Feature) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        H1(f.label); Muted(f.blurb)
+        MedCard { Muted("TODO(agent): build the ${f.label} screen.", Modifier.padding(16.dp)) }
+    }
+}
+
+// ───────────── Settings: categories | detail ─────────────
+@Composable
+fun DesktopSettings(settings: AppSettings, vm: AppViewModel) {
+    var cat by remember { mutableStateOf("Appearance") }
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(210.dp).fillMaxHeight().padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Settings", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+            listOf("Appearance", "Window", "Reading", "About").forEach { c -> NavListItem(c, c == cat) { cat = c } }
+        }
+        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
+            Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                H1(cat)
+                when (cat) {
+                    "Appearance" -> {
+                        SectionLabel("Theme")
+                        MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ThemeMode.entries.forEach { m -> ThemeTile(m, m == settings.themeMode, Modifier.weight(1f)) { vm.setTheme(m) } }
+                        } }
+                    }
+                    "Window" -> {
+                        SectionLabel("Layout")
+                        MedCard {
+                            ToggleRow("Sidebar labels", "Off shows icons only, with tooltips", settings.sidebarLabels, vm::setSidebarLabels)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ToggleRow("Top tab bar", "Keep several topics open", settings.showTopTabs, vm::setTopTabs)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ToggleRow("Bottom dock", "Context actions for the current screen", settings.showDock, vm::setDock)
+                        }
+                    }
+                    "Reading" -> {
+                        SectionLabel("Text size")
+                        MedCard { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("A−"); Slider(settings.readerScale, { vm.setScale(it) }, Modifier.weight(1f), valueRange = 0.8f..1.4f, steps = 5); Text("A+")
+                        } }
+                        Muted("${(settings.readerScale * 100).roundToInt()}%")
+                    }
+                    else -> { SectionLabel("App"); MedCard { FlatRow("Version", "1.0.0 (1)", last = true) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) =
+    ListRow(null, Med.extras.teal, title, subtitle, onClick = { onChange(!checked) }) { Switch(checked, onChange) }

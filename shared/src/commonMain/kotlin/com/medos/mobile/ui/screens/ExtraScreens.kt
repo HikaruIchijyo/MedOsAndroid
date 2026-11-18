@@ -1,0 +1,221 @@
+package com.medos.mobile.ui.screens
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.medos.mobile.data.*
+import com.medos.mobile.rememberShareAction
+import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.sheets.LogCard
+import com.medos.mobile.ui.sheets.icon
+import com.medos.mobile.ui.sheets.tone
+import com.medos.mobile.ui.theme.Med
+import com.medos.mobile.ui.theme.Tone
+
+@Composable
+private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone, title: String, message: String) {
+    MedCard {
+        Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconChip(icon, tone, size = 52.dp)
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Muted(message)
+        }
+    }
+}
+
+// ───────────────────────── Logs ─────────────────────────
+@Composable
+fun LogsScreen(data: AppData, onBack: () -> Unit) {
+    val logs = data.logs
+    var filter by remember { mutableStateOf<LogLevel?>(null) }
+    var q by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val share = rememberShareAction()
+    val x = Med.extras
+    val shown = logs.filter { (filter == null || it.level == filter) && (q.isBlank() || it.message.contains(q.trim(), true) || it.tag.contains(q.trim(), true)) }
+
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            ScreenHeader("Logs", "${logs.size} events", onBack) {
+                IconButton({ clipboard.setText(AnnotatedString(data.logsAsText())); data.log(LogLevel.Info, "Logs", "Copied ${logs.size} events") }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy logs") }
+                IconButton({ share(data.logsAsText()) }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.Share, "Share logs") }
+                IconButton({ confirmClear = true }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Clear logs") }
+            }
+        }
+        if (confirmClear) item {
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Clear all ${logs.size} events?", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MedButton("Cancel", { confirmClear = false }, Modifier.weight(1f))
+                        Button(
+                            { logs.clear(); confirmClear = false }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(15.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.surface),
+                        ) { Text("Clear") }
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryTile("Info", logs.count { it.level == LogLevel.Info }, x.blue, Modifier.weight(1f))
+                SummaryTile("Warn", logs.count { it.level == LogLevel.Warn }, x.amber, Modifier.weight(1f))
+                SummaryTile("Error", logs.count { it.level == LogLevel.Error }, x.rose, Modifier.weight(1f))
+            }
+        }
+        item { SearchField(q, { q = it }, "Search tag or message") }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(filter == null, { filter = null }, { Text("All ${logs.size}") })
+                LogLevel.entries.forEach { l -> FilterChip(filter == l, { filter = if (filter == l) null else l }, { Text("${l.label} ${logs.count { it.level == l }}") }) }
+            }
+        }
+        if (shown.isEmpty()) item { EmptyState(Icons.Rounded.Terminal, x.amber, "No log events", if (logs.isEmpty()) "Events from imports, modules and storage show up here." else "Nothing matches this filter.") }
+        else items(shown) { LogCard(it) }
+    }
+}
+
+@Composable
+private fun SummaryTile(label: String, count: Int, tone: Tone, modifier: Modifier) {
+    val shape = MaterialTheme.shapes.large
+    Column(
+        modifier.clip(shape).background(tone.fg.copy(alpha = 0.12f)).border(1.dp, tone.fg.copy(alpha = 0.35f), shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("$count", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp), color = tone.fg)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+// ───────────────────────── Bookmarks / Notes / Help ─────────────────────────
+@Composable
+fun BookmarksScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    SubScreen("Bookmarks", "Saved topics and pages", onBack) {
+        if (data.bookmarks.isEmpty()) item { EmptyState(Icons.Rounded.BookmarkBorder, Med.extras.amber, "Nothing saved yet", "Tap the bookmark in the reader dock, or Save in a quick peek.") }
+        else items(data.bookmarks.toList()) { b ->
+            ItemCard(b.source.icon(), b.source.tone(), b.title, "${b.source.label} · ${b.kind}", { onOpen(if (b.source == Source.Drugs) "drug" else "reader") }) {
+                IconButton({ data.toggleBookmark(b) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Remove bookmark", Modifier.size(18.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotesScreen(data: AppData, onBack: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    SubScreen("Notes", "Highlights and notes", onBack) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Write a note") }, shape = RoundedCornerShape(16.dp), minLines = 2)
+                MedButton("Add note", { data.addNote("Hyponatremia", text); text = "" }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Add)
+            }
+        }
+        if (data.notes.isEmpty()) item { EmptyState(Icons.Rounded.StickyNote2, Med.extras.green, "No notes yet", "Notes you add are listed here, newest first.") }
+        else items(data.notes.toList()) { n ->
+            MedCard {
+                Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(n.source.uppercase(), style = MaterialTheme.typography.labelSmall, color = Med.extras.green.fg)
+                        Text(n.text, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    IconButton({ data.notes.remove(n) }) { Icon(Icons.Rounded.Close, "Delete note", Modifier.size(18.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    val x = Med.extras
+    val share = rememberShareAction()
+    var open by remember { mutableStateOf<Int?>(null) }
+    val faq = listOf(
+        "How do I add books?" to "Open Library, tap Get books, then import a .pdf or a content pack (.zip) from Modules.",
+        "Why is a module missing?" to "Modules install on demand. Open More, then Modules, and tap Install.",
+        "Which Q-Bank steps are supported?" to "Step 1, Step 2 CK and Step 3. Pick the step first, then a provider.",
+        "Is the dose calculator a prescription?" to "No. Doses come from the installed Drug Reference. Always verify against local protocol.",
+    )
+    SubScreen("Help and feedback", "Guides, report a problem", onBack) {
+        item { Section("Quick fixes") {
+            ItemCard(Icons.Rounded.Terminal, x.amber, "View logs", "Warnings and errors from the last session", { onOpen("logs") })
+            ItemCard(Icons.Rounded.Share, x.blue, "Send logs to support", "Opens the share sheet", { share(data.logsAsText()) })
+        } }
+        item { SectionLabel("Questions") }
+        items(faq.size) { i ->
+            val (q, a) = faq[i]
+            MedCard(onClick = { open = if (open == i) null else i }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(q, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Icon(if (open == i) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.outline)
+                    }
+                    if (open == i) Muted(a)
+                }
+            }
+        }
+    }
+}
+
+// ───────────────────────── Generic calculator ─────────────────────────
+@Composable
+fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
+    val values = remember(spec) { mutableStateMapOf<String, String>().apply { spec.fields.forEach { put(it.key, it.default) } } }
+    var female by remember(spec) { mutableStateOf(true) }
+    val nums = spec.fields.associate { it.key to values[it.key]?.toDoubleOrNull() }
+    val out = if (nums.values.any { it == null }) null else spec.run(nums.mapValues { it.value!! }, female)
+    val x = Med.extras
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        spec.fields.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { f ->
+                    OutlinedTextField(
+                        values[f.key] ?: "", { values[f.key] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f),
+                        label = { Text(f.label) }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (spec.usesSex) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(female, { female = true }, { Text("Female") }); FilterChip(!female, { female = false }, { Text("Male") })
+        }
+        MedCard {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Muted("Result")
+                if (out == null) Text("Enter all values", style = MaterialTheme.typography.bodyLarge)
+                else {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(out.value, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 44.sp, lineHeight = 48.sp))
+                        Muted(out.unit, Modifier.padding(bottom = 6.dp))
+                    }
+                    StatusBadge(out.label, x.teal.fg, x.teal.bg)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GenericCalcScreen(spec: CalcSpec, onBack: () -> Unit) {
+    SubScreen(spec.title, "Formula calculator", onBack) { item { GenericCalcBody(spec) } }
+}
