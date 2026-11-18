@@ -7,6 +7,9 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 ## Unreleased
 
 ### Added
+- Database documentation: `docs/DATABASES.md` catalogues all 21 source databases, their schemas,
+  row counts and FTS types; `docs/DRUG_DATA.md` details the drug schema, dosing rules, quality
+  gates and the dose-resolution contract.
 - App icon: adaptive launcher icon (108dp, background/foreground/monochrome layers) for Android and
   full icon set for desktop (1024/512 PNG, multi-size ICO, ICNS). Shared `MedLogo` mark used in
   the mobile home header and desktop sidebar.

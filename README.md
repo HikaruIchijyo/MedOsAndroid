@@ -36,6 +36,7 @@ shared/
 androidApp/        MainActivity — nothing but wiring
 desktopApp/        Main.kt — nothing but wiring
 design/            desktop shell specification and preview
+docs/              DATABASES.md (all 21 DBs) and DRUG_DATA.md (drug schema + dose contract)
 .github/workflows  build.yml — checks, APK build, pre-release publishing
 ```
 
@@ -70,8 +71,11 @@ Locally, with JDK 17 and the Android SDK installed:
 
 ```sh
 ./gradlew :shared:compileKotlinDesktop   # shared code check
-./gradlew :androidApp:assembleDebug      # debug APK
+./gradlew :androidApp:assembleRelease    # release APK (needs a signing keystore; CI generates one)
 ```
+
+The full database map and the drug-dosing contract live in
+[`docs/DATABASES.md`](docs/DATABASES.md) and [`docs/DRUG_DATA.md`](docs/DRUG_DATA.md).
 
 ---
 

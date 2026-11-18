@@ -1,0 +1,88 @@
+# MedOS databases
+
+Reference for the bundled SQLite files that back MedOS. All sizes/row counts below are from the
+sample build delivered 2026-05/06 (see `build_meta` in `drug_reference.sqlite`). Nothing here is
+bundled into the app yet except the tiny pilot DB — this document is the map for Phase 3/4.
+
+## Ground rules
+
+- **One global index.** `global_search.sqlite::entries_fts` (FTS5) is the only cross-source index.
+  Feature DBs keep their own local FTS for in-feature search; global search reads only `entries`.
+- **FTS5 only.** Any `fts4` or `spellfix1` table in the source files must be converted before it
+  ships — Android's SQLite build has neither module. See "Conversions" below.
+- **Read-only at runtime.** The app opens these files read-only. Mutable state (bookmarks, notes,
+  logs, settings) is separate. The `Tests`/`flags`/`logs` tables in the Q-bank files are not used.
+
+## Inventory
+
+### Search + reference (already FTS5)
+
+| File | Size | Main tables | FTS | Purpose |
+|---|---|---|---|---|
+| `global_search.sqlite` | 180 MB | `entries` 156,256; `suggestions` 123,780; `abbr_suggestions` 28,740 | `entries_fts` (FTS5, prefix 2 3 4) | The single global index across all sources |
+| `glossary.db` | 12 MB | `glossary` 33,415 | `glossary_fts` (FTS5) | Abbreviations + definitions |
+| `book_chapter_index.sqlite` | 157 MB | `books` 229; `headings` 108,641 | `heading_fts` (FTS5) | PDF/book chapter outline + headings |
+| `firstaid_index.sqlite` | 14 MB | `firstaid_regions` 2,852 | `firstaid_fts` (FTS5, prefix 2 3 4) | First Aid 2024 page regions |
+| `drug_reference.sqlite` | 192 MB | see `DRUG_DATA.md` | `drug_fts` (FTS5) | Drugs, dosing, interactions; the deepest schema |
+
+`global_search.sqlite::entries` columns: `id, source, kind, external_id, title, title_norm,
+subtitle, href, search_text, preview_json, weight`. Source mix: books 108,870; utd 21,550;
+qbank 13,177; drugs 2,663; firstaid 2,565; amboss 1,629; sanford 1,248; uworld 1,176; calc 1,024;
+diseases 1,000; utdddx 854; anatomy 500. `kind` values include chapter/topic/question/article/
+region/drug/disease/ddx/calculator/book/tool and more.
+
+### Clinical content
+
+| File | Size | Main tables | Notes |
+|---|---|---|---|
+| `cliniccons_disease_reference.sqlite` | 2.9 MB | `diseases` 591; `icd_codes` 5,210; `algorithms` 223; `disease_algorithms` 373; `aliases` 421 | Disease monographs, ICD codes, linked algorithms |
+| `pathways.sqlite` | 7.2 MB | `pathways` 132; `pathway_graph` 132; `specialties` 19 | Clinical decision pathways; graph stored as `graph_json` |
+| `openfda_labels.sqlite` | 180 KB | `openfda_labels` 10 | Raw FDA label JSON payloads (small sample) |
+
+### Concepts / knowledge graph
+
+| File | Size | Main tables | Notes |
+|---|---|---|---|
+| `reference_entities.sqlite` | 36 MB | `entities` 19,322; `aliases` 77,967; `links` 35,529; `media` 11,198; `icd_codes` 5,071 | Canonical entities + aliases, outgoing links, media |
+| `reference_lookup.sqlite` | 104 MB | `lookup` 101,300 | Term → primary entity resolution table |
+| `content_concepts.sqlite` | 16 MB | `content_concepts` 51,638 | UMLS concepts linked to content items |
+| `paragraph_concepts.sqlite` | 44 MB | `paragraph_concepts` 241,787 | UMLS concepts linked to paragraphs |
+| `concept_links.sqlite` | 3.4 MB | `concept_links` 24,015 | Pairwise concept similarity edges |
+
+### Q-banks (all need FTS4 → FTS5 conversion)
+
+Each has the same core shape: `Questions`, `Answers` (`qId`, `answerId`, `answerText`,
+`correctPercentage`), `Subjects`, `Systems`, `SubjectsSystems`, `Refs`, plus `Search` (FTS4),
+and (except MKSAP) a `spell` (spellfix1) table. `Questions` columns include `id, question,
+explanation, corrAns, subId, sysId, pplTaken, corrTaken, title, questionType, questionFormatType,
+mediaName, otherMedias, parentQId`.
+
+| File | Size | Questions | Search rows | spellfix1 |
+|---|---|---|---|---|
+| `uworldSTEP1-2026-march.db` | 37 MB | 3,659 | 30,528 | yes |
+| `ambossqb-USMLE Step 1 2025.db` | 45 MB | 2,838 | 24,409 | yes |
+| `medos-mksap19-qbank.db` | 28 MB | 1,870 | 13,295 | no |
+| `mehlman-5-2025.db` | 6.1 MB | 321 | 2,578 | yes |
+| `nbme-1-21.db` | 900 KB | 199 | 1,663 | yes |
+| `uptodateddx.db` | 8.2 MB | `ddx` 6,555; `diagnoses` 4,521 | 4,521 | yes |
+
+MKSAP adds `SourceMetadata` (`qId`, `sourceId`, `sourceKind`, `tags`). UWorld/AMBOSS/Mehlman/NBME
+add `Tests`/`flags`/`logs` (runtime state, ignored). `uptodateddx` is a differential-diagnosis DB:
+`ddx(id1, id2, id1diagnosis, id2diagnosis, signs, tests)` plus `diagnoses(id, diagnosisName,
+ismain)`; its `Search` is `fts4(id, diagnosis, diagnosisSearch, isMain, tokenize=porter)`.
+
+## Conversions
+
+The following virtual tables are **not Android-loadable** as-is and must be converted in the data
+prep step (Phase 4), not ignored:
+
+- FTS4 `Search` in all six Q-bank/DDx files above → FTS5 with the same columns, `tokenize='porter
+  unicode61'` (FTS5 has no bare `porter`; the equivalent is the trigram-free porter wrapper plus
+  unicode61), `prefix='2 3 4'` where useful.
+- `spell` (spellfix1) in five files → drop it. Spell suggestion can be rebuilt from `suggestions`
+  in `global_search.sqlite` or from a local FTS5 "did you mean" over the same terms. No `spellfix1`
+  ship path exists on Android.
+- Keep `global_search.sqlite::entries_fts` as the only global index; per-feature FTS stays local.
+
+Conversion must be lossless for the `contentId`/`type`/`typeText` columns used by Q-bank deep links
+and by `global_search` ingestion.
