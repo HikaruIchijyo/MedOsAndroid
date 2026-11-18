@@ -72,6 +72,39 @@ fun AppearanceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
                 }
             }
         }
+        item {
+            Section("App icon") {
+                MedCard { Box(Modifier.padding(14.dp)) { AppIconPicker(settings.appIcon, vm::setAppIcon) } }
+            }
+        }
+    }
+}
+
+/** Three launcher designs, previewed with the same geometry the launcher icon uses. */
+@Composable
+fun AppIconPicker(selected: AppIcon, onSelect: (AppIcon) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppIcon.entries.forEach { i ->
+                val on = i == selected
+                val shape = MaterialTheme.shapes.large
+                Column(
+                    Modifier.weight(1f).clip(shape).background(if (on) cs.primaryContainer.copy(alpha = 0.5f) else cs.surfaceContainerLow)
+                        .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, shape)
+                        .clickable { onSelect(i) }.padding(vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MedLogo(64.dp, variant = i)
+                    Text(i.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(i.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+        Text(
+            "Android 13+ also shows a themed (monochrome) version when you turn on themed icons.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
     }
 }
 

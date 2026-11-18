@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
+import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.components.BarItem
 import com.medos.mobile.ui.components.edgeSwipeBack
@@ -35,6 +36,8 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository) {
     val vm = remember { AppViewModel(storage) }
     val data = rememberAppData()
     val settings = vm.settings
+    val applyIcon = rememberAppIconSetter()
+    LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon) }
     // Seed diagnostics from what is actually installed — no invented history.
     LaunchedEffect(Unit) {
         val st = repo.dataStatus()

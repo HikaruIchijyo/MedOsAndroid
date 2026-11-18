@@ -37,3 +37,29 @@ actual fun rememberShareAction(): (String) -> Unit {
         }
     }
 }
+
+@Composable
+actual fun rememberAppIconSetter(): (AppIcon) -> Unit {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    return remember(ctx) {
+        { choice: AppIcon ->
+            val pm = ctx.packageManager
+            val enabled = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            val disabled = android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            fun alias(i: AppIcon) = android.content.ComponentName(ctx.packageName, "com.medos.mobile.Icon${i.id.uppercase()}")
+            fun isOn(i: AppIcon): Boolean {
+                val st = pm.getComponentEnabledSetting(alias(i))
+                // DEFAULT means "as declared in the manifest": only the Cross alias is enabled there.
+                return st == enabled ||
+                    (st == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && i == AppIcon.Cross)
+            }
+            if (!isOn(choice) || AppIcon.entries.any { it != choice && isOn(it) }) {
+                // Enable the new alias first so there is always a launcher entry, then disable the rest.
+                pm.setComponentEnabledSetting(alias(choice), enabled, android.content.pm.PackageManager.DONT_KILL_APP)
+                AppIcon.entries.filter { it != choice }.forEach {
+                    pm.setComponentEnabledSetting(alias(it), disabled, android.content.pm.PackageManager.DONT_KILL_APP)
+                }
+            }
+        }
+    }
+}

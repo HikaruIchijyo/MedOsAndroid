@@ -13,10 +13,18 @@ interface SettingsStorage {
 
 enum class ReaderFont(val label: String) { Sans("Sans"), Serif("Serif"), Mono("Mono") }
 
+/** Launcher icon choice. [id] matches the mipmap (`icon_a`…) and the desktop `icon-a.png`. */
+enum class AppIcon(val id: String, val label: String, val blurb: String) {
+    Shield("a", "Shield Pulse", "Dark, glowing shield"),
+    Cross("b", "Cross", "Gradient cross"),
+    Monogram("c", "Monogram", "Light, M with pulse"),
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val readerScale: Float = 1.0f,
     val readerFont: ReaderFont = ReaderFont.Sans,
+    val appIcon: AppIcon = AppIcon.Cross,
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
     val pinnedRoutes: List<String> = DefaultPinned,
@@ -38,6 +46,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         themeMode = storage.read("theme")?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
         readerScale = storage.read("reader_scale")?.toFloatOrNull() ?: 1f,
         readerFont = storage.read("reader_font")?.let { runCatching { ReaderFont.valueOf(it) }.getOrNull() } ?: ReaderFont.Sans,
+        appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Cross,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
@@ -52,6 +61,7 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun cycleTheme() = setTheme(ThemeMode.entries[(settings.themeMode.ordinal + 1) % ThemeMode.entries.size])
     fun setScale(v: Float) { val c = v.coerceIn(0.8f, 1.4f); save("reader_scale", c.toString()) { copy(readerScale = c) } }
     fun setFont(f: ReaderFont) = save("reader_font", f.name) { copy(readerFont = f) }
+    fun setAppIcon(i: AppIcon) = save("app_icon", i.id) { copy(appIcon = i) }
     fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
     fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
