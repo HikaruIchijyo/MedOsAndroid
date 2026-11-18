@@ -54,6 +54,7 @@ fun PackScreen(
         tables = loaded.first
         files = loaded.second
     }
+    var query by remember(packId) { mutableStateOf("") }
     val tableList = tables.orEmpty()
     val byFile = tableList.groupBy { it.relPath }
     // A database is represented by its tables; when a pack has no tables at all (PDFs, models,
@@ -62,14 +63,64 @@ fun PackScreen(
     val byFolder = fileList.groupBy { it.folder }
     val title = files?.firstOrNull()?.packTitle ?: tableList.firstOrNull()?.packTitle ?: packId
 
+    // AO carries 8,784 cached files and UpToDate tens of thousands of graphics: scrolling is not
+    // how anyone finds one of them. The filter matches the path, so a folder name works too.
+    val needle = query.trim().lowercase()
+    val matchedTables = if (needle.isEmpty()) emptyList()
+        else tableList.filter { it.table.lowercase().contains(needle) || it.relPath.lowercase().contains(needle) }
+    val matchedFiles = if (needle.isEmpty()) emptyList()
+        else fileList.filter { it.path.lowercase().contains(needle) }
+
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = listPadding(main = false),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { ScreenHeader(title, "Everything in this pack", onBack) }
+        if (tables != null && files != null && (tableList.isNotEmpty() || fileList.isNotEmpty())) {
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Filter ${tableList.size + fileList.size} entries") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(20.dp)) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear", Modifier.size(20.dp)) }
+                        }
+                    },
+                    shape = MaterialTheme.shapes.large,
+                )
+            }
+        }
         if (tables == null || files == null) {
             item { Muted("Reading the pack…") }
+        } else if (needle.isNotEmpty()) {
+            if (matchedTables.isEmpty() && matchedFiles.isEmpty()) {
+                item { Muted("Nothing in this pack matches \"$query\".") }
+            }
+            if (matchedTables.isNotEmpty()) {
+                item { SectionLabel("Tables · ${matchedTables.size}") }
+                items(matchedTables.size) { i ->
+                    val t = matchedTables[i]
+                    ItemCard(
+                        Icons.Rounded.TableChart, if (i % 2 == 0) x.blue else x.teal,
+                        t.table, t.relPath.substringAfterLast('/') + (t.rows?.let { " · $it rows" } ?: ""),
+                    ) { onOpenTable(t.relPath, t.table) }
+                }
+            }
+            if (matchedFiles.isNotEmpty()) {
+                item { SectionLabel("Files · ${matchedFiles.size}") }
+                items(matchedFiles.size) { i ->
+                    val f = matchedFiles[i]
+                    ItemCard(
+                        iconFor(f.kind), toneFor(f.kind, x), f.name,
+                        "${sizeText(f.bytes)} · ${f.kind.label} · ${f.folder.ifBlank { "pack root" }}",
+                    ) { onOpenFile(f.path) }
+                }
+            }
         } else if (tableList.isEmpty() && fileList.isEmpty()) {
             item {
                 MedCard {
@@ -142,7 +193,7 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
 
     LaunchedEffect(packId, relPath) {
         if (kind == PackEntryKind.Text) {
-            val body = withContext(Dispatchers.IO) { repo.packText(packId, relPath) }
+            val body = withContext(Dispatchers.IO) { repo.packText(packId, relPath, TextPreviewLimit) }
             text = body
             failed = body == null
         }
@@ -169,8 +220,10 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
                     CircularProgressIndicator()
                 }
                 text != null -> {
-                    if (bytes != null && bytes > text!!.length) {
-                        Muted("Showing the first ${sizeText(text!!.length.toLong())} of ${sizeText(bytes)}.")
+                    if (bytes != null && bytes > TextPreviewLimit) {
+                        // Bytes, not characters: the preview is cut by bytes, so saying "400 KB of
+                        // 12 MB" is the truth, while a character count would not be.
+                        Muted("Showing the first ${sizeText(TextPreviewLimit.toLong())} of ${sizeText(bytes)}.")
                         Spacer(Modifier.height(8.dp))
                     }
                     SelectionContainer {
@@ -305,6 +358,9 @@ fun TableScreen(
 }
 
 private val CellWidth = 180.dp
+
+/** How much of a text file is shown in the app; the file itself keeps everything. */
+private const val TextPreviewLimit = 400_000
 
 private val PackEntryKind.label: String
     get() = when (this) {
