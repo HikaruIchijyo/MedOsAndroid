@@ -35,6 +35,16 @@ fun MedApp(storage: SettingsStorage, pilot: PilotRepository) {
     val vm = remember { AppViewModel(storage) }
     val data = rememberAppData()
     val settings = vm.settings
+    // Seed diagnostics from the real bundled data pack instead of fake historical events.
+    LaunchedEffect(Unit) {
+        val st = pilot.dataStatus()
+        val rows = st.provenance.sumOf { it.rows }
+        val failed = st.tests.count { !it.passed }
+        data.log(
+            if (failed == 0) LogLevel.Info else LogLevel.Warn, "Data",
+            "Bundled pack ready · $rows verbatim rows · ${st.tests.size - failed}/${st.tests.size} checks passed · sha ${st.fingerprint.take(8)}",
+        )
+    }
     MedTheme(settings.themeMode) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, pilot) else PhoneApp(settings, vm, data, pilot)

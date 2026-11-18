@@ -61,7 +61,8 @@ class ReaderState {
  */
 class AppData {
     val modules = mutableStateListOf<Module>().apply { addAll(SampleData.modules) }
-    val logs = mutableStateListOf<LogEntry>().apply { addAll(SampleData.logs) }
+    /** Starts empty — only real events from this session are recorded. */
+    val logs = mutableStateListOf<LogEntry>()
     val calc = CalcState()
     val reader = ReaderState()
     val calcHistory = mutableStateListOf(

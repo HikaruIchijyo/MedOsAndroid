@@ -54,15 +54,6 @@ object SampleData {
         Module("Reference", "Term lookups, abbreviations and definitions", 108.7f, null, true),
         Module("Pharmacology Atlas", "Mechanisms, drug classes and pathways", 88.0f, null, false),
     )
-    val logs = listOf(
-        LogEntry("21:46:12", LogLevel.Info, "Search", "Index ready · 4,812 topics"),
-        LogEntry("21:45:58", LogLevel.Info, "Modules", "Drug Reference opened"),
-        LogEntry("21:44:30", LogLevel.Warn, "Library", "2 books skipped (unsupported format)"),
-        LogEntry("21:42:07", LogLevel.Error, "Import", "content-pack.zip: checksum mismatch"),
-        LogEntry("21:40:19", LogLevel.Info, "Modules", "Glossary installed (11.6 MB)"),
-        LogEntry("21:38:02", LogLevel.Warn, "Storage", "Free space below 15%"),
-        LogEntry("21:35:44", LogLevel.Info, "App", "Cold start 412 ms"),
-    )
     val specialties = listOf(
         "Allergy and Immunology", "Anesthesiology", "Calculators", "Cardiovascular Medicine", "Dermatology",
         "Drug Information", "Emergency Medicine (Adult and Pediatric)", "Endocrinology and Diabetes",
