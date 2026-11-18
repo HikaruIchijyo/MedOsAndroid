@@ -109,6 +109,12 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "reader" -> ReaderScreen(data, settings, vm, pilot, onSheet, open, back)
                     r == "pdf" -> PdfScreen(back)
                     r == "question" -> QuestionScreen(pilot, data, back)
+                    r.startsWith("question:") -> {
+                        val parts = r.removePrefix("question:").split(":")
+                        parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizSubjectId = it }
+                        data.activeQuizQuestionId = parts.getOrNull(1)?.toIntOrNull()
+                        QuestionScreen(pilot, data, back)
+                    }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
                     r == "drug" -> DrugScreen(pilot, back, { router.push("dose") }, onSheet)
                     r.startsWith("calc:") -> CalcSpec.find(r.removePrefix("calc:"))?.let { GenericCalcScreen(it, back) }

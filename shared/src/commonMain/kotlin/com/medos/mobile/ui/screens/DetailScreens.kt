@@ -47,8 +47,8 @@ private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bott
 /** Question player over the verbatim MKSAP questions bundled in pilot.db. */
 @Composable
 fun QuestionScreen(pilot: PilotRepository, data: AppData, onBack: () -> Unit) {
-    var sel by remember { mutableStateOf<Int?>(null) }        // selected answerId
-    var submitted by remember { mutableStateOf(false) }
+    var sel by remember(data.activeQuizSubjectId) { mutableStateOf<Int?>(null) }   // selected answerId
+    var submitted by remember(data.activeQuizSubjectId) { mutableStateOf(false) }
     var flagged by remember { mutableStateOf(false) }
     var secs by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1000); secs++ } }
@@ -60,11 +60,15 @@ fun QuestionScreen(pilot: PilotRepository, data: AppData, onBack: () -> Unit) {
     val questions = remember(data.activeQuizSubjectId) {
         data.activeQuizSubjectId?.let { pilot.quizQuestions(it) } ?: emptyList()
     }
-    var idx by remember(questions) { mutableIntStateOf(0) }
+    var idx by remember(questions) {
+        mutableIntStateOf(
+            data.activeQuizQuestionId?.let { id -> questions.indexOfFirst { it.id == id } }
+                ?.takeIf { it >= 0 } ?: 0
+        )
+    }
     val q = questions.getOrNull(idx)
     val correct = q?.correctAnswerId
     val total = questions.size
-    LaunchedEffect(data.activeQuizSubjectId) { sel = null; submitted = false; idx = 0 }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {

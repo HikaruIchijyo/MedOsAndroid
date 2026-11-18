@@ -28,7 +28,7 @@ sealed interface SheetPage {
     data object ReaderTools : SheetPage
     data object CalcResult : SheetPage
     data object DoseSheet : SheetPage
-    data class Peek(val item: ContentItem) : SheetPage
+    data class Peek(val item: ContentItem, val route: String? = null) : SheetPage
 }
 
 /** Everything a sheet page might need. [onNavigate] closes the sheet first, [onClose] just closes it. */
@@ -76,10 +76,9 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
         SheetPage.DoseSheet -> DoseSheet(env.pilot, onOpenMonograph = { env.onNavigate("drug") })
         is SheetPage.Peek -> {
             var saved by remember(p.item.title) { mutableStateOf(false) }
-            val related = remember(p.item) { SampleData.searchable.filter { it.title != p.item.title && it.source == p.item.source && it.summary.isNotBlank() || (it.source == Source.Calculators && p.item.title == "Hyponatremia") }.take(2) }
             QuickPeekSheet(
-                p.item, related,
-                onOpen = { env.onNavigate(if (p.item.source == Source.Drugs) "drug" else if (p.item.source == Source.Calculators) "egfr" else "reader") },
+                p.item, emptyList(),
+                onOpen = { env.onNavigate(p.route ?: if (p.item.source == Source.Drugs) "drug" else if (p.item.source == Source.Calculators) "egfr" else "reader") },
                 onOpenRelated = { r -> env.onPage(SheetPage.Peek(r)) },
                 onSave = { saved = !saved; data.log(LogLevel.Info, "Bookmarks", "${if (saved) "Saved" else "Removed"} ${p.item.title}") }, saved = saved,
             )

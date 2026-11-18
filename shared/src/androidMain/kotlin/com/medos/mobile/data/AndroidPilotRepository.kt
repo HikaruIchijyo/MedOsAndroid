@@ -181,6 +181,24 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
                     c.getString(0), "Glossary", c.getString(1), Source.Glossary, "glossary",
                 )
             }
+            db.rawQuery(
+                "SELECT q.id, q.subId, s.name, m.sourceId, q.question FROM quiz_questions q " +
+                    "JOIN quiz_subjects s ON s.id = q.subId " +
+                    "LEFT JOIN quiz_source_meta m ON m.qId = q.id " +
+                    "WHERE q.question LIKE ? OR q.explanation LIKE ? ORDER BY q.id LIMIT 50",
+                arrayOf(like, like),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val snippet = quizDisplayText(c.getString(4)).take(150)
+                    out += PilotSearchHit(
+                        c.getString(3) ?: "Question ${c.getInt(0)}",
+                        "Question · ${c.getString(2)}",
+                        if (snippet.length == 150) "$snippet…" else snippet,
+                        Source.QBank,
+                        "question:${c.getInt(1)}:${c.getInt(0)}",
+                    )
+                }
+            }
             out
         }.getOrElse { emptyList() }
     }

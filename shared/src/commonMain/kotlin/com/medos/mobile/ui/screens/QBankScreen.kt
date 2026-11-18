@@ -90,6 +90,7 @@ fun QBankScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit,
                 SolidButton("Start ${chosen?.bundledCount ?: 0} questions", Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth()) {
                     chosen?.let {
                         data.activeQuizSubjectId = it.id
+                        data.activeQuizQuestionId = null
                         data.log(LogLevel.Info, "Q-Bank", "Started ${it.name} (${it.bundledCount} questions, ${if (tutor) "tutor" else "timed"})")
                         onOpen("question")
                     }

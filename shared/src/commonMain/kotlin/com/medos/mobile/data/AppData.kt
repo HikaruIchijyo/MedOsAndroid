@@ -79,6 +79,7 @@ class AppData {
     var qProviderId by mutableStateOf("amboss")
     var activeBank by mutableStateOf<QBank?>(null)
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
+    var activeQuizQuestionId by mutableStateOf<Int?>(null)
 
     // Saved content
     val bookmarks = mutableStateListOf<ContentItem>()
