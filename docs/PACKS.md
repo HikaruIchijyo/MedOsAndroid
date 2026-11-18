@@ -181,8 +181,12 @@ MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
 | `indexes` | Search (cross-source `entries_fts`), Glossary |
 | `drug-core` | Drugs list, monograph, dosing rules, interactions, renal adjustments |
 | `mksap19`, `nbme`, `uworld-*`, `mehlman`, `boardvitals`, `amboss-qbank` | Q-Bank: subjects, questions, answers, explanations, references |
-| `sanford`, `lexi`, `rxnorm` | drugs and reference tables (readers land as their screens are wired) |
-| `acls`, `ao`, `anatomy`, `umls-lite` | reference tables |
+| `sanford`, `lexi`, `rxnorm`, `umls-lite` | tables in the pack browser (their own screens land as they are wired) |
+| `acls`, `ao`, `anatomy` | files in the pack browser: text previews in the app, PDF/EPUB/image/model opened with the app the user has |
+
+Every installed pack is also reachable as a whole: **Settings › Data & packs** → tap the pack →
+its tables (read row by row) and its files (text previewed, anything else handed to another app).
+A pack is never a black box, even before its dedicated screen exists.
 
 A screen whose pack is missing shows an empty state that says so and points at
 **Settings › Data & packs** — it never falls back to bundled or invented content.

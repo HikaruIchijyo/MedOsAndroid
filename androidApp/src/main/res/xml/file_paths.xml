@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Packs live on shared storage, and Android refuses file:// URIs since 7.0. The FileProvider is
+  what lets "Open with another app" hand a PDF, EPUB, image or model from /sdcard/MedOs to the
+  viewer the user has, with a temporary read grant for that one file.
+-->
+<paths>
+    <external-path name="external" path="." />
+    <external-files-path name="external_files" path="." />
+    <files-path name="files" path="." />
+    <cache-path name="cache" path="." />
+</paths>

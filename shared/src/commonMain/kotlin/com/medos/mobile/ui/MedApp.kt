@@ -131,12 +131,27 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     // every table of an imported pack, for content whose own screen is not written yet
                     r.startsWith("data:") -> {
                         val packId = r.removePrefix("data:")
-                        PackScreen(repo, packId, { rel, t -> router.push("table:$packId|$rel|$t") }, back)
+                        PackScreen(
+                            repo, packId,
+                            { rel, t -> router.push("table:$packId|$rel|$t") },
+                            { rel -> router.push("file:$packId|$rel") },
+                            back,
+                        )
+                    }
+                    r.startsWith("file:") -> {
+                        val parts = r.removePrefix("file:").split("|", limit = 2)
+                        if (parts.size == 2) FileScreen(repo, parts[0], parts[1], back)
+                        else PackScreen(repo, parts.firstOrNull().orEmpty(), { rel, t -> router.push("table:${parts[0]}|$rel|$t") }, { rel -> router.push("file:${parts[0]}|$rel") }, back)
                     }
                     r.startsWith("table:") -> {
                         val parts = r.removePrefix("table:").split("|", limit = 3)
                         if (parts.size == 3) TableScreen(repo, parts[0], parts[1], parts[2], back)
-                        else PackScreen(repo, parts.firstOrNull().orEmpty(), { rel, t -> router.push("table:${parts[0]}|$rel|$t") }, back)
+                        else PackScreen(
+                            repo, parts.firstOrNull().orEmpty(),
+                            { rel, t -> router.push("table:${parts[0]}|$rel|$t") },
+                            { rel -> router.push("file:${parts[0]}|$rel") },
+                            back,
+                        )
                     }
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, repo, onSheet, open, back)

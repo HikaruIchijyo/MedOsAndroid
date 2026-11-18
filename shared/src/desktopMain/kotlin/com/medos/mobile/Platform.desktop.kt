@@ -28,6 +28,15 @@ actual fun rememberAppIconSetter(): (String) -> Unit = { id ->
     }
 }
 
+@Composable
+actual fun rememberFileOpener(): (String) -> Boolean = { path ->
+    runCatching {
+        if (java.awt.Desktop.isDesktopSupported()) {
+            java.awt.Desktop.getDesktop().open(java.io.File(path)); true
+        } else false
+    }.getOrDefault(false)
+}
+
 actual fun dynamicColorSupported(): Boolean = false
 
 @Composable

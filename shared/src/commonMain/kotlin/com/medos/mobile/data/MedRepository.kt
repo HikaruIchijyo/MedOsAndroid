@@ -100,6 +100,18 @@ interface MedRepository {
     fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage?
 
     /**
+     * Every file the pack's manifest lists. Packs carry more than SQLite — PDFs, EPUBs, images,
+     * audio, 3-D models — and this is how that content stays reachable too.
+     */
+    fun packFiles(packId: String): List<PackFileRef>
+
+    /**
+     * The first [limit] bytes of a text file in a pack, decoded as UTF-8, or null when the file is
+     * missing or is not text. Binary content is never decoded into the UI.
+     */
+    fun packText(packId: String, relPath: String, limit: Int = 400_000): String?
+
+    /**
      * Drop any cached state after packs are installed or removed, so the next query sees the new
      * files. Repositories that hold nothing open do not need to override this.
      */
@@ -111,6 +123,35 @@ data class PackTableRef(
     val packId: String, val packTitle: String,
     val relPath: String, val table: String, val rows: Int?,
 )
+
+/** What a file in a pack is, from its extension: enough to pick an icon and an opener. */
+enum class PackEntryKind { Database, Image, Pdf, Epub, Audio, Video, Model, Text, Archive, Other }
+
+/** One file of a pack, as its manifest lists it. */
+data class PackFileRef(
+    val packId: String, val packTitle: String,
+    val path: String, val bytes: Long, val kind: PackEntryKind,
+) {
+    val name: String get() = path.substringAfterLast('/')
+    val folder: String get() = path.substringBeforeLast('/', "")
+}
+
+/** The kind of file [path] is, judged only by its extension. */
+fun packEntryKind(path: String): PackEntryKind {
+    val ext = path.substringAfterLast('.', "").lowercase()
+    return when (ext) {
+        "sqlite", "sqlite3", "db" -> PackEntryKind.Database
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg" -> PackEntryKind.Image
+        "pdf" -> PackEntryKind.Pdf
+        "epub", "mobi", "azw3" -> PackEntryKind.Epub
+        "mp3", "m4a", "aac", "ogg", "wav", "opus" -> PackEntryKind.Audio
+        "mp4", "mkv", "webm", "mov" -> PackEntryKind.Video
+        "glb", "gltf", "obj", "stl" -> PackEntryKind.Model
+        "txt", "md", "json", "html", "htm", "csv", "tsv", "xml", "yaml", "yml", "log" -> PackEntryKind.Text
+        "zip", "gz", "tar", "7z" -> PackEntryKind.Archive
+        else -> PackEntryKind.Other
+    }
+}
 
 /** Rows as text, with the column names the source table declares. */
 data class TablePage(
@@ -136,4 +177,6 @@ object EmptyMedRepository : MedRepository {
     override fun dataStatus(): DataStatus = DataStatus()
     override fun packTables(packId: String): List<PackTableRef> = emptyList()
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null
+    override fun packFiles(packId: String): List<PackFileRef> = emptyList()
+    override fun packText(packId: String, relPath: String, limit: Int): String? = null
 }

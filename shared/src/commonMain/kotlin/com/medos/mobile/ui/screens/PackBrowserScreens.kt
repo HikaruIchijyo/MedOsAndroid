@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -11,67 +12,202 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.MedRepository
+import com.medos.mobile.data.PackEntryKind
+import com.medos.mobile.data.PackFileRef
 import com.medos.mobile.data.PackTableRef
 import com.medos.mobile.data.TablePage
+import com.medos.mobile.rememberFileOpener
+import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
+import com.medos.mobile.ui.theme.MedExtras
+import com.medos.mobile.ui.theme.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Everything one imported pack contains, table by table.
+ * Everything one imported pack contains: its tables and its files.
  *
  * Screens exist for the content the app understands (reader, drugs, Q-Bank). This is the honest
- * fallback for the rest: every table the pack declares can be opened and read row by row, exactly
- * as the source stored it, so importing a pack never hides data behind a missing screen.
+ * fallback for the rest: every table the pack declares can be opened and read row by row, and every
+ * file it carries can be previewed when it is text or handed to another app when it is not, so
+ * importing a pack never hides data behind a missing screen.
  */
 @Composable
-fun PackScreen(repo: MedRepository, packId: String, onOpenTable: (relPath: String, table: String) -> Unit, onBack: () -> Unit) {
+fun PackScreen(
+    repo: MedRepository, packId: String,
+    onOpenTable: (relPath: String, table: String) -> Unit,
+    onOpenFile: (relPath: String) -> Unit,
+    onBack: () -> Unit,
+) {
     val x = Med.extras
     var tables by remember(packId) { mutableStateOf<List<PackTableRef>?>(null) }
+    var files by remember(packId) { mutableStateOf<List<PackFileRef>?>(null) }
     LaunchedEffect(packId) {
-        tables = withContext(Dispatchers.IO) { repo.packTables(packId) }
+        val loaded = withContext(Dispatchers.IO) { repo.packTables(packId) to repo.packFiles(packId) }
+        tables = loaded.first
+        files = loaded.second
     }
-    val list = tables.orEmpty()
-    val byFile = list.groupBy { it.relPath }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            val title = list.firstOrNull()?.packTitle ?: packId
-            ScreenHeader(title, "Tables in this pack", onBack)
-        }
-        if (tables == null) {
+    val tableList = tables.orEmpty()
+    val byFile = tableList.groupBy { it.relPath }
+    // A database is represented by its tables; when a pack has no tables at all (PDFs, models,
+    // images) every file is listed instead, so nothing is invisible either way.
+    val fileList = files.orEmpty().filter { it.kind != PackEntryKind.Database || tableList.isEmpty() }
+    val byFolder = fileList.groupBy { it.folder }
+    val title = files?.firstOrNull()?.packTitle ?: tableList.firstOrNull()?.packTitle ?: packId
+
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = listPadding(main = false),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { ScreenHeader(title, "Everything in this pack", onBack) }
+        if (tables == null || files == null) {
             item { Muted("Reading the pack…") }
-        } else if (list.isEmpty()) {
+        } else if (tableList.isEmpty() && fileList.isEmpty()) {
             item {
                 MedCard {
                     Text(
-                        "This pack declares no tables. Open Settings › Data & packs to check what is installed.",
+                        "This pack is empty. Open Settings › Data & packs to check what is installed.",
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
         } else {
-            item {
-                Muted(
-                    "${list.size} tables in ${byFile.size} files. Rows are read from the pack as stored.",
-                    Modifier.padding(horizontal = 4.dp),
-                )
-            }
-            byFile.forEach { (rel, group) ->
-                item { SectionLabel(rel.substringAfterLast('/')) }
-                items(group.size) { i ->
-                    val t = group[i]
-                    ItemCard(
-                        Icons.Rounded.TableChart, if (i % 2 == 0) x.blue else x.teal,
-                        t.table, t.rows?.let { "$it rows" } ?: "row count not recorded",
-                    ) { onOpenTable(t.relPath, t.table) }
+            if (tableList.isNotEmpty()) {
+                item { SectionLabel("Tables · ${tableList.size}") }
+                item {
+                    Muted(
+                        "Read row by row from the pack, exactly as the source stored it.",
+                        Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+                byFile.forEach { (rel, group) ->
+                    item { Muted(rel.substringAfterLast('/'), Modifier.padding(start = 10.dp, top = 4.dp)) }
+                    items(group.size) { i ->
+                        val t = group[i]
+                        ItemCard(
+                            Icons.Rounded.TableChart, if (i % 2 == 0) x.blue else x.teal,
+                            t.table, t.rows?.let { "$it rows" } ?: "row count not recorded",
+                        ) { onOpenTable(t.relPath, t.table) }
+                    }
                 }
             }
+            if (fileList.isNotEmpty()) {
+                item { SectionLabel("Files · ${fileList.size}") }
+                item {
+                    Muted(
+                        "Text opens in the app; anything else goes to an app that can read it.",
+                        Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+                byFolder.forEach { (folder, group) ->
+                    item {
+                        Muted(
+                            folder.ifBlank { "pack root" },
+                            Modifier.padding(start = 10.dp, top = 4.dp),
+                        )
+                    }
+                    items(group.size) { i ->
+                        val f = group[i]
+                        ItemCard(
+                            iconFor(f.kind), toneFor(f.kind, x), f.name, "${sizeText(f.bytes)} · ${f.kind.label}",
+                        ) { onOpenFile(f.path) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One file of a pack. Text is shown as it is stored (monospace, selectable, sideways-scrollable so
+ * structure survives); everything else is handed to the app the user has for that format.
+ */
+@Composable
+fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () -> Unit) {
+    val opener = rememberFileOpener()
+    val packs = LocalPacks.current
+    val kind = com.medos.mobile.data.packEntryKind(relPath)
+    var text by remember(packId, relPath) { mutableStateOf<String?>(null) }
+    var loading by remember(packId, relPath) { mutableStateOf(true) }
+    var failed by remember(packId, relPath) { mutableStateOf(false) }
+    var openFailed by remember(packId, relPath) { mutableStateOf(false) }
+
+    LaunchedEffect(packId, relPath) {
+        if (kind == PackEntryKind.Text) {
+            val body = withContext(Dispatchers.IO) { repo.packText(packId, relPath) }
+            text = body
+            failed = body == null
+        }
+        loading = false
+    }
+
+    val absolute = remember(packId, relPath, packs) { packs?.store?.file(packId, relPath) }
+    val bytes = remember(packId, relPath, packs) {
+        packs?.store?.find(packId)?.manifest?.entries?.firstOrNull { it.path == relPath }?.bytes
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        ScreenHeader(
+            relPath.substringAfterLast('/'),
+            "${sizeText(bytes ?: 0L)} · ${kind.label}" + (absolute?.let { " · in $packId" } ?: ""),
+            onBack,
+        )
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+        ) {
+            when {
+                loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                text != null -> {
+                    if (bytes != null && bytes > text!!.length) {
+                        Muted("Showing the first ${sizeText(text!!.length.toLong())} of ${sizeText(bytes)}.")
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    SelectionContainer {
+                        Text(
+                            text!!,
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                failed -> Muted("This file is not text, or it could not be read from the pack.")
+                else -> {
+                    Muted(
+                        "This file is ${kind.label.lowercase()}. The app has no screen for that format, " +
+                            "so it is passed to another app instead — the file itself stays in the pack, unchanged.",
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            if (absolute != null) {
+                Button(
+                    onClick = { openFailed = !opener(absolute) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open with another app")
+                }
+                if (openFailed) {
+                    Spacer(Modifier.height(8.dp))
+                    Muted("No app on this device offered to open it. The file is at $absolute.")
+                }
+            } else {
+                Muted("The file is not on this device right now: the pack may have been removed.")
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -169,6 +305,49 @@ fun TableScreen(
 }
 
 private val CellWidth = 180.dp
+
+private val PackEntryKind.label: String
+    get() = when (this) {
+        PackEntryKind.Database -> "SQLite database"
+        PackEntryKind.Image -> "Image"
+        PackEntryKind.Pdf -> "PDF"
+        PackEntryKind.Epub -> "Book"
+        PackEntryKind.Audio -> "Audio"
+        PackEntryKind.Video -> "Video"
+        PackEntryKind.Model -> "3-D model"
+        PackEntryKind.Text -> "Text"
+        PackEntryKind.Archive -> "Archive"
+        PackEntryKind.Other -> "File"
+    }
+
+private fun iconFor(kind: PackEntryKind): ImageVector = when (kind) {
+    PackEntryKind.Database -> Icons.Rounded.Storage
+    PackEntryKind.Image -> Icons.Rounded.Image
+    PackEntryKind.Pdf -> Icons.Rounded.PictureAsPdf
+    PackEntryKind.Epub -> Icons.Rounded.MenuBook
+    PackEntryKind.Audio -> Icons.Rounded.Audiotrack
+    PackEntryKind.Video -> Icons.Rounded.Movie
+    PackEntryKind.Model -> Icons.Rounded.ViewInAr
+    PackEntryKind.Text -> Icons.Rounded.Description
+    PackEntryKind.Archive -> Icons.Rounded.FolderZip
+    PackEntryKind.Other -> Icons.Rounded.InsertDriveFile
+}
+
+private fun toneFor(kind: PackEntryKind, x: MedExtras): Tone = when (kind) {
+    PackEntryKind.Database -> x.blue
+    PackEntryKind.Image, PackEntryKind.Video, PackEntryKind.Model -> x.violet
+    PackEntryKind.Pdf, PackEntryKind.Epub -> x.amber
+    PackEntryKind.Audio -> x.teal
+    PackEntryKind.Text -> x.green
+    PackEntryKind.Archive, PackEntryKind.Other -> x.rose
+}
+
+private fun sizeText(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
+    bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1e6)
+    bytes >= 1_000 -> "%.0f KB".format(bytes / 1e3)
+    else -> "$bytes B"
+}
 
 @Composable
 private fun Muted(t: String, m: Modifier = Modifier) =

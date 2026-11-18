@@ -71,6 +71,32 @@ actual fun rememberAppIconSetter(): (String) -> Unit {
     }
 }
 
+@Composable
+actual fun rememberFileOpener(): (String) -> Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(ctx) {
+        { path: String ->
+            runCatching {
+                val file = java.io.File(path)
+                // file:// URIs are refused since Android 7; the pack files are shared through the
+                // FileProvider declared in the manifest instead.
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+                val mime = android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+                val view = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                ctx.startActivity(
+                    android.content.Intent.createChooser(view, file.name)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                true
+            }.getOrDefault(false)
+        }
+    }
+}
+
 actual fun dynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 @RequiresApi(Build.VERSION_CODES.S)

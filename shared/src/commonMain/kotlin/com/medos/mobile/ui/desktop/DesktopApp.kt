@@ -45,6 +45,7 @@ private fun tabFor(id: String): OpenTab = when (id) {
     else -> when {
         id.startsWith("data:") -> OpenTab(id, "Pack", Icons.Rounded.Inventory2)
         id.startsWith("table:") -> OpenTab(id, id.substringAfterLast('|'), Icons.Rounded.TableChart)
+        id.startsWith("file:") -> OpenTab(id, id.substringAfterLast('|').substringAfterLast('/'), Icons.Rounded.InsertDriveFile)
         else -> Feature.fromRoute(id)?.let { OpenTab(id, it.label, it.icon) } ?: OpenTab(id, id, Icons.Rounded.Home)
     }
 }
@@ -124,7 +125,20 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         // Pack browser: every table of an imported pack, for content without its own screen.
                         else -> if (current.startsWith("data:")) {
                             val packId = current.removePrefix("data:")
-                            Centered { PackScreen(repo, packId, { rel, t -> go("table:$packId|$rel|$t") }, { go("settings") }) }
+                            Centered {
+                                PackScreen(
+                                    repo, packId,
+                                    { rel, t -> go("table:$packId|$rel|$t") },
+                                    { rel -> go("file:$packId|$rel") },
+                                ) { go("settings") }
+                            }
+                        } else if (current.startsWith("file:")) {
+                            val parts = current.removePrefix("file:").split("|", limit = 2)
+                            if (parts.size == 2) {
+                                Centered { FileScreen(repo, parts[0], parts[1]) { go("data:${parts[0]}") } }
+                            } else {
+                                DesktopUnavailable("File", "The address of this file is incomplete.") { go("home") }
+                            }
                         } else if (current.startsWith("table:")) {
                             val parts = current.removePrefix("table:").split("|", limit = 3)
                             if (parts.size == 3) {

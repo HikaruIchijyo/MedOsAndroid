@@ -521,6 +521,43 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
     }
 
+    // ───────────── files inside a pack ─────────────
+
+    override fun packFiles(packId: String): List<PackFileRef> {
+        val pack = store.find(packId) ?: return emptyList()
+        return pack.manifest.entries
+            .map { PackFileRef(packId, pack.title, it.path, it.bytes, packEntryKind(it.path)) }
+            .sortedWith(compareBy({ it.path.substringBeforeLast('/', "") }, { it.name.lowercase() }))
+    }
+
+    override fun packText(packId: String, relPath: String, limit: Int): String? {
+        val path = store.file(packId, relPath) ?: return null
+        val file = java.io.File(path)
+        if (!file.isFile) return null
+        // A NUL byte in the first block means binary: showing it would only produce noise.
+        val head = ByteArray(minOf(4096L, file.length()).toInt())
+        java.io.FileInputStream(file).use { input ->
+            var read = 0
+            while (read < head.size) {
+                val n = input.read(head, read, head.size - read)
+                if (n <= 0) break
+                read += n
+            }
+            if (head.take(read).any { it == 0.toByte() }) return null
+        }
+        val take = minOf(limit.toLong(), file.length()).toInt()
+        val bytes = ByteArray(take)
+        java.io.FileInputStream(file).use { input ->
+            var read = 0
+            while (read < take) {
+                val n = input.read(bytes, read, take - read)
+                if (n <= 0) break
+                read += n
+            }
+        }
+        return bytes.decodeToString()
+    }
+
     private fun gb(n: Long) = "%.1f GB".format(n / 1e9)
 
     companion object {

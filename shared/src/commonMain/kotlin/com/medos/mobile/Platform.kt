@@ -22,6 +22,15 @@ expect fun rememberShareAction(): (String) -> Unit
 @Composable
 expect fun rememberAppIconSetter(): (String) -> Unit
 
+/**
+ * Open an absolute path with whatever app the platform has for it: a PDF reader, an EPUB reader, a
+ * gallery. Returns false when nothing could take it, so the caller can say so instead of failing
+ * silently. Packs keep their files as ordinary files, so this is the way content the app has no
+ * screen for still opens.
+ */
+@Composable
+expect fun rememberFileOpener(): (String) -> Boolean
+
 /** Whether Material You (wallpaper colours) is available on this device. */
 expect fun dynamicColorSupported(): Boolean
 
