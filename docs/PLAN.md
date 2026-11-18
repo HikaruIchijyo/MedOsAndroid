@@ -19,7 +19,7 @@ Two databases also carry a second, per-row AES layer:
 
 | Layer | Rows | Password | Parameters |
 |---|---|---|---|
-| `utdasset.sqlite` → `topic_asset`, `graphic_asset`, `other_asset` | 22,406 topics + 39,749 graphics + 1,378 other | `***REDACTED: content password removed from history***` (the shipped `.env` had `UTD_PASSWORD=` empty) | AES-128-CBC, PBKDF2-HMAC-SHA1 ×19, salt = row id padded to ≥8 chars, IV `11 73 69 66 67 68 6f 6b 6c 7a 78 77 76 62 6e 6d`, then gzip |
+| `utdasset.sqlite` → `topic_asset`, `graphic_asset`, `other_asset` | 22,406 topics + 39,749 graphics + 1,378 other | *the content password, held outside git* (the shipped `.env` had `UTD_PASSWORD=` empty) | AES-128-CBC, PBKDF2-HMAC-SHA1 ×19, salt = row id padded to ≥8 chars, IV `11 73 69 66 67 68 6f 6b 6c 7a 78 77 76 62 6e 6d`, then gzip |
 | `amboss-2025.db` → `Docs.doc` | 6,930 documents | same | same |
 
 Verified samples: `topic_asset` 1 = "Complications of abdominal surgical
@@ -197,6 +197,18 @@ One commit + push each, CI checked before the next.
 | 6.7 | Reader UI for each pack type: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, Lexi/Sanford/MKSAP monographs, Q-bank runner with explanations |
 | 6.8 | `books` + `anki` (28.8 GB, last, because they need the most storage) |
 
+### Phase 7 — no PC needed: the converter runs on the phone
+| # | Work |
+|---|---|
+| 7.1 | **Converter screen** (Settings → Data → Convert, and Library → Content). Pick a source: a folder, a `.zip`, or the inbox `/sdcard/MedOS/inbox`. The screen lists what it found, which pack each file belongs to, and how much space the result needs. |
+| 7.2 | **Same rules as the desktop CLI**: decrypt UpToDate/AMBOSS payload rows, FTS4→FTS5, checkpoint WAL, `VACUUM`, strip sidecars, manifest with a SHA256 per entry. The phone build is the same converter logic; the desktop CLI stays as the fast reference and cross-check. |
+| 7.3 | **No secrets in the app.** The archive keys are not shipped: the phone converter takes the already-decrypted DBs (or asks for the archive password once). The UpToDate/AMBOSS content password is typed by you, wrapped by the Android Keystore, and only kept on the device. |
+| 7.4 | **Output to `/sdcard/MedOS/packs/<id>/`** — `manifest.json` + vacuumed DBs + `media.zip` (media stays compressed and is read straight from the zip; it is never extracted twice). Written as `.part`, renamed only when the pack verifies, so a cancelled run leaves nothing half-built. |
+| 7.5 | **Long job done right**: foreground service with a progress notification, per-step progress (decrypt / convert / verify / write), cancel that cleans up, and a wake lock. Converting the whole archive on a phone is hours, so it must survive the screen going off. |
+| 7.6 | **Auto-detect**: on launch and on resume, scan `/sdcard/MedOS/packs` and `/sdcard/MedOS/inbox`. A new or changed pack is verified (manifest + SHA256 + schema) and imported; the repository reloads and Home / Library / Search refresh without a restart. A "Rescan" button sits next to the pack list. |
+| 7.7 | **Folder access without scary permissions**: SAF tree picker with persisted permission for `/sdcard/MedOS`; `MANAGE_EXTERNAL_STORAGE` only as an opt-in for the plain-path case. Android cannot watch a folder, so refresh is on resume + manual rescan, plus a periodic check while the app is open. |
+| 7.8 | **FTS5 on device**: querying an FTS5 pack needs an SQLite that has FTS5. Check the system library first; if a device lacks it, ship the bundled `androidx.sqlite` driver (≈ 4 MB per ABI) so a pack behaves the same everywhere. Measure before deciding. |
+
 ### Rules
 - Every row traceable to source DB + row id. Nothing hand-written.
 - Dose calculator stays hidden (`AppFlags.doseCalculatorVisible = false`) until its
@@ -206,16 +218,84 @@ One commit + push each, CI checked before the next.
 
 ---
 
-## 5. Storage / device impact
+## 5. Sizes: how a pack gets smaller, and where it cannot
 
-- APK: unchanged, small (no data).
-- Core import: ≈ 9.5 GB; everything: ≈ 15.4 GB. Packs can live on SD card.
-- Import is streaming, so peak RAM stays low; each pack verifies before it is
-  marked installed.
+Measured on the two packs already built:
+
+| Pack | Source (uncompressed) | Pack file | Installed after import |
+|---|---|---|---|
+| `sanford` | 118 MB | **52 MB** (−56 %) | 118 MB |
+| `indexes` | 609 MB | **120 MB** (−80 %) | 609 MB |
+
+Where the reduction comes from, all of it lossless:
+
+1. **Deflate the whole DB**, not just parts of it. SQLite pages are full of text,
+   HTML and JSON and compress 3–5×. Already-compressed media (PDF, EPUB, JPEG,
+   PNG, WebP, MP3, GLB) is *stored*, because re-deflating it only costs time.
+2. **FTS4 → FTS5 with `content=`**: FTS4 keeps a copy of the indexed text inside
+   the index; FTS5 with an external content table stores only the index. Same
+   query results, much smaller table set.
+3. **Drop redundant derived indexes**: spellfix1 vocabulary, duplicate copies of
+   the same global index, stale `*_segdir/_segments/_docsize` blobs. These are
+   indexes, not content: no source row is touched, and search keeps working
+   through FTS5 prefix indexes.
+4. **`VACUUM` + `wal_checkpoint(TRUNCATE)` + `journal_mode=DELETE`**: reclaims
+   free pages and folds the WAL back in, so nothing is lost and nothing is left
+   behind. The archive was captured while the desktop app was running, so several
+   DBs still carry a WAL.
+5. **Media is never extracted twice**: `media.zip` stays compressed on disk and
+   the reader streams entries out of it. Installed size = compressed size for
+   books, Anki media, UWorld images and AO images.
+6. **Byte-identical media is stored once**, with a path→blob map so every
+   original path still resolves. Nothing disappears; only the duplicate bytes do.
+
+What cannot shrink, honestly:
+
+- **PDFs (18.2 GB), JPEG/PNG/WebP, MP3, GLB** are already compressed. Shrinking
+  them means re-encoding, which loses data — so we do not.
+- **UpToDate/AMBOSS grow slightly on purpose**: the stored payload is base64
+  AES + gzip; after extraction it is plain HTML. Readable content is bigger than
+  encrypted content. That is the price of a reader that needs no keys, and the
+  zip still brings the download back down.
+- So the floor is ≈ 45–48 GB installed for *everything* (≈ 38 GB of downloads),
+  not 20 GB. Anything smaller would mean dropping content, which is off the table.
+
+Core set only: 16.65 GB installed, about 6–7 GB as pack files.
 
 ---
 
-## 6. First step on your go-ahead
+## 6. Secrets, and what a public repo would expose
 
-Phase 5.1: commit and push the pending desktop slice, then 5.2 (pilot removal),
-then the icon and theme work — no data work until the shell is clean.
+What is safe today:
+
+- **The app ships no key, no password and no crypto code.** It cannot decrypt the
+  archive, and it never sees the content password unless you type it in.
+- **No medical data is in the repo** — no DB, no pack, no manifest with content.
+  Packs live in `/sdcard/MedOS` and are never pushed.
+- The GitHub token lives in `/root/.buddy/work/.medos-git-credentials`, outside
+  the repo.
+
+What is **not** safe today and must be fixed before the repo goes public:
+
+1. `tools/prepare_packs.py` contains the recovered archive keys as a constant.
+2. `docs/PLAN.md` (this file) contains the UpToDate/AMBOSS content password.
+3. Both are in the git history, not just the current tree.
+
+Plan: read both from environment variables / a local untracked `.env`, redact the
+docs, then rewrite the two paths out of history (`git filter-repo`) **before**
+flipping visibility, or keep the repo private. Also add a CI check that fails if
+a pack, DB or `.env` is ever committed.
+
+Would a public repo reveal anything else? No: the converter is just code, and
+knowing *how* a pack is built does not give anyone the archive or the passwords.
+But the keys plus the archive decrypt everything, so they are treated as
+radioactive: never in the APK, never in git, never in a log line.
+
+---
+
+## 7. First step on your go-ahead
+
+Phase 7.1–7.4 (converter screen + `/sdcard/MedOS/packs` output) comes before the
+reader work, because with no PC it is the only way you can make a pack. The
+desktop CLI keeps building the release packs meanwhile, and its output is the
+reference the phone converter is checked against.
