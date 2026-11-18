@@ -8,3 +8,7 @@ captures/
 # Python bytecode from data-prep tools
 __pycache__/
 *.pyc
+
+# Converter scratch: compiled Java sidecars, extracted work trees, pack output
+tools/build/
+*.part

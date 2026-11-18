@@ -1,6 +1,7 @@
-# MedOS — final plan (v3)
+# MedOS — final plan (v3.1)
 
-Plan only. No app code changed in this round.
+Living plan. Phases 5.1–5.6 are done and pushed; Phase 6.0 (the converter) is
+built and validated on two real packs.
 Date: 2026-11-18
 
 ---
@@ -41,30 +42,61 @@ Consequences:
 
 ## 2. Complete data catalogue (everything in the pack)
 
-Nothing is dropped. This is the full inventory, verified row counts.
+Nothing is dropped. This is the full inventory measured from the archive itself
+(entry sizes, uncompressed), not from an older estimate.
 
-### Reference content
-| Source | Content | Size |
+### Archive inventory (50.0 GB, 221,200 entries)
+
+| Area | Size | Files |
 |---|---|---|
-| **UpToDate** | 22,406 topics (full HTML), 39,749 graphics, 195,617 TOC nodes, 21,550 titles, 266,768 quick-find terms, 4,521 diagnoses / 6,555 differentials, 132 pathways, 44,314 graphic index terms | 3.1 GB DBs |
-| **AMBOSS** | 6,930 documents (full HTML), 73,815 image refs, 7,387 TOC nodes | 1.44 GB |
-| **Lexi** | Trissels (76,158 documents, 60.7 M field rows), Clincons (814 docs), Martindale (27,237 docs), MM DrugRef (85,376 monographs), MM Drug Interactions (7,554 drugs), e-TG (1,480 docs), patch notes (3,148 docs), calculators (208) | 1.2 GB |
-| **Sanford** | 1,248 antimicrobial topics + 920 search entries + spell index | 40 MB |
-| **MKSAP 19** | 3,176 documents + q-bank text | 40 MB |
-| **UWorld Step 1 library** | 1,529 documents, 14,646 TOC nodes | 244 MB |
-| **First Aid** | 2,852 indexed regions | 14 MB |
-| **Book chapter index** | 229 books, 108,641 headings | 165 MB |
-| **Glossary** | 33,415 terms | 12 MB |
-| **Reference entities / lookup** | 19,322 entities, 77,967 aliases, 35,529 links, 11,198 media, 5,071 ICD codes, 101,300 lookup rows | 146 MB |
-| **Global search** | 156,256 entries + 123,780 suggestions + 28,740 abbreviations | 188 MB |
-| **Concept graph** | 51,638 content concepts, 241,787 paragraph concepts, 24,015 concept links | 65 MB |
-| **Drug reference** | 2,663 drugs, 5,556 brands, 57,107 sections, 2,889 ingredients | 201 MB |
-| **OpenFDA labels** | 10 full labels | 0.2 MB |
-| **RxNorm** | 244,529 concepts, 2.5 M relations, 3.3 M attributes, 82,302 best names, 210,968 ingredients, 40,023 brand maps | 958 MB |
-| **UMLS** | 1.7 M concepts, 5.0 M terms, 18.1 M relations, 2.2 M codes, 244 K definitions, 182 K HPO links | 4.5 GB |
-| **UMLS lite** | 185 K concepts, 947 K terms, 230 K codes | 259 MB |
+| `data/books` — 163 PDFs + 137 covers + thumbnails | 18.24 GB | 459 |
+| `data/anki` — `collection.anki2` + 73,764 media files | 10.60 GB | 73,767 |
+| `data/umls.sqlite` | 4.51 GB | 1 |
+| `data/uptodate` — assets, index, TOC, quick-find, thumbs | 3.47 GB | 8 |
+| `data/uworld` — Step 1/2/3 + Internal banks and images | 2.71 GB | 9,530 |
+| `data/amboss` — reference DB and static assets | 1.84 GB | 7,925 |
+| `data/uworldstep1library-March-2026` | 1.61 GB | 5,657 |
+| `data/Lexi` | 1.30 GB | 6,563 |
+| `data/rxnorm.sqlite` | 0.96 GB | 1 |
+| `data/ao` — fracture classification JSON + images | 0.77 GB | 8,784 |
+| `data/mksap19part2db` | 0.45 GB | 6,176 |
+| `data/mehlman-*` (7 books) | 1.00 GB | 1,539 |
+| `data/umls_lite.sqlite` | 0.26 GB | 1 |
+| `data/drug_reference.sqlite` | 0.20 GB | 1 |
+| `data/global_search.sqlite` | 0.19 GB | 1 |
+| `data/acls` — AHA 2025 manuals (PDF + EPUB) and images | 0.18 GB | 9 |
+| `data/INTERNAL-2026-march` — UWorld IM bank | 0.18 GB | 942 |
+| `data/Amboss - *` Q-bank folders | 0.38 GB | 4,003 |
+| `data/book_chapter_index.sqlite` | 0.16 GB | 1 |
+| `data/Assesment` — 33 NBME exams | 0.13 GB | 1,072 |
+| `data/sanfordguide` | 0.12 GB | 2,908 |
+| `data/reference_lookup.sqlite` + entities + concepts | 0.20 GB | 8 |
+| `app/public/models` — 8 GLB anatomy models | 0.17 GB | 8 |
+| everything else (glossary, First Aid, cliniccons, q-bank visual indexes, `packs-map.json`) | 0.30 GB | ~ |
 
-### Question banks (≈ 35,500 questions total)
+### Verified row counts (sample-checked against the decrypted DBs)
+
+| Source | Content |
+|---|---|
+| **UpToDate** | 22,406 topics (HTML body + outline), 39,749 graphics, 1,378 static pages, 195,617 TOC nodes, 266,768 quick-find terms, 4,521 diagnoses / 6,555 differentials, 132 pathways, 44,314 graphic index terms |
+| **AMBOSS** | 6,930 documents (full HTML), 73,815 image refs, 7,386 TOC nodes, 13,860 search rows |
+| **Lexi** | Trissels (76,158 documents, 60.7 M field rows), Clincons (814 docs), Martindale (27,237 docs), MM DrugRef (85,376 monographs), MM Drug Interactions (7,554 drugs), e-TG (1,480 docs), patch notes (3,148 docs), calculators (208) |
+| **Sanford** | 1,248 antimicrobial topics + 920 search entries |
+| **MKSAP 19** | 3,176 documents + 1,870 questions |
+| **UWorld Step 1 library** | 1,529 documents, 14,646 TOC nodes |
+| **First Aid** | 2,852 indexed regions |
+| **Book chapter index** | 229 books, 108,641 headings |
+| **Glossary** | 33,415 terms |
+| **Reference entities / lookup** | 19,322 entities, 77,967 aliases, 35,529 links, 11,198 media, 5,071 ICD codes, 101,300 lookup rows |
+| **Global search** | 156,256 entries + 123,780 suggestions + 28,740 abbreviations |
+| **Concept graph** | 51,638 content concepts, 241,787 paragraph concepts, 24,015 concept links |
+| **Drug reference** | 2,663 drugs, 5,556 brands, 57,107 sections, 2,889 ingredients |
+| **RxNorm** | 244,529 concepts, 2.5 M relations, 3.3 M attributes, 82,302 best names, 210,968 ingredients, 40,023 brand maps |
+| **UMLS** | 1.7 M concepts, 5.0 M terms, 18.1 M relations, 2.2 M codes, 244 K definitions, 182 K HPO links |
+| **UMLS lite** | 185 K concepts, 947 K terms, 230 K codes |
+
+### Question banks (≈ 35,500 questions)
+
 | Source | Questions |
 |---|---|
 | UWorld Step 1 / Step 2 / Step 3 / Internal | 3,659 / 4,085 / 2,136 / 1,249 |
@@ -74,32 +106,60 @@ Nothing is dropped. This is the full inventory, verified row counts.
 | BoardVitals 15 | 1,890 |
 | MKSAP 19 | 1,870 |
 
+### Two facts that change the plan
+
+1. **UpToDate full-resolution graphics do not exist in the archive.** The
+   `graphic_asset` rows carry only HTML + image *file names*; the pixels live in
+   `thumbs.db` as base64 JPEG thumbnails (37,971 rows, 215 MB). That is what the
+   pack ships. The earlier "1.4 GB graphics pack" figure was wrong.
+2. **`packs-map.json` (decrypted from the archive) is the app's own pack split.**
+   The converter follows it and extends it with the areas it omits (books, anki,
+   models). It is the reference for pack ids, not an invention of this plan.
+
 ---
 
 ## 3. Pack layout (everything ships, split so it can be imported)
 
 The APK carries **no data**. Each pack is a `.zip` with manifest v2
-(per-entry SHA256, size, schema version, source, licence, row provenance).
+(`manifest.json` written last, plus a sibling `<id>.manifest.json`):
+per-entry SHA256 + size + method, table row counts, source and licence,
+provenance. Packs are rooted at `data/...` (the archive's `MedOS/` prefix is
+stripped), so every path in a pack matches the path the app expects.
 
-| # | Pack | Contents | Size |
-|---|---|---|---|
-| 1 | `uptodate-core` | topics (HTML + text), TOC, titles, quick-find, DDx, pathways, thumbnails | ≈ 4.6 GB |
-| 2 | `uptodate-graphics` | 39,749 full-resolution graphics | ≈ 1.4 GB |
-| 3 | `amboss-reference` | 6,930 documents + images | ≈ 0.9 GB |
-| 4 | `amboss-qbank` | 4 banks, 10,664 questions | 182 MB |
-| 5 | `uworld` | 4 banks + Step 1 library, 11,129 questions | 360 MB |
-| 6 | `nbme` | 33 exams, ≈ 6,000 questions | 70 MB |
-| 7 | `mehlman` | 7 books, 5,836 questions | 109 MB |
-| 8 | `boardvitals-mksap` | 1,890 + 1,870 questions + MKSAP text | 62 MB |
-| 9 | `lexi` | Trissels, Clincons, Martindale, MM DrugRef, interactions, e-TG, calculators | 1.2 GB |
-| 10 | `sanford` | 1,248 antimicrobial topics | 40 MB |
-| 11 | `drug-core` | drug_reference, openFDA, interaction graph | 230 MB |
-| 12 | `rxnorm` | full RxNorm | 958 MB |
-| 13 | `umls` | full UMLS (optional; `umls-lite` alternative) | 4.5 GB / 259 MB |
-| 14 | `indexes` | global search, book chapters, reference lookup/entities, First Aid, glossary, concept graph | 600 MB |
+| # | Pack | Contents | Install size | Core |
+|---|---|---|---|---|
+| 1 | `uptodate` | 22,406 topics (HTML + text + outline), 39,749 graphics + thumbnails, TOC, quick-find, DDx, pathways | 3.53 GB | ✔ |
+| 2 | `amboss` | 6,930 documents (HTML), images, TOC, search | 1.84 GB | ✔ |
+| 3 | `amboss-qbank` | Step 1, Step 2 CK, Step 3, ABIM + explanations | 0.38 GB | ✔ |
+| 4 | `uworld-step1` | Step 1 bank + Step 1 library with images | 3.27 GB | ✔ |
+| 5 | `uworld-step2` | Step 2 CK bank, explanations, images | 0.66 GB | ✔ |
+| 6 | `uworld-step3` | Step 3 bank, explanations, images | 0.40 GB | ✔ |
+| 7 | `uworld-internal` | Internal Medicine bank | 0.18 GB | ✔ |
+| 8 | `nbme` | 33 exams (Step 1/2/3 + shelves) | 0.13 GB | ✔ |
+| 9 | `mehlman` | 7 books with questions, explanations, media | 1.00 GB | ✔ |
+| 10 | `boardvitals` | 1,890 questions + explanations | 0.09 GB | ✔ |
+| 11 | `mksap19` | MKSAP 19 text + 1,870 questions | 0.45 GB | ✔ |
+| 12 | `lexi` | Trissels, Clincons, Martindale, DrugRef, interactions, e-TG, patch notes, calculators, cliniccons images | 1.45 GB | ✔ |
+| 13 | `sanford` | 1,248 antimicrobial topics + search + disease reference | 0.12 GB | ✔ |
+| 14 | `drug-core` | `drug_reference.sqlite` + openFDA labels | 0.20 GB | ✔ |
+| 15 | `rxnorm` | full RxNorm | 0.96 GB | ✔ |
+| 16 | `umls` | full UMLS (optional) | 4.51 GB | |
+| 17 | `umls-lite` | 259 MB subset for small devices | 0.26 GB | ✔ |
+| 18 | `indexes` | global search, book chapters, reference lookup/entities, First Aid, glossary, concept graph, q-bank visual indexes | 0.61 GB | ✔ |
+| 19 | `acls` | AHA 2025 ACLS + BLS manuals (PDF/EPUB) and images | 0.18 GB | ✔ |
+| 20 | `ao` | AO/OTA fracture classifications + images | 0.77 GB | ✔ |
+| 21 | `books` | 163 textbooks (PDF) + covers | 18.24 GB | |
+| 22 | `anki` | Anki collection + 73,764 media files | 10.60 GB | |
+| 23 | `anatomy` | 8 GLB 3D models + anatomy definitions | 0.17 GB | ✔ |
 
-Core set (1, 3–12, 14) ≈ **9.5 GB**; with graphics and UMLS ≈ **15.4 GB**.
+**Total 50.0 GB install; core set (20 packs) 16.65 GB; without the two huge
+optional packs (books, anki) 21.2 GB.** Download size is smaller because the
+already-compressed media (PDF, EPUB, JPEG, PNG, WebP, MP3, GLB) is stored, not
+re-deflated: `sanford` 118 MB → 52 MB, `indexes` 609 MB → 120 MB.
+
 Each pack installs and deletes independently; the app works with any subset.
+No pack is a dependency of another except that `indexes` gives cross-pack search
+over whatever is installed.
 
 ---
 
@@ -120,14 +180,15 @@ One commit + push each, CI checked before the next.
 ### Phase 6 — data pipeline and packs
 | # | Work |
 |---|---|
-| 6.0 | `tools/prepare_data.py` → **converter CLI** (desktop only): reads the decrypted DBs; FTS4→FTS5 everywhere, drop spellfix, one global FTS5 index; extracts `topic_asset`/`Docs` payloads into `topics(id, title, html, text, updated)` and `graphics`; normalises Q-bank tables; emits the 14 packs with manifest v2 |
-| 6.1 | UpToDate packs (1, 2) |
-| 6.2 | AMBOSS packs (3, 4) |
-| 6.3 | Q-bank packs (5, 6, 7, 8) |
-| 6.4 | Drug packs (9, 10, 11, 12, 13) |
-| 6.5 | Index pack (14) + global search wiring over imported packs only |
+| 6.0 | **Converter CLI** (desktop only, `tools/`): `prepare_packs.py` builds any pack from the encrypted archive; `ZipDec.java` decrypts archive entries in-process with the recovered keys; `AesDec.java` unwraps the per-row UpToDate/AMBOSS payloads; `extract_utd.py` writes `topics`/`graphics`/`pages` + FTS5; `extract_amboss.py` decrypts `Docs.doc` in place; `convert_fts.py` rewrites FTS4→FTS5 and drops spellfix1. WAL checkpointed, sidecars stripped, one global index enforced, manifest v2 + SHA256 per entry. **Done, validated on `sanford` and `indexes`.** |
+| 6.1 | `uptodate` pack (3.53 GB install) + reader contract |
+| 6.2 | `amboss` + `amboss-qbank` |
+| 6.3 | Q-bank packs: `uworld-*`, `nbme`, `mehlman`, `boardvitals`, `mksap19` |
+| 6.4 | Drug packs: `lexi`, `sanford`, `drug-core`, `rxnorm`, `umls`/`umls-lite` |
+| 6.5 | `indexes` (built) + `acls`, `ao`, `anatomy`, then global search over imported packs only |
 | 6.6 | Import UI: `.db` and `.zip`, storage picker, streaming for multi-GB files, progress, manifest + SHA256 + schema validation, installed-pack list with size and delete, no partial imports |
 | 6.7 | Reader UI for each pack type: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, Lexi/Sanford/MKSAP monographs, Q-bank runner with explanations |
+| 6.8 | `books` + `anki` (28.8 GB, last, because they need the most storage) |
 
 ### Rules
 - Every row traceable to source DB + row id. Nothing hand-written.
