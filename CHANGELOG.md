@@ -55,7 +55,9 @@ screens still use sample content until Phase 5.
   and swipe-back; CI and pre-release publishing.
 - **Phase 3 — data layer ✅:** repository layer, module registry, one small FTS5 global index, drug
   dosing data improvements.
-- **Phase 4 — data prep ✅:** convert all FTS4 tables to FTS5, build module packs and a SHA256 manifest.
+- **Phase 4 — data prep ✅ (pilot sample set):** converted all FTS4 tables in the 19 sample DBs to
+  FTS5 and built a SHA256 manifest. The full 125-DB / 52.9 GB source needs its own audit — see the
+  full-dataset section below.
 - **Phase 5 — remaining screens (next):** wire each screen to its real repository one at a time,
   each verified before the next — drug dose screen first, then Q-bank, library, glossary, tools.
 - **Phase 6 — content readability:** optimise the DB text for reading — split dense monograph/dosing
@@ -68,18 +70,44 @@ screens still use sample content until Phase 5.
   (`armeabi-v7a`) APKs so each download carries only its own native libraries.
 - **Phase 8 — other platforms:** enable the existing desktop target, then further thin shells.
 
-### Data distribution (how you verify without the full DBs locally)
+### Full source dataset (the real thing)
 
-- The APK ships only the tiny `pilot.db` (~48 KB); the full prepared set is ~974 MB and is **not**
-  bundled — that is the point of the APK-shrink work.
-- **Bundle a small demo drug pack** with the Phase 5 dose screen: a few hundred common drugs with
-  dosing rules + renal/hepatic adjustments (~1–3 MB) inside the APK, so the screen works right
-  after install and can be tested with a known drug (e.g. amoxicillin).
-- **Add a Data status / self-test view** showing which packs are loaded, their row counts and a
-  sample query result, so you can confirm at a glance that the data layer works.
-- **Publish the full data as compressed module packs in a GitHub Release** under a stable data tag:
-  compress each prepared DB with zstd (text-heavy SQLite shrinks ~3–4×), split by module (drugs,
-  q-banks, books, search, concepts), and ship them alongside `data/manifest.json` (SHA256 + size).
-- The app downloads only the pack a feature needs, verifies its SHA256 against the manifest,
-  extracts it into its private files dir, and then works offline. CI refreshes the packs whenever
-  the sources change.
+- The real source is `medos-data-inbox/medos-universal-desktop.zip`: **37 GB compressed, 52.9 GB
+  uncompressed, 211,256 files**. The earlier "974 MB / 19 DBs" was only the `samples/` subset
+  pulled out for the pilot; `docs/DATABASES.md` and `data/manifest.json` describe that subset,
+  **not** the whole dataset.
+- Shippable data ≈ **49.7 GB**. The other ~3.2 GB is desktop runtime (`app/node_modules`,
+  `tools/python`, `mac-tools`) and is never shipped as data.
+- **125 database files, 13.5 GB** total. Beyond the samples: `umls.sqlite` 4.5 GB, `rxnorm.sqlite`
+  958 MB, `umls_lite.sqlite` 259 MB, UpToDate `utdasset.sqlite` 3.1 GB (+6 more UpToDate DBs),
+  `amboss-2025.db` 1.4 GB, UWorld Step 2/3, AMBOSS Step 2/3/ABIM, the Lexicomp/Martindale family
+  (70+ files), Sanford, Anki, BoardVitals, and per-qbank media.
+- **Books:** `data/books/` = 18.2 GB of PDFs. **Anki:** `data/anki/` = 10.6 GB (5.5 GB PNG,
+  4.8 GB JPG, audio). Other images/video ≈ 7 GB.
+
+### Data-prep extension (before distribution)
+
+- The FTS4→FTS5 converter was verified on the 19 samples only. All 125 source DBs need an audit
+  for Android-incompatible virtual tables (FTS4, spellfix1, others), conversion where needed, and
+  the manifest extended to every shipped file.
+
+### Module distribution (how you verify without the full data locally)
+
+- Nothing large is bundled in the APK. Modules are downloaded on demand, verified against a
+  per-module SHA256 manifest, extracted to private storage, then work offline.
+- **Core pack (bundled, ~1–3 MB):** demo drug subset (a few hundred common drugs + dosing rules +
+  renal/hepatic adjustments) plus the pilot DB, so the dose screen works right after install —
+  test with amoxicillin.
+- **Drug module:** `drug_reference.sqlite` (201 MB) + optional `rxnorm.sqlite` (958 MB) and
+  `umls_lite.sqlite` (259 MB), zstd-compressed.
+- **Q-bank modules (each separate/optional):** UWorld 2.7 GB, AMBOSS 1.6 GB, MKSAP 0.45 GB,
+  Mehlman 0.66 GB, BoardVitals 0.09 GB — DB plus that bank's media.
+- **Books module:** 18.2 GB PDFs + `book_chapter_index.sqlite`; ideally split per title so one
+  book downloads at a time. **UpToDate:** 3.5 GB. **Anki:** 10.6 GB (defer — media-heavy).
+  **UMLS full (4.5 GB):** desktop/server only; mobile uses the lite pack.
+- Compression: zstd on text-heavy SQLite (~3–4×); PDFs/JPEG/PNG are already compressed so the gain
+  is small — that is why modules must be optional rather than one big download.
+- GitHub Releases act as the CDN: each module is a versioned asset under a stable data tag, with
+  a manifest of SHA256/size/row counts; CI regenerates packs when sources change.
+- Add a **Data status / self-test view** showing loaded modules, row counts and a sample query so
+  you can confirm the data layer works at a glance.
