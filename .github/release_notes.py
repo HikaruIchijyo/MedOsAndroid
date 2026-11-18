@@ -39,7 +39,7 @@ This build is checked by CI first, then published automatically as the single cu
 Older pre-releases and their tags are removed when a new build lands.
 
 ## Download
-- **Android:** `MedOS-0.1-{build}-android.apk` — debug-signed, installable on Android 8.0+ (API 26+).
+- **Android:** `MedOS-0.1.{build}-android.apk` — debug-signed, installable on Android 8.0+ (API 26+).
 - `SHA256SUMS.txt` contains the checksum for the APK above.
 
 ## What is in this build

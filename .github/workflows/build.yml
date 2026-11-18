@@ -65,7 +65,7 @@ jobs:
           mkdir -p dist
           SRC=$(find androidApp/build/outputs/apk/debug -name '*.apk' | head -1)
           test -n "$SRC"
-          OUT="dist/MedOS-${BASE_VERSION}-${B}-android.apk"
+          OUT="dist/MedOS-${BASE_VERSION}.${B}-android.apk"
           cp "$SRC" "$OUT"
           "$APKSIGNER" verify --print-certs "$OUT"
           ( cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt )
