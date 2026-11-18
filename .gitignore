@@ -9,6 +9,9 @@ captures/
 __pycache__/
 *.pyc
 
+# Archive passwords for the data-prep tools: never in the repository
+tools/.archive_keys
+
 # Converter scratch: compiled Java sidecars, extracted work trees, pack output
 tools/build/
 *.part

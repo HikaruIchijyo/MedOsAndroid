@@ -164,8 +164,15 @@ python3 tools/prepare_packs.py --verify ~/packs/drug-core.zip
 `--verify` re-reads the manifest and re-hashes every entry, and fails on a missing or
 extra file. Run it on every pack after a build; it is the same check the phone does.
 
-Two packs (`uptodate` payload, `amboss`) additionally need the content password, which
-is never stored in the repository:
+The source archive is ZipCrypto-encrypted with three passwords. They are **not** in the
+repository; the decrypt step reads them from the environment or from a gitignored file:
+
+```sh
+export MEDOS_ARCHIVE_KEYS='k1 k2 k3'        # or: printf '%s %s %s\n' k1 k2 k3 > tools/.archive_keys
+```
+
+`--list` and `--verify` do not need them. Two packs (`uptodate` payload, `amboss`)
+additionally need the content password, which is also never stored:
 
 ```sh
 MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate

@@ -44,7 +44,11 @@ import convert_fts as cvt  # noqa: E402
 
 BUILD = os.path.join(HERE, "build")
 ZIPDEC_SRC = os.path.join(HERE, "zipdec", "ZipDec.java")
-ARCHIVE_KEYS = ("88ae156c", "4f69886c", "3b69ca95")
+# The three ZipCrypto passwords of the source archive are NOT in this file: it is a public
+# repository. They come from the environment (MEDOS_ARCHIVE_KEYS="k1 k2 k3") or from
+# tools/.archive_keys, which is gitignored. Only the decrypt step needs them, so --list and
+# --verify keep working without them.
+ARCHIVE_KEYS_FILE = os.path.join(HERE, ".archive_keys")
 ARCHIVE_ROOT = "MedOS/"
 MANIFEST = "manifest.json"
 SCHEMA_VERSION = 2
@@ -172,6 +176,21 @@ def select_entries(zf: zipfile.ZipFile, pack: Pack):
     return out
 
 
+def archive_keys() -> tuple:
+    raw = os.environ.get("MEDOS_ARCHIVE_KEYS", "").strip()
+    if not raw and os.path.exists(ARCHIVE_KEYS_FILE):
+        with open(ARCHIVE_KEYS_FILE, encoding="utf-8") as f:
+            raw = f.read().strip()
+    keys = tuple(raw.split())
+    if not keys:
+        raise SystemExit(
+            "No archive keys. Set MEDOS_ARCHIVE_KEYS=\"k1 k2 k3\" or write them to "
+            "tools/.archive_keys (gitignored). The source archive is ZipCrypto encrypted with "
+            "three passwords; without them nothing can be extracted."
+        )
+    return keys
+
+
 def extract_entries(archive: str, entries, work: str) -> int:
     list_path = os.path.join(work, "_entries.tsv")
     with open(list_path, "w", encoding="utf-8") as f:
@@ -180,7 +199,7 @@ def extract_entries(archive: str, entries, work: str) -> int:
                     f"{info.file_size}\t{info.CRC:08x}\t{ARCHIVE_ROOT}{rel}\n")
     cp = zipdec_dir()
     res = subprocess.run(
-        ["java", "-cp", cp, "ZipDec", archive, *ARCHIVE_KEYS, work, list_path],
+        ["java", "-cp", cp, "ZipDec", archive, *archive_keys(), work, list_path],
         capture_output=True, text=True,
     )
     if res.returncode != 0:
