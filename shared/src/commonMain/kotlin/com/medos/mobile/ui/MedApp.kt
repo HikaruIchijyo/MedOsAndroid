@@ -100,7 +100,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "clinical" -> ClinicalScreen(open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
-                    r == "dose" -> DoseScreen(back) { router.push("drug") }
+                    r == "dose" -> DoseScreen(pilot, back) { router.push("drug") }
                     r == "drugs" -> DrugsScreen(open, back)
                     r == "acls" -> AclsScreen(back)
                     r == "glossary" -> GlossaryScreen(pilot, back)

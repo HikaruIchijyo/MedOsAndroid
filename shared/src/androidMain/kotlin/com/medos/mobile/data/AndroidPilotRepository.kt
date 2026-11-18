@@ -60,6 +60,78 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
         return out
     }
 
+    /** Map the bundled real drug subset (built by tools/build_pilot_db.py) into dose models. */
+    override fun realDrugs(): List<RealDrug> {
+        val out = mutableListOf<RealDrug>()
+        db.rawQuery(
+            "SELECT drug_id, generic_name, COALESCE(drug_class,'') FROM drugs ORDER BY generic_name", null,
+        ).use { cd ->
+            while (cd.moveToNext()) {
+                val id = cd.getInt(0)
+                val name = cd.getString(1)
+                val drugClass = cd.getString(2)
+
+                val rules = mutableListOf<RealDoseRule>()
+                db.rawQuery(
+                    "SELECT i.indication_text, r.fixed_dose_low, r.mg_per_kg_low, r.mg_per_kg_high, " +
+                        "COALESCE(r.dose_unit,'mg'), r.dose_basis, r.divisions_per_day, r.frequency_code, " +
+                        "r.max_mg_per_day, r.max_mg_per_dose, r.route, r.population, " +
+                        "COALESCE(r.review_status,'unreviewed'), COALESCE(r.rx_ready,0), r.source_name " +
+                        "FROM drug_dosing_rules r LEFT JOIN drug_indications i ON i.id = r.indication_id " +
+                        "WHERE r.drug_id = ? ORDER BY (COALESCE(r.rx_ready,0)=1) DESC, r.id",
+                    arrayOf(id.toString()),
+                ).use { c ->
+                    while (c.moveToNext()) rules += RealDoseRule(
+                        indication = c.getString(0) ?: "General",
+                        fixedMg = if (c.isNull(1)) null else c.getDouble(1),
+                        perKgLowMg = if (c.isNull(2)) null else c.getDouble(2),
+                        perKgHighMg = if (c.isNull(3)) null else c.getDouble(3),
+                        doseUnit = c.getString(4) ?: "mg",
+                        doseBasis = c.getString(5),
+                        divisionsPerDay = if (c.isNull(6)) null else c.getDouble(6),
+                        frequencyCode = c.getString(7),
+                        maxPerDayMg = if (c.isNull(8)) null else c.getDouble(8),
+                        maxPerDoseMg = if (c.isNull(9)) null else c.getDouble(9),
+                        route = c.getString(10),
+                        population = c.getString(11) ?: "adult",
+                        reviewStatus = c.getString(12) ?: "unreviewed",
+                        rxReady = c.getInt(13) == 1,
+                        sourceName = c.getString(14),
+                    )
+                }
+
+                val renal = mutableListOf<RealRenalAdjust>()
+                db.rawQuery(
+                    "SELECT crcl_min, crcl_max, adjustment_factor, COALESCE(adjustment_text,'') " +
+                        "FROM drug_renal_adjust WHERE drug_id = ? ORDER BY id", arrayOf(id.toString()),
+                ).use { c ->
+                    while (c.moveToNext()) renal += RealRenalAdjust(
+                        crclMin = if (c.isNull(0)) null else c.getDouble(0),
+                        crclMax = if (c.isNull(1)) null else c.getDouble(1),
+                        factor = if (c.isNull(2)) null else c.getDouble(2),
+                        text = c.getString(3),
+                    )
+                }
+
+                val interactions = mutableListOf<String>()
+                db.rawQuery(
+                    "SELECT COALESCE(interacting_name,''), COALESCE(severity,''), COALESCE(mechanism,'') " +
+                        "FROM drug_interactions_quick WHERE drug_id = ? ORDER BY id", arrayOf(id.toString()),
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val who = c.getString(0)
+                        val sev = c.getString(1)
+                        val mech = c.getString(2)
+                        interactions += if (mech.isNotBlank()) "$who ($sev): $mech" else "$who ($sev)"
+                    }
+                }
+
+                out += RealDrug(id, name, drugClass, rules, renal, interactions, "drug_reference.sqlite")
+            }
+        }
+        return out
+    }
+
     override fun document(id: String): ReaderDocument? {
         db.rawQuery("SELECT id, title, subtitle FROM documents WHERE id = ?", arrayOf(id)).use { c ->
             if (!c.moveToFirst()) return null

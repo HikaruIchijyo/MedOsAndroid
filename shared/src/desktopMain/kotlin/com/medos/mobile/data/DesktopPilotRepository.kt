@@ -42,4 +42,7 @@ class DesktopPilotRepository : PilotRepository {
     }
 
     override fun document(id: String): ReaderDocument? = if (id == document.id) document else null
+
+    // The real drug module is a downloadable pack planned for Phase 8 (other platforms).
+    override fun realDrugs(): List<RealDrug> = emptyList()
 }

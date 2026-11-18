@@ -7,6 +7,10 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 ## Unreleased
 
 ### Added
+- Phase 5 dose screen wired to real data: `PilotRepository.realDrugs()` maps the bundled drug subset
+  (dosing rules, indications, renal adjustments and interactions) into the UI. Every dose shows its
+  source and review status; unreviewed/parsed doses are marked `UNCONFIRMED — verify before use`
+  and only `rxReady && reviewed` records can show `Reviewed · rx-ready`.
 - Real-data pilot DB: `tools/build_pilot_db.py` rebuilds `pilot.db` as a verbatim subset of the real
   sources (20 glossary rows from `glossary.db`, 3 First Aid reader articles, 5 drugs with full
   dosing/indication/adjustment tables from `drug_reference.sqlite`). Every row carries provenance

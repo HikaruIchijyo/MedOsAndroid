@@ -100,7 +100,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: Pi
                         "qbank" -> Centered { QBankScreen(data, go, null) }
                         "library" -> Centered { LibraryScreen(go, { drawer = it }, null) }
                         "drugs" -> Centered { DrugsScreen(go) { go("home") } }
-                        "dose" -> Centered { DoseScreen({ go("home") }) { go("drugs") } }
+                        "dose" -> Centered { DoseScreen(pilot, { go("home") }) { go("drugs") } }
                         "acls" -> Centered { AclsScreen { go("home") } }
                         "glossary" -> Centered { GlossaryScreen(pilot) { go("home") } }
                         "diseases" -> Centered { DiseasesScreen(go) { go("home") } }
