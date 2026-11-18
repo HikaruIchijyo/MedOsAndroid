@@ -97,7 +97,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "search" -> SearchScreen(pilot, open, onSheet, backIfDetail(r))
                     r == "library" -> LibraryScreen(pilot, open, onSheet, backIfDetail(r))
                     r == "qbank" -> QBankScreen(pilot, data, open, backIfDetail(r))
-                    r == "clinical" -> ClinicalScreen(open, backIfDetail(r))
+                    r == "clinical" -> ClinicalScreen(pilot, data, open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
                     r == "dose" -> DoseScreen(pilot, back) { router.push("drug") }

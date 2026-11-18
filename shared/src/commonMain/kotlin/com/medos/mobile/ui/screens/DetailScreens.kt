@@ -293,16 +293,25 @@ fun PdfScreen(onBack: () -> Unit) {
 }
 
 // ───────── Clinical ─────────
+/** Clinical topics are the verbatim bundled documents; tapping one opens that exact document. */
 @Composable
-fun ClinicalScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
-    var source by rememberSaveable { mutableStateOf(ClinicalSource.UTD) }
+fun ClinicalScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
-    val topics = remember(query) { SampleData.specialties.filter { it.contains(query.trim(), true) } }
+    val docs = remember(pilot) { pilot.allDocuments() }
+    val topics = remember(query, docs) {
+        docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Clinical", source.title, onBack) }
-        item { Segmented(ClinicalSource.entries, source, { it.short }, { source = it }) }
+        item { ScreenHeader("Clinical", "Bundled First Aid topics", onBack) }
+        item { Muted("Source: First Aid 2026 · verbatim bundled documents", Modifier.padding(horizontal = 4.dp)) }
         item { SearchField(query, { query = it }, "Search clinical topics") }
-        items(topics) { name -> ItemCard(Icons.Rounded.Folder, Med.extras.teal, name, onClick = { onOpen("reader") }) }
+        items(topics) { d ->
+            ItemCard(Icons.Rounded.Folder, Med.extras.teal, d.title, d.subtitle, {
+                data.activeDocumentId = d.id
+                onOpen("reader")
+            })
+        }
+        if (topics.isEmpty()) item { Muted("No topics match “${query.trim()}”.", Modifier.padding(16.dp)) }
     }
 }
 

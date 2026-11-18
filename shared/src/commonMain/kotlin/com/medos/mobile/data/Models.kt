@@ -6,10 +6,6 @@ data class ContentItem(val title: String, val source: Source, val kind: String, 
 enum class CalcCategory(val label: String) { BodyMetrics("Body metrics"), Renal("Renal"), AcidBase("Acid-base") }
 data class Calculator(val title: String, val subtitle: String, val category: CalcCategory)
 
-enum class ClinicalSource(val short: String, val title: String) {
-    UTD("UTD", "UpToDate"), AB("AB", "AMBOSS"), UW("UW", "UWorld"), Drugs("Drugs", "Drug reference")
-}
-
 data class Module(val name: String, val desc: String, val sizeMb: Float, val meta: String?, val installed: Boolean, val primaryAction: String? = null)
 
 enum class LogLevel(val label: String) { Info("Info"), Warn("Warn"), Error("Error") }
