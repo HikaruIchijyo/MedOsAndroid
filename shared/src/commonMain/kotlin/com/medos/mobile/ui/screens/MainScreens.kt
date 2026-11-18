@@ -58,8 +58,16 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
             }
         }
         if (settings.showRecents) {
-            item { SectionLabel("Bundled content") }
-            repo.allDocuments().firstOrNull()?.let { d ->
+            item { SectionLabel("From your content") }
+            val docs = repo.allDocuments()
+            val subjects = repo.quizSubjects()
+            val drugs = repo.realDrugs()
+            if (docs.isEmpty() && subjects.isEmpty() && drugs.isEmpty()) item {
+                ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
+                    onSheet(SheetPage.Modules(back = false))
+                })
+            }
+            docs.firstOrNull()?.let { d ->
                 item {
                     ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
                         data.activeDocumentId = d.id
@@ -67,7 +75,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     })
                 }
             }
-            repo.quizSubjects().firstOrNull()?.let { s ->
+            subjects.firstOrNull()?.let { s ->
                 item {
                     ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.questionCount} questions", {
                         data.activeQuizSubjectId = s.id
@@ -76,7 +84,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     })
                 }
             }
-            repo.realDrugs().firstOrNull()?.let { d ->
+            drugs.firstOrNull()?.let { d ->
                 item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug") }) }
             }
         }

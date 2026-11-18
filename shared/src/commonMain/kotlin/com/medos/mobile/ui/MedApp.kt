@@ -132,7 +132,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
                     r == "drug" -> DrugScreen(repo, back, { router.push("dose") }, onSheet)
-                    r.startsWith("calc:") -> CalcSpec.find(r.removePrefix("calc:"))?.let { GenericCalcScreen(it, back) }
+                    r.startsWith("calc:") -> {
+                        val spec = CalcSpec.find(r.removePrefix("calc:"))
+                        if (spec != null) GenericCalcScreen(spec, back) else CalculatorsScreen(open, back)
+                    }
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
                     r == "notes" -> NotesScreen(data, back)
@@ -144,7 +147,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
                     r == "settings/data" -> DataStatusScreen(repo, back)
-                    r == "settings/about" -> AboutSettings(back)
+                    r == "settings/about" -> AboutSettings(back, router::push)
+                    r == "settings/licenses" -> LicensesScreen(back)
                 }
             }
 

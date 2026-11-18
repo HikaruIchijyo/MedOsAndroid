@@ -216,11 +216,21 @@ fun DesktopSearch(repo: MedRepository, onPeek: (ContentItem) -> Unit = {}) {
     }
 }
 
+/**
+ * Honest fallback for a route the desktop shell does not have a screen for. It never claims a
+ * feature exists: it names the destination and offers a way back, so there is no dead end.
+ */
 @Composable
-fun DesktopPlaceholder(f: Feature) {
+fun DesktopUnavailable(label: String, blurb: String?, onHome: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        H1(f.label); Muted(f.blurb)
-        MedCard { Muted("TODO(agent): build the ${f.label} screen.", Modifier.padding(16.dp)) }
+        H1(label)
+        if (blurb != null) Muted(blurb)
+        MedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("This screen isn't part of the desktop build yet.", style = MaterialTheme.typography.bodyMedium)
+                MedButton("Go to Home", onHome, icon = Icons.Rounded.Home)
+            }
+        }
     }
 }
 
@@ -284,7 +294,20 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                         SectionLabel("Fingerprint")
                         MedCard { FlatRow("SHA-256", status.fingerprint.ifBlank { "unavailable" }, last = true) }
                     }
-                    else -> { SectionLabel("App"); MedCard { FlatRow("Version", "1.0.0 (1)", last = true) } }
+                    else -> {
+                        SectionLabel("App")
+                        MedCard { FlatRow("Version", "1.0.0 (1)", last = true) }
+                        SectionLabel("Licenses")
+                        MedCard {
+                            listOf(
+                                "Kotlin standard library" to "Apache 2.0",
+                                "Compose Multiplatform" to "Apache 2.0",
+                                "AndroidX Activity, Core, Lifecycle" to "Apache 2.0",
+                                "kotlinx-coroutines, kotlinx-datetime" to "Apache 2.0",
+                                "Material Icons (extended)" to "Apache 2.0",
+                            ).forEachIndexed { i, (name, license) -> FlatRow(name, license, last = i == 4) }
+                        }
+                    }
                 }
             }
         }

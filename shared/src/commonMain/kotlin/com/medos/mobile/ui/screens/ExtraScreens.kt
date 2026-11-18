@@ -122,11 +122,16 @@ fun BookmarksScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit)
 @Composable
 fun NotesScreen(data: AppData, onBack: () -> Unit) {
     var text by remember { mutableStateOf("") }
+    val topic = data.openTopics.firstOrNull { it.id == data.activeTopic }?.title ?: "General"
     SubScreen("Notes", "Highlights and notes", onBack) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Write a note") }, shape = RoundedCornerShape(16.dp), minLines = 2)
-                MedButton("Add note", { data.addNote("Hyponatremia", text); text = "" }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Add)
+                MedButton(
+                    "Add note",
+                    { if (text.isNotBlank()) { data.addNote(topic, text.trim()); text = "" } },
+                    Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Add, enabled = text.isNotBlank(),
+                )
             }
         }
         if (data.notes.isEmpty()) item { EmptyState(Icons.Rounded.StickyNote2, Med.extras.green, "No notes yet", "Notes you add are listed here, newest first.") }

@@ -40,10 +40,12 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 fun OpenTabsSheet(
     topics: List<OpenTopic>, activeId: String,
     onSelect: (OpenTopic) -> Unit, onClose: (OpenTopic) -> Unit, onCloseAll: () -> Unit, onNew: () -> Unit,
+    onCloseSheet: () -> Unit,
 ) {
     SheetColumn {
         SheetHeader("Open tabs", "${topics.size} topics") {
             OutlinedButton(onCloseAll, enabled = topics.isNotEmpty(), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Text("Close all") }
+            IconButton(onCloseSheet) { Icon(Icons.Rounded.Close, "Close") }
         }
         val cells: List<OpenTopic?> = topics + null
         cells.chunked(2).forEach { pair ->
@@ -96,17 +98,18 @@ private fun NewTabCard(modifier: Modifier, onClick: () -> Unit) {
 
 // ───────────────────────── Quick peek ─────────────────────────
 @Composable
-fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> Unit, onOpenRelated: (ContentItem) -> Unit, onSave: () -> Unit, saved: Boolean) {
+fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> Unit, onOpenRelated: (ContentItem) -> Unit, onSave: () -> Unit, saved: Boolean, onClose: () -> Unit) {
     val share = rememberShareAction()
     val tone = item.source.tone()
     val cs = MaterialTheme.colorScheme
     SheetColumn {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             IconChip(item.source.icon(), tone, size = 52.dp)
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(item.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 30.sp))
                 Text("${item.source.label} · ${item.kind}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
+            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
         }
         MedCard { Text(item.summary.ifBlank { "No preview available for this item." }, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
         if (item.facts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,13 +139,13 @@ fun Source.icon() = when (this) {
 
 // ───────────────────────── Calc result ─────────────────────────
 @Composable
-fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> Unit) {
+fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> Unit, onClose: () -> Unit) {
     val x = Med.extras
     val clipboard = LocalClipboardManager.current
     val share = rememberShareAction()
     val v = calc.egfr
     SheetColumn {
-        SheetHeader("Result", "eGFR (CKD-EPI 2021)")
+        SheetHeader("Result", "eGFR (CKD-EPI 2021)") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         MedCard {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (v == null) Text("Enter age and creatinine", style = MaterialTheme.typography.bodyLarge)
@@ -178,7 +181,7 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
 // ───────────────────────── Drug dose ─────────────────────────
 /** Compact quick-dose sheet over the same real data as the full dose screen. */
 @Composable
-fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit) {
+fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> Unit) {
     val x = Med.extras
     val drugs = remember { repo.realDrugs() }
     var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
@@ -194,7 +197,7 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit) {
     }
     val confirmed = rule?.let { it.rxReady && it.reviewStatus == "reviewed" } ?: false
     SheetColumn {
-        SheetHeader("Dose calculator", drug?.name ?: "No drug data")
+        SheetHeader("Dose calculator", drug?.name ?: "No drug data") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         if (drugs.isEmpty()) {
             Muted("No drug data is available on this device. Reopen the app to load the drug pack.")
         } else {

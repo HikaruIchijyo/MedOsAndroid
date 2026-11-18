@@ -80,7 +80,14 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
 
     Box(
         Modifier.fillMaxSize().background(canvas).onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.K) { go("search"); true } else false
+            when {
+                it.type != KeyEventType.KeyDown -> false
+                it.isCtrlPressed && it.key == Key.K -> { go("search"); true }
+                // Esc closes the drawer first, then falls back to Home, so no screen is a dead end.
+                it.key == Key.Escape && drawer != null -> { drawer = null; true }
+                it.key == Key.Escape && current != "home" -> { go("home"); true }
+                else -> false
+            }
         },
     ) {
         Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -107,7 +114,10 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
-                        else -> Feature.fromRoute(current)?.let { DesktopPlaceholder(it) }
+                        else -> DesktopUnavailable(
+                            Feature.fromRoute(current)?.label ?: current.replaceFirstChar { it.uppercase() },
+                            Feature.fromRoute(current)?.blurb,
+                        ) { go("home") }
                     }
                 }
                 if (settings.showTopTabs) TopTabs(open.map(::tabFor), current, go, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))

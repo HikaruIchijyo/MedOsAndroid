@@ -43,19 +43,25 @@ fun ScreenHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? 
 }
 
 @Composable
-fun MedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, tonal: Boolean = false, icon: ImageVector? = null) {
+fun MedButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    primary: Boolean = false, tonal: Boolean = false, icon: ImageVector? = null, enabled: Boolean = true,
+) {
     val shape = RoundedCornerShape(15.dp)
     val content: @Composable RowScope.() -> Unit = {
         if (icon != null) { Icon(icon, text.ifEmpty { null }, Modifier.size(18.dp)); if (text.isNotEmpty()) Spacer(Modifier.width(8.dp)) }
         if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
     if (primary) Button(
-        onClick, modifier.height(48.dp), shape = shape, content = content,
+        onClick, modifier.height(48.dp), enabled = enabled, shape = shape, content = content,
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
     ) else if (tonal) Button(
-        onClick, modifier.height(48.dp), shape = shape, content = content,
+        onClick, modifier.height(48.dp), enabled = enabled, shape = shape, content = content,
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
-    ) else OutlinedButton(onClick, modifier.height(48.dp), shape = shape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
+    ) else OutlinedButton(
+        onClick, modifier.height(48.dp), enabled = enabled, shape = shape,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content,
+    )
 }
 
 @Composable

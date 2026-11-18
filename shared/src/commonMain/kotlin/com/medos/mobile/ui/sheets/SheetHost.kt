@@ -42,7 +42,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val clipboard = LocalClipboardManager.current
     val status = remember(env.repo) { env.repo.dataStatus() }
     when (p) {
-        SheetPage.More -> MoreSheet(env.unpinned, if (status.installed) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate)
+        SheetPage.More -> MoreSheet(env.unpinned, if (status.installed) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
         is SheetPage.Modules -> ModulesSheet(status, p.back, onBack = { env.onPage(SheetPage.More) })
         is SheetPage.Logs -> LogsSheet(
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },
@@ -54,14 +54,15 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onClose = { t -> data.closeTopic(t.id) },
             onCloseAll = { data.openTopics.clear() },
             onNew = { env.onNavigate("search") },
+            onCloseSheet = env.onClose,
         )
         SheetPage.ReaderTools -> {
             val docs = remember(env.repo) { env.repo.allDocuments() }
             val doc = docs.firstOrNull { it.id == data.activeDocumentId } ?: docs.firstOrNull()
             ReaderToolsSheet(doc, data.reader, env.settings, env.vm, env.onClose)
         }
-        SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory)
-        SheetPage.DoseSheet -> DoseSheet(env.repo, onOpenMonograph = { env.onNavigate("drug") })
+        SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory, onClose = env.onClose)
+        SheetPage.DoseSheet -> DoseSheet(env.repo, onOpenMonograph = { env.onNavigate("drug") }, onClose = env.onClose)
         is SheetPage.Peek -> {
             var saved by remember(p.item.title) { mutableStateOf(false) }
             QuickPeekSheet(
@@ -69,6 +70,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
                 onOpen = { env.onNavigate(p.route ?: if (p.item.source == Source.Drugs) "drug" else if (p.item.source == Source.Calculators) "egfr" else "reader") },
                 onOpenRelated = { r -> env.onPage(SheetPage.Peek(r)) },
                 onSave = { saved = !saved; data.log(LogLevel.Info, "Bookmarks", "${if (saved) "Saved" else "Removed"} ${p.item.title}") }, saved = saved,
+                onClose = env.onClose,
             )
         }
     }

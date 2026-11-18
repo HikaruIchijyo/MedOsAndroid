@@ -3,6 +3,8 @@ package com.medos.mobile.ui.sheets
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,10 +18,10 @@ import com.medos.mobile.ui.theme.Med
 
 /** Everything not pinned to the bottom bar lives here. Items open full screens WITHOUT the nav bar. */
 @Composable
-fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit) {
+fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit, onClose: () -> Unit) {
     val x = Med.extras
     SheetColumn {
-        SheetHeader("More")
+        SheetHeader("More") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         if (unpinned.isNotEmpty()) Section("Tools and browse") {
             unpinned.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -15,7 +15,7 @@ enum class Feature(
 ) {
     Home("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home, "Your overview"),
     Search("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search, "Find anything"),
-    Library("library", "Library", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "Bundled reference content"),
+    Library("library", "Library", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "Reference content from your packs"),
     QBank("qbank", "Q-Bank", Icons.Rounded.Quiz, Icons.Outlined.Quiz, "MKSAP questions by subject, with explanations"),
     Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
     Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),

@@ -22,6 +22,7 @@ import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.dynamicColorSupported
+import com.medos.mobile.rememberShareAction
 import com.medos.mobile.ui.theme.Accent
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.swatch
@@ -284,15 +285,53 @@ fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
 
 // ───────────── About ─────────────
 @Composable
-fun AboutSettings(onBack: () -> Unit) {
+fun AboutSettings(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val x = Med.extras
+    val share = rememberShareAction()
     SubScreen("About", "MedOS Mobile", onBack) {
         item {
             Section("App") {
                 ItemCard(Icons.Rounded.Info, x.green, "Version", "1.0.0 (1)")
-                ItemCard(Icons.Rounded.Gavel, x.violet, "Open source licenses", null, {})
-                ItemCard(Icons.Rounded.Mail, x.blue, "Send feedback", null, {})
+                ItemCard(Icons.Rounded.Gavel, x.violet, "Open source licenses", "Libraries this app is built on", { onOpen("settings/licenses") })
+                ItemCard(Icons.Rounded.Mail, x.blue, "Send feedback", "Opens the share sheet with app details", {
+                    share("MedOS 1.0.0 (1)\n\nWhat happened:\n\nWhat you expected:\n")
+                })
             }
+        }
+    }
+}
+
+/** Every third-party library the app links, with its licence. */
+private val Licenses = listOf(
+    "Kotlin standard library" to "Apache License 2.0",
+    "Compose Multiplatform (runtime, foundation, material3, ui)" to "Apache License 2.0",
+    "AndroidX Activity, Core and Lifecycle" to "Apache License 2.0",
+    "kotlinx-coroutines" to "Apache License 2.0",
+    "kotlinx-datetime" to "Apache License 2.0",
+    "Material Icons (extended)" to "Apache License 2.0",
+)
+
+@Composable
+fun LicensesScreen(onBack: () -> Unit) {
+    val x = Med.extras
+    SubScreen("Licenses", "Third-party libraries", onBack) {
+        item {
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Licenses.forEach { (name, license) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(name, style = MaterialTheme.typography.titleSmall)
+                            Text(license, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Full licence texts ship with each library and are available from its project page. No medical content is bundled with this app.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
