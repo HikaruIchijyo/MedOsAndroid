@@ -48,17 +48,24 @@ screens still use sample content until Phase 5.
 
 ---
 
-### Phase notes
+### Phase notes (consolidated plan)
 
-- **Phase 1 — clean restart:** old history, releases and tags removed; fresh `kate` branch.
-- **Phase 2 — mobile pilot:** one screen and the reader wired to a small test DB; navigation back
+- **Phase 1 — clean restart ✅:** old history, releases and tags removed; fresh `kate` branch.
+- **Phase 2 — mobile pilot ✅:** one screen and the reader wired to a small test DB; navigation back
   and swipe-back; CI and pre-release publishing.
-- **Phase 3 — data layer:** repository layer, module registry, one small FTS5 global index, drug
+- **Phase 3 — data layer ✅:** repository layer, module registry, one small FTS5 global index, drug
   dosing data improvements.
-- **Phase 4 — data prep:** convert all FTS4 tables to FTS5, build module packs and a SHA256 manifest.
-- **Phase 5 — remaining screens:** wired one at a time, each verified before the next.
-- **Phase 6 — mobile verification:** install the APK and walk every screen and gesture.
-- **Phase 7 — other platforms:** enable the existing desktop target, then further thin shells.
-- **Phase 8 — ABI-split APKs (planned, next phase):** split the release build in the CI workflow
-  into separate `v8a` (`arm64-v8a`) and `v7a` (`armeabi-v7a`) APKs, each carrying only its own
-  native libraries, to shrink each download further. Plan only — no code in this phase.
+- **Phase 4 — data prep ✅:** convert all FTS4 tables to FTS5, build module packs and a SHA256 manifest.
+- **Phase 5 — remaining screens (next):** wire each screen to its real repository one at a time,
+  each verified before the next — drug dose screen first, then Q-bank, library, glossary, tools.
+- **Phase 6 — content readability:** optimise the DB text for reading — split dense monograph/dosing
+  prose (e.g. amoxicillin dosing) into short bullet points and structured sections, so long drug
+  entries become scannable instead of a wall of text.
+- **Phase 7 — theming:** Monet/dynamic colour theming across **all** themes (Light, Dark, AMOLED),
+  with a consistent set of accent colours available and readable in every theme.
+- **Phase 8 — mobile verification:** install the APK and walk every screen and gesture, in every
+  theme.
+- **Phase 9 — other platforms:** enable the existing desktop target, then further thin shells.
+- **Phase 10 — ABI-split APKs:** in the CI workflow, split the release build into separate `v8a`
+  (`arm64-v8a`) and `v7a` (`armeabi-v7a`) APKs, each carrying only its own native libraries, to
+  shrink each download further. Plan only until this phase is reached.
