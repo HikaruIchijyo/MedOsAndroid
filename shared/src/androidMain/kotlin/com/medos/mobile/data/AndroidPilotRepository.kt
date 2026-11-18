@@ -332,5 +332,5 @@ class AndroidPilotRepository(context: Context) : PilotRepository {
         }
         val counts = tableCounts()
         DataStatus(fingerprint, ledger, counts, buildSelfTests(ledger, counts))
-    }.getOrElse { DataStatus(fingerprint, emptyList(), emptyList(), emptyList()) }
+    }.getOrElse { DataStatus(fingerprint, emptyList(), emptyMap(), emptyList()) }
 }
