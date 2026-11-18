@@ -502,13 +502,21 @@ fun AclsScreen(onBack: () -> Unit) {
 }
 
 // ───────── Diseases / Glossary ─────────
+/** Topics are the verbatim bundled documents — no hand-written condition list. */
 @Composable
-fun DiseasesScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun DiseasesScreen(pilot: PilotRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
+    val docs = remember(pilot) { pilot.allDocuments() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Diseases", "Clinical conditions and guidelines", onBack) }
-        item { SearchField(q, { q = it }, "Search diseases") }
-        items(Content.diseases.filter { it.first.contains(q.trim(), true) }) { (name, spec) -> ItemCard(Icons.Rounded.MonitorHeart, Med.extras.blue, name, spec, { onOpen("reader") }) }
+        item { ScreenHeader("Diseases", "Bundled First Aid topics", onBack) }
+        item { SearchField(q, { q = it }, "Search topics") }
+        items(docs.filter { it.title.contains(q.trim(), true) }) { d ->
+            ItemCard(Icons.Rounded.MonitorHeart, Med.extras.blue, d.title, d.subtitle, {
+                data.activeDocumentId = d.id
+                onOpen("reader")
+            })
+        }
+        if (docs.isEmpty()) item { Muted("No topics are bundled on this device.", Modifier.padding(16.dp)) }
     }
 }
 

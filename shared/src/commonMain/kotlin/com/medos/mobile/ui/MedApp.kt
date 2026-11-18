@@ -93,9 +93,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
             ) { r ->
                 when {
                     // main tabs (when unpinned they behave as detail screens with a back arrow)
-                    r == "home" -> HomeScreen(settings, data, open, onSheet, vm::cycleTheme)
+                    r == "home" -> HomeScreen(settings, data, pilot, open, onSheet, vm::cycleTheme)
                     r == "search" -> SearchScreen(pilot, open, onSheet, backIfDetail(r))
-                    r == "library" -> LibraryScreen(open, onSheet, backIfDetail(r))
+                    r == "library" -> LibraryScreen(pilot, open, onSheet, backIfDetail(r))
                     r == "qbank" -> QBankScreen(pilot, data, open, backIfDetail(r))
                     r == "clinical" -> ClinicalScreen(open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
@@ -104,7 +104,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "drugs" -> DrugsScreen(pilot, open, back)
                     r == "acls" -> AclsScreen(back)
                     r == "glossary" -> GlossaryScreen(pilot, back)
-                    r == "diseases" -> DiseasesScreen(open, back)
+                    r == "diseases" -> DiseasesScreen(pilot, data, open, back)
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, pilot, onSheet, open, back)
                     r == "pdf" -> PdfScreen(back)

@@ -191,7 +191,7 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
 fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     val x = Med.extras
     SubScreen("Home and feedback", "Recent items and haptics", onBack) {
-        item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show recent on Home", "Continue where you left off", settings.showRecents, vm::setRecents) } }
+        item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show bundled content on Home", "Quick links to bundled reference data", settings.showRecents, vm::setRecents) } }
         item { Section("Feedback") { SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics) } }
     }
 }

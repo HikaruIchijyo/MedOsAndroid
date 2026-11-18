@@ -25,14 +25,12 @@ import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.theme.*
 
-private fun AppData.qProviderLabel() = (SampleData.providers.firstOrNull { it.id == qProviderId }?.name ?: "Q-Bank") + " " + qStep.label
-
 @Composable
 private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 // ───────── Home ─────────
 @Composable
-fun HomeScreen(settings: AppSettings, data: AppData, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
+fun HomeScreen(settings: AppSettings, data: AppData, pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
     val x = Med.extras
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -60,10 +58,27 @@ fun HomeScreen(settings: AppSettings, data: AppData, onOpen: (String) -> Unit, o
             }
         }
         if (settings.showRecents) {
-            item { SectionLabel("Continue") }
-            item { ItemCard(Icons.Rounded.Description, x.green, "Hyponatremia: Evaluation of adults", "UpToDate · 62% read", { onOpen("reader") }) }
-            item { ItemCard(Icons.Rounded.AutoStories, x.blue, "First Aid 2024", "PDF · page 142 of 712", { onOpen("pdf") }) }
-            item { ItemCard(Icons.Rounded.Quiz, x.amber, "Block 2 · Question 14", "${data.qProviderLabel()} · 40 questions", { onOpen("question") }) }
+            item { SectionLabel("Bundled content") }
+            pilot.allDocuments().firstOrNull()?.let { d ->
+                item {
+                    ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
+                        data.activeDocumentId = d.id
+                        onOpen("reader")
+                    })
+                }
+            }
+            pilot.quizSubjects().firstOrNull()?.let { s ->
+                item {
+                    ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.bundledCount} bundled questions", {
+                        data.activeQuizSubjectId = s.id
+                        data.activeQuizQuestionId = null
+                        onOpen("qbank")
+                    })
+                }
+            }
+            pilot.realDrugs().firstOrNull()?.let { d ->
+                item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug") }) }
+            }
         }
     }
 }
@@ -105,33 +120,38 @@ fun SearchScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (She
 
 // ───────── Library ─────────
 @Composable
-fun LibraryScreen(onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun LibraryScreen(pilot: PilotRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
-    val tones = listOf(x.green, x.blue, x.violet, x.amber)
+    val docs = remember(pilot) { pilot.allDocuments() }
+    val subjects = remember(pilot) { pilot.quizSubjects() }
+    val drugs = remember(pilot) { pilot.realDrugs() }
+    val counts = remember(pilot) { pilot.dataStatus().counts }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Library", "Books, First Aid and downloads", onBack) }
+        item { ScreenHeader("Library", "Bundled reference content", onBack) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BigCard("First Aid", "Board review index", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("pdf") }
-                BigCard("Get books", "Download · offload", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
+                BigCard("Reader", "${docs.size} First Aid documents", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("reader") }
+                BigCard("Get books", "Optional content packs", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
             }
         }
-        item { SectionLabel("Books") }
-        itemsIndexed(Content.books) { i, b ->
-            val tone = tones[i % tones.size]
-            MedCard(onClick = { onOpen("pdf") }) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(46.dp, 60.dp).clip(RoundedCornerShape(10.dp)).background(tone.bg), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.AutoStories, null, tint = tone.fg)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(b.title, style = MaterialTheme.typography.titleMedium)
-                        Muted(b.meta)
-                        MedProgress(b.progress, Modifier.padding(top = 4.dp), tone.fg)
-                    }
-                }
-            }
+        item { SectionLabel("Bundled content") }
+        item {
+            ItemCard(Icons.Rounded.Description, x.green, "First Aid documents",
+                "${docs.size} documents · ${counts["document_sections"] ?: 0} verbatim sections") { onOpen("reader") }
         }
+        item {
+            ItemCard(Icons.Rounded.Medication, x.violet, "Drug reference",
+                "${drugs.size} drugs · ${counts["drug_dosing_rules"] ?: 0} dosing rules") { onOpen("drugs") }
+        }
+        item {
+            ItemCard(Icons.Rounded.Quiz, x.amber, "MKSAP Q-Bank",
+                "${subjects.sumOf { it.bundledCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
+        }
+        item {
+            ItemCard(Icons.Rounded.Translate, x.blue, "Glossary",
+                "${pilot.glossaryCount()} indexed terms") { onOpen("glossary") }
+        }
+        item { Muted("Bundled rows are verbatim, provenance-tracked copies of the source databases. Additional content arrives as optional packs.") }
     }
 }
 
