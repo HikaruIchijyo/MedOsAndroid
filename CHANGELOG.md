@@ -23,6 +23,10 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 
 ### Fixed
 - Missing `getValue`/`clip` imports in the design export that prevented a clean first compile.
+- Theme-aware text colour: `MedTheme` now provides `LocalContentColor`, so headers, quick actions,
+  book titles and reader text use the scheme's `onSurface` colour instead of falling back to black
+  in Dark and AMOLED themes.
+- Reader and Q-Bank option badge text now set explicit theme-aware colours.
 
 ## 0.1.1 — Phase 2 pilot
 

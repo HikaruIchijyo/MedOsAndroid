@@ -81,7 +81,15 @@ fun MedTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val dark = when (mode) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Light -> false; else -> true }
     val scheme = when { mode == ThemeMode.Black -> BlackScheme; dark -> DarkScheme; else -> LightScheme }
     SystemBarsEffect(dark)
-    CompositionLocalProvider(LocalMedExtras provides if (dark) DarkExtras else LightExtras, LocalNavColors provides navColors(mode, dark)) {
-        MaterialTheme(colorScheme = scheme, typography = MedTypography, shapes = MedShapes, content = content)
+    MaterialTheme(colorScheme = scheme, typography = MedTypography, shapes = MedShapes) {
+        // MaterialTheme does not provide LocalContentColor itself — components such as Surface do.
+        // The app draws its own background with a Box, so without this every Text without an
+        // explicit colour falls back to black, which is invisible in Dark/AMOLED.
+        CompositionLocalProvider(
+            LocalContentColor provides scheme.onSurface,
+            LocalMedExtras provides if (dark) DarkExtras else LightExtras,
+            LocalNavColors provides navColors(mode, dark),
+            content = content,
+        )
     }
 }

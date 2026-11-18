@@ -111,18 +111,18 @@ fun DesktopClinical(scale: Float) {
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Muted("UpToDate · Endocrinology")
-                Text(topics[sel], style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp))
+                Text(topics[sel], style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 28.sp), color = MaterialTheme.colorScheme.onSurface)
                 val body = (13.5f * scale).sp; val line = (21.5f * scale).sp
                 if (sel == 0) {
                     Text(buildAnnotatedString {
                         append("Hyponatremia is defined as a ")
                         withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append("serum sodium concentration below 135 mmol/L") }
                         append(". It is the most common electrolyte disorder in hospitalized patients.")
-                    }, fontSize = body, lineHeight = line)
-                    Text("Initial assessment", style = MaterialTheme.typography.titleMedium)
-                    Text("Confirm true hypotonic hyponatremia with serum osmolality, then assess volume status and urine studies to narrow the cause.", fontSize = body, lineHeight = line)
-                    Text("Severity", style = MaterialTheme.typography.titleMedium)
-                    Text("Symptoms and the tempo of onset guide how quickly sodium should be corrected.", fontSize = body, lineHeight = line)
+                    }, fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Initial assessment", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Confirm true hypotonic hyponatremia with serum osmolality, then assess volume status and urine studies to narrow the cause.", fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Severity", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Symptoms and the tempo of onset guide how quickly sodium should be corrected.", fontSize = body, lineHeight = line, color = MaterialTheme.colorScheme.onSurface)
                 } else Muted("Article content for this topic loads from the UpToDate module once installed.")
             }
         }

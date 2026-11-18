@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
@@ -110,7 +111,8 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, onC
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(28.dp).clip(badge).background(if (on) accent else Color.Transparent).border(1.dp, accent, badge), contentAlignment = Alignment.Center) {
-            Text(letter, style = MaterialTheme.typography.labelLarge, color = if (on) Color.Black.copy(alpha = 0.85f) else cs.onSurfaceVariant)
+            val onAccent = if (accent.luminance() > 0.5f) Color(0xFF0B1214) else Color.White
+            Text(letter, style = MaterialTheme.typography.labelLarge, color = if (on) onAccent else cs.onSurfaceVariant)
         }
         Text(text, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
     }
@@ -140,7 +142,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: 
                     IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
                 }
             }
-            item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp)) }
+            item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
             val firstBody = doc.sections.firstOrNull()?.body.orEmpty()
             item {
                 val marker = "serum sodium concentration below 135 mmol/L"
@@ -151,11 +153,11 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: 
                         withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append(marker) }
                         append(firstBody.substring(at + marker.length))
                     } else append(firstBody)
-                }, fontSize = body, lineHeight = line, fontFamily = family)
+                }, fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface)
             }
             doc.sections.drop(1).forEach { section ->
-                item { Text(section.heading, style = MaterialTheme.typography.titleMedium) }
-                item { Text(section.body, fontSize = body, lineHeight = line, fontFamily = family) }
+                item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
+                item { Text(section.body, fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface) }
             }
         }
         if (reader.focusMode) {
