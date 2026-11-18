@@ -1,4 +1,4 @@
-# MedOS databases
+# MedOS databases (19 files)
 
 Reference for the bundled SQLite files that back MedOS. All sizes/row counts below are from the
 sample build delivered 2026-05/06 (see `build_meta` in `drug_reference.sqlite`). Nothing here is

@@ -36,7 +36,7 @@ shared/
 androidApp/        MainActivity — nothing but wiring
 desktopApp/        Main.kt — nothing but wiring
 design/            desktop shell specification and preview
-docs/              DATABASES.md (all 21 DBs) and DRUG_DATA.md (drug schema + dose contract)
+docs/              DATABASES.md (all 19 DBs) and DRUG_DATA.md (drug schema + dose contract)
 .github/workflows  build.yml — checks, APK build, pre-release publishing
 ```
 

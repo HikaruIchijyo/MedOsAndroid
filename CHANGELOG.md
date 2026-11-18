@@ -7,7 +7,11 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 ## Unreleased
 
 ### Added
-- Database documentation: `docs/DATABASES.md` catalogues all 21 source databases, their schemas,
+- Phase 4 data prep: `tools/prepare_data.py` batch-converts every FTS4/spellfix1 source DB to
+  FTS5, copies already-FTS5 DBs verbatim, enforces the single-global-index rule, and writes
+  `data/manifest.json` with a SHA256/size/inventory for all 19 prepared files. All 6 Q-bank/DDx
+  DBs converted losslessly; `global_search.sqlite::entries_fts` remains the only global index.
+- Database documentation: `docs/DATABASES.md` catalogues all 19 source databases, their schemas,
   row counts and FTS types; `docs/DRUG_DATA.md` details the drug schema, dosing rules, quality
   gates and the dose-resolution contract.
 - App icon: adaptive launcher icon (108dp, background/foreground/monochrome layers) for Android and

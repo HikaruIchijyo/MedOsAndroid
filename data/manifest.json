@@ -1,0 +1,674 @@
+{
+  "schema_version": 1,
+  "generated": "2026-11-18",
+  "fts_backend": "fts5",
+  "global_index": "global_search.sqlite::entries_fts",
+  "files": [
+    {
+      "name": "ambossqb-USMLE Step 12025.db",
+      "sha256": "7bc3121561e30885eab879333f02ea54d25c453009625a7d96636bcd4f9680f8",
+      "bytes": 57700352,
+      "converted_fts": true,
+      "fts": [
+        {
+          "name": "Search",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Answers",
+          "rows": 15895
+        },
+        {
+          "name": "Questions",
+          "rows": 2838
+        },
+        {
+          "name": "Refs",
+          "rows": 0
+        },
+        {
+          "name": "Subjects",
+          "rows": 65
+        },
+        {
+          "name": "SubjectsSystems",
+          "rows": 748
+        },
+        {
+          "name": "Systems",
+          "rows": 18
+        },
+        {
+          "name": "Tests",
+          "rows": 0
+        },
+        {
+          "name": "android_metadata",
+          "rows": 1
+        },
+        {
+          "name": "flags",
+          "rows": 0
+        },
+        {
+          "name": "logs",
+          "rows": 0
+        }
+      ]
+    },
+    {
+      "name": "book_chapter_index.sqlite",
+      "sha256": "6dacd792880a1d1abc13be04b79f9249b383d4f4573829e2a32876d9514a829f",
+      "bytes": 164470784,
+      "converted_fts": false,
+      "fts": [
+        {
+          "name": "heading_fts",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "books",
+          "rows": 229
+        },
+        {
+          "name": "headings",
+          "rows": 108641
+        },
+        {
+          "name": "meta",
+          "rows": 3
+        }
+      ]
+    },
+    {
+      "name": "cliniccons_disease_reference.sqlite",
+      "sha256": "1af8653330ca87f6f495fed1a70d17e27b43ec46fe6b95e9c12598a65bcef32d",
+      "bytes": 2985984,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "algorithms",
+          "rows": 223
+        },
+        {
+          "name": "aliases",
+          "rows": 421
+        },
+        {
+          "name": "disease_algorithms",
+          "rows": 373
+        },
+        {
+          "name": "diseases",
+          "rows": 591
+        },
+        {
+          "name": "icd_codes",
+          "rows": 5210
+        }
+      ]
+    },
+    {
+      "name": "concept_links.sqlite",
+      "sha256": "59890aae066c3c29e3677f07fad1fedacc2b4499bbf713ba98da213d5cee1801",
+      "bytes": 3551232,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "concept_links",
+          "rows": 24015
+        }
+      ]
+    },
+    {
+      "name": "content_concepts.sqlite",
+      "sha256": "3dfaac43ac52b806a1dc651d4934feabf79880e2a8037dbe37fe30e66869e481",
+      "bytes": 16523264,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "content_concepts",
+          "rows": 51638
+        },
+        {
+          "name": "meta",
+          "rows": 3
+        }
+      ]
+    },
+    {
+      "name": "drug_reference.sqlite",
+      "sha256": "87de99e93a54a777f704f5f66cb8cfdcaf20e20ce8e723aabec9ab014774c953",
+      "bytes": 200998912,
+      "converted_fts": false,
+      "fts": [
+        {
+          "name": "drug_fts",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "build_meta",
+          "rows": 31
+        },
+        {
+          "name": "clinical_extraction_issues",
+          "rows": 48502
+        },
+        {
+          "name": "clinical_extraction_runs",
+          "rows": 16
+        },
+        {
+          "name": "drug_adverse_events",
+          "rows": 6544
+        },
+        {
+          "name": "drug_aliases",
+          "rows": 13543
+        },
+        {
+          "name": "drug_atc",
+          "rows": 1502
+        },
+        {
+          "name": "drug_brands",
+          "rows": 5556
+        },
+        {
+          "name": "drug_class_membership",
+          "rows": 3478
+        },
+        {
+          "name": "drug_class_nodes",
+          "rows": 1202
+        },
+        {
+          "name": "drug_class_tags",
+          "rows": 2669
+        },
+        {
+          "name": "drug_dose_ceilings",
+          "rows": 1433
+        },
+        {
+          "name": "drug_dose_forms",
+          "rows": 16802
+        },
+        {
+          "name": "drug_dose_notes",
+          "rows": 267
+        },
+        {
+          "name": "drug_dosing_rules",
+          "rows": 35773
+        },
+        {
+          "name": "drug_hepatic_adjust",
+          "rows": 3366
+        },
+        {
+          "name": "drug_icd",
+          "rows": 0
+        },
+        {
+          "name": "drug_id_aliases",
+          "rows": 5
+        },
+        {
+          "name": "drug_indications",
+          "rows": 22170
+        },
+        {
+          "name": "drug_indications_umls",
+          "rows": 5757
+        },
+        {
+          "name": "drug_ingredients",
+          "rows": 2889
+        },
+        {
+          "name": "drug_interactions_quick",
+          "rows": 12270
+        },
+        {
+          "name": "drug_mechanism",
+          "rows": 6865
+        },
+        {
+          "name": "drug_ndc",
+          "rows": 68676
+        },
+        {
+          "name": "drug_quick_info",
+          "rows": 2668
+        },
+        {
+          "name": "drug_renal_adjust",
+          "rows": 5388
+        },
+        {
+          "name": "drug_review_queue",
+          "rows": 2429
+        },
+        {
+          "name": "drug_sections",
+          "rows": 57107
+        },
+        {
+          "name": "drug_side_effects_quick",
+          "rows": 11943
+        },
+        {
+          "name": "drug_strengths",
+          "rows": 24521
+        },
+        {
+          "name": "drug_umls_links",
+          "rows": 2347
+        },
+        {
+          "name": "drug_warnings_quick",
+          "rows": 4982
+        },
+        {
+          "name": "drugs",
+          "rows": 2663
+        },
+        {
+          "name": "rxnorm_dedupe_candidates",
+          "rows": 18
+        }
+      ]
+    },
+    {
+      "name": "firstaid_index.sqlite",
+      "sha256": "36fae271860d983ff7ecf15a3a3b231f211da188d0fde89c8285ed3221a9f700",
+      "bytes": 13742080,
+      "converted_fts": false,
+      "fts": [
+        {
+          "name": "firstaid_fts",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "firstaid_regions",
+          "rows": 2852
+        },
+        {
+          "name": "meta",
+          "rows": 5
+        }
+      ]
+    },
+    {
+      "name": "global_search.sqlite",
+      "sha256": "5d3cf370f48c2ab814cffc1bb7c3e76006d464a892acb85c8bebe2119be5b2c7",
+      "bytes": 188092416,
+      "converted_fts": false,
+      "fts": [
+        {
+          "name": "entries_fts",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "abbr_suggestions",
+          "rows": 28740
+        },
+        {
+          "name": "entries",
+          "rows": 156256
+        },
+        {
+          "name": "meta",
+          "rows": 4
+        },
+        {
+          "name": "suggestions",
+          "rows": 123780
+        }
+      ]
+    },
+    {
+      "name": "glossary.db",
+      "sha256": "8b4ddf2a439e036f4afe84bcef082b9b7615b43db260d7fc6cc1880480d7f9e1",
+      "bytes": 11558912,
+      "converted_fts": false,
+      "fts": [
+        {
+          "name": "glossary_fts",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "glossary",
+          "rows": 33415
+        }
+      ]
+    },
+    {
+      "name": "medos-mksap19-qbank.db",
+      "sha256": "0d5ecf6e25917351101a7b9eea82833eeb257f2132603fd3a4e69731187df5c0",
+      "bytes": 38952960,
+      "converted_fts": true,
+      "fts": [
+        {
+          "name": "Search",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Answers",
+          "rows": 7685
+        },
+        {
+          "name": "Questions",
+          "rows": 1870
+        },
+        {
+          "name": "Refs",
+          "rows": 1442
+        },
+        {
+          "name": "SourceMetadata",
+          "rows": 1870
+        },
+        {
+          "name": "Subjects",
+          "rows": 12
+        },
+        {
+          "name": "SubjectsSystems",
+          "rows": 34
+        },
+        {
+          "name": "Systems",
+          "rows": 3
+        }
+      ]
+    },
+    {
+      "name": "mehlman-5-2025.db",
+      "sha256": "b6e12058417570029d5ff29f2820b332453a7f1a0cc48a142af36cca94d46fe8",
+      "bytes": 9568256,
+      "converted_fts": true,
+      "fts": [
+        {
+          "name": "Search",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Answers",
+          "rows": 1615
+        },
+        {
+          "name": "Questions",
+          "rows": 321
+        },
+        {
+          "name": "Refs",
+          "rows": 0
+        },
+        {
+          "name": "Subjects",
+          "rows": 25
+        },
+        {
+          "name": "SubjectsSystems",
+          "rows": 457
+        },
+        {
+          "name": "Systems",
+          "rows": 88
+        },
+        {
+          "name": "Tests",
+          "rows": 0
+        },
+        {
+          "name": "flags",
+          "rows": 0
+        },
+        {
+          "name": "logs",
+          "rows": 0
+        }
+      ]
+    },
+    {
+      "name": "nbme-1-21.db",
+      "sha256": "f1405360ab5d4bf508e1017f50be52574a4bbf587afdcc162a26124c5a8b19b1",
+      "bytes": 1052672,
+      "converted_fts": true,
+      "fts": [
+        {
+          "name": "Search",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Answers",
+          "rows": 1066
+        },
+        {
+          "name": "Questions",
+          "rows": 199
+        },
+        {
+          "name": "Refs",
+          "rows": 0
+        },
+        {
+          "name": "Subjects",
+          "rows": 4
+        },
+        {
+          "name": "SubjectsSystems",
+          "rows": 4
+        },
+        {
+          "name": "Systems",
+          "rows": 1
+        },
+        {
+          "name": "Tests",
+          "rows": 0
+        },
+        {
+          "name": "flags",
+          "rows": 0
+        },
+        {
+          "name": "logs",
+          "rows": 0
+        }
+      ]
+    },
+    {
+      "name": "openfda_labels.sqlite",
+      "sha256": "f8cf0905e04aade30bbefce6d62bfa32decea0f324a5324dea0c01307ef3fced",
+      "bytes": 184320,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "openfda_labels",
+          "rows": 10
+        }
+      ]
+    },
+    {
+      "name": "paragraph_concepts.sqlite",
+      "sha256": "8707b76ece81dce0577a591e4131f050fde769c1fe6f01a6d7e641fc98ef7e03",
+      "bytes": 45416448,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "meta",
+          "rows": 18
+        }
+      ]
+    },
+    {
+      "name": "pathways.sqlite",
+      "sha256": "6e2b405dfbfe0242163cf1b9aec44f59708012e6ae5181be7e4ffb6f7d2e9f5e",
+      "bytes": 7450624,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "pathway_graph",
+          "rows": 132
+        },
+        {
+          "name": "pathways",
+          "rows": 132
+        },
+        {
+          "name": "specialties",
+          "rows": 19
+        }
+      ]
+    },
+    {
+      "name": "reference_entities.sqlite",
+      "sha256": "c204281680164e98f03cbc6468fd5e9eea94f068faa386bcfb45175ebe0a0ff4",
+      "bytes": 37003264,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "aliases",
+          "rows": 77967
+        },
+        {
+          "name": "entities",
+          "rows": 19322
+        },
+        {
+          "name": "icd_codes",
+          "rows": 5071
+        },
+        {
+          "name": "links",
+          "rows": 35529
+        },
+        {
+          "name": "media",
+          "rows": 11198
+        },
+        {
+          "name": "meta",
+          "rows": 7
+        }
+      ]
+    },
+    {
+      "name": "reference_lookup.sqlite",
+      "sha256": "4e74cc31b5ada1440855825d8ea2d5ce0b805b29ea28c77c185f5d7c2b9ddfee",
+      "bytes": 108691456,
+      "converted_fts": false,
+      "fts": [],
+      "tables": [
+        {
+          "name": "lookup",
+          "rows": 101300
+        },
+        {
+          "name": "meta",
+          "rows": 3
+        }
+      ]
+    },
+    {
+      "name": "uptodateddx.db",
+      "sha256": "26f68cfbfe8fcef8ef644fd21f5b7b31f2c0fcc0c89d95937cf6b3ab8639775b",
+      "bytes": 9142272,
+      "converted_fts": true,
+      "fts": [
+        {
+          "name": "Search",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "ddx",
+          "rows": 6555
+        },
+        {
+          "name": "diagnoses",
+          "rows": 4521
+        }
+      ]
+    },
+    {
+      "name": "uworldSTEP1-2026-march.db",
+      "sha256": "dfa9de38aea9be7277792f0616235964c35ba48666024f1b2f2e0fe37827aba4",
+      "bytes": 56602624,
+      "converted_fts": true,
+      "fts": [
+        {
+          "name": "Search",
+          "type": "fts5"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Answers",
+          "rows": 19551
+        },
+        {
+          "name": "Questions",
+          "rows": 3659
+        },
+        {
+          "name": "Refs",
+          "rows": 3489
+        },
+        {
+          "name": "Subjects",
+          "rows": 13
+        },
+        {
+          "name": "SubjectsSystems",
+          "rows": 2197
+        },
+        {
+          "name": "Systems",
+          "rows": 169
+        },
+        {
+          "name": "Tests",
+          "rows": 0
+        },
+        {
+          "name": "flags",
+          "rows": 0
+        },
+        {
+          "name": "logs",
+          "rows": 0
+        }
+      ]
+    }
+  ]
+}
