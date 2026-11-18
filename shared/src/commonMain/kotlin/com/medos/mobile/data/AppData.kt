@@ -78,6 +78,7 @@ class AppData {
     var qStep by mutableStateOf(Step.Step1)
     var qProviderId by mutableStateOf("amboss")
     var activeBank by mutableStateOf<QBank?>(null)
+    var activeQuizSubjectId by mutableStateOf<Int?>(null)
 
     // Saved content
     val bookmarks = mutableStateListOf<ContentItem>()

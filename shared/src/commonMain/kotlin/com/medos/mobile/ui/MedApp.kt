@@ -96,7 +96,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     r == "home" -> HomeScreen(settings, data, open, onSheet, vm::cycleTheme)
                     r == "search" -> SearchScreen(pilot, open, onSheet, backIfDetail(r))
                     r == "library" -> LibraryScreen(open, onSheet, backIfDetail(r))
-                    r == "qbank" -> QBankScreen(data, open, backIfDetail(r))
+                    r == "qbank" -> QBankScreen(pilot, data, open, backIfDetail(r))
                     r == "clinical" -> ClinicalScreen(open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
@@ -108,7 +108,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pil
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, pilot, onSheet, open, back)
                     r == "pdf" -> PdfScreen(back)
-                    r == "question" -> QuestionScreen(data, back)
+                    r == "question" -> QuestionScreen(pilot, data, back)
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
                     r == "drug" -> DrugScreen(pilot, back, { router.push("dose") }, onSheet)
                     r.startsWith("calc:") -> CalcSpec.find(r.removePrefix("calc:"))?.let { GenericCalcScreen(it, back) }

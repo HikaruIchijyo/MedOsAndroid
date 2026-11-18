@@ -44,53 +44,99 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bottomBar = bottomBar)
 
 // ───────── Q-Bank question ─────────
+/** Question player over the verbatim MKSAP questions bundled in pilot.db. */
 @Composable
-fun QuestionScreen(data: AppData, onBack: () -> Unit) {
-    var sel by remember { mutableStateOf<Int?>(null) }
+fun QuestionScreen(pilot: PilotRepository, data: AppData, onBack: () -> Unit) {
+    var sel by remember { mutableStateOf<Int?>(null) }        // selected answerId
     var submitted by remember { mutableStateOf(false) }
     var flagged by remember { mutableStateOf(false) }
-    var qNo by remember { mutableIntStateOf(14) }
-    var secs by remember { mutableIntStateOf(12 * 60 + 41) }
+    var secs by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1000); secs++ } }
     val x = Med.extras
-    val bank = data.activeBank
-    val tone = bank?.provider?.let { x.all[it.toneIndex % x.all.size] } ?: x.amber
-    val opts = listOf("Primary polydipsia", "Thiazide-induced hyponatremia", "Adrenal insufficiency", "Hypothyroidism", "Cirrhosis")
-    val correct = 1
+    val tone = x.amber
+    val subjectName = remember(data.activeQuizSubjectId) {
+        pilot.quizSubjects().firstOrNull { it.id == data.activeQuizSubjectId }?.name
+    }
+    val questions = remember(data.activeQuizSubjectId) {
+        data.activeQuizSubjectId?.let { pilot.quizQuestions(it) } ?: emptyList()
+    }
+    var idx by remember(questions) { mutableIntStateOf(0) }
+    val q = questions.getOrNull(idx)
+    val correct = q?.correctAnswerId
+    val total = questions.size
+    LaunchedEffect(data.activeQuizSubjectId) { sel = null; submitted = false; idx = 0 }
+
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                ScreenHeader("Block 2 · $qNo of 40", listOfNotNull(bank?.provider?.name, bank?.step?.label, "Nephrology").joinToString(" · "), onBack) {
+                ScreenHeader(
+                    if (total == 0) "Question" else "Question ${idx + 1} of $total",
+                    listOfNotNull("MKSAP 19", subjectName, q?.sourceId).joinToString(" · "), onBack,
+                ) {
                     StatusBadge("${pad2(secs / 60)}:${pad2(secs % 60)}", tone.fg, tone.bg)
-                    IconButton({ flagged = !flagged }) { Icon(if (flagged) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag, "Flag question", tint = if (flagged) x.rose.fg else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton({ flagged = !flagged }) {
+                        Icon(if (flagged) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag, "Flag question",
+                            tint = if (flagged) x.rose.fg else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            item { MedProgress(qNo / 40f, color = tone.fg) }
-            item {
-                MedCard {
-                    Text(
-                        "A 68-year-old woman is admitted with lethargy and a serum sodium of 118 mmol/L. She started hydrochlorothiazide two weeks ago. Urine osmolality is 420 mOsm/kg and she appears euvolemic. What is the most likely cause?",
-                        Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge,
-                    )
+            item { MedProgress(if (total == 0) 0f else (idx + 1) / total.toFloat(), color = tone.fg) }
+            if (q == null) {
+                item {
+                    MedCard {
+                        Text("No question is available for this subject. Go back and choose another one.",
+                            Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
-            }
-            itemsIndexed(opts) { i, t ->
-                val state = when { !submitted -> if (i == sel) 1 else 0; i == correct -> 2; i == sel -> 3; else -> 0 }
-                OptionCard("ABCDE"[i].toString(), t, state, tone) { if (!submitted) sel = i }
-            }
-            if (submitted) item {
-                MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (sel == correct) "Correct" else "Incorrect", style = MaterialTheme.typography.titleMedium, color = if (sel == correct) x.green.fg else x.rose.fg)
-                        Muted("Thiazides impair urinary dilution and cause euvolemic hyponatremia with inappropriately concentrated urine. Stop the drug and correct sodium slowly.")
+            } else {
+                item { MedCard { Text(q.prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) } }
+                itemsIndexed(q.answers) { i, a ->
+                    val state = when {
+                        !submitted -> if (sel == a.answerId) 1 else 0
+                        a.answerId == correct -> 2
+                        sel == a.answerId -> 3
+                        else -> 0
+                    }
+                    OptionCard(('A'.code + i).toChar().toString(), a.text, state, tone) { if (!submitted) sel = a.answerId }
+                }
+                if (submitted) {
+                    item {
+                        MedCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (sel == correct) "Correct" else "Incorrect",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (sel == correct) x.green.fg else x.rose.fg)
+                                Muted(q.explanation)
+                            }
+                        }
+                    }
+                    if (q.refs.isNotEmpty()) item { SectionLabel("References") }
+                    items(q.refs) { r ->
+                        MedCard {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(r.title, style = MaterialTheme.typography.labelMedium)
+                                if (!r.link.isNullOrBlank()) Muted(r.link)
+                            }
+                        }
                     }
                 }
             }
         }
         BottomActions(Modifier.align(Alignment.BottomCenter)) {
-            MedButton("Previous", { if (qNo > 1) { qNo--; sel = null; submitted = false } }, Modifier.weight(1f))
-            if (!submitted) MedButton("Submit answer", { if (sel != null) { submitted = true; data.log(LogLevel.Info, "Q-Bank", "Q$qNo answered ${if (sel == correct) "correctly" else "incorrectly"}") } }, Modifier.weight(2f), primary = true)
-            else MedButton("Next question", { if (qNo < 40) qNo++; sel = null; submitted = false }, Modifier.weight(2f), primary = true)
+            MedButton("Previous", { if (idx > 0) { idx--; sel = null; submitted = false } }, Modifier.weight(1f))
+            if (!submitted) {
+                MedButton("Submit answer", {
+                    if (sel != null) {
+                        submitted = true
+                        data.log(LogLevel.Info, "Q-Bank", "Q${idx + 1} answered ${if (sel == correct) "correctly" else "incorrectly"}")
+                    }
+                }, Modifier.weight(2f), primary = true)
+            } else {
+                val last = idx >= total - 1
+                MedButton(if (last) "Finish" else "Next question", {
+                    if (last) onBack() else { idx++; sel = null; submitted = false }
+                }, Modifier.weight(2f), primary = true)
+            }
         }
     }
 }
