@@ -49,7 +49,7 @@ private fun tabFor(id: String): OpenTab = when (id) {
  * Screens are in DesktopScreens.kt. Spec: design/DESKTOP.md
  */
 @Composable
-fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
+fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: PilotRepository) {
     var current by rememberSaveable { mutableStateOf("home") }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
@@ -101,7 +101,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
                         "drugs" -> Centered { DrugsScreen(go) { go("home") } }
                         "dose" -> Centered { DoseScreen({ go("home") }) { go("drugs") } }
                         "acls" -> Centered { AclsScreen { go("home") } }
-                        "glossary" -> Centered { GlossaryScreen { go("home") } }
+                        "glossary" -> Centered { GlossaryScreen(pilot) { go("home") } }
                         "diseases" -> Centered { DiseasesScreen(go) { go("home") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.components.BarItem
+import com.medos.mobile.ui.components.edgeSwipeBack
 import com.medos.mobile.ui.components.FloatingNavBar
 import com.medos.mobile.ui.components.LocalBarLift
 import com.medos.mobile.ui.components.NavBarHeight
@@ -30,13 +31,13 @@ private val DesktopBreakpoint = 840.dp
 
 /** Entry point shared by Android and Desktop. Each platform passes its own [SettingsStorage]. */
 @Composable
-fun MedApp(storage: SettingsStorage) {
+fun MedApp(storage: SettingsStorage, pilot: PilotRepository) {
     val vm = remember { AppViewModel(storage) }
     val data = rememberAppData()
     val settings = vm.settings
     MedTheme(settings.themeMode) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data) else PhoneApp(settings, vm, data)
+            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, pilot) else PhoneApp(settings, vm, data, pilot)
         }
     }
 }
@@ -61,7 +62,7 @@ private fun parentTab(route: String): String? = when {
 }
 
 @Composable
-private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
+private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, pilot: PilotRepository) {
     val router = remember { Router("home") }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val route = router.route
@@ -72,7 +73,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
     val showBar = !focus && (route in pinnedRoutes || (parent != null && parent in pinnedRoutes))
     val activeTab = if (route in pinnedRoutes) route else parent
 
-    PlatformBackHandler(enabled = sheet != null || router.canGoBack) { if (sheet != null) sheet = null else router.back() }
+    val navigateBack: () -> Unit = { if (sheet != null) sheet = null else router.back() }
+    PlatformBackHandler(enabled = sheet != null || router.canGoBack, navigateBack)
 
     val open: (String) -> Unit = { r -> if (r in pinnedRoutes) router.tab(r) else router.push(r) }
     val back: () -> Unit = { router.back() }
@@ -84,7 +86,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
     } + BarItem("More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz, selected = sheet == SheetPage.More) { sheet = SheetPage.More }
 
     CompositionLocalProvider(LocalBarLift provides if (showBar) NavBarHeight else 0.dp) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack, navigateBack)) {
             AnimatedContent(
                 targetState = route, modifier = Modifier.fillMaxSize(), label = "route",
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
@@ -101,10 +103,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData) {
                     r == "dose" -> DoseScreen(back) { router.push("drug") }
                     r == "drugs" -> DrugsScreen(open, back)
                     r == "acls" -> AclsScreen(back)
-                    r == "glossary" -> GlossaryScreen(back)
+                    r == "glossary" -> GlossaryScreen(pilot, back)
                     r == "diseases" -> DiseasesScreen(open, back)
                     // detail screens
-                    r == "reader" -> ReaderScreen(data, settings, vm, onSheet, open, back)
+                    r == "reader" -> ReaderScreen(data, settings, vm, pilot, onSheet, open, back)
                     r == "pdf" -> PdfScreen(back)
                     r == "question" -> QuestionScreen(data, back)
                     r == "egfr" -> EgfrScreen(data, onSheet, back)

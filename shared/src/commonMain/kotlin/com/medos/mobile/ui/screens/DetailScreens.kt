@@ -118,38 +118,45 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, onC
 
 // ───────── Topic reader (dock, no nav bar) ─────────
 @Composable
-fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, pilot: PilotRepository, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val reader = data.reader
     val amber = Med.extras.amber.fg
     val scale = settings.readerScale
     val family = when (settings.readerFont) { ReaderFont.Sans -> FontFamily.Default; ReaderFont.Serif -> FontFamily.Serif; ReaderFont.Mono -> FontFamily.Monospace }
     val body = (15f * scale).sp; val line = (24f * scale).sp
     val list = rememberLazyListState()
-    val topic = remember { SampleData.searchable.first { it.title == "Hyponatremia" }.copy(title = "Hyponatremia: Evaluation of adults") }
+    // Phase 2 pilot: article body comes from the SQLite file, not from hardcoded UI text.
+    val doc = remember(pilot) {
+        pilot.document("hyponatremia") ?: ReaderDocument("hyponatremia", "Hyponatremia", "", emptyList())
+    }
+    val topic = ContentItem(doc.title, Source.UpToDate, "Topic", doc.sections.firstOrNull()?.body.orEmpty())
     val bookmarked = data.isBookmarked(topic.title)
     LaunchedEffect(reader.jumpTo) { reader.jumpTo?.let { list.animateScrollToItem(it); reader.jumpTo = null } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = lazyPad(!reader.focusMode), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                ScreenHeader("UpToDate", "Endocrinology", onBack) {
+                ScreenHeader("UpToDate", doc.subtitle, onBack) {
                     FilledTonalIconButton({ onSheet(SheetPage.OpenTabs) }, shape = RoundedCornerShape(13.dp)) { Text("${data.openTopics.size}", style = MaterialTheme.typography.labelLarge) }
                     IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
                 }
             }
-            item { Text(topic.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp)) }
+            item { Text(doc.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp)) }
+            val firstBody = doc.sections.firstOrNull()?.body.orEmpty()
             item {
+                val marker = "serum sodium concentration below 135 mmol/L"
+                val at = firstBody.indexOf(marker)
                 Text(buildAnnotatedString {
-                    append("Hyponatremia is defined as a ")
-                    if (reader.highlighting) withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append("serum sodium concentration below 135 mmol/L") } else append("serum sodium concentration below 135 mmol/L")
-                    append(". It is the most common electrolyte disorder in hospitalized patients.")
+                    if (reader.highlighting && at >= 0) {
+                        append(firstBody.substring(0, at))
+                        withStyle(SpanStyle(background = amber.copy(alpha = 0.3f))) { append(marker) }
+                        append(firstBody.substring(at + marker.length))
+                    } else append(firstBody)
                 }, fontSize = body, lineHeight = line, fontFamily = family)
             }
-            item { Text("Initial assessment", style = MaterialTheme.typography.titleMedium) }
-            item { Text("Confirm true hypotonic hyponatremia with serum osmolality, then assess volume status and urine studies to narrow the cause.", fontSize = body, lineHeight = line, fontFamily = family) }
-            item { Text("Severity", style = MaterialTheme.typography.titleMedium) }
-            item { Text("Symptoms and the tempo of onset guide how quickly sodium should be corrected.", fontSize = body, lineHeight = line, fontFamily = family) }
-            item { Text("Treatment", style = MaterialTheme.typography.titleMedium) }
-            item { Text("Severe symptoms call for hypertonic saline. Limit correction to avoid osmotic demyelination, and recheck sodium frequently.", fontSize = body, lineHeight = line, fontFamily = family) }
+            doc.sections.drop(1).forEach { section ->
+                item { Text(section.heading, style = MaterialTheme.typography.titleMedium) }
+                item { Text(section.body, fontSize = body, lineHeight = line, fontFamily = family) }
+            }
         }
         if (reader.focusMode) {
             FilledTonalIconButton({ reader.focusMode = false }, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp), shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.CloseFullscreen, "Exit focus mode") }
@@ -398,22 +405,25 @@ fun DiseasesScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
 }
 
 @Composable
-fun GlossaryScreen(onBack: () -> Unit) {
+fun GlossaryScreen(pilot: PilotRepository, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val groups = Content.glossary.filter { it.first.contains(q.trim(), true) || it.second.contains(q.trim(), true) }.groupBy { it.first.first().uppercaseChar() }
+    // Phase 2 pilot: this screen is backed by the real SQLite file via PilotRepository.
+    val entries = remember(q, pilot) { pilot.searchGlossary(q) }
+    val groups = entries.groupBy { it.term.firstOrNull()?.uppercaseChar() ?: '#' }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { ScreenHeader("Glossary", "Abbreviations and definitions", onBack) }
+        item { ScreenHeader("Glossary", "Abbreviations and definitions · ${pilot.glossaryCount()} terms", onBack) }
         item { SearchField(q, { q = it }, "Search terms") }
-        groups.forEach { (letter, entries) ->
+        if (entries.isEmpty()) item { Muted("No terms match “${q.trim()}”.", Modifier.padding(16.dp)) }
+        groups.forEach { (letter, group) ->
             item { SectionLabel(letter.toString()) }
             item {
                 MedCard {
-                    entries.forEachIndexed { i, (abbr, def) ->
+                    group.forEachIndexed { i, entry ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(abbr, Modifier.width(56.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(def, style = MaterialTheme.typography.bodyMedium)
+                            Text(entry.term, Modifier.width(64.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(entry.definition, style = MaterialTheme.typography.bodyMedium)
                         }
-                        if (i < entries.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        if (i < group.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
