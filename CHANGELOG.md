@@ -7,6 +7,9 @@ is the GitHub Actions run number that produced the pre-release. The format follo
 ## Unreleased
 
 ### Added
+- App icon: adaptive launcher icon (108dp, background/foreground/monochrome layers) for Android and
+  full icon set for desktop (1024/512 PNG, multi-size ICO, ICNS). Shared `MedLogo` mark used in
+  the mobile home header and desktop sidebar.
 - Clean Kotlin Multiplatform base: all UI in `shared/`, thin `androidApp/` and `desktopApp/` shells.
 - Gradle 8.11.1 wrapper and JDK 17 toolchain pinned for reproducible builds.
 - Phase 2 pilot: bundled `pilot.db` read through a shared `PilotRepository` contract.

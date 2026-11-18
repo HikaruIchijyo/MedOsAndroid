@@ -17,6 +17,9 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "MedOS"
             packageVersion = "1.0.0"
+            macOS { iconFile.set(project.file("src/main/resources/icon.icns")) }
+            windows { iconFile.set(project.file("src/main/resources/icon.ico")) }
+            linux { iconFile.set(project.file("src/main/resources/icon.png")) }
         }
     }
 }

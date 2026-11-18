@@ -37,7 +37,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, onOpen: (String) -> Unit, o
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconChip(Icons.Rounded.HealthAndSafety, x.teal, size = 44.dp)
+                MedLogo(44.dp)
                 Column(Modifier.weight(1f)) {
                     Text("MedOS", style = MaterialTheme.typography.titleLarge)
                     Text("Clinical decision support", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.components.IconChip
+import com.medos.mobile.ui.components.MedLogo
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.sheets.SheetPageContent
 import com.medos.mobile.ui.sheets.SheetEnv
@@ -152,7 +153,7 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(Modifier.padding(start = 4.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconChip(Icons.Rounded.HealthAndSafety, x.teal, size = 32.dp)
+            MedLogo(32.dp)
             if (labels) Text("MedOS", style = MaterialTheme.typography.titleMedium)
         }
         listOf(Feature.Home, Feature.Clinical, Feature.QBank, Feature.Library, Feature.Diseases, Feature.Glossary).forEach { f ->
