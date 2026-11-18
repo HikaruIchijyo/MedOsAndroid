@@ -28,7 +28,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      # setup-gradle is intentionally omitted: a stale cache restored from the pre-wipe history
+      # left POMs without their JARs and broke dependency resolution.
 
       # Compiles every shared screen plus the desktop host without needing the Android SDK.
       - name: Compile shared code
@@ -52,8 +53,6 @@ jobs:
       # so setup-android is avoided; `yes` dies of SIGPIPE once the licences are accepted.
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-
-      - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK (version 0.1.${{ github.run_number }})
         run: ./gradlew :androidApp:assembleDebug -Pmedos.build=${{ github.run_number }} --no-daemon
