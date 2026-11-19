@@ -381,5 +381,8 @@ data-dependent (books/anki, anatomy/3D, Lexi–Sanford unification, peer-review
 explanations) or deliberately off (Mode B).
 
 Next: start the cross-platform client, reusing the shared Kotlin code and the
-same pack format. The desktop CLI keeps building the release packs and its
-output is the reference the on-device converter is checked against.
+same pack format. The reusable surface, the exact `expect`/`actual` and data
+interfaces a new target must provide, and the staged milestones are mapped in
+[`docs/CROSS_PLATFORM.md`](CROSS_PLATFORM.md). The desktop CLI keeps building
+the release packs and its output is the reference the on-device converter is
+checked against.
