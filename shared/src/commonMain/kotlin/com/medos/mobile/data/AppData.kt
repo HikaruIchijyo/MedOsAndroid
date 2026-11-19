@@ -15,10 +15,10 @@ import kotlin.math.roundToInt
 /** CKD-EPI 2021 (creatinine, mg/dL) calculator state. Shared by phone + desktop. */
 class CalcState {
     // Starts empty: a prefilled patient is not this patient, and a result nobody entered is a lie.
-    var age by mutableStateOf(""); var creat by mutableStateOf(""); var female by mutableStateOf(true)
+    var age by mutableStateOf(""); var creat by mutableStateOf(""); var female by mutableStateOf<Boolean?>(null)
     /** true = creatinine entered in µmol/L, false = mg/dL */
     var si by mutableStateOf(false)
-    fun reset() { age = ""; creat = ""; female = true; si = false }
+    fun reset() { age = ""; creat = ""; female = null; si = false }
     fun toggleUnits() {
         val c = creat.toDoubleOrNull()
         if (c != null) creat = if (si) (c / 88.4).fmt(2) else c.times(88.4).fmt(0)
@@ -28,9 +28,10 @@ class CalcState {
         get() {
             val a = age.toDoubleOrNull() ?: return null
             val s = (creat.toDoubleOrNull() ?: return null) / (if (si) 88.4 else 1.0)
+            val f = female ?: return null // sex is part of CKD-EPI; never invent one
             if (a <= 0 || s <= 0) return null
-            val k = if (female) 0.7 else 0.9; val alpha = if (female) -0.241 else -0.302; val r = s / k
-            return 142 * min(r, 1.0).pow(alpha) * max(r, 1.0).pow(-1.200) * 0.9938.pow(a) * (if (female) 1.012 else 1.0)
+            val k = if (f) 0.7 else 0.9; val alpha = if (f) -0.241 else -0.302; val r = s / k
+            return 142 * min(r, 1.0).pow(alpha) * max(r, 1.0).pow(-1.200) * 0.9938.pow(a) * (if (f) 1.012 else 1.0)
         }
     fun stageCode(v: Double) = when { v >= 90 -> "G1"; v >= 60 -> "G2"; v >= 45 -> "G3a"; v >= 30 -> "G3b"; v >= 15 -> "G4"; else -> "G5" }
     fun stageLabel(v: Double) = when { v >= 90 -> "Normal or high"; v >= 60 -> "Mildly decreased"; v >= 45 -> "Mild to moderate"
@@ -44,7 +45,7 @@ class CalcState {
         else -> "Kidney failure range. Plan renal replacement or conservative care."
     }
     fun resultText(): String? = egfr?.let { "eGFR ${it.roundToInt()} mL/min/1.73 m² (${stage(it)})" }
-    fun inputsText() = "${if (female) "F" else "M"}, $age, Cr $creat ${if (si) "µmol/L" else "mg/dL"}"
+    fun inputsText() = "${when (female) { true -> "F"; false -> "M"; null -> "?" }}, $age, Cr $creat ${if (si) "µmol/L" else "mg/dL"}"
 }
 
 /** Reader state shared by the reader screen, its dock and the Reader tools sheet. */

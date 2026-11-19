@@ -183,7 +183,10 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
         SheetHeader("Result", "eGFR (CKD-EPI 2021)") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         MedCard {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (v == null) Text("Enter age and creatinine", style = MaterialTheme.typography.bodyLarge)
+                if (v == null) Text(
+                    if (calc.female == null) "Enter age, creatinine and choose sex" else "Enter age and creatinine",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
                 else {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${v.roundToInt()}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 56.sp, lineHeight = 60.sp))

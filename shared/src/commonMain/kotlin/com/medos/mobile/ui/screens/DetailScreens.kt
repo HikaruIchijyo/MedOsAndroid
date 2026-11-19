@@ -579,13 +579,19 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
                     OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f), label = { Text(if (calc.si) "Creatinine (µmol/L)" else "Creatinine (mg/dL)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(calc.female, { calc.female = true }, { Text("Female") }); FilterChip(!calc.female, { calc.female = false }, { Text("Male") }) } }
+            item {
+                Muted("Sex is required by the CKD-EPI equation")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(calc.female == true, { calc.female = true }, { Text("Female") }); FilterChip(calc.female == false, { calc.female = false }, { Text("Male") }) }
+            }
             item {
                 MedCard(onClick = { onSheet(SheetPage.CalcResult) }) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Muted("Result · tap for details")
                         val v = calc.egfr
-                        if (v == null) Text("Enter age and creatinine", style = MaterialTheme.typography.bodyLarge)
+                        if (v == null) Text(
+                            if (calc.female == null) "Enter age, creatinine and choose sex" else "Enter age and creatinine",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
                         else {
                             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("${v.roundToInt()}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 44.sp, lineHeight = 48.sp))
