@@ -174,7 +174,7 @@ fun Source.icon() = when (this) {
 
 // ───────────────────────── Calc result ─────────────────────────
 @Composable
-fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> Unit, onClose: () -> Unit) {
+fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> Unit, onClear: () -> Unit, onClose: () -> Unit) {
     val x = Med.extras
     val clipboard = LocalClipboardManager.current
     val share = rememberShareAction()
@@ -208,7 +208,16 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
             MedButton("", { calc.resultText()?.let(share) }, Modifier.weight(1f), icon = Icons.Rounded.Share)
         }
         Section("History") {
-            history.take(6).forEach { h -> ItemCard(null, x.teal, "${h.value} · ${h.stage}", "${h.whenText} · ${h.meta}") }
+            if (history.isEmpty()) {
+                Muted("Nothing saved yet. “Note” stores the current result here, with the inputs it came from.")
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Muted("${history.size} saved", Modifier.weight(1f))
+                    TextButton(onClear) { Text("Clear") }
+                }
+                history.take(6).forEach { h -> ItemCard(null, x.teal, "${h.value} · ${h.stage}", "${h.whenText} · ${h.meta}") }
+                if (history.size > 6) Muted("Showing the 6 most recent of ${history.size}.")
+            }
         }
     }
 }
@@ -223,7 +232,7 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
     var rule by remember(drug, population) { mutableStateOf(rules.firstOrNull()) }
-    var weight by remember { mutableStateOf("30") }
+    var weight by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val result = remember(drug, rule, weight) {
         val d = drug ?: return@remember null

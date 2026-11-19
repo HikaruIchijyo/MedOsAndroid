@@ -35,8 +35,8 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
     var rule by remember(drug, population) { mutableStateOf(rules.firstOrNull()) }
-    var weight by remember { mutableStateOf("30") }
-    var crcl by remember { mutableStateOf("78") }
+    var weight by remember { mutableStateOf("") }
+    var crcl by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val result = remember(drug, rule, weight, crcl) {
         val d = drug ?: return@remember null

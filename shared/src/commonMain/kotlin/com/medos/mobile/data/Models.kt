@@ -42,6 +42,6 @@ data class OpenTab(
 }
 
 data class NoteEntry(val source: String, val text: String)
-data class CalcHistory(val value: Int, val stage: String, val meta: String, val whenText: String)
+@Serializable data class CalcHistory(val value: Int, val stage: String, val meta: String, val whenText: String)
 
 

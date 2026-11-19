@@ -14,13 +14,14 @@ import kotlin.math.roundToInt
 
 /** CKD-EPI 2021 (creatinine, mg/dL) calculator state. Shared by phone + desktop. */
 class CalcState {
-    var age by mutableStateOf("54"); var creat by mutableStateOf("0.9"); var female by mutableStateOf(true)
+    // Starts empty: a prefilled patient is not this patient, and a result nobody entered is a lie.
+    var age by mutableStateOf(""); var creat by mutableStateOf(""); var female by mutableStateOf(true)
     /** true = creatinine entered in µmol/L, false = mg/dL */
     var si by mutableStateOf(false)
-    fun reset() { age = "54"; creat = "0.9"; female = true; si = false }
+    fun reset() { age = ""; creat = ""; female = true; si = false }
     fun toggleUnits() {
         val c = creat.toDoubleOrNull()
-        creat = if (c == null) (if (si) "0.9" else "80") else if (si) (c / 88.4).fmt(2) else c.times(88.4).fmt(0)
+        if (c != null) creat = if (si) (c / 88.4).fmt(2) else c.times(88.4).fmt(0)
         si = !si
     }
     val egfr: Double?
@@ -66,10 +67,8 @@ class AppData(private val storage: SettingsStorage? = null) {
     val logs = mutableStateListOf<LogEntry>()
     val calc = CalcState()
     val reader = ReaderState()
-    val calcHistory = mutableStateListOf(
-        CalcHistory(78, "Stage G2", "F, 54, Cr 0.9", "Today"),
-        CalcHistory(92, "Stage G1", "M, 41, Cr 1.0", "Yesterday"),
-    )
+    /** Results the user chose to save, newest first. Restored from the last session. */
+    val calcHistory = mutableStateListOf<CalcHistory>()
     // ── Open tabs ──
     /** Every content tab that is open, oldest first. Restored from the last session. */
     val openTabs = mutableStateListOf<OpenTab>()
@@ -77,7 +76,7 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeTabId by mutableStateOf<String?>(null)
         private set
 
-    init { restoreTabs() }
+    init { restoreTabs(); restoreCalcHistory() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -114,8 +113,30 @@ class AppData(private val storage: SettingsStorage? = null) {
 
     fun saveCalcToHistory() {
         val v = calc.egfr ?: return
-        calcHistory.add(0, CalcHistory(v.roundToInt(), "Stage ${calc.stageCode(v)}", calc.inputsText(), "Today"))
+        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+        val stamp = "${now.year}-${pad2(now.monthNumber)}-${pad2(now.dayOfMonth)} ${pad2(now.hour)}:${pad2(now.minute)}"
+        calcHistory.add(0, CalcHistory(v.roundToInt(), "Stage ${calc.stageCode(v)}", calc.inputsText(), stamp))
+        while (calcHistory.size > MaxCalcHistory) calcHistory.removeAt(calcHistory.lastIndex)
+        saveCalcHistory()
         log(LogLevel.Info, "Calc", "eGFR ${v.roundToInt()} saved to history")
+    }
+
+    fun clearCalcHistory() {
+        if (calcHistory.isEmpty()) return
+        calcHistory.clear()
+        saveCalcHistory()
+        log(LogLevel.Info, "Calc", "Calculation history cleared")
+    }
+
+    private fun restoreCalcHistory() {
+        val raw = storage?.read(CalcHistoryKey) ?: return
+        val restored = runCatching { TabsJson.decodeFromString<List<CalcHistory>>(raw) }.getOrNull() ?: return
+        calcHistory.clear()
+        calcHistory.addAll(restored.take(MaxCalcHistory))
+    }
+
+    private fun saveCalcHistory() {
+        runCatching { storage?.write(CalcHistoryKey, TabsJson.encodeToString(calcHistory.toList())) }
     }
     /**
      * Open [tab], or focus it when it is already open. The live title and preview replace what the
@@ -203,6 +224,8 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val MaxTabs = 12
         const val TabsKey = "open_tabs"
         const val ActiveTabKey = "active_tab"
+        const val MaxCalcHistory = 50
+        const val CalcHistoryKey = "calc_history"
         val TabsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

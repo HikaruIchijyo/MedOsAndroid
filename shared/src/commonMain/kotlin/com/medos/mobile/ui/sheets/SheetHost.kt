@@ -93,7 +93,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onPick = { id -> data.activeDocumentId = id; env.onClose() },
             onClose = env.onClose,
         )
-        SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory, onClose = env.onClose)
+        SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory, onClear = data::clearCalcHistory, onClose = env.onClose)
         SheetPage.DoseSheet -> DoseSheet(env.repo, onOpenMonograph = { env.onNavigate("drug") }, onClose = env.onClose)
         is SheetPage.Peek -> {
             var saved by remember(p.item.title) { mutableStateOf(false) }
