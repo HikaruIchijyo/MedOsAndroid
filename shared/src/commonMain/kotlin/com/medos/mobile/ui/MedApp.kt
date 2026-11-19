@@ -29,6 +29,7 @@ import com.medos.mobile.ui.desktop.DesktopApp
 import com.medos.mobile.ui.screens.*
 import com.medos.mobile.ui.sheets.*
 import com.medos.mobile.ui.theme.MedTheme
+import kotlinx.coroutines.delay
 
 /** Windows at least this wide get the desktop shell (also tablets, foldables, ChromeOS, desktop JVM). */
 private val DesktopBreakpoint = 840.dp
@@ -85,6 +86,16 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         if (StartupImport.requested) {
             StartupImport.requested = false
             import.autoImport()
+        }
+    }
+
+    // Android cannot watch a folder, so while the app is open we quietly check for packs the user
+    // copied in. A changed pack list reloads the content; an unchanged one costs a manifest read and
+    // writes nothing, so this is safe to leave running for the whole session.
+    LaunchedEffect(import) {
+        while (true) {
+            delay(45_000)
+            import.rescan(silent = true)
         }
     }
 

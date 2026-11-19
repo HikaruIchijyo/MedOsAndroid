@@ -108,6 +108,41 @@ class ImportController(
     /** Start-up path: find whatever the user dropped in the folder and import it. */
     fun autoImport() = scan(importNow = true)
 
+    /**
+     * Full device rescan: forget the cached manifests, re-read the installed packs and the import
+     * folder, and reload every content list only when the set of installed packs actually changed.
+     * Called by the Rescan button and by the app's periodic check; [silent] keeps the periodic run
+     * from writing a log line when there is nothing new.
+     */
+    fun rescan(silent: Boolean = false) {
+        val p = packs ?: return
+        if (rescanning || busy != null) return
+        rescanning = true
+        scope.launch {
+            try {
+                val before = installed.map { "${it.id}:${it.manifest.version}" }.toSet()
+                withContext(Dispatchers.IO) { p.store.invalidate() }
+                val now = withContext(Dispatchers.IO) { p.store.installed() }
+                val pending = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+                val after = now.map { "${it.id}:${it.manifest.version}" }.toSet()
+                installed = now
+                found = pending
+                scanned = true
+                if (after != before) {
+                    repo.invalidate()
+                    data.log(LogLevel.Info, "Packs", "Pack list changed · ${now.size} installed · ${pending.size} waiting")
+                    line("Rescan · pack list changed · ${now.size} installed, ${pending.size} waiting")
+                } else if (!silent) {
+                    line("Rescan · no changes · ${now.size} installed, ${pending.size} waiting")
+                }
+            } finally {
+                rescanning = false
+            }
+        }
+    }
+
+    private var rescanning = false
+
     // ───────────── importing ─────────────
 
     /** Import every waiting file, one after another. */

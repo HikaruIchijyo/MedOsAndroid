@@ -107,10 +107,10 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilledTonalButton(onClick = { import.scan() }, enabled = !import.running) {
+                        FilledTonalButton(onClick = { import.rescan() }, enabled = !import.running) {
                             Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Scan folder")
+                            Text("Rescan")
                         }
                         if (import.found.isNotEmpty()) {
                             Button(onClick = { import.importAll() }, enabled = !import.running) {
