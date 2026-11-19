@@ -87,17 +87,20 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 data.activeQuizSubjectId = subject.id
                 data.activeQuizSystemId = systemId
                 data.activeQuizQuestionId = null
-                val take = if (data.activeQuizBlockSize == -1) subject.questionCount
-                else data.activeQuizBlockSize.coerceAtMost(subject.questionCount)
+                // With a system chosen the block is that system's questions, not the whole subject's.
+                val system = systemId?.let { id -> bank.systems.firstOrNull { it.id == id } }
+                val available = system?.questionCount ?: subject.questionCount
+                val take = if (data.activeQuizBlockSize == -1) available
+                else data.activeQuizBlockSize.coerceAtMost(available)
                 data.log(
                     LogLevel.Info, "Q-Bank",
                     "Started $take questions · ${bank.name} · ${subject.name}" +
-                        (systemId?.let { " · system $it" } ?: "") +
+                        (system?.let { " · ${it.name}" } ?: "") +
                         " · ${if (data.activeQuizTutor) "tutor" else "timed"}",
                 )
                 data.addRecent(
                     ContentItem(
-                        title = "${bank.name} · ${subject.name}",
+                        title = listOfNotNull(bank.name, subject.name, system?.name).joinToString(" · "),
                         source = Source.QBank,
                         kind = "Question block",
                         summary = "$take questions · ${if (data.activeQuizTutor) "tutor" else "timed"}",
@@ -214,7 +217,11 @@ private fun SubjectPicker(
     val correct = data.quizProgress.correct(bank.id)
     val block = data.activeQuizBlockSize
     val tutor = data.activeQuizTutor
-    val startCount = selected?.let { s -> if (block == -1) s.questionCount else block.coerceAtMost(s.questionCount) }
+    val startCount = selected?.let { s ->
+        // The system narrows the block, so count its questions, not the whole subject's.
+        val available = systemId?.let { id -> systems.firstOrNull { it.id == id }?.questionCount } ?: s.questionCount
+        if (block == -1) available else block.coerceAtMost(available)
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -285,10 +292,10 @@ private fun SubjectPicker(
         item {
             val label = when {
                 selected == null -> "Choose a subject"
-                systemId != null -> "Start block"
+                startCount == 0 -> "No questions in this selection"
                 else -> "Start $startCount questions"
             }
-            SolidButton(label, Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth(), enabled = selected != null) {
+            SolidButton(label, Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth(), enabled = (startCount ?: 0) > 0) {
                 selected?.let { onStart(it, systemId) }
             }
         }
