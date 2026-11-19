@@ -46,12 +46,12 @@ Older pre-releases and their tags are removed when a new build lands.
 {highlights}
 
 ## Focus for testing
-1. Install the APK and open the app — it must launch without crashing.
-2. Open the **Glossary** from More; its terms come from the bundled SQLite pilot database.
-3. Search the glossary (FTS5, with a LIKE fallback) and open a term list entry.
-4. Open the **Reader** from Clinical; its article text comes from the same database.
+1. Install the APK and open the app — it must launch without crashing. The app ships no medical data.
+2. In **Settings → Data → Modules**, grant file access if prompted and import a pack (`.zip` or a readable `.db`). Packs are never bundled; you supply them.
+3. Open the **Glossary** from More or Clinical from the tabs; content appears only once a pack providing it is installed.
+4. Search (FTS5, with a LIKE fallback) and open a result; then try the **Reader** and a Q-bank block if those packs are installed.
 5. Verify the back arrow, Android back gesture, and swipe-from-left-edge all return to the list.
-6. Check the pinned bottom-bar tabs and the theme cycle in light/dark/AMOLED.
+6. Check the pinned bottom-bar tabs, the theme cycle in light/dark/AMOLED, and **Convert to pack** in Settings → Data.
 
 ## Changelog (newest commit first)
 {commits}

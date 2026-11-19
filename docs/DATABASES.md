@@ -1,8 +1,10 @@
 # MedOS databases (19 files)
 
-Reference for the bundled SQLite files that back MedOS. All sizes/row counts below are from the
-sample build delivered 2026-05/06 (see `build_meta` in `drug_reference.sqlite`). Nothing here is
-bundled into the app yet except the tiny pilot DB — this document is the map for Phase 3/4.
+Reference for the source SQLite files that MedOS packs are built from on the desktop. All sizes
+and row counts below are from the sample build delivered 2026-05/06 (see `build_meta` in
+`drug_reference.sqlite`). The app bundles none of them: the desktop CLI converts these sources
+into installable packs, and the user copies those packs onto the device. This document is the map
+of what each source pack contains.
 
 ## Ground rules
 

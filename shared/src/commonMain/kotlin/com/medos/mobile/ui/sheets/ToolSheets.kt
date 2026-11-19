@@ -348,7 +348,7 @@ fun ReaderDocsSheet(docs: List<ReaderDocument>, activeId: String?, onPick: (Stri
 }
 
 // ───────────────────────── Reader tools ─────────────────────────
-/** Outline and settings for the active bundled document — no hardcoded medical headings. */
+/** Outline and settings for the active document from an installed pack — no hardcoded medical headings. */
 @Composable
 fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSettings, vm: AppViewModel, onClose: () -> Unit) {
     val x = Med.extras
@@ -374,7 +374,7 @@ fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSet
         SheetHeader("Reader tools", doc?.title ?: "Reader") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         SectionLabel("Outline")
         if (sections.isEmpty()) {
-            Muted("No sections are bundled for this document.")
+            Muted("This document has no sections.")
         } else MedCard {
             sections.forEachIndexed { i, section ->
                 val on = i == reader.section
