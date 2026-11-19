@@ -40,6 +40,7 @@ import com.medos.mobile.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
 import kotlin.math.roundToInt
 
 @Composable
@@ -693,14 +694,56 @@ fun ColorRow(title: String, sub: String, icon: androidx.compose.ui.graphics.vect
 }
 
 // ───────── ACLS live code ─────────
+/** One step of the arrest algorithm, as the "Next" list offers it. */
+private enum class AclsStep { Shock, Cpr, Epi, Amio }
+
+private data class AclsNext(val step: AclsStep, val title: String, val sub: String)
+
+/**
+ * What the algorithm calls for next, from the state the user has entered. The list used to be
+ * three fixed cards ("Shock 200 J", "Epinephrine", "Amiodarone") whatever the rhythm or the number
+ * of shocks, which is wrong for asystole and wrong after the first shock.
+ */
+private fun aclsNext(shockable: Boolean?, shocks: Int, epiCount: Int, epiAt: Int, sec: Int, amioCount: Int): List<AclsNext> {
+    val epiSub = if (epiCount == 0) "IV/IO · repeat every 3-5 min" else {
+        val since = if (epiAt >= 0) (sec - epiAt).coerceAtLeast(0) else 0
+        "Last dose ${since}s ago · next in ${(180 - since).coerceAtLeast(0)}s"
+    }
+    return when (shockable) {
+        null -> emptyList()
+        false -> buildList {
+            if (epiCount == 0) add(AclsNext(AclsStep.Epi, "Epinephrine 1 mg IV/IO", "Give as soon as access is available"))
+            else add(AclsNext(AclsStep.Epi, "Epinephrine 1 mg IV/IO", epiSub))
+            add(AclsNext(AclsStep.Cpr, "CPR 2 min · then rhythm check", "Asystole / PEA: keep compressions going"))
+        }
+        true -> buildList {
+            if (shocks == 0) add(AclsNext(AclsStep.Shock, "Shock 200 J biphasic", "Then resume CPR immediately for 2 min"))
+            else add(AclsNext(AclsStep.Cpr, "CPR 2 min · then rhythm check", "$shocks shock${if (shocks == 1) "" else "s"} delivered"))
+            if (shocks >= 2) add(AclsNext(AclsStep.Epi, "Epinephrine 1 mg IV/IO", if (epiCount == 0) "After the 2nd shock · then every 3-5 min" else epiSub))
+            if (shocks >= 3 && amioCount == 0) add(AclsNext(AclsStep.Amio, "Amiodarone 300 mg IV", "After the 3rd shock · second dose 150 mg"))
+        }
+    }
+}
+
 @Composable
 fun AclsScreen(onBack: () -> Unit) {
     val x = Med.extras
+    // Code time comes from the wall clock, so backgrounding the app does not freeze the clock.
+    val startedAt = rememberSaveable { Clock.System.now().toEpochMilliseconds() }
     var sec by remember { mutableIntStateOf(0) }
-    var epiAt by remember { mutableStateOf<Int?>(null) }
-    var shocks by remember { mutableIntStateOf(0) }
-    var shockable by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); sec++ } }
+    // 0 = not chosen, 1 = shockable, 2 = non-shockable; kept as an Int so it survives rotation.
+    var rhythm by rememberSaveable { mutableIntStateOf(0) }
+    var epiAt by rememberSaveable { mutableIntStateOf(-1) }
+    var epiCount by rememberSaveable { mutableIntStateOf(0) }
+    var amioCount by rememberSaveable { mutableIntStateOf(0) }
+    var shocks by rememberSaveable { mutableIntStateOf(0) }
+    val shockable: Boolean? = when (rhythm) { 1 -> true; 2 -> false; else -> null }
+    LaunchedEffect(startedAt) {
+        while (true) {
+            sec = ((Clock.System.now().toEpochMilliseconds() - startedAt) / 1000).toInt().coerceAtLeast(0)
+            delay(250)
+        }
+    }
     val left = 120 - sec % 120
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -718,17 +761,40 @@ fun AclsScreen(onBack: () -> Unit) {
             item { SectionLabel("Rhythm") }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MedButton("Shockable · VF / pVT", { shockable = true }, Modifier.weight(1f), primary = shockable == true)
-                    MedButton("Non-shockable", { shockable = false }, Modifier.weight(1f), primary = shockable == false)
+                    MedButton("Shockable · VF / pVT", { rhythm = 1 }, Modifier.weight(1f), primary = shockable == true)
+                    MedButton("Non-shockable", { rhythm = 2 }, Modifier.weight(1f), primary = shockable == false)
                 }
             }
             item { SectionLabel("Next") }
-            item { ItemCard(Icons.Rounded.Bolt, x.amber, "Shock 200 J (biphasic)", "Then resume CPR immediately") }
-            item { ItemCard(Icons.Rounded.Vaccines, x.rose, "Epinephrine 1 mg IV", epiAt?.let { "Every 3-5 min · last given ${sec - it}s ago" } ?: "Every 3-5 min") }
-            item { ItemCard(Icons.Rounded.Medication, x.violet, "Amiodarone 300 mg", "After the 3rd shock") }
+            if (shockable == null) {
+                item {
+                    MedCard {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Choose the rhythm", style = MaterialTheme.typography.titleMedium)
+                            Muted("The next step depends on whether the rhythm is shockable.")
+                        }
+                    }
+                }
+            }
+            val next = aclsNext(shockable, shocks, epiCount, epiAt, sec, amioCount).take(3)
+            items(next, key = { it.step }) { a ->
+                val (icon, tone) = when (a.step) {
+                    AclsStep.Shock -> Icons.Rounded.Bolt to x.amber
+                    AclsStep.Cpr -> Icons.Rounded.FavoriteBorder to x.rose
+                    AclsStep.Epi -> Icons.Rounded.Vaccines to x.rose
+                    AclsStep.Amio -> Icons.Rounded.Medication to x.violet
+                }
+                val act: (() -> Unit)? = when (a.step) {
+                    AclsStep.Shock -> ({ shocks++ })
+                    AclsStep.Epi -> ({ epiAt = sec; epiCount++ })
+                    AclsStep.Amio -> ({ amioCount++ })
+                    AclsStep.Cpr -> null
+                }
+                ItemCard(icon, tone, a.title, a.sub, act)
+            }
         }
         BottomActions(Modifier.align(Alignment.BottomCenter)) {
-            MedButton("Epi given", { epiAt = sec }, Modifier.weight(1f), icon = Icons.Rounded.Vaccines)
+            MedButton("Epi · $epiCount", { epiAt = sec; epiCount++ }, Modifier.weight(1f), icon = Icons.Rounded.Vaccines)
             MedButton("Shock · $shocks", { shocks++ }, Modifier.weight(1f), icon = Icons.Rounded.Bolt)
             MedButton("End", onBack, Modifier.weight(0.7f))
         }
