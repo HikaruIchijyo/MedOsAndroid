@@ -6,7 +6,20 @@ enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Cal
 @Serializable
 data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList(), /** Route that reopens this exact item; blank when the source has no detail screen. */ val route: String = "")
 
-enum class CalcCategory(val label: String) { BodyMetrics("Body metrics"), Renal("Renal"), AcidBase("Acid-base") }
+enum class CalcCategory(val label: String) {
+    BodyMetrics("Body metrics"),
+    Renal("Renal"),
+    AcidBase("Acid-base"),
+    Cardiac("Cardiac"),
+    Hematology("Hematology"),
+    Hepatology("Liver & GI"),
+    Toxicology("Toxicology"),
+    Fluids("Fluids & electrolytes"),
+    CriticalCare("Critical care"),
+    Oncology("Oncology"),
+    Lipids("Lipids"),
+    Pharmacology("Pharmacology"),
+}
 data class Calculator(val title: String, val subtitle: String, val category: CalcCategory)
 
 enum class LogLevel(val label: String) { Info("Info"), Warn("Warn"), Error("Error") }

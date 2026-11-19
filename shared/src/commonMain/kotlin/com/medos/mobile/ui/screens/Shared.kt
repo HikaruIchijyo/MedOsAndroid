@@ -1,6 +1,20 @@
 package com.medos.mobile.ui.screens
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.Emergency
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Vaccines
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.CalcCategory
 import com.medos.mobile.data.Source
 import com.medos.mobile.ui.Feature
@@ -11,7 +25,30 @@ import com.medos.mobile.ui.theme.Tone
     when (this) { Source.UpToDate -> it.green; Source.Drugs -> it.violet; Source.Calculators -> it.teal; Source.QBank -> it.amber; Source.Glossary -> it.rose; Source.Library -> it.blue }
 }
 @Composable fun CalcCategory.tone(): Tone = Med.extras.let {
-    when (this) { CalcCategory.BodyMetrics -> it.teal; CalcCategory.Renal -> it.violet; CalcCategory.AcidBase -> it.green }
+    when (this) {
+        CalcCategory.BodyMetrics, CalcCategory.Fluids -> it.teal
+        CalcCategory.Renal, CalcCategory.Lipids -> it.blue
+        CalcCategory.AcidBase, CalcCategory.Oncology -> it.violet
+        CalcCategory.Cardiac, CalcCategory.Toxicology -> it.rose
+        CalcCategory.Hematology, CalcCategory.CriticalCare -> it.amber
+        CalcCategory.Hepatology, CalcCategory.Pharmacology -> it.green
+    }
+}
+
+/** A stable icon per calculator category, reused by the list cards and the category chips. */
+fun CalcCategory.icon(): ImageVector = when (this) {
+    CalcCategory.BodyMetrics -> Icons.Rounded.Accessibility
+    CalcCategory.Renal -> Icons.Rounded.WaterDrop
+    CalcCategory.AcidBase -> Icons.Rounded.Science
+    CalcCategory.Cardiac -> Icons.Rounded.MonitorHeart
+    CalcCategory.Hematology -> Icons.Rounded.FavoriteBorder
+    CalcCategory.Hepatology -> Icons.Rounded.HealthAndSafety
+    CalcCategory.Toxicology -> Icons.Rounded.WarningAmber
+    CalcCategory.Fluids -> Icons.Rounded.Tune
+    CalcCategory.CriticalCare -> Icons.Rounded.Emergency
+    CalcCategory.Oncology -> Icons.Rounded.Vaccines
+    CalcCategory.Lipids -> Icons.Rounded.Insights
+    CalcCategory.Pharmacology -> Icons.Rounded.Medication
 }
 @Composable fun Feature.tone(): Tone = Med.extras.let {
     when (this) {

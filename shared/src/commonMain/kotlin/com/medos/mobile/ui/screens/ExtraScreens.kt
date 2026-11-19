@@ -188,13 +188,55 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
 }
 
 // ───────────────────────── Generic calculator ─────────────────────────
+/** A dropdown for select-style calculator inputs. The first choice is selected by default. */
+@Composable
+private fun CalcSelectField(f: CalcField, selected: Double, onSelect: (Double) -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val chosen = f.options.firstOrNull { it.key == selected }?.label ?: "Select…"
+    Box(modifier) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
+            Text(chosen, Modifier.weight(1f), maxLines = 1)
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.fillMaxWidth()) {
+            f.options.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(o.label) },
+                    onClick = { onSelect(o.value); expanded = false },
+                    trailingIcon = { if (o.key == selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
-    // Fields start empty: a prefilled weight, age and creatinine is invented patient data, and a
-    // result computed from it is one the user never asked for. The old value is only a hint.
-    val values = remember(spec) { mutableStateMapOf<String, String>() }
+    // Patient-measurement fields start empty: a prefilled weight, age or creatinine is invented
+    // patient data, and a result computed from it is one the user never asked for. Only standard
+    // reference constants (FiO₂ 21%, target sodium 140, …) carry a default; old values are hints.
+    val values = remember(spec) {
+        mutableStateMapOf<String, String>().also { m ->
+            spec.fields.forEach { f ->
+                f.default?.let { d -> m[f.key] = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString() }
+            }
+        }
+    }
+    val selected = remember(spec) {
+        mutableStateMapOf<String, Double>().also { m ->
+            spec.fields.forEach { f -> if (f.isSelect) f.options.firstOrNull()?.key?.let { m[f.key] = it } }
+        }
+    }
     var female by remember(spec) { mutableStateOf<Boolean?>(null) }
-    val nums = spec.fields.associate { it.key to values[it.key]?.toDoubleOrNull() }
+    val nums = spec.fields.associate { f ->
+        f.key to when {
+            f.isSelect -> f.options.firstOrNull { it.key == selected[f.key] }?.value ?: f.options.firstOrNull()?.value
+            else -> {
+                val raw = values[f.key]?.trim().orEmpty()
+                raw.toDoubleOrNull() ?: f.default ?: if (f.optional) 0.0 else null
+            }
+        }
+    }
     val allEntered = nums.values.all { it != null } && (!spec.usesSex || female != null)
     val out = if (!allEntered) null else spec.run(nums.mapValues { it.value!! }, female ?: true)
     val x = Med.extras
@@ -202,11 +244,15 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
         spec.fields.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { f ->
-                    OutlinedTextField(
-                        values[f.key] ?: "", { values[f.key] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f),
-                        label = { Text(f.label) }, placeholder = { Text("e.g. ${f.example}") }, singleLine = true,
-                        shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
+                    if (f.isSelect) {
+                        CalcSelectField(f, selected[f.key] ?: f.options.first().key, { selected[f.key] = it }, Modifier.weight(1f))
+                    } else {
+                        OutlinedTextField(
+                            values[f.key] ?: "", { values[f.key] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f),
+                            label = { Text(f.label) }, placeholder = { Text("e.g. ${f.example}") }, singleLine = true,
+                            shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        )
+                    }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -229,10 +275,15 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
                 )
                 else {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(out.value, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 44.sp, lineHeight = 48.sp))
-                        Muted(out.unit, Modifier.padding(bottom = 6.dp))
+                        val longValue = out.value.length > 16
+                        Text(
+                            out.value,
+                            style = if (longValue) MaterialTheme.typography.titleMedium
+                            else MaterialTheme.typography.headlineMedium.copy(fontSize = 44.sp, lineHeight = 48.sp),
+                        )
+                        if (out.unit.isNotBlank()) Muted(out.unit, Modifier.padding(bottom = 6.dp))
                     }
-                    StatusBadge(out.label, x.teal.fg, x.teal.bg)
+                    if (out.label.isNotBlank()) StatusBadge(out.label, x.teal.fg, x.teal.bg)
                 }
             }
         }

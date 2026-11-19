@@ -537,8 +537,7 @@ fun CalculatorsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
             }
         }
         items(list) { c ->
-            val icon = when (c.category) { CalcCategory.BodyMetrics -> Icons.Rounded.Accessibility; CalcCategory.Renal -> Icons.Rounded.WaterDrop; CalcCategory.AcidBase -> Icons.Rounded.Science }
-            CalcCard(c.category.label.uppercase(), c.category.tone(), icon, c.title, c.subtitle) { onOpen(if (c.title.startsWith("eGFR")) "egfr" else "calc:${c.title}") }
+            CalcCard(c.category.label.uppercase(), c.category.tone(), c.category.icon(), c.title, c.subtitle) { onOpen(if (c.title.startsWith("eGFR")) "egfr" else "calc:${c.title}") }
         }
     }
 }
