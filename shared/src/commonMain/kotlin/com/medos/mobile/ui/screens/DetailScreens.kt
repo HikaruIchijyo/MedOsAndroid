@@ -299,8 +299,10 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 @Composable
 fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
-    val docs = LocalRepoData.current.documents
-    LaunchedEffect(Unit) {
+    val rd = LocalRepoData.current
+    val docs = rd.documents
+    LaunchedEffect(rd.loaded) {
+        if (!rd.loaded) return@LaunchedEffect
         if (docs.isEmpty()) {
             data.log(LogLevel.Warn, "Clinical", "Opened · no reader documents · import a content pack in Settings › Modules")
         } else {
@@ -312,15 +314,19 @@ fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Clinical", "Topics from your packs", onBack) }
-        item { Muted("Verbatim documents from the imported packs", Modifier.padding(horizontal = 4.dp)) }
-        item { SearchField(query, { query = it }, "Search clinical topics") }
-        items(topics) { d ->
-            ItemCard(Icons.Rounded.Folder, Med.extras.teal, d.title, d.subtitle, {
-                data.activeDocumentId = d.id
-                onOpen("reader")
-            })
+        if (!rd.loaded) {
+            item { SkeletonList(3) }
+        } else {
+            item { Muted("Verbatim documents from the imported packs", Modifier.padding(horizontal = 4.dp)) }
+            item { SearchField(query, { query = it }, "Search clinical topics") }
+            items(topics) { d ->
+                ItemCard(Icons.Rounded.Folder, Med.extras.teal, d.title, d.subtitle, {
+                    data.activeDocumentId = d.id
+                    onOpen("reader")
+                })
+            }
+            if (topics.isEmpty()) item { Muted("No topics match “${query.trim()}”.", Modifier.padding(16.dp)) }
         }
-        if (topics.isEmpty()) item { Muted("No topics match “${query.trim()}”.", Modifier.padding(16.dp)) }
     }
 }
 
@@ -407,8 +413,10 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
 @Composable
 fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val drugs = LocalRepoData.current.drugs
-    LaunchedEffect(Unit) {
+    val rd = LocalRepoData.current
+    val drugs = rd.drugs
+    LaunchedEffect(rd.loaded) {
+        if (!rd.loaded) return@LaunchedEffect
         if (drugs.isEmpty()) {
             data.log(LogLevel.Warn, "Drugs", "Opened · no drug pack installed · import one in Settings › Modules")
         } else {
@@ -418,7 +426,11 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
         item { SearchField(q, { q = it }, "Search drugs") }
-        items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }
+        if (!rd.loaded && drugs.isEmpty()) {
+            item { SkeletonList(3) }
+        } else {
+            items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }
+        }
     }
 }
 

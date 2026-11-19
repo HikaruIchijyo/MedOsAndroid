@@ -86,13 +86,13 @@ fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, repo: MedRepository)
     val x = Med.extras
     val rd = LocalRepoData.current
     val docs = rd.documents
-    val installed = rd.status.installed
+    val installed = rd.statusLoaded && rd.status.installed
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            H1("Good evening"); Muted(if (installed) "Reference content from your imported pack." else "No content pack installed yet.")
+            H1("Good evening"); Muted(if (!rd.loaded) "Reading your content…" else if (installed) "Reference content from your imported pack." else "No content pack installed yet.")
             Spacer(Modifier.height(8.dp)); SectionLabel("Documents")
             MedCard {
-                if (docs.isEmpty()) Muted("No documents available. Import a content pack to fill the library.", Modifier.padding(16.dp))
+                if (docs.isEmpty()) Muted(if (!rd.loaded) "Reading your content…" else "No documents available. Import a content pack to fill the library.", Modifier.padding(16.dp))
                 else docs.forEachIndexed { i, d ->
                     FlatRow(d.title, d.subtitle, last = i == docs.lastIndex, lead = { Dot(x.green.fg) }) { go("clinical") }
                 }

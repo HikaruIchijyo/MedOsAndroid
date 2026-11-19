@@ -39,8 +39,9 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
     val scope = rememberCoroutineScope()
-    // The heavy lists are read once, off the main thread, and shared by every screen.
-    val repoData = remember(repo) { RepoData(repo) }
+    // The heavy lists are read once, off the main thread, and shared by every screen. The last
+    // snapshot in the packs folder is painted first, so a restart shows content immediately.
+    val repoData = remember(repo, packs) { RepoData(repo, packs?.store?.root?.let { repoSnapshotCache(it) }) }
     val import = remember(repo, packs) { ImportController(repo, packs, data, scope) }
     var startupLogged by remember { mutableStateOf(false) }
 
@@ -54,7 +55,8 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
 
     // Seed diagnostics once, from what is actually installed — no invented history.
     LaunchedEffect(repoData.revision) {
-        if (repoData.revision == 0 || startupLogged) return@LaunchedEffect
+        // The status scan runs after the lists now, so wait for it before claiming what is installed.
+        if (repoData.revision == 0 || !repoData.statusLoaded || startupLogged) return@LaunchedEffect
         startupLogged = true
         val st = repoData.status
         if (!st.installed) {

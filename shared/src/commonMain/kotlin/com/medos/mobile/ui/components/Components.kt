@@ -5,12 +5,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -167,5 +173,53 @@ fun <T> Segmented(items: List<T>, selected: T, label: (T) -> String, onSelect: (
                     color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+// ───────── Loading placeholders ─────────
+/**
+ * A card-shaped placeholder shown while the content lists are being read. It keeps the layout
+ * stable (no jump when the real rows land) and makes "still loading" different from "nothing
+ * installed", which is what the first seconds of a start used to look like.
+ */
+@Composable
+fun SkeletonCard(lines: Int = 2, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "skeleton")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.28f, targetValue = 0.6f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "skeletonAlpha",
+    )
+    val tone = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha * 0.4f)
+    MedCard(modifier) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(lines) { i ->
+                Box(
+                    Modifier.fillMaxWidth(if (i == 0) 0.5f else if (i == 1) 0.95f else 0.7f)
+                        .height(if (i == 0) 15.dp else 12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tone),
+                )
+            }
+        }
+    }
+}
+
+/** Several placeholder cards, for a list that is still loading. */
+@Composable
+fun SkeletonList(count: Int = 3, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        repeat(count) { SkeletonCard(2) }
+    }
+}
+
+/** One line that says what the app is doing, for places a skeleton card would be too much. */
+@Composable
+fun LoadingNote(text: String = "Reading your content…", modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -20,6 +20,10 @@ android {
         versionName = "0.1.$buildNumber"
         // Ship English resources only; Compose/AndroidX pull in many locales we never use.
         resourceConfigurations += listOf("en")
+        // The bundled SQLite native library is ~1.8 MB per ABI. Only the two ARM ABIs are
+        // shipped: the x86/x86_64 copies exist for emulators and would otherwise add ~1.2 MB
+        // of dead weight to every install.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
         if (releaseKeystore != null) {
@@ -47,6 +51,16 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    packaging {
+        // Build metadata that no runtime reads; dropping it keeps the APK lean without touching code.
+        resources.excludes += setOf(
+            "META-INF/*.kotlin_module",
+            "META-INF/*.version",
+            "META-INF/{AL2.0,LGPL2.1}",
+            "DebugProbesKt.bin",
+            "kotlin-tooling-metadata.json",
+        )
+    }
 }
 dependencies {
     implementation(project(":shared"))

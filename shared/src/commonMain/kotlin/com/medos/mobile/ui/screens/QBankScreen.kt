@@ -31,14 +31,16 @@ private fun Muted(t: String, m: Modifier = Modifier) =
 fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
     val tone = x.amber
-    val subjects = LocalRepoData.current.quizSubjects
+    val rd = LocalRepoData.current
+    val subjects = rd.quizSubjects
     var selected by remember(subjects) { mutableStateOf(subjects.firstOrNull()?.id) }
     var tutor by remember { mutableStateOf(true) }
     var blockSize by remember { mutableStateOf(40) }
     val chosen = subjects.firstOrNull { it.id == selected }
     val bundledTotal = subjects.sumOf { it.questionCount }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(rd.loaded) {
+        if (!rd.loaded) return@LaunchedEffect
         if (subjects.isEmpty()) {
             data.log(LogLevel.Warn, "Q-Bank", "Opened · no Q-bank pack installed · import one in Settings › Modules")
         } else {
@@ -67,7 +69,9 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 }
             }
         }
-        if (subjects.isEmpty()) {
+        if (!rd.loaded && subjects.isEmpty()) {
+            item { SkeletonList(3) }
+        } else if (subjects.isEmpty()) {
             item {
                 MedCard {
                     Text("No question data is available on this device. Import a Q-bank pack in Settings › Modules.",

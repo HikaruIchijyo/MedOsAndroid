@@ -43,7 +43,9 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
     val subjects = rd.quizSubjects
     val drugs = rd.drugs
     // Log what content is actually on this device, so the Logs screen always shows the truth.
-    LaunchedEffect(Unit) {
+    // The integrity scan lands after the lists, so wait for it before saying "no content".
+    LaunchedEffect(rd.statusLoaded) {
+        if (!rd.statusLoaded) return@LaunchedEffect
         val hasContent = rd.status.installed
         if (!hasContent) {
             data.log(LogLevel.Info, "Home", "Opened · no content pack installed · app ships no medical data")
@@ -77,30 +79,43 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
         }
         if (settings.showRecents) {
             item { SectionLabel("From your content") }
-            if (docs.isEmpty() && subjects.isEmpty() && drugs.isEmpty()) item {
-                ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
-                    onSheet(SheetPage.Modules(back = false))
-                })
-            }
-            docs.firstOrNull()?.let { d ->
-                item {
-                    ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
-                        data.activeDocumentId = d.id
-                        onOpen("reader")
-                    })
+            when {
+                // Still reading the packs: placeholders instead of a false "nothing installed".
+                !rd.loaded -> {
+                    item { SkeletonCard(2) }
+                    item { SkeletonCard(2) }
                 }
-            }
-            subjects.firstOrNull()?.let { s ->
-                item {
-                    ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.questionCount} questions", {
-                        data.activeQuizSubjectId = s.id
-                        data.activeQuizQuestionId = null
-                        onOpen("qbank")
-                    })
+                docs.isEmpty() && subjects.isEmpty() && drugs.isEmpty() -> item {
+                    if (!rd.statusLoaded) {
+                        LoadingNote("Checking the installed packs…")
+                    } else {
+                        ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
+                            onSheet(SheetPage.Modules(back = false))
+                        })
+                    }
                 }
-            }
-            drugs.firstOrNull()?.let { d ->
-                item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug:${d.drugId}") }) }
+                else -> {
+                    docs.firstOrNull()?.let { d ->
+                        item {
+                            ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
+                                data.activeDocumentId = d.id
+                                onOpen("reader")
+                            })
+                        }
+                    }
+                    subjects.firstOrNull()?.let { s ->
+                        item {
+                            ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.questionCount} questions", {
+                                data.activeQuizSubjectId = s.id
+                                data.activeQuizQuestionId = null
+                                onOpen("qbank")
+                            })
+                        }
+                    }
+                    drugs.firstOrNull()?.let { d ->
+                        item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug:${d.drugId}") }) }
+                    }
+                }
             }
         }
     }
@@ -288,7 +303,8 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
     val docs = rd.documents
     val subjects = rd.quizSubjects
     val drugs = rd.drugs
-    LaunchedEffect(Unit) {
+    LaunchedEffect(rd.statusLoaded) {
+        if (!rd.statusLoaded) return@LaunchedEffect
         val hasContent = rd.status.installed
         if (!hasContent) {
             data.log(LogLevel.Info, "Library", "Opened · no content pack installed")
@@ -298,6 +314,9 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Library", "Imported reference content", onBack) }
+        if (!rd.loaded) {
+            item { SkeletonList(3) }
+        } else {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 BigCard("Reader", "${docs.size} documents", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("reader") }
@@ -318,6 +337,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
                 "${subjects.sumOf { it.questionCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
         }
         item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
+        }
     }
 }
 

@@ -87,12 +87,11 @@ jobs:
           cp "$SRC" "$OUT"
           "$APKSIGNER" verify --print-certs "$OUT"
           echo "APK size: $(du -h "$OUT" | cut -f1)"
+          echo "APK contents (largest first):"
+          unzip -l "$OUT" | sort -rn | head -25
           APKANALYZER=$(find "$ANDROID_HOME" -name apkanalyzer -type f | head -1 || true)
           if [ -n "$APKANALYZER" ]; then
             "$APKANALYZER" apk summary "$OUT" || true
-          else
-            echo "apkanalyzer not installed; largest entries:"
-            unzip -l "$OUT" | sort -rn | head -12
           fi
           ( cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
