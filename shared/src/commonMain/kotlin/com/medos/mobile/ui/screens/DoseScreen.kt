@@ -116,10 +116,11 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
                             " (${it.basis})\n${it.dailyLabel}" +
                             (it.note?.let { n -> "\nRenal: $n" } ?: "") +
                             it.warnings.joinToString("") { w -> "\n$w" } +
-                            "\nUNCONFIRMED — verify before use",
+                            // Only say a dose is unconfirmed when it really is.
+                            if (confirmed) "\nReviewed · rx-ready" else "\nUNCONFIRMED — verify before use",
                     ))
                 }
-            }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy)
+            }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy, enabled = result != null)
         }
     }
 }
