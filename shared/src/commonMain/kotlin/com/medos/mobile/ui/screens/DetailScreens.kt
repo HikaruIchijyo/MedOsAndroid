@@ -326,14 +326,19 @@ private fun readerPreview(doc: ReaderDocument): String =
     doc.sections.asSequence().map { it.body }.firstOrNull { it.isNotBlank() }.orEmpty()
         .replace(Regex("\\s+"), " ").trim().take(220)
 
-private fun highlightFirst(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
+private fun highlightAll(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
     if (!enabled || term.length < 2) return AnnotatedString(text)
-    val at = text.indexOf(term, ignoreCase = true)
-    if (at < 0) return AnnotatedString(text)
+    val background = color.copy(alpha = 0.35f)
     return buildAnnotatedString {
-        append(text.substring(0, at))
-        withStyle(SpanStyle(background = color.copy(alpha = 0.35f))) { append(text.substring(at, at + term.length)) }
-        append(text.substring(at + term.length))
+        var from = 0
+        while (true) {
+            val at = text.indexOf(term, from, ignoreCase = true)
+            if (at < 0) break
+            append(text, from, at)
+            withStyle(SpanStyle(background = background)) { append(text, at, at + term.length) }
+            from = at + term.length
+        }
+        append(text, from, text.length)
     }
 }
 
@@ -448,7 +453,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     item {
                         Text(
-                            highlightFirst(section.body, reader.highlightTerm, reader.highlighting, amber),
+                            highlightAll(section.body, reader.highlightTerm, reader.highlighting, amber),
                             fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
