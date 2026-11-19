@@ -24,6 +24,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,33 +51,38 @@ private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bott
 /** Question player over the verbatim questions of the imported Q-bank packs. */
 @Composable
 fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
-    var sel by remember(data.activeQuizSubjectId) { mutableStateOf<Int?>(null) }   // selected answerId
-    var submitted by remember(data.activeQuizSubjectId) { mutableStateOf(false) }
-    var flagged by remember { mutableStateOf(false) }
-    var secs by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); secs++ } }
     val x = Med.extras
     val tone = x.amber
-    val subjectName = LocalRepoData.current.quizSubjects.firstOrNull { it.id == data.activeQuizSubjectId }?.name
+    val rd = LocalRepoData.current
+    val bankId = data.activeQuizBankId
+    val subjectId = data.activeQuizSubjectId
+    val systemId = data.activeQuizSystemId
+    val bank = rd.quizBanks.firstOrNull { it.id == bankId }
+    val subjectName = bank?.subjects?.firstOrNull { it.id == subjectId }?.name
+    val tutor = data.activeQuizTutor
+
+    var secs by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); secs++ } }
+
     // Questions, answers and references for a whole block are read once, off the main thread:
     // building them inside composition is what used to freeze the screen for a second.
-    val questionsAll by produceState(emptyList<QuizQuestion>(), repo, data.activeQuizSubjectId) {
+    val questionsAll by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId) {
         value = withContext(Dispatchers.IO) {
-            data.activeQuizSubjectId?.let { repo.quizQuestions(it) } ?: emptyList()
+            if (bankId == null) emptyList() else repo.quizQuestions(bankId, subjectId, systemId)
         }
     }
     val blockSize = data.activeQuizBlockSize
     val questions = remember(questionsAll, blockSize) {
         if (blockSize == -1) questionsAll else questionsAll.take(blockSize)
     }
-    LaunchedEffect(data.activeQuizSubjectId, questions) {
-        val subj = data.activeQuizSubjectId
-        if (subj == null) {
+    val total = questions.size
+    LaunchedEffect(bankId, subjectId, systemId, questions) {
+        if (bankId == null || subjectId == null) {
             data.log(LogLevel.Warn, "Q-Bank", "Opened · no subject selected")
         } else if (questions.isEmpty()) {
-            data.log(LogLevel.Warn, "Q-Bank", "Opened · subject $subj has no questions · pack may be missing or incomplete")
+            data.log(LogLevel.Warn, "Q-Bank", "Opened · subject $subjectId has no questions · pack may be missing or incomplete")
         } else {
-            data.log(LogLevel.Info, "Q-Bank", "Opened · ${questions.size} questions")
+            data.log(LogLevel.Info, "Q-Bank", "Opened · ${bank?.name ?: "bank"} · ${subjectName ?: "subject"} · ${questions.size} questions")
         }
     }
     var idx by remember(questions) {
@@ -85,60 +91,141 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                 ?.takeIf { it >= 0 } ?: 0
         )
     }
+    // Answers of this block, kept while moving between questions so Previous shows what you chose.
+    val chosen = remember(questions) { mutableStateMapOf<Int, Int>() }
+    val submitted = remember(questions) { mutableStateMapOf<Int, Boolean>() }
+    var finished by remember(questions) { mutableStateOf(false) }
+    val flagged = remember(questions) { mutableStateMapOf<Int, Boolean>() }
+
     val q = questions.getOrNull(idx)
+    val sel = q?.let { chosen[it.id] }
+    val isSubmitted = q?.let { submitted[it.id] == true } ?: false
     val correct = q?.correctAnswerId
-    val total = questions.size
+    val answeredCount = submitted.size
+    val sessionCorrect = submitted.keys.count { id -> questions.firstOrNull { it.id == id }?.correctAnswerId == chosen[id] }
+    val last = total == 0 || idx >= total - 1
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 ScreenHeader(
-                    if (total == 0) "Question" else "Question ${idx + 1} of $total",
-                    listOfNotNull(q?.sourceKind, subjectName, q?.sourceId).joinToString(" · "), onBack,
+                    when {
+                        finished -> "Block complete"
+                        total == 0 -> "Question"
+                        else -> "Question ${idx + 1} of $total"
+                    },
+                    listOfNotNull(bank?.name, subjectName, if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId)
+                        .joinToString(" · "),
+                    onBack,
                 ) {
-                    StatusBadge("${pad2(secs / 60)}:${pad2(secs % 60)}", tone.fg, tone.bg)
-                    IconButton({ flagged = !flagged }) {
-                        Icon(if (flagged) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag, "Flag question",
-                            tint = if (flagged) x.rose.fg else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!finished) {
+                        StatusBadge("${pad2(secs / 60)}:${pad2(secs % 60)}", tone.fg, tone.bg)
+                        IconButton({ q?.let { flagged[it.id] = flagged[it.id] != true } }) {
+                            val on = q?.let { flagged[it.id] == true } == true
+                            Icon(if (on) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag, "Flag question",
+                                tint = if (on) x.rose.fg else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
-            item { MedProgress(if (total == 0) 0f else (idx + 1) / total.toFloat(), color = tone.fg) }
-            if (q == null) {
+            if (finished) {
                 item {
                     MedCard {
-                        Text("No question is available for this subject. Go back and choose another one.",
-                            Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                if (answeredCount == 0) "No questions answered"
+                                else "$sessionCorrect of $answeredCount correct (${sessionCorrect * 100 / answeredCount.coerceAtLeast(1)}%)",
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            MedProgress(
+                                if (answeredCount == 0) 0f else sessionCorrect / answeredCount.toFloat(),
+                                color = tone.fg,
+                            )
+                            Muted("Results are saved on this device. Correct answers and explanations are below.")
+                        }
                     }
                 }
-            } else {
-                item { MedCard { Text(q.prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) } }
-                itemsIndexed(q.answers) { i, a ->
-                    val state = when {
-                        !submitted -> if (sel == a.answerId) 1 else 0
-                        a.answerId == correct -> 2
-                        sel == a.answerId -> 3
-                        else -> 0
-                    }
-                    OptionCard(('A'.code + i).toChar().toString(), a.text, state, tone) { if (!submitted) sel = a.answerId }
-                }
-                if (submitted) {
-                    item {
-                        MedCard {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(if (sel == correct) "Correct" else "Incorrect",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (sel == correct) x.green.fg else x.rose.fg)
-                                Muted(q.explanation)
+                item { SectionLabel("Review") }
+                itemsIndexed(questions) { i, question ->
+                    val picked = chosen[question.id]
+                    val right = picked == question.correctAnswerId
+                    val correctLetter = question.answers.indexOfFirst { it.answerId == question.correctAnswerId }
+                        .let { if (it >= 0) ('A'.code + it).toChar().toString() else "–" }
+                    MedCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Q${i + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                StatusBadge(
+                                    when {
+                                        picked == null -> "Skipped"
+                                        right -> "Correct"
+                                        else -> "Incorrect"
+                                    },
+                                    if (right) x.green.fg else x.rose.fg,
+                                    if (right) x.green.bg else x.rose.bg,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Muted("Answer $correctLetter")
+                            }
+                            Text(question.prompt, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (question.explanation.isNotBlank()) {
+                                Muted(question.explanation)
                             }
                         }
                     }
-                    if (q.refs.isNotEmpty()) item { SectionLabel("References") }
-                    items(q.refs) { r ->
+                }
+            } else {
+                item { MedProgress(if (total == 0) 0f else (idx + 1) / total.toFloat(), color = tone.fg) }
+                if (q == null) {
+                    item {
                         MedCard {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(r.title, style = MaterialTheme.typography.labelMedium)
-                                if (!r.link.isNullOrBlank()) Muted(r.link)
+                            Text("No question is available for this subject. Go back and choose another one.",
+                                Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                } else {
+                    item { MedCard { Text(q.prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) } }
+                    itemsIndexed(q.answers) { i, a ->
+                        val state = when {
+                            !isSubmitted -> if (sel == a.answerId) 1 else 0
+                            a.answerId == correct -> 2
+                            sel == a.answerId -> 3
+                            else -> 0
+                        }
+                        OptionCard(
+                            ('A'.code + i).toChar().toString(), a.text, state, tone,
+                            percentage = if (isSubmitted) a.correctPercentage else null,
+                        ) { if (!isSubmitted) chosen[q.id] = a.answerId }
+                    }
+                    if (isSubmitted) {
+                        if (tutor) {
+                            item {
+                                MedCard {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(if (sel == correct) "Correct" else "Incorrect",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = if (sel == correct) x.green.fg else x.rose.fg)
+                                        Muted(q.explanation)
+                                    }
+                                }
+                            }
+                            if (q.refs.isNotEmpty()) item { SectionLabel("References") }
+                            items(q.refs) { r ->
+                                MedCard {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(r.title, style = MaterialTheme.typography.labelMedium)
+                                        if (!r.link.isNullOrBlank()) Muted(r.link)
+                                    }
+                                }
+                            }
+                        } else {
+                            item {
+                                MedCard {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Answer recorded", style = MaterialTheme.typography.titleMedium)
+                                        Muted("Timed mode hides the explanation until the block is finished.")
+                                    }
+                                }
                             }
                         }
                     }
@@ -146,26 +233,36 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
             }
         }
         BottomActions(Modifier.align(Alignment.BottomCenter)) {
-            MedButton("Previous", { if (idx > 0) { idx--; sel = null; submitted = false } }, Modifier.weight(1f))
-            if (!submitted) {
-                MedButton("Submit answer", {
-                    if (sel != null) {
-                        submitted = true
-                        data.log(LogLevel.Info, "Q-Bank", "Q${idx + 1} answered ${if (sel == correct) "correctly" else "incorrectly"}")
-                    }
-                }, Modifier.weight(2f), primary = true)
+            if (finished) {
+                MedButton("Start again", {
+                    chosen.clear(); submitted.clear(); finished = false; idx = 0; secs = 0
+                }, Modifier.weight(1f))
+                MedButton("Back to subjects", onBack, Modifier.weight(1f), primary = true)
             } else {
-                val last = idx >= total - 1
-                MedButton(if (last) "Finish" else "Next question", {
-                    if (last) onBack() else { idx++; sel = null; submitted = false }
-                }, Modifier.weight(2f), primary = true)
+                MedButton("Previous", { if (idx > 0) idx-- }, Modifier.weight(1f), enabled = idx > 0)
+                if (!isSubmitted) {
+                    MedButton("Submit answer", {
+                        if (q != null && sel != null) {
+                            submitted[q.id] = true
+                            val right = sel == q.correctAnswerId
+                            data.quizProgress.record(bankId ?: 0, q.id, right)
+                            data.log(LogLevel.Info, "Q-Bank", "Q${idx + 1} answered ${if (right) "correctly" else "incorrectly"}")
+                        }
+                    }, Modifier.weight(2f), primary = true, enabled = sel != null)
+                } else {
+                    MedButton(
+                        if (last) "Finish block" else "Next question",
+                        { if (last) finished = true else idx++ },
+                        Modifier.weight(2f), primary = true,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, onClick: () -> Unit) {
+private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, percentage: Int? = null, onClick: () -> Unit) {
     // state: 0 idle, 1 selected, 2 correct, 3 wrong
     val cs = MaterialTheme.colorScheme
     val x = Med.extras
@@ -182,7 +279,10 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, onC
             val onAccent = if (accent.luminance() > 0.5f) Color(0xFF0B1214) else Color.White
             Text(letter, style = MaterialTheme.typography.labelLarge, color = if (on) onAccent else cs.onSurfaceVariant)
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+        if (percentage != null) {
+            Text("$percentage%", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        }
     }
 }
 

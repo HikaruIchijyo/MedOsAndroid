@@ -332,7 +332,33 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private data class QuizDb(val pack: String, val rel: String, val name: String, val id: Int)
 
     private var quizDbs: List<QuizDb>? = null
-    private var quizSubjects: List<QuizSubject>? = null
+    private var quizBanksCache: List<QuizBank>? = null
+
+    /**
+     * A friendly bank name. A pack with one question database is the bank; a pack that ships
+     * several (AMBOSS per exam, NBME per form) shows the pack title plus the database's own name,
+     * with a redundant pack prefix removed so "AMBOSS · USMLE Step 1 2025" does not become
+     * "AMBOSS · ambossqb-USMLE Step 12025".
+     */
+    private fun bankName(packTitle: String, packId: String, file: String, multiple: Boolean): String {
+        if (!multiple) return packTitle
+        if (file.isBlank()) return packTitle
+        var label = file
+        val prefixes = listOf(
+            packId,
+            packId.replace("-qbank", "").replace("_qbank", ""),
+            packId.replace("-", "").replace("_", ""),
+            packId.replace("-qbank", "").replace("_qbank", "").replace("-", "").replace("_", "") + "qb",
+        )
+        for (p in prefixes) {
+            if (p.isBlank()) continue
+            if (label.startsWith("$p-", true) || label.startsWith("${p}_", true)) {
+                label = label.substring(p.length + 1)
+                break
+            }
+        }
+        return if (label.isBlank()) packTitle else "$packTitle · $label"
+    }
 
     /** Every installed pack's database that has the Q-Bank `Questions`/`Answers` pair. */
     private fun discoverQuizDbs(): List<QuizDb> {
@@ -340,12 +366,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val out = ArrayList<QuizDb>()
         val used = HashSet<Int>()
         for (pack in store.installed()) {
-            for ((rel, tables) in pack.manifest.tables) {
-                val names = tables.map { it.name }.toSet()
-                if ("Questions" !in names || "Answers" !in names) continue
+            val rels = pack.manifest.tables.keys.filter { rel ->
+                val names = pack.manifest.tables[rel].orEmpty().map { it.name }.toSet()
+                "Questions" in names && "Answers" in names
+            }
+            for (rel in rels) {
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
                     .removePrefix("medos-")
-                val name = if (file.isBlank() || file.equals(pack.id, true)) pack.title else "${pack.title} · $file"
+                val name = bankName(pack.title, pack.id, file, rels.size > 1)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
@@ -357,24 +385,87 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return sorted
     }
 
-    override fun quizSubjects(): List<QuizSubject> {
-        quizSubjects?.let { return it }
-        val subjects = discoverQuizDbs().mapNotNull { qdb ->
-            val count = db(qdb.pack, qdb.rel)?.rows("SELECT count(*) FROM Questions") { st ->
-                if (st.step()) st.getLong(0).toInt() else 0
-            } ?: return@mapNotNull null
-            QuizSubject(qdb.id, qdb.name, count, count)
+    /**
+     * Counts per subject/system id. The source stores `subId`/`sysId` as a single id in some banks
+     * and as a comma-separated list in others (AMBOSS, Mehlman), so each token is counted.
+     */
+    private fun tokenCounts(conn: SQLiteConnection, column: String): Map<Int, Int> {
+        val out = HashMap<Int, Int>()
+        conn.rows("SELECT CAST($column AS TEXT), count(*) FROM Questions GROUP BY $column") { st ->
+            while (st.step()) {
+                val raw = st.textOrNull(0) ?: continue
+                val n = st.getLong(1).toInt()
+                for (part in raw.split(',')) {
+                    val id = part.trim().toIntOrNull() ?: continue
+                    out[id] = (out[id] ?: 0) + n
+                }
+            }
         }
-        quizSubjects = subjects
-        return subjects
+        return out
     }
 
-    override fun quizQuestions(subjectId: Int): List<QuizQuestion> {
-        val subject = discoverQuizDbs().firstOrNull { it.id == subjectId } ?: return emptyList()
-        val conn = db(subject.pack, subject.rel) ?: return emptyList()
+    override fun quizBanks(): List<QuizBank> {
+        quizBanksCache?.let { return it }
+        val banks = discoverQuizDbs().mapNotNull { qdb ->
+            val conn = db(qdb.pack, qdb.rel) ?: return@mapNotNull null
+            val total = conn.rows("SELECT count(*) FROM Questions") { st ->
+                if (st.step()) st.getLong(0).toInt() else 0
+            } ?: 0
+            val subCounts = tokenCounts(conn, "subId")
+            val sysCounts = tokenCounts(conn, "sysId")
+            val subjects = ArrayList<QuizSubject>()
+            conn.rows("SELECT id, name, count FROM Subjects ORDER BY id") { st ->
+                while (st.step()) {
+                    val id = st.getLong(0).toInt()
+                    val name = st.textOrNull(1)?.trim().orEmpty().ifBlank { "Subject $id" }
+                    val source = st.longOrNull(2)?.toInt() ?: 0
+                    subjects += QuizSubject(id, name, source, subCounts[id] ?: 0, qdb.id)
+                }
+            }
+            val systems = ArrayList<QuizSystem>()
+            conn.rows("SELECT id, name, count FROM Systems ORDER BY id") { st ->
+                while (st.step()) {
+                    val id = st.getLong(0).toInt()
+                    val name = st.textOrNull(1)?.trim().orEmpty().ifBlank { "System $id" }
+                    systems += QuizSystem(id, name, sysCounts[id] ?: 0)
+                }
+            }
+            // A bank with no usable Subjects table (or with ids the source never linked to a
+            // question) still has to be answerable: offer the whole bank as one subject.
+            if (subjects.none { it.questionCount > 0 } && total > 0) {
+                subjects.clear()
+                subjects += QuizSubject(-1, "All questions", total, total, qdb.id)
+            }
+            QuizBank(qdb.id, qdb.name, qdb.pack, total, subjects, systems)
+        }
+        quizBanksCache = banks
+        return banks
+    }
+
+    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?): List<QuizQuestion> {
+        val bank = discoverQuizDbs().firstOrNull { it.id == bankId } ?: return emptyList()
+        val conn = db(bank.pack, bank.rel) ?: return emptyList()
+
+        // subId/sysId are single ids in some banks and comma-separated lists in others, so match
+        // the id as a whole token instead of comparing the column directly.
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        if (subjectId != null && subjectId >= 0) {
+            where += "(',' || CAST(q.subId AS TEXT) || ',') LIKE ?"
+            args += "%,$subjectId,%"
+        }
+        if (systemId != null) {
+            where += "(',' || CAST(q.sysId AS TEXT) || ',') LIKE ?"
+            args += "%,$systemId,%"
+        }
+        val filter = if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")
 
         val answers = HashMap<Long, MutableList<QuizAnswer>>()
-        conn.rows("SELECT qId, answerId, answerText, correctPercentage FROM Answers ORDER BY qId, answerId") { st ->
+        conn.rows(
+            "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage " +
+                "FROM Answers a JOIN Questions q ON q.id = a.qId$filter ORDER BY a.qId, a.answerId",
+            args,
+        ) { st ->
             while (st.step()) {
                 answers.getOrPut(st.getLong(0)) { ArrayList() } += QuizAnswer(
                     answerId = st.getLong(1).toInt(),
@@ -385,7 +476,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
 
         val refs = HashMap<Long, MutableList<QuizRef>>()
-        conn.rows("SELECT qId, refTitle, refLink FROM Refs ORDER BY qId, id") { st ->
+        conn.rows(
+            "SELECT r.qId, r.refTitle, r.refLink FROM Refs r JOIN Questions q ON q.id = r.qId$filter ORDER BY r.qId, r.id",
+            args,
+        ) { st ->
             while (st.step()) {
                 val title = st.textOrNull(1) ?: continue
                 if (title.isBlank()) continue
@@ -394,17 +488,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
 
         return conn.rows(
-            "SELECT id, question, explanation, corrAns, title FROM Questions ORDER BY id",
+            "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId FROM Questions q$filter ORDER BY q.id",
+            args,
         ) { st ->
             buildList {
                 while (st.step()) {
                     val qid = st.getLong(0)
+                    val sub = st.textOrNull(5)?.substringBefore(',')?.trim()?.toIntOrNull()
                     add(
                         QuizQuestion(
                             id = qid.toInt(),
-                            subjectId = subjectId,
+                            subjectId = sub ?: subjectId ?: 0,
                             sourceId = st.textOrNull(4),
-                            sourceKind = subject.name,
+                            sourceKind = bank.name,
                             prompt = quizDisplayText(st.textOrNull(1)),
                             explanation = quizDisplayText(st.textOrNull(2)),
                             correctAnswerId = st.longOrNull(3)?.toInt() ?: -1,
@@ -419,7 +515,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     override fun invalidate() {
         quizDbs = null
-        quizSubjects = null
+        quizBanksCache = null
         drugsCache = null
         docsCache = null
         synchronized(connections) {

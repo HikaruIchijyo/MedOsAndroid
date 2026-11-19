@@ -35,7 +35,7 @@ private val DesktopBreakpoint = 840.dp
 @Composable
 fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = null) {
     val vm = remember { AppViewModel(storage) }
-    val data = rememberAppData()
+    val data = rememberAppData(storage)
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
     val scope = rememberCoroutineScope()
@@ -198,9 +198,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     }
                     r == "question" -> QuestionScreen(repo, data, back)
                     r.startsWith("question:") -> {
+                        // question:<bankId>:<subjectId>:<questionId>
                         val parts = r.removePrefix("question:").split(":")
-                        parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizSubjectId = it }
-                        data.activeQuizQuestionId = parts.getOrNull(1)?.toIntOrNull()
+                        parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
+                        data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
+                        data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
                         QuestionScreen(repo, data, back)
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)

@@ -3,19 +3,24 @@ package com.medos.mobile.ui.screens
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
@@ -26,102 +31,303 @@ import com.medos.mobile.ui.theme.Tone
 private fun Muted(t: String, m: Modifier = Modifier) =
     Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** Q-Bank browser over the verbatim questions of every imported Q-bank pack. */
+/**
+ * Q-Bank in three steps: pick a bank, pick a subject inside it, then answer a block.
+ *
+ * The steps are driven by [AppData.activeQuizBankId] / [AppData.activeQuizSubjectId] rather than
+ * by a local counter, so coming back from the player lands on the subject you started, and a
+ * process death does not drop you at the bank list again.
+ */
 @Composable
 fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
     val tone = x.amber
     val rd = LocalRepoData.current
-    val subjects = rd.quizSubjects
-    var selected by remember(subjects) { mutableStateOf(subjects.firstOrNull()?.id) }
-    var tutor by remember { mutableStateOf(true) }
-    var blockSize by remember { mutableStateOf(40) }
-    val chosen = subjects.firstOrNull { it.id == selected }
-    val bundledTotal = subjects.sumOf { it.questionCount }
+    val banks = rd.quizBanks
+    val bank = banks.firstOrNull { it.id == data.activeQuizBankId }
+    var query by rememberSaveable { mutableStateOf("") }
+    var subjectQuery by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
-        if (subjects.isEmpty()) {
+        if (banks.isEmpty()) {
             data.log(LogLevel.Warn, "Q-Bank", "Opened · no Q-bank pack installed · import one in Settings › Modules")
         } else {
-            data.log(LogLevel.Info, "Q-Bank", "Opened · ${subjects.size} bank(s) · $bundledTotal questions")
+            data.log(LogLevel.Info, "Q-Bank", "Opened · ${banks.size} bank(s) · ${rd.quizQuestionCount} questions")
         }
     }
+
+    val leaveBank = {
+        data.activeQuizBankId = null
+        data.activeQuizSubjectId = null
+        data.activeQuizSystemId = null
+        subjectQuery = ""
+    }
+
+    // Inside a bank, system back returns to the bank list before it leaves Q-Bank.
+    PlatformBackHandler(enabled = bank != null) { leaveBank() }
+
+    if (bank == null) {
+        BankPicker(
+            banks = banks, loading = !rd.loaded, query = query, onQuery = { query = it },
+            progress = data.quizProgress, onBack = onBack,
+            onPick = { picked ->
+                data.activeQuizBankId = picked.id
+                data.activeQuizSubjectId = null
+                data.activeQuizSystemId = null
+                query = ""
+                data.log(LogLevel.Info, "Q-Bank", "Bank · ${picked.name} · ${picked.usableSubjects.size} subjects · ${picked.questionCount} questions")
+            },
+        )
+    } else {
+        SubjectPicker(
+            bank = bank, data = data, query = subjectQuery, onQuery = { subjectQuery = it },
+            onBack = leaveBank,
+            onStart = { subject, systemId ->
+                data.activeQuizSubjectId = subject.id
+                data.activeQuizSystemId = systemId
+                data.activeQuizQuestionId = null
+                val take = if (data.activeQuizBlockSize == -1) subject.questionCount
+                else data.activeQuizBlockSize.coerceAtMost(subject.questionCount)
+                data.log(
+                    LogLevel.Info, "Q-Bank",
+                    "Started $take questions · ${bank.name} · ${subject.name}" +
+                        (systemId?.let { " · system $it" } ?: "") +
+                        " · ${if (data.activeQuizTutor) "tutor" else "timed"}",
+                )
+                onOpen("question")
+            },
+        )
+    }
+}
+
+// ───────── Step 1: banks ─────────
+
+@Composable
+private fun BankPicker(
+    banks: List<QuizBank>, loading: Boolean, query: String, onQuery: (String) -> Unit,
+    progress: QuizProgress, onBack: (() -> Unit)?, onPick: (QuizBank) -> Unit,
+) {
+    val x = Med.extras
+    val tone = x.amber
+    val needle = query.trim()
+    val shown = remember(banks, needle) {
+        if (needle.isEmpty()) banks
+        else banks.filter { b ->
+            b.name.contains(needle, true) || b.subjects.any { it.name.contains(needle, true) }
+        }
+    }
+    val totalQuestions = banks.sumOf { it.questionCount }
+    val answered = banks.sumOf { progress.answered(it.id) }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = listPadding(main = onBack == null),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { ScreenHeader("Q-Bank", "Questions from your imported packs", onBack) }
         item {
-            MedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IconChip(Icons.Rounded.Quiz, tone, size = 40.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text("Question banks", style = MaterialTheme.typography.titleMedium)
-                            Muted(if (subjects.isEmpty()) "No bank installed" else "${subjects.size} banks on this device")
-                        }
-                        StatusBadge("Verbatim", x.green.fg, x.green.bg)
-                    }
-                    Muted("$bundledTotal complete questions across ${subjects.size} subjects, copied row-for-row with source answers, explanations and references.")
-                }
+            ScreenHeader(
+                "Q-Bank",
+                if (banks.isEmpty()) "Questions from your imported packs"
+                else "${banks.size} banks · $totalQuestions questions",
+                onBack,
+            ) {
+                if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
             }
         }
-        if (!rd.loaded && subjects.isEmpty()) {
+        if (loading && banks.isEmpty()) {
             item { SkeletonList(3) }
-        } else if (subjects.isEmpty()) {
+        } else if (banks.isEmpty()) {
             item {
                 MedCard {
-                    Text("No question data is available on this device. Import a Q-bank pack in Settings › Modules.",
-                        Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("No question bank is installed", style = MaterialTheme.typography.titleMedium)
+                        Muted("Import a Q-bank pack in Settings › Modules. Questions, answers, explanations and references are copied verbatim from the source.")
+                    }
                 }
             }
         } else {
-            item { SectionLabel("Subjects") }
-            items(subjects) { s ->
-                val on = s.id == selected
-                MedCard(onClick = { selected = s.id }) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (on) Icon(Icons.Rounded.CheckCircle, null, tint = tone.fg, modifier = Modifier.size(20.dp))
-                        }
-                        Muted("${s.questionCount} of ${s.sourceCount} questions bundled")
-                        MedProgress(s.questionCount.toFloat() / s.sourceCount.coerceAtLeast(1), Modifier.padding(top = 6.dp), tone.fg)
+            item { SearchField(query, onQuery, "Search banks and subjects") }
+            if (shown.isEmpty()) {
+                item { Muted("No bank or subject matches “$needle”.", Modifier.padding(16.dp)) }
+            }
+            items(shown, key = { it.id }) { b ->
+                BankCard(b, progress, { onPick(b) })
+            }
+        }
+        item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
+    }
+}
+
+@Composable
+private fun BankCard(bank: QuizBank, progress: QuizProgress, onClick: () -> Unit) {
+    val x = Med.extras
+    val tone = x.amber
+    val answered = progress.answered(bank.id)
+    val correct = progress.correct(bank.id)
+    MedCard(onClick = onClick) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconChip(Icons.Rounded.Quiz, tone, size = 40.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(bank.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Muted("${bank.usableSubjects.size} subjects · ${bank.questionCount} questions")
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (answered > 0) {
+                MedProgress(answered.toFloat() / bank.questionCount.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
+                Muted("$answered answered · $correct correct (${(correct * 100 / answered.coerceAtLeast(1))}%)")
+            }
+        }
+    }
+}
+
+// ───────── Step 2: subjects ─────────
+
+@Composable
+private fun SubjectPicker(
+    bank: QuizBank, data: AppData, query: String, onQuery: (String) -> Unit,
+    onBack: () -> Unit, onStart: (QuizSubject, Int?) -> Unit,
+) {
+    val x = Med.extras
+    val tone = x.amber
+    val needle = query.trim()
+    val systems = remember(bank) { bank.systems.filter { it.questionCount > 0 } }
+    val subjects = remember(bank, needle) {
+        val usable = bank.usableSubjects
+        if (needle.isEmpty()) usable else usable.filter { it.name.contains(needle, true) }
+    }
+    val selected = bank.usableSubjects.firstOrNull { it.id == data.activeQuizSubjectId }
+    val systemId = data.activeQuizSystemId
+    val answered = data.quizProgress.answered(bank.id)
+    val correct = data.quizProgress.correct(bank.id)
+    val block = data.activeQuizBlockSize
+    val tutor = data.activeQuizTutor
+    val startCount = selected?.let { s -> if (block == -1) s.questionCount else block.coerceAtMost(s.questionCount) }
+
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = listPadding(main = false),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            ScreenHeader(bank.name, "${bank.usableSubjects.size} subjects · ${bank.questionCount} questions", onBack)
+        }
+        item {
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Progress", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (answered == 0) "Not started" else "$answered / ${bank.questionCount}",
+                            style = MaterialTheme.typography.labelLarge, color = tone.fg,
+                        )
                     }
+                    MedProgress(answered.toFloat() / bank.questionCount.coerceAtLeast(1), color = tone.fg)
+                    Muted(
+                        if (answered == 0) "Answers are saved on this device as you go."
+                        else "$correct correct · ${(correct * 100 / answered.coerceAtLeast(1))}% accuracy",
+                    )
                 }
             }
-            item { SectionLabel("Start a block") }
+        }
+        if (systems.size > 1) {
+            item { SectionLabel("System") }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BlockSizeChip("30", blockSize == 30, tone) { blockSize = 30 }
-                    BlockSizeChip("40", blockSize == 40, tone) { blockSize = 40 }
-                    BlockSizeChip("60", blockSize == 60, tone) { blockSize = 60 }
-                    BlockSizeChip("All", blockSize == -1, tone) { blockSize = -1 }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModeChip("Tutor", tutor, tone, Modifier.weight(1f)) { tutor = true }
-                    ModeChip("Timed", !tutor, tone, Modifier.weight(1f)) { tutor = false }
-                }
-            }
-            item {
-                val take = if (blockSize == -1) chosen?.questionCount ?: 0 else blockSize.coerceAtMost(chosen?.questionCount ?: 0)
-                SolidButton("Start $take questions", Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth()) {
-                    chosen?.let {
-                        data.activeQuizSubjectId = it.id
-                        data.activeQuizQuestionId = null
-                        data.activeQuizBlockSize = blockSize
-                        data.log(LogLevel.Info, "Q-Bank", "Started $take questions of ${it.name} (${it.questionCount} total, ${if (tutor) "tutor" else "timed"}, block $blockSize)")
-                        onOpen("question")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { SystemChip("All systems", systemId == null, tone) { data.activeQuizSystemId = null } }
+                    items(systems, key = { it.id }) { s ->
+                        SystemChip(s.name, systemId == s.id, tone) {
+                            data.activeQuizSystemId = if (systemId == s.id) null else s.id
+                        }
                     }
                 }
             }
         }
-        item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
+        item { SearchField(query, onQuery, "Search subjects") }
+        item { SectionLabel("Subjects") }
+        if (subjects.isEmpty()) {
+            item { Muted("No subject matches “$needle”.", Modifier.padding(16.dp)) }
+        }
+        items(subjects, key = { it.id }) { s ->
+            val on = s.id == data.activeQuizSubjectId
+            SubjectCard(s, on) {
+                data.activeQuizSubjectId = s.id
+                data.activeQuizQuestionId = null
+            }
+        }
+        item { SectionLabel("Block") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BlockSizeChip("20", block == 20, tone) { data.activeQuizBlockSize = 20 }
+                BlockSizeChip("40", block == 40, tone) { data.activeQuizBlockSize = 40 }
+                BlockSizeChip("60", block == 60, tone) { data.activeQuizBlockSize = 60 }
+                BlockSizeChip("All", block == -1, tone) { data.activeQuizBlockSize = -1 }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModeChip("Tutor", tutor, tone, Modifier.weight(1f)) { data.activeQuizTutor = true }
+                ModeChip("Timed", !tutor, tone, Modifier.weight(1f)) { data.activeQuizTutor = false }
+            }
+        }
+        item {
+            val label = when {
+                selected == null -> "Choose a subject"
+                systemId != null -> "Start block"
+                else -> "Start $startCount questions"
+            }
+            SolidButton(label, Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth(), enabled = selected != null) {
+                selected?.let { onStart(it, systemId) }
+            }
+        }
+        item {
+            Muted(
+                if (tutor) "Tutor shows the correct answer and explanation after each question."
+                else "Timed hides explanations until the block is finished.",
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubjectCard(subject: QuizSubject, selected: Boolean, onClick: () -> Unit) {
+    val x = Med.extras
+    val tone = x.amber
+    val shape = MaterialTheme.shapes.large
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) tone.bg else MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) tone.fg else MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(subject.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Muted(
+                if (subject.questionCount >= subject.sourceCount || subject.sourceCount == 0) "${subject.questionCount} questions"
+                else "${subject.questionCount} of ${subject.sourceCount} questions imported",
+            )
+        }
+        if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = tone.fg, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun SystemChip(label: String, on: Boolean, tone: Tone, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.height(36.dp).widthIn(max = 240.dp).clip(shape)
+            .background(if (on) tone.fg.copy(alpha = 0.18f) else Color.Transparent)
+            .border(1.dp, if (on) tone.fg else MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (on) tone.fg else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -139,10 +345,13 @@ private fun ModeChip(label: String, on: Boolean, tone: Tone, modifier: Modifier,
 }
 
 @Composable
-private fun SolidButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone, modifier: Modifier, onClick: () -> Unit) {
+private fun SolidButton(
+    text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone,
+    modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit,
+) {
     val ink = if (tone.fg.luminance() > 0.45f) Color(0xFF0B1214) else Color.White
     Button(
-        onClick, modifier.height(48.dp), shape = RoundedCornerShape(15.dp),
+        onClick, modifier.height(48.dp), enabled = enabled, shape = RoundedCornerShape(15.dp),
         colors = ButtonDefaults.buttonColors(containerColor = tone.fg, contentColor = ink),
     ) {
         Icon(icon, null, Modifier.size(18.dp))

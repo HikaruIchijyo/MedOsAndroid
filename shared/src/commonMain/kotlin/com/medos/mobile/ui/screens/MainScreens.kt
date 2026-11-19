@@ -40,7 +40,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
     // Read from the snapshot loaded once off the main thread, not from the database here.
     val rd = LocalRepoData.current
     val docs = rd.documents
-    val subjects = rd.quizSubjects
+    val banks = rd.quizBanks
     val drugs = rd.drugs
     // Log what content is actually on this device, so the Logs screen always shows the truth.
     // The integrity scan lands after the lists, so wait for it before saying "no content".
@@ -50,7 +50,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
         if (!hasContent) {
             data.log(LogLevel.Info, "Home", "Opened · no content pack installed · app ships no medical data")
         } else {
-            data.log(LogLevel.Info, "Home", "Opened · content installed · ${rd.status.rowCount} rows · ${rd.documents.size} topics · ${drugs.size} drugs · ${subjects.sumOf { it.questionCount }} questions")
+            data.log(LogLevel.Info, "Home", "Opened · content installed · ${rd.status.rowCount} rows · ${rd.documents.size} topics · ${drugs.size} drugs · ${rd.quizQuestionCount} questions")
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,7 +85,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     item { SkeletonCard(2) }
                     item { SkeletonCard(2) }
                 }
-                docs.isEmpty() && subjects.isEmpty() && drugs.isEmpty() -> item {
+                docs.isEmpty() && banks.isEmpty() && drugs.isEmpty() -> item {
                     if (!rd.statusLoaded) {
                         LoadingNote("Checking the installed packs…")
                     } else {
@@ -103,10 +103,12 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                             })
                         }
                     }
-                    subjects.firstOrNull()?.let { s ->
+                    banks.firstOrNull()?.let { b ->
                         item {
-                            ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${s.name}", "${s.questionCount} questions", {
-                                data.activeQuizSubjectId = s.id
+                            ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
+                                data.activeQuizBankId = b.id
+                                data.activeQuizSubjectId = null
+                                data.activeQuizSystemId = null
                                 data.activeQuizQuestionId = null
                                 onOpen("qbank")
                             })
@@ -301,7 +303,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
     val x = Med.extras
     val rd = LocalRepoData.current
     val docs = rd.documents
-    val subjects = rd.quizSubjects
+    val banks = rd.quizBanks
     val drugs = rd.drugs
     LaunchedEffect(rd.statusLoaded) {
         if (!rd.statusLoaded) return@LaunchedEffect
@@ -309,7 +311,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         if (!hasContent) {
             data.log(LogLevel.Info, "Library", "Opened · no content pack installed")
         } else {
-            data.log(LogLevel.Info, "Library", "Opened · content installed · ${docs.size} documents · ${drugs.size} drugs · ${subjects.sumOf { it.questionCount }} questions · ${rd.glossaryCount} glossary terms")
+            data.log(LogLevel.Info, "Library", "Opened · content installed · ${docs.size} documents · ${drugs.size} drugs · ${rd.quizQuestionCount} questions · ${rd.glossaryCount} glossary terms")
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -334,7 +336,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         }
         item {
             ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank",
-                "${subjects.sumOf { it.questionCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
+                "${rd.quizQuestionCount} questions across ${rd.quizSubjectCount} subjects · ${banks.size} banks") { onOpen("qbank") }
         }
         item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
         }

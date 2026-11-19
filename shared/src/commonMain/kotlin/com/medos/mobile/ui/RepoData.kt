@@ -8,14 +8,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.medos.mobile.data.DataStatus
 import com.medos.mobile.data.EmptyMedRepository
 import com.medos.mobile.data.MedRepository
+import com.medos.mobile.data.QuizBank
 import com.medos.mobile.data.QuizSubject
+import com.medos.mobile.data.QuizSystem
 import com.medos.mobile.data.ReaderDocument
 import com.medos.mobile.data.RealDrug
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * One snapshot of the heavy lists every screen needs: documents, drugs, Q-Bank subjects, the
+ * One snapshot of the heavy lists every screen needs: documents, drugs, question banks, the
  * glossary count and the integrity status.
  *
  * Those reads open SQLite files and parse tens of thousands of rows, so they used to run inside
@@ -34,7 +36,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
 
     var documents by mutableStateOf<List<ReaderDocument>>(emptyList())
         private set
-    var quizSubjects by mutableStateOf<List<QuizSubject>>(emptyList())
+    var quizBanks by mutableStateOf<List<QuizBank>>(emptyList())
         private set
     var drugs by mutableStateOf<List<RealDrug>>(emptyList())
         private set
@@ -55,6 +57,10 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
     var revision by mutableStateOf(0)
         private set
 
+    /** Every subject across all banks, for totals in Library and Home. */
+    val quizSubjectCount: Int get() = quizBanks.sumOf { it.subjects.size }
+    val quizQuestionCount: Int get() = quizBanks.sumOf { it.questionCount }
+
     private var primed = false
 
     /** Paint the previous session's lists before the packs are opened. */
@@ -66,11 +72,17 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
         if (snapshot.documents.isNotEmpty()) {
             documents = snapshot.documents.map { ReaderDocument(it.id, it.title, it.subtitle, emptyList()) }
         }
-        if (snapshot.subjects.isNotEmpty()) {
-            quizSubjects = snapshot.subjects.map { QuizSubject(it.id, it.name, it.sourceCount, it.questionCount) }
+        if (snapshot.banks.isNotEmpty()) {
+            quizBanks = snapshot.banks.map { b ->
+                QuizBank(
+                    id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
+                    subjects = b.subjects.map { QuizSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
+                    systems = b.systems.map { QuizSystem(it.id, it.name, it.questionCount) },
+                )
+            }
         }
         glossaryCount = snapshot.glossaryCount
-        if (documents.isNotEmpty() || quizSubjects.isNotEmpty()) loaded = true
+        if (documents.isNotEmpty() || quizBanks.isNotEmpty()) loaded = true
     }
 
     suspend fun reload() {
@@ -78,7 +90,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
         // Lists first: these are what Home, Library, Clinical and Q-Bank show.
         withContext(Dispatchers.IO) {
             documents = repo.allDocuments()
-            quizSubjects = repo.quizSubjects()
+            quizBanks = repo.quizBanks()
             drugs = repo.realDrugs()
             glossaryCount = repo.glossaryCount()
         }
@@ -93,7 +105,13 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
 
     private fun currentSnapshot() = RepoSnapshot(
         documents = documents.map { SnapshotDocument(it.id, it.title, it.subtitle) },
-        subjects = quizSubjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount) },
+        banks = quizBanks.map { b ->
+            SnapshotBank(
+                id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
+                subjects = b.subjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
+                systems = b.systems.map { SnapshotSystem(it.id, it.name, it.questionCount) },
+            )
+        },
         glossaryCount = glossaryCount,
     )
 }

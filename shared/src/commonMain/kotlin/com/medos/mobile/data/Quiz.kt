@@ -1,7 +1,40 @@
 package com.medos.mobile.data
 
-/** A question-bank subject. [sourceCount] is the whole bank; [questionCount] is what is imported. */
-data class QuizSubject(val id: Int, val name: String, val sourceCount: Int, val questionCount: Int)
+/**
+ * One question bank: a single question database inside an installed pack.
+ *
+ * A pack can hold several banks (AMBOSS ships one per exam, NBME one per form), so a bank is
+ * never inferred from the pack alone: [packId] plus the database file it was read from identify
+ * it. [subjects] and [systems] are the source's own tables, verbatim.
+ */
+data class QuizBank(
+    val id: Int,
+    val name: String,
+    val packId: String,
+    /** Questions in this bank, counted from its own Questions table. */
+    val questionCount: Int,
+    val subjects: List<QuizSubject> = emptyList(),
+    val systems: List<QuizSystem> = emptyList(),
+) {
+    /** The bank's own subjects that actually hold imported questions. */
+    val usableSubjects: List<QuizSubject> get() = subjects.filter { it.questionCount > 0 }
+}
+
+/**
+ * A subject inside a bank. [id] is the bank's own subject id (`Questions.subId`), and
+ * [sourceCount] is the count the source declares, kept so the UI can show an incomplete import.
+ */
+data class QuizSubject(
+    val id: Int,
+    val name: String,
+    val sourceCount: Int,
+    val questionCount: Int,
+    /** Bank this subject belongs to; subject ids repeat across banks. */
+    val bankId: Int = 0,
+)
+
+/** An organ system / exam section inside a bank, used as an optional block filter. */
+data class QuizSystem(val id: Int, val name: String, val questionCount: Int)
 
 data class QuizAnswer(val answerId: Int, val text: String, val correctPercentage: Int?)
 

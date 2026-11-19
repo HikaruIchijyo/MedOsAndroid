@@ -59,7 +59,7 @@ class ReaderState {
  * App-wide mutable content. TODO: swap for repositories; the UI only depends on these shapes.
  * Everything that changes state also writes to [logs], so the Logs screen is always meaningful.
  */
-class AppData {
+class AppData(private val storage: SettingsStorage? = null) {
     /** Starts empty — only real events from this session are recorded. */
     val logs = mutableStateListOf<LogEntry>()
     val calc = CalcState()
@@ -76,10 +76,17 @@ class AppData {
     var activeTopic by mutableStateOf("t1")
 
     // Quiz selection survives navigation
+    var activeQuizBankId by mutableStateOf<Int?>(null)
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
     var activeQuizQuestionId by mutableStateOf<Int?>(null)
+    /** Optional system filter for the next block; null = the whole subject. */
+    var activeQuizSystemId by mutableStateOf<Int?>(null)
     /** Q-Bank block size: -1 = all, otherwise max questions in the block. */
     var activeQuizBlockSize by mutableStateOf(40)
+    /** Tutor shows the answer and explanation right after submitting; timed hides them. */
+    var activeQuizTutor by mutableStateOf(true)
+    /** Results survive app restarts; see [QuizProgress]. */
+    val quizProgress = QuizProgress(storage)
     var activeDocumentId by mutableStateOf<String?>(null)
 
     // Saved content
@@ -109,4 +116,4 @@ class AppData {
     fun openTopic(t: OpenTopic) { if (openTopics.none { it.id == t.id }) openTopics.add(t); activeTopic = t.id }
     fun closeTopic(id: String) { openTopics.removeAll { it.id == id } }
 }
-@Composable fun rememberAppData() = remember { AppData() }
+@Composable fun rememberAppData(storage: SettingsStorage? = null) = remember(storage) { AppData(storage) }

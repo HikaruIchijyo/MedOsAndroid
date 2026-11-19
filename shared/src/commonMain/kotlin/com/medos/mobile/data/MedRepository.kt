@@ -89,11 +89,17 @@ interface MedRepository {
     /** Cross-content search over imported content. */
     fun search(query: String): List<SearchHit>
 
-    /** Verbatim subject list with real question counts. */
-    fun quizSubjects(): List<QuizSubject>
+    /**
+     * Every question bank on this device, each with the source's own subjects and systems and
+     * real question counts. A bank is one question database inside a pack.
+     */
+    fun quizBanks(): List<QuizBank>
 
-    /** Complete verbatim questions for a subject, with answers and source explanations. */
-    fun quizQuestions(subjectId: Int): List<QuizQuestion>
+    /**
+     * Complete verbatim questions of one bank, narrowed to one subject and/or one system when
+     * given. Answers and explanations come with them.
+     */
+    fun quizQuestions(bankId: Int, subjectId: Int? = null, systemId: Int? = null): List<QuizQuestion>
 
     /** What is installed: live counts, integrity checks, size and fingerprint. */
     fun dataStatus(): DataStatus
@@ -184,8 +190,8 @@ object EmptyMedRepository : MedRepository {
     override fun allDocuments(): List<ReaderDocument> = emptyList()
     override fun realDrugs(): List<RealDrug> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
-    override fun quizSubjects(): List<QuizSubject> = emptyList()
-    override fun quizQuestions(subjectId: Int): List<QuizQuestion> = emptyList()
+    override fun quizBanks(): List<QuizBank> = emptyList()
+    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?): List<QuizQuestion> = emptyList()
     override fun dataStatus(): DataStatus = DataStatus()
     override fun packTables(packId: String): List<PackTableRef> = emptyList()
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null

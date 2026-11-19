@@ -9,24 +9,39 @@ import kotlinx.serialization.json.Json
  * Reading the packs takes seconds on a large library (manifests, tens of thousands of titles), so
  * the last successful snapshot is written next to them and read first: the first screen shows the
  * real titles at once, then the live reads replace it. It only ever holds what the lists need —
- * document titles and Q-Bank subject counts — never article bodies or dosing rules.
+ * document titles, question-bank names, subject counts — never article bodies or dosing rules.
  */
 @Serializable
 data class SnapshotDocument(val id: String, val title: String, val subtitle: String)
 
 @Serializable
-data class SnapshotSubject(val id: Int, val name: String, val sourceCount: Int, val questionCount: Int)
+data class SnapshotSubject(
+    val id: Int, val name: String, val sourceCount: Int, val questionCount: Int, val bankId: Int = 0,
+)
+
+@Serializable
+data class SnapshotSystem(val id: Int, val name: String, val questionCount: Int)
+
+@Serializable
+data class SnapshotBank(
+    val id: Int,
+    val name: String,
+    val packId: String,
+    val questionCount: Int,
+    val subjects: List<SnapshotSubject> = emptyList(),
+    val systems: List<SnapshotSystem> = emptyList(),
+)
 
 @Serializable
 data class RepoSnapshot(
     val version: Int = VERSION,
     val documents: List<SnapshotDocument> = emptyList(),
-    val subjects: List<SnapshotSubject> = emptyList(),
+    val banks: List<SnapshotBank> = emptyList(),
     val glossaryCount: Int = 0,
 ) {
     companion object {
         /** Bump when the shape below changes, so an old file is ignored instead of misread. */
-        const val VERSION = 1
+        const val VERSION = 2
 
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
