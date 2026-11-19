@@ -23,6 +23,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Phase 8.0: no medical data, pack, key file or key literal may ever be committed. All
+      # secrets come from the environment (MEDOS_ARCHIVE_KEYS / MEDOS_UTD_PASSWORD) or from
+      # gitignored files; the APK ships none of them.
+      - name: Guard against committed data and secrets
+        run: |
+          set -eu
+          bad=0
+          for f in $(git ls-files); do
+            case "$f" in
+              *.db|*.sqlite|*.sqlite3|*.zip|*.part|*.keystore|*.jks|*.pem|*.p12|.env|*.env|.env.*|.archive_keys|local.properties)
+                echo "::error file=$f::Data, pack or secret file must never be committed"
+                bad=1 ;;
+            esac
+          done
+          # The recovered ZipCrypto keys are three 32-bit literals; no converter line should carry
+          # three of them. They are injected from MEDOS_ARCHIVE_KEYS at build time instead. Scoped
+          # to tools/ so Compose's 0xFF...... colour literals in the app are not mistaken for keys.
+          if git grep -nE '0x[0-9a-fA-F]{8}.*0x[0-9a-fA-F]{8}.*0x[0-9a-fA-F]{8}' -- 'tools/*.py' 'tools/**/*.py' 'tools/**/*.java'; then
+            echo "::error::A key literal appears in the converter; use MEDOS_ARCHIVE_KEYS instead"
+            bad=1
+          fi
+          exit "$bad"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
