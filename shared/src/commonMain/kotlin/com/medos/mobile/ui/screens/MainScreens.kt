@@ -339,21 +339,29 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Library", "Imported reference content", onBack) { TabBadge() } }
+        item { ScreenHeader("Library", "Everything imported, by kind", onBack) { TabBadge() } }
         if (!rd.loaded) {
             item { SkeletonList(3) }
         } else {
+        // Books are the readable documents; the index is the cross-pack search over them. They
+        // are separate cards so it is clear which tap opens a book and which searches every pack.
+        item { SectionLabel("Books & reading") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BigCard("Reader", "${docs.size} documents", Icons.Rounded.LocalHospital, x.rose, Modifier.weight(1f)) { onOpen("reader") }
-                BigCard("Content", "Installed packs and integrity", Icons.Rounded.Download, x.blue, Modifier.weight(1f)) { onSheet(SheetPage.Modules(back = false)) }
+                BigCard("Books", "${docs.size} documents", Icons.Rounded.MenuBook, x.rose, Modifier.weight(1f)) { onOpen("reader") }
+                BigCard(
+                    "Index",
+                    if (rd.glossaryCount > 0) "${rd.glossaryCount} terms · search all packs"
+                    else "Search imported content",
+                    Icons.Rounded.TravelExplore, x.blue, Modifier.weight(1f),
+                ) { onOpen("search") }
             }
         }
-        item { SectionLabel("Installed content") }
         item {
             ItemCard(Icons.Rounded.HealthAndSafety, x.teal, "Browse topics",
                 "${docs.size} documents, listed by title") { onOpen("clinical") }
         }
+        item { SectionLabel("Study") }
         item {
             ItemCard(Icons.Rounded.Medication, x.violet, "Drug reference",
                 "${drugs.size} drugs · ${drugs.sumOf { it.rules.size }} dosing rules") { onOpen("drugs") }
@@ -361,6 +369,11 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         item {
             ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank",
                 "${rd.quizQuestionCount} questions across ${rd.quizSubjectCount} subjects · ${banks.size} banks") { onOpen("qbank") }
+        }
+        item { SectionLabel("Content") }
+        item {
+            ItemCard(Icons.Rounded.Inventory2, x.green, "Installed packs",
+                "Imported packs, integrity checks and the import log") { onSheet(SheetPage.Modules(back = false)) }
         }
         item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
         }
