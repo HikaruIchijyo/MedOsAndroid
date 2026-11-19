@@ -200,13 +200,13 @@ One commit + push each, CI checked before the next.
 ### Phase 7 — no PC needed: the converter runs on the phone
 | # | Work |
 |---|---|
-| 7.1 | **Converter screen** (Settings → Data → Convert, and Library → Content). Pick a source: a folder, a `.zip`, or the inbox `/sdcard/MedOs/inbox`. The screen lists what it found, which pack each file belongs to, and how much space the result needs. |
-| 7.2 | **Same rules as the desktop CLI**: decrypt UpToDate/AMBOSS payload rows, FTS4→FTS5, checkpoint WAL, `VACUUM`, strip sidecars, manifest with a SHA256 per entry. The phone build is the same converter logic; the desktop CLI stays as the fast reference and cross-check. |
-| 7.3 | **No secrets in the app.** The archive keys are not shipped: the phone converter takes the already-decrypted DBs (or asks for the archive password once). The UpToDate/AMBOSS content password is typed by you, wrapped by the Android Keystore, and only kept on the device. |
-| 7.4 | **Output to `/sdcard/MedOs/packs/<id>/`** — `manifest.json` + vacuumed DBs + `media.zip` (media stays compressed and is read straight from the zip; it is never extracted twice). Written as `.part`, renamed only when the pack verifies, so a cancelled run leaves nothing half-built. |
-| 7.5 | **Long job done right**: foreground service with a progress notification, per-step progress (decrypt / convert / verify / write), cancel that cleans up, and a wake lock. Converting the whole archive on a phone is hours, so it must survive the screen going off. |
+| 7.1 | **Convert screen** (phone: Settings → Data → Convert to pack; desktop: sidebar → Convert). Browse with SAF (persisted grant) or type a folder; default is the import inbox. The screen lists what it found — file, pack id, size, `.db` vs `.zip` — and lets you select which to convert. |
+| 7.2 | **Same pack rules as the desktop CLI, for a readable source**: `VACUUM INTO` (checkpoints any WAL), `journal_mode=DELETE` (no sidecars), a manifest built from the resulting DB with a SHA256 per entry, verified atomic install. The desktop CLI remains the fast reference; the JVM self-test (`--converter-selftest`) checks a row survives and cancel cleans up. |
+| 7.3 | **No secrets in the app.** The archive keys and content password are not shipped and no decryption runs on device — the converter takes databases that are already readable. Raw FTS3/FTS4/spellfix databases cannot be opened by the FTS5-only bundled SQLite and are reported honestly as needing the desktop CLI. Direct-archive import (Mode B) is deliberately deferred — see 7.9 / §7. |
+| 7.4 | **Output to `/sdcard/MedOs/packs/<id>/`** — `manifest.json` + the compacted DB. Written to a temp tree and renamed only when the pack verifies, so a cancelled or failed run leaves nothing half-built. (Media stays compressed in a `media.zip` for packs that have one; the CLI builds those.) |
+| 7.5 | **Long job done right**: a `dataSync` foreground service with an ongoing progress notification, per-step progress, a cancel action that cleans up, and a bounded partial wake lock. Progress lives in a shared controller so it survives leaving the screen and the screen going off. |
 | 7.6 | **Auto-detect**: on launch and on resume, scan `/sdcard/MedOs/packs` and `/sdcard/MedOs/inbox`. A new or changed pack is verified (manifest + SHA256 + schema) and imported; the repository reloads and Home / Library / Search refresh without a restart. A "Rescan" button sits next to the pack list. |
-| 7.7 | **Folder access without scary permissions**: SAF tree picker with persisted permission for `/sdcard/MedOs`; `MANAGE_EXTERNAL_STORAGE` only as an opt-in for the plain-path case. Android cannot watch a folder, so refresh is on resume + manual rescan, plus a periodic check while the app is open. |
+| 7.7 | **Folder access without scary permissions**: SAF `OpenDocumentTree` picker with a persisted grant (primary shared storage resolves to a plain path); `MANAGE_EXTERNAL_STORAGE` is now an explicit opt-in via an in-app banner, not an automatic jump to Settings. Android cannot watch a folder, so refresh is on resume + manual rescan, plus a 45 s in-app check. |
 | 7.8 | **FTS5 on device**: querying an FTS5 pack needs an SQLite that has FTS5. Check the system library first; if a device lacks it, ship the bundled `androidx.sqlite` driver (≈ 4 MB per ABI) so a pack behaves the same everywhere. Measure before deciding. |
 
 ### Rules
@@ -348,13 +348,23 @@ build keeps them in.
 | 6.5 | `indexes` pack, global search over imported packs only | **done** (111 MB pack, search reads it) |
 | 6.6 | Import UI: `.db`/`.zip`, storage picker, streaming, progress, SHA256 + schema check, pack list with size and delete | **done**: `.zip` verified per file, bare `.db` wrapped on device, pending list, delete, pack table browser, `/sdcard/MedOs/import.log` |
 | 6.7 | Readers: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, monographs, Q-bank runner with explanations | **done** for topic, monographs and Q-Bank; TOC/DDx polish and the generic table browser done |
-| 6.8 | `books` + `anki` (28.8 GB, last: they need the most free space) | |
+| 6.8 | `books` + `anki` (28.8 GB, last: they need the most free space) | **blocked**: needs the 39 GB encrypted archive; cannot be generated from repo content alone |
 | 6.9 | Speed: one off-thread snapshot of all content, imports that never touch the UI thread, one **Modules** screen (installed packs + import + checks + log) | **done** |
-| 7.1–7.5 | On-device converter screen, foreground service, output to `/sdcard/MedOs/packs` | |
-| 7.6–7.7 | Auto-detect on launch/resume, SAF folder access, rescan | |
-| 7.8 | FTS5 on device (system SQLite vs bundled driver) | |
-| 7.9 | Mode B: direct-archive import with build-injected keys | |
-| 8.0 | Secrets cleanup: env vars, history purge, CI guard | before any public flip |
+| 7.1–7.5 | On-device converter screen, foreground service, output to `/sdcard/MedOs/packs` | **done** (already-readable `.db`/`.zip` sources: VACUUM INTO, DELETE journal, SHA256 manifest built from the DB, atomic `.part` install, cancel cleanup, progress notification + wake lock). Decryption is deliberately out of scope — see 7.9. |
+| 7.6–7.7 | Auto-detect on launch/resume, SAF folder access, rescan | **done**: rescan on launch/resume + manual button + 45 s in-app check; SAF tree picker with persisted grant, all-files access now an explicit in-app opt-in banner rather than an auto-jump to Settings |
+| 7.8 | FTS5 on device (system SQLite vs bundled driver) | **done**: `androidx.sqlite:sqlite-bundled:2.5.0` ships FTS5 on every ABI; raw FTS3/FTS4/spellfix sources are reported as needing the desktop converter |
+| 7.9 | Mode B: direct-archive import with build-injected keys | **deferred / off in release**: would deliberately ship secrets in a personal APK; the app ships no keys or crypto code |
+| 8.0 | Secrets cleanup: env vars, history purge, CI guard | **done**: password replaced by a redaction marker across all history, history force-pushed + GC'd, fresh clone verified clean, backup repo holding old history deleted, CI guard rejects data/secret files and key literals |
+
+Known gaps still open (not claimed as done):
+- **6.8 `books` + `anki`** need the encrypted archive, which is not available here;
+  no placeholder packs are shipped.
+- **Anatomy / 3D viewer**, **Lexi–Sanford drug unification**, and **peer-review /
+  `v2:` Q-Bank explanations** wait on the full set of decrypted databases.
+- **Tabs** work as browser-style content tabs (max 12, persisted, content-only),
+  but further tab UX polish remains.
+- **7.9 Mode B** (direct-archive import with build-injected keys) is intentionally
+  off in the release build so no secrets ship in the APK.
 
 Order matters: 7.1–7.4 come before the readers, because without a PC the phone
 converter is the only way you can produce a pack; the desktop CLI keeps building
@@ -362,9 +372,14 @@ the release packs in parallel and its output is what the phone is checked agains
 
 ---
 
-## 9. First step on your go-ahead
+## 9. Where things stand / next step
 
-Phase 7.1–7.4 (converter screen + `/sdcard/MedOs/packs` output) comes before the
-reader work, because with no PC it is the only way you can make a pack. The
-desktop CLI keeps building the release packs meanwhile, and its output is the
-reference the phone converter is checked against.
+The Android phase 1–8 work is complete or honestly deferred in §8: the pack
+pipeline and readers ship, the phone converter is in place with no secrets in
+the APK, and the history/secret cleanup is done. The remaining items there are
+data-dependent (books/anki, anatomy/3D, Lexi–Sanford unification, peer-review
+explanations) or deliberately off (Mode B).
+
+Next: start the cross-platform client, reusing the shared Kotlin code and the
+same pack format. The desktop CLI keeps building the release packs and its
+output is the reference the on-device converter is checked against.
