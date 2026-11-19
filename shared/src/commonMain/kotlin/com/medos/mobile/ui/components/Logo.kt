@@ -26,7 +26,7 @@ import com.medos.mobile.data.AppIcon
  * The icon the user picked in Settings. Every [MedLogo] in the app follows it, so the mark
  * in the Home header, the desktop sidebar and the launcher all show the same design.
  */
-val LocalAppIcon = staticCompositionLocalOf { AppIcon.Cross }
+val LocalAppIcon = staticCompositionLocalOf { AppIcon.Shield }
 
 /**
  * The MedOS mark, same geometry as the launcher icon (cross on a 108 grid).

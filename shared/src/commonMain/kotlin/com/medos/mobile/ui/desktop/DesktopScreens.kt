@@ -24,6 +24,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.rememberAppVersion
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
@@ -329,7 +330,7 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                     }
                     else -> {
                         SectionLabel("App")
-                        MedCard { FlatRow("Version", "1.0.0 (1)", last = true) }
+                        MedCard { FlatRow("Version", rememberAppVersion(), last = true) }
                         SectionLabel("Licenses")
                         MedCard {
                             listOf(

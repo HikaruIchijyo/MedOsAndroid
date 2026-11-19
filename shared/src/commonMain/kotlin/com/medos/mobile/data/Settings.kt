@@ -51,7 +51,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         dynamicColor = storage.read("dynamic_color")?.toBooleanStrictOrNull() ?: false,
         readerScale = storage.read("reader_scale")?.toFloatOrNull() ?: 1f,
         readerFont = storage.read("reader_font")?.let { runCatching { ReaderFont.valueOf(it) }.getOrNull() } ?: ReaderFont.Sans,
-        appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Cross,
+        appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Shield,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,

@@ -20,6 +20,19 @@ import com.medos.mobile.data.SettingsStorage
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
 
 @Composable
+actual fun rememberAppVersion(): String {
+    val ctx = LocalContext.current
+    return remember(ctx) {
+        runCatching {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
+            else @Suppress("DEPRECATION") info.versionCode.toLong()
+            "${info.versionName} ($code)"
+        }.getOrElse { "unknown" }
+    }
+}
+
+@Composable
 actual fun SystemBarsEffect(darkTheme: Boolean) {
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
@@ -56,9 +69,9 @@ actual fun rememberAppIconSetter(): (String) -> Unit {
             fun alias(id: String) = android.content.ComponentName(ctx.packageName, "com.medos.mobile.Icon${id.uppercase()}")
             fun isOn(id: String): Boolean {
                 val st = pm.getComponentEnabledSetting(alias(id))
-                // DEFAULT means "as declared in the manifest": only the Cross alias (b) is enabled there.
+                // DEFAULT means "as declared in the manifest": only the Shield alias (a) is enabled there.
                 return st == enabled ||
-                    (st == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && id == "b")
+                    (st == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && id == "a")
             }
             if (!isOn(choice) || ids.any { it != choice && isOn(it) }) {
                 // Enable the new alias first so there is always a launcher entry, then disable the rest.

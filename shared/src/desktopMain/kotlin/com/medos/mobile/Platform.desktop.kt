@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: use the on-screen back arrow / Esc handled in the shell */ }
 
 @Composable
+actual fun rememberAppVersion(): String = System.getProperty("medos.version") ?: "desktop build"
+
+@Composable
 actual fun SystemBarsEffect(darkTheme: Boolean) { /* no system bars on desktop */ }
 
 @Composable

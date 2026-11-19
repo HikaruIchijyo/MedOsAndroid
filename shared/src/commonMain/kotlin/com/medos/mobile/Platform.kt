@@ -34,6 +34,10 @@ expect fun rememberFileOpener(): (String) -> Boolean
 /** Whether Material You (wallpaper colours) is available on this device. */
 expect fun dynamicColorSupported(): Boolean
 
+/** The installed app's version ("0.1.59 (59)"), read from the platform, never hardcoded. */
+@Composable
+expect fun rememberAppVersion(): String
+
 /** The system wallpaper palette, or null where the platform has none (desktop, Android < 12). */
 @Composable
 expect fun rememberSystemColorScheme(dark: Boolean): ColorScheme?

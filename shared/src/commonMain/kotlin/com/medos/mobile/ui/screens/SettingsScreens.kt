@@ -22,6 +22,7 @@ import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.dynamicColorSupported
+import com.medos.mobile.rememberAppVersion
 import com.medos.mobile.rememberShareAction
 import com.medos.mobile.ui.theme.Accent
 import com.medos.mobile.ui.theme.Med
@@ -49,7 +50,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
             }
         }
-        item { Section("About") { ItemCard(Icons.Rounded.Info, x.green, "About MedOS", "Version 1.0.0", { onOpen("settings/about") }) } }
+        item { Section("About") { ItemCard(Icons.Rounded.Info, x.green, "About MedOS", "Version ${rememberAppVersion()}", { onOpen("settings/about") }) } }
     }
 }
 
@@ -292,13 +293,15 @@ fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
 fun AboutSettings(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val x = Med.extras
     val share = rememberShareAction()
+    // Read from the installed package, so the number here is the build the user is running.
+    val version = rememberAppVersion()
     SubScreen("About", "MedOS Mobile", onBack) {
         item {
             Section("App") {
-                ItemCard(Icons.Rounded.Info, x.green, "Version", "1.0.0 (1)")
+                ItemCard(Icons.Rounded.Info, x.green, "Version", version)
                 ItemCard(Icons.Rounded.Gavel, x.violet, "Open source licenses", "Libraries this app is built on", { onOpen("settings/licenses") })
                 ItemCard(Icons.Rounded.Mail, x.blue, "Send feedback", "Opens the share sheet with app details", {
-                    share("MedOS 1.0.0 (1)\n\nWhat happened:\n\nWhat you expected:\n")
+                    share("MedOS $version\n\nWhat happened:\n\nWhat you expected:\n")
                 })
             }
         }
