@@ -172,7 +172,7 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> 
 fun Source.icon() = when (this) {
     Source.UpToDate -> Icons.Rounded.Description; Source.Drugs -> Icons.Rounded.Medication
     Source.Calculators -> Icons.Rounded.Calculate; Source.QBank -> Icons.Rounded.Quiz
-    Source.Glossary -> Icons.Rounded.Translate
+    Source.Glossary -> Icons.Rounded.Translate; Source.Library -> Icons.Rounded.MenuBook
 }
 
 // ───────────────────────── Calc result ─────────────────────────

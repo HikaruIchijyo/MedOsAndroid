@@ -373,7 +373,7 @@ private val CellWidth = 180.dp
 /** How much of a text file is shown in the app; the file itself keeps everything. */
 private const val TextPreviewLimit = 400_000
 
-private val PackEntryKind.label: String
+internal val PackEntryKind.label: String
     get() = when (this) {
         PackEntryKind.Database -> "SQLite database"
         PackEntryKind.Image -> "Image"
@@ -387,7 +387,7 @@ private val PackEntryKind.label: String
         PackEntryKind.Other -> "File"
     }
 
-private fun iconFor(kind: PackEntryKind): ImageVector = when (kind) {
+internal fun iconFor(kind: PackEntryKind): ImageVector = when (kind) {
     PackEntryKind.Database -> Icons.Rounded.Storage
     PackEntryKind.Image -> Icons.Rounded.Image
     PackEntryKind.Pdf -> Icons.Rounded.PictureAsPdf
@@ -400,7 +400,7 @@ private fun iconFor(kind: PackEntryKind): ImageVector = when (kind) {
     PackEntryKind.Other -> Icons.Rounded.InsertDriveFile
 }
 
-private fun toneFor(kind: PackEntryKind, x: MedExtras): Tone = when (kind) {
+internal fun toneFor(kind: PackEntryKind, x: MedExtras): Tone = when (kind) {
     PackEntryKind.Database -> x.blue
     PackEntryKind.Image, PackEntryKind.Video, PackEntryKind.Model -> x.violet
     PackEntryKind.Pdf, PackEntryKind.Epub -> x.amber
@@ -409,7 +409,7 @@ private fun toneFor(kind: PackEntryKind, x: MedExtras): Tone = when (kind) {
     PackEntryKind.Archive, PackEntryKind.Other -> x.rose
 }
 
-private fun sizeText(bytes: Long): String = when {
+internal fun sizeText(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
     bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1e6)
     bytes >= 1_000 -> "%.0f KB".format(bytes / 1e3)

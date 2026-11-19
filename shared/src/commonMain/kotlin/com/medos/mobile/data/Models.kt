@@ -2,7 +2,7 @@ package com.medos.mobile.data
 
 import kotlinx.serialization.Serializable
 
-enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Calculators("Calculators"), QBank("QBank"), Glossary("Glossary") }
+enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Calculators("Calculators"), QBank("QBank"), Glossary("Glossary"), Library("Library") }
 @Serializable
 data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList(), /** Route that reopens this exact item; blank when the source has no detail screen. */ val route: String = "")
 
@@ -19,8 +19,8 @@ data class LogEntry(val time: String, val level: LogLevel, val tag: String, val 
  * what is inside, and where the reader was scrolled to. It is serializable because the list is
  * kept in the settings store, so the tabs you left open are still there after a restart.
  *
- * [kind] is one of [KIND_READER], [KIND_DRUG], [KIND_CALCULATOR] or [KIND_QUESTION]; it only picks
- * the icon and colour, the route does the work.
+ * [kind] is one of [KIND_READER], [KIND_DRUG], [KIND_CALCULATOR], [KIND_QUESTION] or [KIND_BOOK];
+ * it only picks the icon and colour, the route does the work.
  */
 @Serializable
 data class OpenTab(
@@ -39,6 +39,7 @@ data class OpenTab(
         const val KIND_DRUG = "drug"
         const val KIND_CALCULATOR = "calculator"
         const val KIND_QUESTION = "question"
+        const val KIND_BOOK = "book"
     }
 }
 

@@ -55,6 +55,9 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 private val desktopCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 private val desktopScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
 
+actual fun discoverLibraryFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
+    com.medos.mobile.data.packs.JvmLibraryScanner.scan(folder)
+
 actual fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem> =
     com.medos.mobile.data.packs.DeviceConverter(
         com.medos.mobile.data.packs.JvmPackStore(packsRoot),

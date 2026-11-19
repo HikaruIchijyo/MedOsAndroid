@@ -3,6 +3,7 @@ package com.medos.mobile
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
+import com.medos.mobile.data.LibraryFile
 
 /** System back (Android). No-op on desktop. */
 @Composable
@@ -54,6 +55,12 @@ data class ConvertItem(
     val path: String, val name: String, val size: Long,
     val packId: String, val title: String, val isZip: Boolean,
 )
+
+/**
+ * List readable book/document files under [folder] (recursively, to a shallow depth). Used by the
+ * Library so files the user copied into the MedOs books folder appear as real, openable entries.
+ */
+expect fun discoverLibraryFiles(folder: String): List<LibraryFile>
 
 /** List readable source files in a folder without opening the large databases. */
 expect fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem>

@@ -86,7 +86,7 @@ class AppData(private val storage: SettingsStorage? = null) {
      */
     var openNextAsTab: Boolean = true
 
-    init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary() }
+    init { restoreTabs(); restoreActiveBook(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -101,6 +101,20 @@ class AppData(private val storage: SettingsStorage? = null) {
     /** Results survive app restarts; see [QuizProgress]. */
     val quizProgress = QuizProgress(storage)
     var activeDocumentId by mutableStateOf<String?>(null)
+    /** Book file the Library's detail screen is showing (kept here so the route is just "book"). */
+    var activeBook by mutableStateOf<LibraryFile?>(null)
+        private set
+
+    /** Remember the selected book by path so a restored "book" tab still shows the real file. */
+    fun selectBook(book: LibraryFile?) {
+        activeBook = book
+        runCatching { storage?.write(ActiveBookKey, book?.path.orEmpty()) }
+    }
+
+    private fun restoreActiveBook() {
+        val path = storage?.read(ActiveBookKey)?.takeIf { it.isNotBlank() } ?: return
+        activeBook = LibraryFile(path, path.substringAfterLast('/'), 0L, packEntryKind(path), "On this device")
+    }
 
     // Saved content, restored from the last session
     val bookmarks = mutableStateListOf<ContentItem>()
@@ -333,6 +347,7 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val MaxTabs = 12
         const val TabsKey = "open_tabs"
         const val ActiveTabKey = "active_tab"
+        const val ActiveBookKey = "active_book"
         const val MaxCalcHistory = 50
         const val CalcHistoryKey = "calc_history"
         const val MaxRecentSearches = 8

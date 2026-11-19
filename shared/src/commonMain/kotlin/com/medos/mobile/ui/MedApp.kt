@@ -189,7 +189,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         val content = route == "reader" || route.startsWith("reader:") ||
             route == "drug" || route.startsWith("drug:") ||
             route == "egfr" || route.startsWith("calc:") ||
-            route == "question" || route.startsWith("question:")
+            route == "question" || route.startsWith("question:") || route == "book"
         if (!content) data.clearActiveTab()
     }
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { sheet = SheetPage.OpenTabs }) }
@@ -232,6 +232,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "home" -> HomeScreen(settings, data, repo, open, onSheet, vm::cycleTheme)
                     r == "search" -> SearchScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
+                    r == "book" -> BookScreen(data, back)
                     // qbank:<bankId>[:<subjectId>] lands on that bank (and subject) directly.
                     r == "qbank" || r.startsWith("qbank:") -> {
                         if (r.startsWith("qbank:")) {

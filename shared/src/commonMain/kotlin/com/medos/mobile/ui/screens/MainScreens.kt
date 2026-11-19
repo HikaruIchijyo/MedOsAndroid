@@ -22,7 +22,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.discoverLibraryFiles
+import com.medos.mobile.rememberFileOpener
 import com.medos.mobile.ui.LocalOpenNewTab
+import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
@@ -326,29 +329,77 @@ private fun browsePill(icon: androidx.compose.ui.graphics.vector.ImageVector, to
 fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
     val rd = LocalRepoData.current
+    val packs = LocalPacks.current
+    val openNewTab = LocalOpenNewTab.current
     val docs = rd.documents
     val banks = rd.quizBanks
     val drugs = rd.drugs
+
+    // Loose books the user copied in, plus book files inside installed packs. Both are found off
+    // the main thread; the manifest reads are in-memory so they do not touch the large databases.
+    val packsRoot = packs?.store?.root.orEmpty()
+    val medosRoot = packsRoot.substringBeforeLast('/', "")
+    val booksFolder = if (medosRoot.isBlank()) "" else "$medosRoot/books"
+    var books by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(booksFolder, rd.revision, packs) {
+        val found = withContext(Dispatchers.IO) {
+            val out = ArrayList<LibraryFile>()
+            if (booksFolder.isNotBlank()) out += discoverLibraryFiles(booksFolder)
+            val store = packs?.store
+            store?.installed()?.forEach { p ->
+                repo.packFiles(p.id).forEach { f ->
+                    if (f.kind.isBook) store.file(p.id, f.path)?.let { abs ->
+                        out += LibraryFile(abs, f.name, f.bytes, f.kind, p.title)
+                    }
+                }
+            }
+            out.distinctBy { it.path }.sortedWith(compareBy({ it.name.lowercase() }, { it.source }))
+        }
+        books = found
+    }
+    val shown = remember(books, query) {
+        val q = query.trim()
+        if (q.isBlank()) books else books.filter { it.name.contains(q, true) || it.source.contains(q, true) }
+    }
+
     LaunchedEffect(rd.statusLoaded) {
         if (!rd.statusLoaded) return@LaunchedEffect
         val hasContent = rd.status.installed
         if (!hasContent) {
             data.log(LogLevel.Info, "Library", "Opened · no content pack installed")
         } else {
-            data.log(LogLevel.Info, "Library", "Opened · content installed · ${docs.size} documents · ${drugs.size} drugs · ${rd.quizQuestionCount} questions · ${rd.glossaryCount} glossary terms")
+            data.log(LogLevel.Info, "Library", "Opened · content installed · ${docs.size} documents · ${books.size} book files · ${drugs.size} drugs · ${rd.quizQuestionCount} questions · ${rd.glossaryCount} glossary terms")
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Library", "Everything imported, by kind", onBack) { TabBadge() } }
+        item { ScreenHeader("Library", "Books, files and everything imported", onBack) { TabBadge() } }
         if (!rd.loaded) {
             item { SkeletonList(3) }
         } else {
-        // Books are the readable documents; the index is the cross-pack search over them. They
-        // are separate cards so it is clear which tap opens a book and which searches every pack.
-        item { SectionLabel("Books & reading") }
+        item { SectionLabel("Books & documents") }
+        if (books.isEmpty()) {
+            item {
+                ItemCard(Icons.Rounded.FolderOff, x.rose, "No book files yet",
+                    if (booksFolder.isBlank()) "Open a content pack to see its books"
+                    else "Copy PDF, EPUB or text files into $booksFolder, then reopen this screen") { onSheet(SheetPage.Modules(back = false)) }
+            }
+        } else {
+            item { SearchField(query, { query = it }, "Search ${books.size} books and documents") }
+            items(shown, key = { it.path }) { b ->
+                LongPressItemCard(
+                    iconFor(b.kind), toneFor(b.kind, x), b.name,
+                    listOfNotNull(b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
+                    onClick = { data.selectBook(b); onOpen("book") },
+                    onLongClick = { data.selectBook(b); openNewTab("book") },
+                )
+            }
+        }
+        // Books here are the indexed reader topics; the index searches every pack.
+        item { SectionLabel("Reading & search") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BigCard("Books", "${docs.size} documents", Icons.Rounded.MenuBook, x.rose, Modifier.weight(1f)) { onOpen("reader") }
+                BigCard("Topics", "${docs.size} documents", Icons.Rounded.MenuBook, x.rose, Modifier.weight(1f)) { onOpen("reader") }
                 BigCard(
                     "Index",
                     if (rd.glossaryCount > 0) "${rd.glossaryCount} terms · search all packs"
@@ -375,8 +426,56 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
             ItemCard(Icons.Rounded.Inventory2, x.green, "Installed packs",
                 "Imported packs, integrity checks and the import log") { onSheet(SheetPage.Modules(back = false)) }
         }
-        item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
+        item { Muted("Book files stay where you put them. Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
         }
+    }
+}
+
+/** One book from the Library: real file details and a hand-off to the device's PDF/EPUB reader. */
+@Composable
+fun BookScreen(data: AppData, onBack: () -> Unit) {
+    val book = data.activeBook
+    val opener = rememberFileOpener()
+    var openFailed by remember(book) { mutableStateOf(false) }
+    val x = Med.extras
+    LaunchedEffect(book) {
+        if (book == null) return@LaunchedEffect
+        data.openTab(
+            OpenTab(
+                id = "book:${book.path}", title = book.name, subtitle = book.kind.label,
+                route = "book", kind = OpenTab.KIND_BOOK,
+                preview = listOfNotNull(book.source, sizeText(book.bytes)).joinToString(" · "),
+            ),
+        )
+        data.addRecent(ContentItem(book.name, Source.Library, book.kind.label, book.path, route = "book"))
+    }
+    if (book == null) {
+        SubScreen("Book", null, onBack) { item { Muted("No book selected. Choose one from the Library.") } }
+        return
+    }
+    SubScreen(book.name, book.kind.label, onBack, action = { TabBadge() }) {
+        item {
+            MedCard {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Muted("File")
+                    Text(book.name, style = MaterialTheme.typography.titleMedium)
+                    Muted(listOfNotNull(book.source, sizeText(book.bytes)).joinToString(" · "))
+                    Muted(book.path)
+                }
+            }
+        }
+        item {
+            Button(onClick = { openFailed = !opener(book.path) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open with another app")
+            }
+            if (openFailed) {
+                Spacer(Modifier.height(8.dp))
+                Muted("No app on this device offered to open it. The file is at ${book.path}.")
+            }
+        }
+        item { Muted("The app does not convert or modify book files. It hands them to a reader you already have, with temporary access to just this file.") }
     }
 }
 
