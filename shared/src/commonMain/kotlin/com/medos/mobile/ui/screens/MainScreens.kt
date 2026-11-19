@@ -366,8 +366,8 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         }
         item { SectionLabel("Installed content") }
         item {
-            ItemCard(Icons.Rounded.Description, x.green, "Reference documents",
-                "${docs.size} documents from your packs") { onOpen("reader") }
+            ItemCard(Icons.Rounded.HealthAndSafety, x.teal, "Browse topics",
+                "${docs.size} documents, listed by title") { onOpen("clinical") }
         }
         item {
             ItemCard(Icons.Rounded.Medication, x.violet, "Drug reference",

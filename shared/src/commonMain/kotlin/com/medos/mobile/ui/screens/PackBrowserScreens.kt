@@ -58,9 +58,13 @@ fun PackScreen(
     val tableList = tables.orEmpty()
     // Grouping tens of thousands of entries is not something to redo on every keystroke.
     val byFile = remember(tableList) { tableList.groupBy { it.relPath } }
-    // A database is represented by its tables; when a pack has no tables at all (PDFs, models,
-    // images) every file is listed instead, so nothing is invisible either way.
-    val fileList = files.orEmpty().filter { it.kind != PackEntryKind.Database || tableList.isEmpty() }
+    // A database is represented by its tables, so its file entry is not repeated. A database that
+    // has no readable table (an empty one, or one the manifest does not describe) is still listed
+    // as a file: otherwise a pack could contain a database the user can never reach.
+    val filesWithTables = remember(tableList) { tableList.map { it.relPath }.toSet() }
+    val fileList = files.orEmpty().filter {
+        it.kind != PackEntryKind.Database || it.path !in filesWithTables
+    }
     val byFolder = remember(fileList) { fileList.groupBy { it.folder } }
     val title = files?.firstOrNull()?.packTitle ?: tableList.firstOrNull()?.packTitle ?: packId
 
@@ -202,16 +206,16 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
     }
 
     val absolute = remember(packId, relPath, packs) { packs?.store?.file(packId, relPath) }
-    val bytes = remember(packId, relPath, packs) {
-        packs?.store?.find(packId)?.manifest?.entries?.firstOrNull { it.path == relPath }?.bytes
+    val entry = remember(packId, relPath, packs) {
+        packs?.store?.find(packId)?.manifest?.entries?.firstOrNull { it.path == relPath }
     }
+    val packTitle = remember(packId, packs) { packs?.store?.find(packId)?.title ?: packId }
+    // Only claim a size when the manifest gives one, and name the pack the user knows.
+    val subtitle = listOfNotNull(entry?.bytes?.let { sizeText(it) }, kind.label, packTitle)
+        .joinToString(" · ")
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        ScreenHeader(
-            relPath.substringAfterLast('/'),
-            "${sizeText(bytes ?: 0L)} · ${kind.label}" + (absolute?.let { " · in $packId" } ?: ""),
-            onBack,
-        )
+        ScreenHeader(relPath.substringAfterLast('/'), subtitle, onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
@@ -221,10 +225,11 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
                     CircularProgressIndicator()
                 }
                 text != null -> {
-                    if (bytes != null && bytes > TextPreviewLimit) {
+                    val size = entry?.bytes
+                    if (size != null && size > TextPreviewLimit) {
                         // Bytes, not characters: the preview is cut by bytes, so saying "400 KB of
                         // 12 MB" is the truth, while a character count would not be.
-                        Muted("Showing the first ${sizeText(TextPreviewLimit.toLong())} of ${sizeText(bytes)}.")
+                        Muted("Showing the first ${sizeText(TextPreviewLimit.toLong())} of ${sizeText(size)}.")
                         Spacer(Modifier.height(8.dp))
                     }
                     SelectionContainer {
@@ -239,8 +244,13 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
                 failed -> Muted("This file is not text, or it could not be read from the pack.")
                 else -> {
                     Muted(
-                        "This file is ${kind.label.lowercase()}. The app has no screen for that format, " +
-                            "so it is passed to another app instead — the file itself stays in the pack, unchanged.",
+                        if (kind == PackEntryKind.Database) {
+                            // A database is read through its tables, not as text; say where they are.
+                            "This is a SQLite database, not text. Its tables are listed in the pack view, one page of rows at a time."
+                        } else {
+                            "This file is ${kind.label.lowercase()}. The app has no screen for that format, " +
+                                "so it is passed to another app instead — the file itself stays in the pack, unchanged."
+                        },
                     )
                 }
             }

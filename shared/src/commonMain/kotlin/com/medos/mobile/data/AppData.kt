@@ -49,7 +49,6 @@ class CalcState {
 
 /** Reader state shared by the reader screen, its dock and the Reader tools sheet. */
 class ReaderState {
-    var bookmarked by mutableStateOf(false)
     var highlighting by mutableStateOf(true)
     var highlightTerm by mutableStateOf("")
     var focusMode by mutableStateOf(false)
