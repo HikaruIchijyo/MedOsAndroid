@@ -57,10 +57,21 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onCopy = { clipboard.setText(AnnotatedString(data.logsAsText())) },
         )
         SheetPage.OpenTabs -> OpenTabsSheet(
-            data.openTopics, data.activeTopic,
-            onSelect = { t -> data.activeTopic = t.id; env.onNavigate(t.route) },
-            onClose = { t -> data.closeTopic(t.id) },
-            onCloseAll = { data.openTopics.clear() },
+            data.openTabs, data.activeTabId,
+            onSelect = { t -> data.activateTab(t.id); env.onNavigate(t.route) },
+            onClose = { t ->
+                val wasActive = data.activeTabId == t.id
+                val i = data.openTabs.indexOfFirst { it.id == t.id }
+                data.closeTab(t.id)
+                // Closing the tab you are looking at lands on the one to its right, else the one to
+                // its left, else Home: never on a blank screen.
+                if (wasActive) {
+                    val next = data.openTabs.getOrNull(i) ?: data.openTabs.getOrNull(i - 1)
+                    if (next != null) { data.activateTab(next.id); env.onNavigate(next.route) }
+                    else env.onNavigate("home")
+                }
+            },
+            onCloseAll = { data.closeAllTabs(); env.onNavigate("home") },
             onNew = { env.onNavigate("search") },
             onCloseSheet = env.onClose,
         )

@@ -1,5 +1,7 @@
 package com.medos.mobile.data
 
+import kotlinx.serialization.Serializable
+
 enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Calculators("Calculators"), QBank("QBank"), Glossary("Glossary") }
 data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList())
 
@@ -9,8 +11,35 @@ data class Calculator(val title: String, val subtitle: String, val category: Cal
 enum class LogLevel(val label: String) { Info("Info"), Warn("Warn"), Error("Error") }
 data class LogEntry(val time: String, val level: LogLevel, val tag: String, val message: String)
 
-/** One open topic in the tab switcher (phone sheet and desktop top tabs). */
-data class OpenTopic(val id: String, val title: String, val source: String, val route: String)
+/**
+ * One open tab, exactly as the tab switcher shows it.
+ *
+ * A tab remembers the route that reopens it, its title and source line, a short real preview of
+ * what is inside, and where the reader was scrolled to. It is serializable because the list is
+ * kept in the settings store, so the tabs you left open are still there after a restart.
+ *
+ * [kind] is one of [KIND_READER], [KIND_DRUG], [KIND_CALCULATOR] or [KIND_QUESTION]; it only picks
+ * the icon and colour, the route does the work.
+ */
+@Serializable
+data class OpenTab(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val route: String,
+    val kind: String,
+    /** Real first lines of the content, captured when the tab was opened. */
+    val preview: String = "",
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0,
+) {
+    companion object {
+        const val KIND_READER = "reader"
+        const val KIND_DRUG = "drug"
+        const val KIND_CALCULATOR = "calculator"
+        const val KIND_QUESTION = "question"
+    }
+}
 
 data class NoteEntry(val source: String, val text: String)
 data class CalcHistory(val value: Int, val stage: String, val meta: String, val whenText: String)

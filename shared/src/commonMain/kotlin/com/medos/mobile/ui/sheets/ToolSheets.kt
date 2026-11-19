@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
@@ -37,18 +38,33 @@ import kotlin.math.roundToInt
 private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 // ───────────────────────── Open tabs ─────────────────────────
+/**
+ * The real tab switcher: one card per open tab, with the content it actually holds.
+ *
+ * Each card shows the source line, the title, and the first lines of what is inside (a topic's
+ * opening text, a drug's class and first dosing rule, a calculator's basis, a question block's
+ * subject). The current tab is outlined in its section's colour.
+ */
 @Composable
 fun OpenTabsSheet(
-    topics: List<OpenTopic>, activeId: String,
-    onSelect: (OpenTopic) -> Unit, onClose: (OpenTopic) -> Unit, onCloseAll: () -> Unit, onNew: () -> Unit,
+    tabs: List<OpenTab>, activeId: String?,
+    onSelect: (OpenTab) -> Unit, onClose: (OpenTab) -> Unit, onCloseAll: () -> Unit, onNew: () -> Unit,
     onCloseSheet: () -> Unit,
 ) {
     SheetColumn {
-        SheetHeader("Open tabs", "${topics.size} topics") {
-            OutlinedButton(onCloseAll, enabled = topics.isNotEmpty(), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Text("Close all") }
+        SheetHeader("Open tabs", if (tabs.isEmpty()) "Nothing open yet" else "${tabs.size} open") {
+            OutlinedButton(onCloseAll, enabled = tabs.isNotEmpty(), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Text("Close all") }
             IconButton(onCloseSheet) { Icon(Icons.Rounded.Close, "Close") }
         }
-        val cells: List<OpenTopic?> = topics + null
+        if (tabs.isEmpty()) {
+            MedCard {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No open tabs", style = MaterialTheme.typography.titleMedium)
+                    Muted("Topics, drugs, calculators and question blocks open here as tabs, so you can jump back to one without losing your place.")
+                }
+            }
+        }
+        val cells: List<OpenTab?> = tabs + null
         cells.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { t ->
@@ -58,27 +74,43 @@ fun OpenTabsSheet(
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        Muted("Tabs stay open across restarts. Closing one never deletes content or progress.")
     }
 }
 
 @Composable
-private fun TabCard(t: OpenTopic, active: Boolean, modifier: Modifier, onClick: () -> Unit, onClose: () -> Unit) {
+private fun TabCard(t: OpenTab, active: Boolean, modifier: Modifier, onClick: () -> Unit, onClose: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val tone = tabTone(t.kind)
     val shape = MaterialTheme.shapes.large
     Column(
-        modifier.clip(shape).background(cs.surfaceContainerLow).border(if (active) 2.dp else 1.dp, if (active) cs.primary else cs.outlineVariant, shape)
+        modifier.heightIn(min = 148.dp).clip(shape)
+            .background(if (active) tone.bg.copy(alpha = 0.5f) else cs.surfaceContainerLow)
+            .border(if (active) 2.dp else 1.dp, if (active) tone.fg else cs.outlineVariant, shape)
             .clickable(onClick = onClick).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHighest)) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0.7f, 0.95f, 0.5f).forEach { w -> Box(Modifier.fillMaxWidth(w).height(6.dp).clip(CircleShape).background(cs.outlineVariant)) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TabGlyph(t)
+            Text(
+                t.subtitle.uppercase(), Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall, color = tone.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClose, Modifier.size(26.dp)) {
+                Icon(Icons.Rounded.Close, "Close ${t.title}", Modifier.size(15.dp), tint = cs.onSurfaceVariant)
             }
-            IconButton(onClose, Modifier.align(Alignment.TopEnd).size(30.dp)) { Icon(Icons.Rounded.Close, "Close ${t.title}", Modifier.size(16.dp), tint = cs.onSurfaceVariant) }
         }
-        Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-            Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            Text(t.source, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            t.preview.ifBlank { t.subtitle },
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            maxLines = 4, overflow = TextOverflow.Ellipsis,
+        )
+        if (active) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(tone.fg))
+                Text("Current tab", style = MaterialTheme.typography.labelSmall, color = tone.fg)
+            }
         }
     }
 }

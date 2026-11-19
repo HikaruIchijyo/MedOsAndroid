@@ -61,9 +61,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     Text("MedOS", style = MaterialTheme.typography.titleLarge)
                     Text("Clinical decision support", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
-                FilledTonalIconButton(onClick = { onSheet(SheetPage.OpenTabs) }, shape = RoundedCornerShape(13.dp)) {
-                    Text("${data.openTopics.size}", style = MaterialTheme.typography.labelLarge)
-                }
+                TabBadge()
                 FilledTonalIconButton(onClick = onCycleTheme, shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.Contrast, "Change theme") }
             }
         }
@@ -173,7 +171,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     val topHit = results.firstOrNull()
 
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Search", null, onBack) }
+        item { ScreenHeader("Search", null, onBack) { TabBadge() } }
         item { SearchField(q, { q = it }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
 
         if (query.isEmpty()) {
@@ -315,7 +313,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Library", "Imported reference content", onBack) }
+        item { ScreenHeader("Library", "Imported reference content", onBack) { TabBadge() } }
         if (!rd.loaded) {
             item { SkeletonList(3) }
         } else {

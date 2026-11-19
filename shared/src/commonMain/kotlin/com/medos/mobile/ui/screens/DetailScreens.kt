@@ -98,6 +98,25 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     val flagged = remember(questions) { mutableStateMapOf<Int, Boolean>() }
 
     val q = questions.getOrNull(idx)
+    // The block is a tab, named after its bank and subject, with the first prompt as its preview.
+    val tabRoute = if (bankId == null) null else "question:$bankId:${subjectId ?: -1}"
+    LaunchedEffect(tabRoute, total, bank?.name, subjectName) {
+        val route = tabRoute ?: return@LaunchedEffect
+        val first = questions.firstOrNull()?.prompt.orEmpty().replace(Regex("\\s+"), " ").trim().take(170)
+        data.openTab(
+            OpenTab(
+                id = route,
+                title = subjectName ?: "Question block",
+                subtitle = listOfNotNull(bank?.name, "Q-Bank").joinToString(" · "),
+                route = route,
+                kind = OpenTab.KIND_QUESTION,
+                preview = buildString {
+                    append("$total questions")
+                    if (first.isNotBlank()) { append(" · "); append(first) }
+                },
+            ),
+        )
+    }
     val sel = q?.let { chosen[it.id] }
     val isSubmitted = q?.let { submitted[it.id] == true } ?: false
     val correct = q?.correctAnswerId
@@ -118,6 +137,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         .joinToString(" · "),
                     onBack,
                 ) {
+                    TabBadge()
                     if (!finished) {
                         StatusBadge("${pad2(secs / 60)}:${pad2(secs % 60)}", tone.fg, tone.bg)
                         IconButton({ q?.let { flagged[it.id] = flagged[it.id] != true } }) {
@@ -294,6 +314,11 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, per
  */
 fun readerSectionItemIndex(k: Int): Int = 4 + 2 * k
 
+/** The first real lines of a document, for its tab card: whitespace collapsed, never empty. */
+private fun readerPreview(doc: ReaderDocument): String =
+    doc.sections.asSequence().map { it.body }.firstOrNull { it.isNotBlank() }.orEmpty()
+        .replace(Regex("\\s+"), " ").trim().take(220)
+
 private fun highlightFirst(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
     if (!enabled || term.length < 2) return AnnotatedString(text)
     val at = text.indexOf(term, ignoreCase = true)
@@ -324,6 +349,29 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
     val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
     val d = doc
+    // The open document is a tab, with its live title and first lines on the switcher card.
+    val tabId = activeId?.let { "reader:$it" }
+    // Opening the tab, landing where it was left, and then tracking the scroll are one effect: the
+    // list starts at the top, so saving the scroll before the document has loaded would overwrite
+    // the saved position with zero. Waiting for the body also means the restore cannot scroll past
+    // content that has not arrived yet.
+    LaunchedEffect(tabId, doc) {
+        val id = tabId ?: return@LaunchedEffect
+        val loaded = doc ?: return@LaunchedEffect
+        data.openTab(
+            OpenTab(
+                id = id,
+                title = loaded.title,
+                subtitle = loaded.subtitle.ifBlank { "Reader" },
+                route = id,
+                kind = OpenTab.KIND_READER,
+                preview = readerPreview(loaded),
+            ),
+        )
+        data.tabFor(id)?.let { t -> if (t.scrollIndex > 0 || t.scrollOffset > 0) list.scrollToItem(t.scrollIndex, t.scrollOffset) }
+        snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> data.tabScrolled(id, i, o) }
+    }
     LaunchedEffect(activeId, doc) {
         if (activeId == null) {
             data.log(LogLevel.Info, "Reader", "Opened · no document selected")
@@ -338,7 +386,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = lazyPad(!reader.focusMode), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 ScreenHeader("Reader", doc?.subtitle ?: "Imported documents", onBack) {
-                    FilledTonalIconButton({ onSheet(SheetPage.OpenTabs) }, shape = RoundedCornerShape(13.dp)) { Text("${data.openTopics.size}", style = MaterialTheme.typography.labelLarge) }
+                    TabBadge()
                     IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
                 }
             }
@@ -413,7 +461,7 @@ fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
         docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Clinical", "Topics from your packs", onBack) }
+        item { ScreenHeader("Clinical", "Topics from your packs", onBack) { TabBadge() } }
         if (!rd.loaded) {
             item { SkeletonList(3) }
         } else {
@@ -440,7 +488,7 @@ fun CalculatorsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
         calculatorCatalog().filter { (category == null || it.category == category) && (it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true)) }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Calculators", null, onBack) }
+        item { ScreenHeader("Calculators", null, onBack) { TabBadge() } }
         item { SearchField(query, { query = it }, "Search calculators") }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -472,9 +520,22 @@ private fun CalcCard(kind: String, tone: Tone, icon: androidx.compose.ui.graphic
 fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) {
     val calc = data.calc
     val clipboard = LocalClipboardManager.current
+    // Live result text is the tab's preview, so the switcher shows the number you were looking at.
+    LaunchedEffect(calc.egfr, calc.female) {
+        data.openTab(
+            OpenTab(
+                id = "egfr",
+                title = "eGFR (CKD-EPI)",
+                subtitle = "Calculator",
+                route = "egfr",
+                kind = OpenTab.KIND_CALCULATOR,
+                preview = calc.resultText() ?: "CKD-EPI 2021 · enter age and serum creatinine",
+            ),
+        )
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { ScreenHeader("eGFR (CKD-EPI)", "CKD-EPI 2021 · serum creatinine", onBack) }
+            item { ScreenHeader("eGFR (CKD-EPI)", "CKD-EPI 2021 · serum creatinine", onBack) { TabBadge() } }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(calc.age, { calc.age = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Age (years)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -524,7 +585,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
+        item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) { TabBadge() } }
         item { SearchField(q, { q = it }, "Search drugs") }
         if (!rd.loaded && drugs.isEmpty()) {
             item { SkeletonList(3) }
@@ -536,7 +597,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
 
 @Composable
 fun DrugScreen(
-    repo: MedRepository, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit,
+    repo: MedRepository, data: AppData, onBack: () -> Unit, onOpenDose: () -> Unit, onSheet: (SheetPage) -> Unit,
     drugId: Int? = null,
 ) {
     val tabs = listOf("Dosing", "Interactions", "Renal")
@@ -546,8 +607,28 @@ fun DrugScreen(
     var drug by remember(drugs, drugId) { mutableStateOf(drugs.firstOrNull { it.drugId == drugId } ?: drugs.firstOrNull()) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
+    // Each monograph is a tab of its own; switching the chip row opens another one.
+    LaunchedEffect(drug?.drugId) {
+        val d = drug ?: return@LaunchedEffect
+        val first = d.rules.firstOrNull()
+        data.openTab(
+            OpenTab(
+                id = "drug:${d.drugId}",
+                title = d.name,
+                subtitle = "Drug reference",
+                route = "drug:${d.drugId}",
+                kind = OpenTab.KIND_DRUG,
+                preview = listOfNotNull(
+                    d.drugClass.takeIf { it.isNotBlank() },
+                    first?.indication?.takeIf { it.isNotBlank() },
+                    if (d.rules.size > 1) "${d.rules.size} dosing rules" else null,
+                    if (d.interactions.isNotEmpty()) "${d.interactions.size} interactions" else null,
+                ).joinToString(" · "),
+            ),
+        )
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader(drug?.name ?: "Drug", drug?.drugClass ?: "", onBack) }
+        item { ScreenHeader(drug?.name ?: "Drug", drug?.drugClass ?: "", onBack) { TabBadge() } }
         if (drugs.isEmpty()) {
             item {
                 MedCard {

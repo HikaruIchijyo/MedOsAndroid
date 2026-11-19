@@ -122,7 +122,8 @@ fun BookmarksScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit)
 @Composable
 fun NotesScreen(data: AppData, onBack: () -> Unit) {
     var text by remember { mutableStateOf("") }
-    val topic = data.openTopics.firstOrNull { it.id == data.activeTopic }?.title ?: "General"
+    // Notes attach to whatever tab is open, so they name the topic being read rather than "General".
+    val topic = data.activeTabId?.let { data.tabFor(it)?.title } ?: "General"
     SubScreen("Notes", "Highlights and notes", onBack) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,6 +222,19 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun GenericCalcScreen(spec: CalcSpec, onBack: () -> Unit) {
-    SubScreen(spec.title, "Formula calculator", onBack) { item { GenericCalcBody(spec) } }
+fun GenericCalcScreen(spec: CalcSpec, data: AppData, onBack: () -> Unit) {
+    // A calculator opens as a tab too, with its formula as the preview.
+    LaunchedEffect(spec) {
+        data.openTab(
+            OpenTab(
+                id = "calc:${spec.title}",
+                title = spec.title,
+                subtitle = "Calculator",
+                route = "calc:${spec.title}",
+                kind = OpenTab.KIND_CALCULATOR,
+                preview = spec.subtitle + " · " + spec.fields.joinToString(", ") { it.label },
+            ),
+        )
+    }
+    SubScreen(spec.title, "Formula calculator", onBack, action = { TabBadge() }) { item { GenericCalcBody(spec) } }
 }

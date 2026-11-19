@@ -22,7 +22,9 @@ import com.medos.mobile.ui.components.edgeSwipeBack
 import com.medos.mobile.ui.components.FloatingNavBar
 import com.medos.mobile.ui.components.LocalAppIcon
 import com.medos.mobile.ui.components.LocalBarLift
+import com.medos.mobile.ui.components.LocalTabHost
 import com.medos.mobile.ui.components.NavBarHeight
+import com.medos.mobile.ui.components.TabHost
 import com.medos.mobile.ui.desktop.DesktopApp
 import com.medos.mobile.ui.screens.*
 import com.medos.mobile.ui.sheets.*
@@ -107,15 +109,18 @@ class Router(start: String) {
 
 /** Detail screens that keep the floating bar (with their parent tab highlighted) and show a dock above it. */
 private fun parentTab(route: String): String? = when {
-    route == "reader" -> "clinical"
+    route == "reader" || route.startsWith("reader:") -> "clinical"
     route == "egfr" || route == "dose" || route.startsWith("calc:") -> "calculators"
-    route == "drug" -> "drugs"
+    route == "drug" || route.startsWith("drug:") -> "drugs"
     else -> null
 }
 
 @Composable
 private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository, import: ImportController) {
-    val router = remember { Router("home") }
+    // Reopen the tab the last session ended on, so a restart does not lose the topic being read.
+    val router = remember {
+        Router(data.activeTabId?.let { id -> data.tabFor(id)?.route } ?: "home")
+    }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val route = router.route
     val pinned = settings.pinnedFeatures()
@@ -132,6 +137,16 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val navigateBack: () -> Unit = { if (sheet != null) closeSheet(null) else router.back() }
     PlatformBackHandler(enabled = sheet != null || router.canGoBack, navigateBack)
 
+    // Main sections are not tabs: arriving at one means no content tab is current any more.
+    LaunchedEffect(route) {
+        val content = route == "reader" || route.startsWith("reader:") ||
+            route == "drug" || route.startsWith("drug:") ||
+            route == "egfr" || route.startsWith("calc:") ||
+            route == "question" || route.startsWith("question:")
+        if (!content) data.clearActiveTab()
+    }
+    val tabHost = remember(data) { TabHost({ data.openTabs.size }, { sheet = SheetPage.OpenTabs }) }
+
     // A top-level destination is a tab: switching to it resets history instead of stacking
     // it, so back (button or edge swipe) never walks through the tabs you visited.
     val open: (String) -> Unit = { r -> if (Feature.fromRoute(r) != null) router.tab(r) else router.push(r) }
@@ -143,7 +158,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         BarItem(f.shortLabel, f.icon, f.idleIcon, selected = sheet == null && activeTab == f.route) { sheet = null; router.tab(f.route) }
     } + BarItem("More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz, selected = sheet == SheetPage.More) { sheet = SheetPage.More }
 
-    CompositionLocalProvider(LocalBarLift provides if (showBar) NavBarHeight else 0.dp) {
+    CompositionLocalProvider(
+        LocalBarLift provides if (showBar) NavBarHeight else 0.dp,
+        LocalTabHost provides tabHost,
+    ) {
         Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack, navigateBack)) {
             AnimatedContent(
                 targetState = route, modifier = Modifier.fillMaxSize(), label = "route",
@@ -206,14 +224,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         QuestionScreen(repo, data, back)
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
-                    r == "drug" -> DrugScreen(repo, back, { router.push("dose") }, onSheet)
+                    r == "drug" -> DrugScreen(repo, data, back, { router.push("dose") }, onSheet)
                     r.startsWith("drug:") -> DrugScreen(
-                        repo, back, { router.push("dose") }, onSheet,
+                        repo, data, back, { router.push("dose") }, onSheet,
                         drugId = r.removePrefix("drug:").toIntOrNull(),
                     )
                     r.startsWith("calc:") -> {
                         val spec = CalcSpec.find(r.removePrefix("calc:"))
-                        if (spec != null) GenericCalcScreen(spec, back) else CalculatorsScreen(open, back)
+                        if (spec != null) GenericCalcScreen(spec, data, back) else CalculatorsScreen(open, back)
                     }
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)

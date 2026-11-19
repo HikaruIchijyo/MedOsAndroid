@@ -132,6 +132,7 @@ private fun BankPicker(
                 else "${banks.size} banks · $totalQuestions questions",
                 onBack,
             ) {
+                TabBadge()
                 if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
             }
         }
@@ -212,7 +213,7 @@ private fun SubjectPicker(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            ScreenHeader(bank.name, "${bank.usableSubjects.size} subjects · ${bank.questionCount} questions", onBack)
+            ScreenHeader(bank.name, "${bank.usableSubjects.size} subjects · ${bank.questionCount} questions", onBack) { TabBadge() }
         }
         item {
             MedCard {

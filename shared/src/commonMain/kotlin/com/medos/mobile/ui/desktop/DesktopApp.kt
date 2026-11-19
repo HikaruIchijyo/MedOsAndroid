@@ -29,7 +29,10 @@ import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
+import com.medos.mobile.ui.components.LocalTabHost
 import com.medos.mobile.ui.components.MedLogo
+import com.medos.mobile.ui.components.TabHost
+import com.medos.mobile.ui.components.tabIcon
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.sheets.SheetPageContent
 import com.medos.mobile.ui.sheets.SheetEnv
@@ -38,19 +41,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private data class OpenTab(val id: String, val title: String, val icon: ImageVector)
+/**
+ * A tab in the desktop strip: either a main section of the shell or a real content tab from
+ * [AppData.openTabs] (a topic, drug, calculator or question block). Content tabs carry the model
+ * so closing one also clears it from the shared list.
+ */
+private data class TabView(
+    val id: String,
+    val title: String,
+    val icon: ImageVector,
+    val content: OpenTab? = null,
+)
 
-private fun tabFor(id: String): OpenTab = when (id) {
-    "home" -> OpenTab(id, "Home", Icons.Rounded.Home)
-    "clinical" -> OpenTab(id, "Reader", Feature.Clinical.icon)
-    "calculators" -> OpenTab(id, "Calculators", Feature.Calculators.icon)
-    "settings" -> OpenTab(id, "Settings", Icons.Rounded.Settings)
-    "bookmarks" -> OpenTab(id, "Bookmarks", Icons.Rounded.Bookmarks)
+private fun sectionTab(id: String): TabView = when (id) {
+    "home" -> TabView(id, "Home", Icons.Rounded.Home)
+    "clinical" -> TabView(id, "Reader", Feature.Clinical.icon)
+    "calculators" -> TabView(id, "Calculators", Feature.Calculators.icon)
+    "settings" -> TabView(id, "Settings", Icons.Rounded.Settings)
+    "bookmarks" -> TabView(id, "Bookmarks", Icons.Rounded.Bookmarks)
     else -> when {
-        id.startsWith("data:") -> OpenTab(id, "Pack", Icons.Rounded.Inventory2)
-        id.startsWith("table:") -> OpenTab(id, id.substringAfterLast('|'), Icons.Rounded.TableChart)
-        id.startsWith("file:") -> OpenTab(id, id.substringAfterLast('|').substringAfterLast('/'), Icons.Rounded.InsertDriveFile)
-        else -> Feature.fromRoute(id)?.let { OpenTab(id, it.label, it.icon) } ?: OpenTab(id, id, Icons.Rounded.Home)
+        id.startsWith("data:") -> TabView(id, "Pack", Icons.Rounded.Inventory2)
+        id.startsWith("table:") -> TabView(id, id.substringAfterLast('|'), Icons.Rounded.TableChart)
+        id.startsWith("file:") -> TabView(id, id.substringAfterLast('|').substringAfterLast('/'), Icons.Rounded.InsertDriveFile)
+        else -> Feature.fromRoute(id)?.let { TabView(id, it.label, it.icon) } ?: TabView(id, id, Icons.Rounded.Home)
     }
 }
 
@@ -71,21 +84,42 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
 
     val go: (String) -> Unit = { raw ->
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
-            // detail routes used by the phone shell map onto the desktop sections
-            val id = when {
-                raw == "reader" || raw.startsWith("reader:") -> "clinical"
-                raw == "egfr" || raw.startsWith("calc:") -> "calculators"
-                raw == "drug" || raw.startsWith("drug:") -> "drugs"
-                raw == "question" || raw.startsWith("question:") -> "qbank"
-                else -> raw
+            // Content routes stay content routes on desktop too, so a tab reopens the exact topic,
+            // drug, calculator or question block rather than a generic section.
+            when {
+                raw.startsWith("reader:") -> data.activeDocumentId = raw.removePrefix("reader:")
+                raw.startsWith("question:") -> {
+                    val parts = raw.removePrefix("question:").split(":")
+                    parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
+                    data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
+                    data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
+                }
             }
-            if (id !in open) open.add(id); current = id; closeDrawer(null)
+            if (!isContentRoute(raw) && raw !in open) open.add(raw)
+            current = raw
+            closeDrawer(null)
         }
     }
-    val closeTab: (String) -> Unit = { id ->
-        val i = open.indexOf(id); open.remove(id)
-        if (current == id) current = open.getOrElse(i - 1) { "home" }
+    val selectTab: (String) -> Unit = { id ->
+        data.openTabs.firstOrNull { it.route == id }?.let { data.activateTab(it.id) }
+        go(id)
     }
+    val closeTab: (TabView) -> Unit = { t ->
+        if (t.content != null) {
+            val wasActive = current == t.content.route
+            data.closeTab(t.content.id)
+            if (wasActive) current = data.openTabs.lastOrNull()?.route ?: open.lastOrNull() ?: "home"
+        } else {
+            val i = open.indexOf(t.id)
+            open.remove(t.id)
+            if (current == t.id) current = open.getOrElse(i - 1) { "home" }
+        }
+    }
+    val tabs = buildList {
+        open.forEach { add(sectionTab(it)) }
+        data.openTabs.forEach { t -> if (none { it.id == t.route }) add(TabView(t.route, t.title, tabIcon(t.kind), t)) }
+    }
+    val tabHost = remember(data) { TabHost({ data.openTabs.size }, { drawer = SheetPage.OpenTabs }) }
 
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val canvas = if (isLight) Color(0xFFE4EAEC) else MaterialTheme.colorScheme.surfaceContainerLowest
@@ -94,6 +128,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val topPad = if (settings.showTopTabs) 64.dp else 24.dp
     val bottomPad = if (settings.showDock && hasDock) 80.dp else 24.dp
 
+    CompositionLocalProvider(LocalTabHost provides tabHost) {
     Box(
         Modifier.fillMaxSize().background(canvas).onPreviewKeyEvent {
             when {
@@ -120,7 +155,6 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "search" -> DesktopSearch(repo) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, repo)
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
-                        "question" -> Centered { QuestionScreen(repo, data) { go("qbank") } }
                         "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
                         "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
                         "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }
@@ -130,8 +164,23 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
-                        // Pack browser: every table of an imported pack, for content without its own screen.
-                        else -> if (current.startsWith("data:")) {
+                        // Content tabs: the same screens the phone shows, so a tab reopens exactly
+                        // the topic, drug, calculator or question block it was opened from.
+                        else -> if (current == "reader" || current.startsWith("reader:")) {
+                            Centered { ReaderScreen(data, settings, vm, repo, { drawer = it }, go) { go("clinical") } }
+                        } else if (current == "question" || current.startsWith("question:")) {
+                            Centered { QuestionScreen(repo, data) { go("qbank") } }
+                        } else if (current == "drug" || current.startsWith("drug:")) {
+                            Centered {
+                                DrugScreen(repo, data, { go("drugs") }, { go("dose") }, { drawer = it }, current.removePrefix("drug:").toIntOrNull())
+                            }
+                        } else if (current == "egfr") {
+                            Centered { EgfrScreen(data, { drawer = it }) { go("calculators") } }
+                        } else if (current.startsWith("calc:")) {
+                            val spec = CalcSpec.find(current.removePrefix("calc:"))
+                            if (spec != null) Centered { GenericCalcScreen(spec, data) { go("calculators") } }
+                            else DesktopUnavailable("Calculator", "This calculator is no longer available.") { go("calculators") }
+                        } else if (current.startsWith("data:")) {
                             val packId = current.removePrefix("data:")
                             Centered {
                                 PackScreen(
@@ -162,7 +211,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         }
                     }
                 }
-                if (settings.showTopTabs) TopTabs(open.map(::tabFor), current, go, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+                if (settings.showTopTabs) TopTabs(tabs, current, selectTab, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
                 if (settings.showDock && hasDock) FloatingPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
                     DockFor(current, go, settings.readerScale, vm::setScale, calc, data, repo) { drawer = it }
                 }
@@ -185,7 +234,13 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             }
         }
     }
+    }
 }
+
+/** Routes that show content in a tab rather than a section of the shell. */
+private fun isContentRoute(r: String): Boolean =
+    r == "reader" || r.startsWith("reader:") || r == "drug" || r.startsWith("drug:") ||
+        r == "egfr" || r.startsWith("calc:") || r == "question" || r.startsWith("question:")
 
 // ───────────── Sidebar ─────────────
 /** Phone screens reused on desktop: centred, max 760dp wide. */
@@ -256,7 +311,7 @@ private fun FloatingPill(modifier: Modifier, content: @Composable RowScope.() ->
 }
 
 @Composable
-private fun TopTabs(tabs: List<OpenTab>, current: String, onSelect: (String) -> Unit, onClose: (String) -> Unit, modifier: Modifier) {
+private fun TopTabs(tabs: List<TabView>, current: String, onSelect: (String) -> Unit, onClose: (TabView) -> Unit, modifier: Modifier) {
     FloatingPill(modifier) {
         tabs.forEach { t ->
             val on = t.id == current
@@ -268,7 +323,7 @@ private fun TopTabs(tabs: List<OpenTab>, current: String, onSelect: (String) -> 
             ) {
                 Icon(t.icon, null, tint = fg, modifier = Modifier.size(15.dp))
                 Text(t.title, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
-                if (t.id != "home") Icon(Icons.Rounded.Close, "Close tab", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(13.dp).clickable { onClose(t.id) })
+                if (t.id != "home") Icon(Icons.Rounded.Close, "Close tab", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(13.dp).clickable { onClose(t) })
             }
         }
         DockButton(Icons.Rounded.Add, null) { onSelect("search") }

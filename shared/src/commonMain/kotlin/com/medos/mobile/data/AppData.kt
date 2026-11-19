@@ -5,6 +5,8 @@ import com.medos.mobile.ui.theme.ThemeMode
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -68,12 +70,14 @@ class AppData(private val storage: SettingsStorage? = null) {
         CalcHistory(78, "Stage G2", "F, 54, Cr 0.9", "Today"),
         CalcHistory(92, "Stage G1", "M, 41, Cr 1.0", "Yesterday"),
     )
-    val openTopics = mutableStateListOf(
-        OpenTopic("t1", "Hyponatremia", "UpToDate", "reader"),
-        OpenTopic("t2", "eGFR (CKD-EPI)", "Calculator", "egfr"),
-        OpenTopic("t3", "Meropenem", "Drugs", "drug"),
-    )
-    var activeTopic by mutableStateOf("t1")
+    // ── Open tabs ──
+    /** Every content tab that is open, oldest first. Restored from the last session. */
+    val openTabs = mutableStateListOf<OpenTab>()
+    /** The tab the screen is showing, or null when the user is on a main section. */
+    var activeTabId by mutableStateOf<String?>(null)
+        private set
+
+    init { restoreTabs() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -113,7 +117,93 @@ class AppData(private val storage: SettingsStorage? = null) {
         calcHistory.add(0, CalcHistory(v.roundToInt(), "Stage ${calc.stageCode(v)}", calc.inputsText(), "Today"))
         log(LogLevel.Info, "Calc", "eGFR ${v.roundToInt()} saved to history")
     }
-    fun openTopic(t: OpenTopic) { if (openTopics.none { it.id == t.id }) openTopics.add(t); activeTopic = t.id }
-    fun closeTopic(id: String) { openTopics.removeAll { it.id == id } }
+    /**
+     * Open [tab], or focus it when it is already open. The live title and preview replace what the
+     * tab showed before, while its scroll position is kept: reopening a topic does not jump it
+     * back to the top.
+     */
+    fun openTab(tab: OpenTab) {
+        val i = openTabs.indexOfFirst { it.id == tab.id }
+        if (i >= 0) {
+            val old = openTabs[i]
+            openTabs[i] = tab.copy(scrollIndex = old.scrollIndex, scrollOffset = old.scrollOffset)
+        } else {
+            openTabs.add(tab)
+            // A browser keeps a handful; older ones drop off the front rather than growing forever.
+            while (openTabs.size > MaxTabs) openTabs.removeAt(0)
+        }
+        activeTabId = tab.id
+        saveTabs()
+    }
+
+    fun activateTab(id: String) {
+        if (openTabs.none { it.id == id }) return
+        if (activeTabId == id) return
+        activeTabId = id
+        saveTabs()
+    }
+
+    /** Leaving for a main section: no content tab is the current one any more. */
+    fun clearActiveTab() {
+        if (activeTabId == null) return
+        activeTabId = null
+        saveTabs()
+    }
+
+    fun closeTab(id: String) {
+        val removed = openTabs.removeAll { it.id == id }
+        if (!removed) return
+        if (activeTabId == id) activeTabId = null
+        saveTabs()
+    }
+
+    fun closeAllTabs() {
+        if (openTabs.isEmpty()) return
+        openTabs.clear()
+        activeTabId = null
+        saveTabs()
+    }
+
+    /**
+     * Remember where a reader tab is scrolled to. Called as the list scrolls, so it only writes to
+     * storage when the first visible item changes; the pixel offset rides along with that write.
+     */
+    fun tabScrolled(id: String?, index: Int, offset: Int) {
+        val key = id ?: return
+        val i = openTabs.indexOfFirst { it.id == key }
+        if (i < 0) return
+        val t = openTabs[i]
+        if (t.scrollIndex == index && t.scrollOffset == offset) return
+        val indexChanged = t.scrollIndex != index
+        openTabs[i] = t.copy(scrollIndex = index, scrollOffset = offset)
+        if (indexChanged) saveTabs()
+    }
+
+    /** The tab a route belongs to, used to keep the header badge honest while navigating. */
+    fun tabFor(id: String): OpenTab? = openTabs.firstOrNull { it.id == id }
+
+    private fun restoreTabs() {
+        val raw = storage?.read(TabsKey) ?: return
+        val restored = runCatching { TabsJson.decodeFromString<List<OpenTab>>(raw) }.getOrNull() ?: return
+        openTabs.clear()
+        openTabs.addAll(restored.filter { it.id.isNotBlank() && it.route.isNotBlank() }.takeLast(MaxTabs))
+        val active = storage?.read(ActiveTabKey)
+        activeTabId = openTabs.firstOrNull { it.id == active }?.id
+    }
+
+    private fun saveTabs() {
+        runCatching {
+            storage?.write(TabsKey, TabsJson.encodeToString(openTabs.toList()))
+            storage?.write(ActiveTabKey, activeTabId.orEmpty())
+        }
+    }
+
+    private companion object {
+        /** Enough for a session's reading; older tabs drop off the front. */
+        const val MaxTabs = 12
+        const val TabsKey = "open_tabs"
+        const val ActiveTabKey = "active_tab"
+        val TabsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    }
 }
 @Composable fun rememberAppData(storage: SettingsStorage? = null) = remember(storage) { AppData(storage) }
