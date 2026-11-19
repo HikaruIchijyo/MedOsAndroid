@@ -167,22 +167,6 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     var searching by remember { mutableStateOf(false) }
     val recent = data.recentSearches
     val rd = LocalRepoData.current
-    // Real suggestions from the packs, shown only when they actually return a hit: a "Try" chip
-    // that leads to "no results" is worse than no chip at all.
-    val candidates = remember(rd.documents, rd.drugs, rd.quizBanks) {
-        buildList {
-            rd.drugs.take(4).forEach { add(it.name) }
-            rd.documents.take(4).forEach { add(it.title.split(" ").take(3).joinToString(" ")) }
-            rd.quizBanks.firstOrNull()?.usableSubjects?.take(2)?.forEach { add(it.name) }
-        }.map { it.trim() }.filter { it.length >= 2 }.distinct().take(8)
-    }
-    var tryTerms by remember(repo, candidates) { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(candidates, repo) {
-        if (candidates.isEmpty()) { tryTerms = emptyList(); return@LaunchedEffect }
-        tryTerms = withContext(Dispatchers.IO) {
-            candidates.filter { c -> runCatching { repo.search(c) }.getOrNull()?.isNotEmpty() == true }
-        }
-    }
     // Browse destinations are real screens holding real content; the pills carry no counts, so
     // they can never advertise a number that is out of date with the loaded packs.
     val browse = listOf(
@@ -244,7 +228,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         }
 
         if (query.isEmpty()) {
-            // ── Idle: recent searches and real, validated suggestions ──
+            // ── Idle: recent searches only ──
             if (recent.isNotEmpty()) {
                 item { SectionLabel("Recent") }
                 item {
@@ -254,17 +238,9 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                     }
                 }
             }
-            if (tryTerms.isNotEmpty()) {
-                item { SectionLabel("Try") }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(tryTerms) { t -> FilterChip(false, { q = t }, { Text(t) }) }
-                    }
-                }
-            }
             if (rd.loaded && rd.documents.isEmpty() && rd.drugs.isEmpty() && rd.quizBanks.isEmpty()) {
                 item { Muted("Nothing is imported yet. Add a pack in Settings › Modules to search it here.", Modifier.padding(top = 24.dp)) }
-            } else if (recent.isEmpty() && tryTerms.isEmpty()) {
+            } else if (recent.isEmpty()) {
                 item { Muted("No recent searches yet. Type something above.", Modifier.padding(top = 24.dp)) }
             }
         } else {
