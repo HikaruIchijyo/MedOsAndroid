@@ -375,6 +375,16 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 preview = readerPreview(loaded),
             ),
         )
+        // Home's Recent list is the content actually opened, not a fixed sample.
+        data.addRecent(
+            ContentItem(
+                title = loaded.title,
+                source = Source.UpToDate,
+                kind = "Topic",
+                summary = loaded.subtitle,
+                route = "reader:${loaded.id}",
+            ),
+        )
         // Land where this tab was left. A brand-new tab is at 0, which also resets the list when
         // the document is switched in place instead of through a route.
         data.tabFor(id)?.let { t -> list.scrollToItem(t.scrollIndex, t.scrollOffset) }
@@ -552,6 +562,9 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
             ),
         )
     }
+    LaunchedEffect(Unit) {
+        data.addRecent(ContentItem("eGFR (CKD-EPI)", Source.Calculators, "Calculator", "CKD-EPI 2021 · serum creatinine", route = "egfr"))
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { ScreenHeader("eGFR (CKD-EPI)", "CKD-EPI 2021 · serum creatinine", onBack) { TabBadge() } }
@@ -645,6 +658,7 @@ fun DrugScreen(
                 ).joinToString(" · "),
             ),
         )
+        data.addRecent(ContentItem(d.name, Source.Drugs, "Drug", d.drugClass, route = "drug:${d.drugId}"))
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader(drug?.name ?: "Drug", drug?.drugClass ?: "", onBack) { TabBadge() } }

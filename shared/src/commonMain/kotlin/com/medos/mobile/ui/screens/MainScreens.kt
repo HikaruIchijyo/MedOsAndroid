@@ -26,6 +26,7 @@ import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
+import com.medos.mobile.ui.sheets.icon
 import com.medos.mobile.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -77,44 +78,63 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
             }
         }
         if (settings.showRecents) {
-            item { SectionLabel("From your content") }
-            when {
-                // Still reading the packs: placeholders instead of a false "nothing installed".
-                !rd.loaded -> {
-                    item { SkeletonCard(2) }
-                    item { SkeletonCard(2) }
-                }
-                docs.isEmpty() && banks.isEmpty() && drugs.isEmpty() -> item {
-                    if (!rd.statusLoaded) {
-                        LoadingNote("Checking the installed packs…")
-                    } else {
-                        ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
-                            onSheet(SheetPage.Modules(back = false))
-                        })
+            // Real recents: the content the user actually opened, newest first.
+            val recents = data.recentItems
+            if (recents.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionLabel("Recent", Modifier.weight(1f))
+                        TextButton({ data.clearRecentItems() }) { Text("Clear") }
                     }
                 }
-                else -> {
-                    docs.firstOrNull()?.let { d ->
-                        item {
-                            ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
-                                data.activeDocumentId = d.id
-                                onOpen("reader")
+                items(recents.take(4), key = { it.route.ifBlank { "${it.source.label}:${it.title}" } }) { r ->
+                    ItemCard(
+                        r.source.icon(), r.source.tone(), r.title,
+                        listOfNotNull(r.source.label, r.kind.takeIf { it.isNotBlank() }, r.summary.takeIf { it.isNotBlank() })
+                            .joinToString(" · "),
+                        { onOpen(r.route.ifBlank { if (r.source == Source.Drugs) "drug" else if (r.source == Source.Calculators) "calculators" else "reader" }) },
+                    )
+                }
+            } else {
+                item { SectionLabel("From your content") }
+                when {
+                    // Still reading the packs: placeholders instead of a false "nothing installed".
+                    !rd.loaded -> {
+                        item { SkeletonCard(2) }
+                        item { SkeletonCard(2) }
+                    }
+                    docs.isEmpty() && banks.isEmpty() && drugs.isEmpty() -> item {
+                        if (!rd.statusLoaded) {
+                            LoadingNote("Checking the installed packs…")
+                        } else {
+                            ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
+                                onSheet(SheetPage.Modules(back = false))
                             })
                         }
                     }
-                    banks.firstOrNull()?.let { b ->
-                        item {
-                            ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
-                                data.activeQuizBankId = b.id
-                                data.activeQuizSubjectId = null
-                                data.activeQuizSystemId = null
-                                data.activeQuizQuestionId = null
-                                onOpen("qbank")
-                            })
+                    else -> {
+                        docs.firstOrNull()?.let { d ->
+                            item {
+                                ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
+                                    data.activeDocumentId = d.id
+                                    onOpen("reader")
+                                })
+                            }
                         }
-                    }
-                    drugs.firstOrNull()?.let { d ->
-                        item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug:${d.drugId}") }) }
+                        banks.firstOrNull()?.let { b ->
+                            item {
+                                ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
+                                    data.activeQuizBankId = b.id
+                                    data.activeQuizSubjectId = null
+                                    data.activeQuizSystemId = null
+                                    data.activeQuizQuestionId = null
+                                    onOpen("qbank")
+                                })
+                            }
+                        }
+                        drugs.firstOrNull()?.let { d ->
+                            item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug:${d.drugId}") }) }
+                        }
                     }
                 }
             }

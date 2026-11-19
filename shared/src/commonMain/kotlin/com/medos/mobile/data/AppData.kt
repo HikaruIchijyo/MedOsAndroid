@@ -71,6 +71,8 @@ class AppData(private val storage: SettingsStorage? = null) {
     val calcHistory = mutableStateListOf<CalcHistory>()
     /** Search terms the user actually ran, newest first. Restored from the last session. */
     val recentSearches = mutableStateListOf<String>()
+    /** Content the user opened, newest first: the real "recent" list on Home. Restored too. */
+    val recentItems = mutableStateListOf<ContentItem>()
     // ── Open tabs ──
     /** Every content tab that is open, oldest first. Restored from the last session. */
     val openTabs = mutableStateListOf<OpenTab>()
@@ -78,7 +80,7 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeTabId by mutableStateOf<String?>(null)
         private set
 
-    init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches(); restoreLibrary() }
+    init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -183,6 +185,34 @@ class AppData(private val storage: SettingsStorage? = null) {
 
     private fun saveRecentSearches() {
         runCatching { storage?.write(RecentSearchesKey, TabsJson.encodeToString(recentSearches.toList())) }
+    }
+
+    /** Note that the user opened this content; the same item moves back to the front. */
+    fun addRecent(item: ContentItem) {
+        if (item.title.isBlank()) return
+        fun keyOf(i: ContentItem) = i.route.ifBlank { "${i.source.label}:${i.title}" }
+        val key = keyOf(item)
+        recentItems.removeAll { keyOf(it) == key }
+        recentItems.add(0, item)
+        while (recentItems.size > MaxRecentItems) recentItems.removeAt(recentItems.lastIndex)
+        saveRecentItems()
+    }
+
+    fun clearRecentItems() {
+        if (recentItems.isEmpty()) return
+        recentItems.clear()
+        saveRecentItems()
+    }
+
+    private fun restoreRecentItems() {
+        val raw = storage?.read(RecentItemsKey) ?: return
+        val restored = runCatching { TabsJson.decodeFromString<List<ContentItem>>(raw) }.getOrNull() ?: return
+        recentItems.clear()
+        recentItems.addAll(restored.filter { it.title.isNotBlank() }.take(MaxRecentItems))
+    }
+
+    private fun saveRecentItems() {
+        runCatching { storage?.write(RecentItemsKey, TabsJson.encodeToString(recentItems.toList())) }
     }
 
     private fun restoreLibrary() {
@@ -295,6 +325,8 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val CalcHistoryKey = "calc_history"
         const val MaxRecentSearches = 8
         const val RecentSearchesKey = "recent_searches"
+        const val MaxRecentItems = 8
+        const val RecentItemsKey = "recent_items"
         const val MaxBookmarks = 200
         const val BookmarksKey = "bookmarks"
         const val MaxNotes = 200

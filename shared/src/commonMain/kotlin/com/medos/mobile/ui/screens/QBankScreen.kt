@@ -95,6 +95,15 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                         (systemId?.let { " · system $it" } ?: "") +
                         " · ${if (data.activeQuizTutor) "tutor" else "timed"}",
                 )
+                data.addRecent(
+                    ContentItem(
+                        title = "${bank.name} · ${subject.name}",
+                        source = Source.QBank,
+                        kind = "Question block",
+                        summary = "$take questions · ${if (data.activeQuizTutor) "tutor" else "timed"}",
+                        route = "question:${bank.id}:${subject.id}",
+                    ),
+                )
                 onOpen("question")
             },
         )

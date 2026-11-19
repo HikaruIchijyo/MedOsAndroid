@@ -248,6 +248,7 @@ fun GenericCalcScreen(spec: CalcSpec, data: AppData, onBack: () -> Unit) {
                 preview = spec.subtitle + " · " + spec.fields.joinToString(", ") { it.label },
             ),
         )
+        data.addRecent(ContentItem(spec.title, Source.Calculators, "Calculator", spec.subtitle, route = "calc:${spec.title}"))
     }
     SubScreen(spec.title, "Formula calculator", onBack, action = { TabBadge() }) { item { GenericCalcBody(spec) } }
 }
