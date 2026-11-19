@@ -1,6 +1,8 @@
 package com.medos.mobile.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -21,14 +23,18 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ListRow(
     icon: ImageVector?, tone: Tone, title: String, subtitle: String? = null,
-    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth().then(when {
+            onLongClick != null -> Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+            onClick != null -> Modifier.clickable(onClick = onClick)
+            else -> Modifier
+        }).padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (icon != null) IconChip(icon, tone, size = 38.dp)
@@ -48,7 +54,15 @@ fun ListRow(
 fun ItemCard(
     icon: ImageVector?, tone: Tone, title: String, subtitle: String? = null,
     onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null,
-) = MedCard(modifier) { ListRow(icon, tone, title, subtitle, onClick, trailing) }
+) = MedCard(modifier) { ListRow(icon, tone, title, subtitle, onClick, null, trailing) }
+
+/** Same row as [ItemCard] with a long-press action, for opening content in a new tab. */
+@Composable
+fun LongPressItemCard(
+    icon: ImageVector?, tone: Tone, title: String, subtitle: String? = null,
+    onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null,
+) = MedCard(modifier) { ListRow(icon, tone, title, subtitle, onClick, onLongClick, trailing) }
 
 @Composable
 fun SwitchCard(icon: ImageVector?, tone: Tone, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) =

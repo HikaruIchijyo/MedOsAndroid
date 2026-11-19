@@ -79,6 +79,12 @@ class AppData(private val storage: SettingsStorage? = null) {
     /** The tab the screen is showing, or null when the user is on a main section. */
     var activeTabId by mutableStateOf<String?>(null)
         private set
+    /**
+     * Set by the shell on each navigation from the TabOpenMode setting: whether the content screen
+     * about to compose should register itself as a tab. Sticky across recompositions so a live tab
+     * (e.g. eGFR recalculating as you type) does not flip mode mid-view; only a new navigation changes it.
+     */
+    var openNextAsTab: Boolean = true
 
     init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary() }
 
@@ -241,6 +247,12 @@ class AppData(private val storage: SettingsStorage? = null) {
      * back to the top.
      */
     fun openTab(tab: OpenTab) {
+        // Long-press mode: a plain tap only displays the content. It does not register a tab, and
+        // it leaves no tab highlighted as active. The tab switcher still lists tabs opened before.
+        if (!openNextAsTab) {
+            if (activeTabId != null) clearActiveTab()
+            return
+        }
         val i = openTabs.indexOfFirst { it.id == tab.id }
         if (i >= 0) {
             val old = openTabs[i]

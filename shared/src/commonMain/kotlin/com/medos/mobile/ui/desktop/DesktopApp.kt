@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
 import com.medos.mobile.ui.components.LocalTabHost
@@ -77,6 +78,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     var current by rememberSaveable { mutableStateOf("home") }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
+    var forceTabNext by remember { mutableStateOf(false) }
     val calc = data.calc
 
     // An import opens its log in the drawer, like the phone opens its sheet.
@@ -86,6 +88,10 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val go: (String) -> Unit = { raw ->
         // A qbank:<bank>[:<subject>] hit is still the Q-Bank section; the ids are set below.
         val dest = if (raw.startsWith("qbank:")) "qbank" else raw
+        // Focusing an open tab always registers it; a fresh open follows the setting, so desktop
+        // and phone behave the same.
+        data.openNextAsTab = forceTabNext || data.tabFor(dest) != null || settings.tabOpenMode == TabOpenMode.Always
+        forceTabNext = false
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
             // Content routes stay content routes on desktop too, so a tab reopens the exact topic,
             // drug, calculator or question block rather than a generic section.
@@ -138,7 +144,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val topPad = if (settings.showTopTabs) 64.dp else 24.dp
     val bottomPad = if (settings.showDock && hasDock) 80.dp else 24.dp
 
-    CompositionLocalProvider(LocalTabHost provides tabHost) {
+    CompositionLocalProvider(LocalTabHost provides tabHost, LocalOpenNewTab provides { r -> forceTabNext = true; go(r) }) {
     Box(
         Modifier.fillMaxSize().background(canvas).onPreviewKeyEvent {
             when {

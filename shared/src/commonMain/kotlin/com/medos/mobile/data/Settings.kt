@@ -14,6 +14,12 @@ interface SettingsStorage {
 
 enum class ReaderFont(val label: String) { Sans("Sans"), Serif("Serif"), Mono("Mono") }
 
+/** When a new topic / drug / question block is opened, does it get its own tab? */
+enum class TabOpenMode(val label: String, val blurb: String) {
+    Always("Always in a new tab", "Every item you open gets its own tab."),
+    OnLongPress("Long-press for a new tab", "A tap opens in place; long-press to keep the item as a tab."),
+}
+
 /** Launcher icon choice. [id] matches the mipmap (`icon_a`…) and the desktop `icon-a.png`. */
 enum class AppIcon(val id: String, val label: String, val blurb: String) {
     Shield("a", "Shield Pulse", "Dark, glowing shield"),
@@ -30,6 +36,7 @@ data class AppSettings(
     val appIcon: AppIcon = AppIcon.Shield,
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
+    val tabOpenMode: TabOpenMode = TabOpenMode.Always,
     val pinnedRoutes: List<String> = DefaultPinned,
     // Desktop / wide-window shell
     val sidebarLabels: Boolean = false,
@@ -54,6 +61,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Shield,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
+        tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.Always,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
         sidebarLabels = storage.read("sidebar_labels")?.toBooleanStrictOrNull() ?: false,
         showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: true,
@@ -71,6 +79,7 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun setAppIcon(i: AppIcon) = save("app_icon", i.id) { copy(appIcon = i) }
     fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
+    fun setTabOpenMode(m: TabOpenMode) = save("tab_open_mode", m.name) { copy(tabOpenMode = m) }
     fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
     fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v) }
     fun setDock(v: Boolean) = save("dock", v.toString()) { copy(showDock = v) }

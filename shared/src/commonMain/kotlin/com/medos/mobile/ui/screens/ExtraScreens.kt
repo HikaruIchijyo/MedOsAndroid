@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberShareAction
+import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.LogCard
 import com.medos.mobile.ui.sheets.icon
@@ -109,13 +110,14 @@ private fun SummaryTile(label: String, count: Int, tone: Tone, modifier: Modifie
 // ───────────────────────── Bookmarks / Notes / Help ─────────────────────────
 @Composable
 fun BookmarksScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    val openNewTab = LocalOpenNewTab.current
     SubScreen("Bookmarks", "Saved topics and pages", onBack) {
         if (data.bookmarks.isEmpty()) item { EmptyState(Icons.Rounded.BookmarkBorder, Med.extras.amber, "Nothing saved yet", "Tap the bookmark in the reader dock, or Save in a quick peek.") }
         else items(data.bookmarks.toList()) { b ->
-            ItemCard(b.source.icon(), b.source.tone(), b.title, "${b.source.label} · ${b.kind}", {
-                // Reopen the exact item that was saved, not whatever happens to be active.
-                onOpen(b.route.ifBlank { if (b.source == Source.Drugs) "drug" else "reader" })
-            }) {
+            // Reopen the exact item that was saved, not whatever happens to be active.
+            val route = b.route.ifBlank { if (b.source == Source.Drugs) "drug" else "reader" }
+            LongPressItemCard(b.source.icon(), b.source.tone(), b.title, "${b.source.label} · ${b.kind}",
+                { onOpen(route) }, onLongClick = { openNewTab(route) }) {
                 IconButton({ data.toggleBookmark(b) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Remove bookmark", Modifier.size(18.dp)) }
             }
         }

@@ -33,6 +33,9 @@ import com.medos.mobile.ui.theme.MedTheme
 /** Windows at least this wide get the desktop shell (also tablets, foldables, ChromeOS, desktop JVM). */
 private val DesktopBreakpoint = 840.dp
 
+/** Long-pressing a content item forces it into its own tab, whatever the default setting is. */
+val LocalOpenNewTab = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 /** Entry point shared by Android and Desktop. Each platform passes its own [SettingsStorage]. */
 @Composable
 fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = null) {
@@ -158,7 +161,19 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
 
     // A top-level destination is a tab: switching to it resets history instead of stacking
     // it, so back (button or edge swipe) never walks through the tabs you visited.
-    val open: (String) -> Unit = { r -> if (Feature.fromRoute(r) != null) router.tab(r) else router.push(r) }
+    val open: (String) -> Unit = { r ->
+        if (Feature.fromRoute(r) != null) router.tab(r)
+        else {
+            // Focusing an already-open tab is always tab behaviour; a brand-new open follows the
+            // setting. Back-navigation does not go through here, so a closed tab stays closed.
+            data.openNextAsTab = data.tabFor(r) != null || settings.tabOpenMode == TabOpenMode.Always
+            router.push(r)
+        }
+    }
+    val openNewTab: (String) -> Unit = { r ->
+        data.openNextAsTab = true
+        if (Feature.fromRoute(r) != null) router.tab(r) else router.push(r)
+    }
     val back: () -> Unit = { router.back() }
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
     val onSheet: (SheetPage) -> Unit = { sheet = it }
@@ -170,6 +185,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     CompositionLocalProvider(
         LocalBarLift provides if (showBar) NavBarHeight else 0.dp,
         LocalTabHost provides tabHost,
+        LocalOpenNewTab provides openNewTab,
     ) {
         Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack, navigateBack)) {
             AnimatedContent(

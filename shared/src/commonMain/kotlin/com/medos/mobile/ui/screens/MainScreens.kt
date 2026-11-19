@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
@@ -39,6 +40,7 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 @Composable
 fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onCycleTheme: () -> Unit) {
     val x = Med.extras
+    val openNewTab = LocalOpenNewTab.current
     // Read from the snapshot loaded once off the main thread, not from the database here.
     val rd = LocalRepoData.current
     val docs = rd.documents
@@ -88,11 +90,13 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     }
                 }
                 items(recents.take(4), key = { it.route.ifBlank { "${it.source.label}:${it.title}" } }) { r ->
-                    ItemCard(
+                    val route = r.route.ifBlank { if (r.source == Source.Drugs) "drug" else if (r.source == Source.Calculators) "calculators" else "reader" }
+                    LongPressItemCard(
                         r.source.icon(), r.source.tone(), r.title,
                         listOfNotNull(r.source.label, r.kind.takeIf { it.isNotBlank() }, r.summary.takeIf { it.isNotBlank() })
                             .joinToString(" · "),
-                        { onOpen(r.route.ifBlank { if (r.source == Source.Drugs) "drug" else if (r.source == Source.Calculators) "calculators" else "reader" }) },
+                        { onOpen(route) },
+                        onLongClick = { openNewTab(route) },
                     )
                 }
             } else {
@@ -115,25 +119,35 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     else -> {
                         docs.firstOrNull()?.let { d ->
                             item {
-                                ItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
+                                LongPressItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
                                     data.activeDocumentId = d.id
                                     onOpen("reader")
-                                })
+                                }, onLongClick = { data.activeDocumentId = d.id; openNewTab("reader") })
                             }
                         }
                         banks.firstOrNull()?.let { b ->
                             item {
-                                ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
+                                LongPressItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
                                     data.activeQuizBankId = b.id
                                     data.activeQuizSubjectId = null
                                     data.activeQuizSystemId = null
                                     data.activeQuizQuestionId = null
                                     onOpen("qbank")
+                                }, onLongClick = {
+                                    data.activeQuizBankId = b.id
+                                    data.activeQuizSubjectId = null
+                                    data.activeQuizSystemId = null
+                                    data.activeQuizQuestionId = null
+                                    openNewTab("qbank")
                                 })
                             }
                         }
                         drugs.firstOrNull()?.let { d ->
-                            item { ItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass, { onOpen("drug:${d.drugId}") }) }
+                            item {
+                                LongPressItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass,
+                                    { onOpen("drug:${d.drugId}") },
+                                    onLongClick = { openNewTab("drug:${d.drugId}") })
+                            }
                         }
                     }
                 }

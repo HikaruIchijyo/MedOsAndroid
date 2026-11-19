@@ -133,7 +133,7 @@ private fun NewTabCard(modifier: Modifier, onClick: () -> Unit) {
 
 // ───────────────────────── Quick peek ─────────────────────────
 @Composable
-fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> Unit, onOpenRelated: (ContentItem) -> Unit, onSave: () -> Unit, saved: Boolean, onClose: () -> Unit) {
+fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> Unit, onOpenNewTab: () -> Unit, onOpenRelated: (ContentItem) -> Unit, onSave: () -> Unit, saved: Boolean, onClose: () -> Unit) {
     val share = rememberShareAction()
     val tone = item.source.tone()
     val cs = MaterialTheme.colorScheme
@@ -160,6 +160,7 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> 
             MedButton(if (saved) "Saved" else "Save", onSave, Modifier.weight(1f), icon = if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder)
             MedButton("", { share("${item.title} · ${item.source.label}") }, Modifier.weight(1f), icon = Icons.Rounded.Share)
         }
+        MedButton("Open in a new tab", onOpenNewTab, Modifier.fillMaxWidth(), icon = Icons.Rounded.OpenInNew)
         if (related.isNotEmpty()) Section("Related") {
             related.forEach { r -> ItemCard(r.source.icon(), r.source.tone(), r.title, r.source.label, { onOpenRelated(r) }) }
         }

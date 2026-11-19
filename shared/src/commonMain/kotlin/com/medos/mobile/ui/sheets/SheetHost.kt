@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.SheetHandle
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ class SheetEnv(
 @Composable
 fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
+    val openNewTab = LocalOpenNewTab.current
     val clipboard = LocalClipboardManager.current
     when (p) {
         SheetPage.More -> MoreSheet(env.unpinned, env.import.installed.size, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
@@ -105,6 +107,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             QuickPeekSheet(
                 item, emptyList(),
                 onOpen = { env.onNavigate(item.route.ifBlank { if (item.source == Source.Drugs) "drug" else if (item.source == Source.Calculators) "egfr" else "reader" }) },
+                onOpenNewTab = { openNewTab(item.route.ifBlank { if (item.source == Source.Drugs) "drug" else if (item.source == Source.Calculators) "egfr" else "reader" }) },
                 onOpenRelated = { r -> env.onPage(SheetPage.Peek(r)) },
                 onSave = { data.toggleBookmark(item) }, saved = saved,
                 onClose = env.onClose,

@@ -200,7 +200,28 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
     val pinned = settings.pinnedFeatures()
     val available = Feature.visible.filter { it !in pinned }
     val full = pinned.size >= MaxPinned
-    SubScreen("Navigation", "Choose what lives in the bottom bar", onBack) {
+    SubScreen("Navigation", "Tabs and the bottom bar", onBack) {
+        item {
+            Section("New tabs") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TabOpenMode.entries.forEach { mode ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .clickable { vm.setTabOpenMode(mode) }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(mode == settings.tabOpenMode, { vm.setTabOpenMode(mode) })
+                                Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                                    Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item { Section("Preview") { MedCard { Box(Modifier.padding(12.dp)) { BarPreview(pinned) } } } }
         item {
             Section("Pinned · ${pinned.size} of $MaxPinned") {
