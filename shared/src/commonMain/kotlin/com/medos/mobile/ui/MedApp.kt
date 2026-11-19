@@ -105,6 +105,15 @@ class Router(start: String) {
     fun tab(r: String) { stack.clear(); if (r != "home") stack.add("home"); stack.add(r) }
     fun push(r: String) { if (route != r) stack.add(r) }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    /**
+     * A closed tab must not be resurrected by swiping back: every screen re-registers its tab from
+     * its route in a LaunchedEffect, so a stale route in the stack would open the tab again. Drop
+     * every occurrence of a closed tab's route, keeping Home as a floor.
+     */
+    fun closeTabRoute(r: String) {
+        stack.removeAll { it == r }
+        if (stack.isEmpty()) stack.add("home")
+    }
 }
 
 /** Detail screens that keep the floating bar (with their parent tab highlighted) and show a dock above it. */
@@ -263,7 +272,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, repo, import, Feature.visible.filter { it !in pinned }, onPage = closeSheet, onNavigate = open)
+            AppSheetHost(sheet, data, settings, vm, repo, import, Feature.visible.filter { it !in pinned }, onPage = closeSheet, onNavigate = open, onTabClosed = { id -> router.closeTabRoute(id) })
         }
     }
 }

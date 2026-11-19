@@ -41,6 +41,8 @@ class SheetEnv(
     val data: AppData, val settings: AppSettings, val vm: AppViewModel, val repo: MedRepository,
     val import: ImportController, val unpinned: List<Feature>,
     val onPage: (SheetPage?) -> Unit, val onNavigate: (String) -> Unit, val onClose: () -> Unit,
+    /** Lets the shell drop a closed tab's route from its back-stack so Back cannot reopen it. */
+    val onTabClosed: (String) -> Unit = {},
 )
 
 @Composable
@@ -62,6 +64,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
                 val wasActive = data.activeTabId == t.id
                 val i = data.openTabs.indexOfFirst { it.id == t.id }
                 data.closeTab(t.id)
+                env.onTabClosed(t.id)
                 // Closing the tab you are looking at lands on the one to its right, else the one to
                 // its left, else Home: never on a blank screen.
                 if (wasActive) {
@@ -112,12 +115,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit) {
+fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit, onTabClosed: (String) -> Unit = {}) {
     if (page == null) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { onPage(null); after() } }
-    val env = SheetEnv(data, settings, vm, repo, import, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() })
+    val env = SheetEnv(data, settings, vm, repo, import, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() }, onTabClosed = onTabClosed)
 
     ModalBottomSheet(
         onDismissRequest = { onPage(null) }, sheetState = state,
