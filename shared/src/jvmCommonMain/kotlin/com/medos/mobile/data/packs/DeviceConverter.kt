@@ -30,6 +30,8 @@ class DeviceConverter(private val store: JvmPackStore) {
         val packId: String,
         val title: String,
         val kind: PackFileKind,
+        /** A zip with no MedOS manifest is a raw PC-data archive, not a finished pack. */
+        val isRawData: Boolean = false,
     )
 
     /** Live progress for the foreground-service notification and the Convert screen. */
@@ -69,12 +71,14 @@ class DeviceConverter(private val store: JvmPackStore) {
             .sortedByDescending { it.lastModified() }
             .map { f ->
                 val kind = kindOf(f.name)!!
+                val manifest = if (kind == PackFileKind.Zip) installer.readManifest(f.path) else null
                 val id = when (kind) {
                     PackFileKind.Database -> installer.databaseId(f.name)
-                    PackFileKind.Zip -> installer.readManifest(f.path)?.id?.takeIf { JvmPackStore.validId(it) }
+                    PackFileKind.Zip -> manifest?.id?.takeIf { JvmPackStore.validId(it) }
                         ?: installer.databaseId(f.name.substringBeforeLast('.'))
                 }
-                Candidate(f.absolutePath, f.name, f.length(), id, installer.titleFor(id), kind)
+                Candidate(f.absolutePath, f.name, f.length(), id, installer.titleFor(id), kind,
+                    isRawData = kind == PackFileKind.Zip && manifest == null)
             }
     }
 
@@ -102,11 +106,12 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
     }
 
-    /** A pack zip is already converted and verified by the installer; just install it. */
+    /** A pack zip is already converted and verified; a zip without a manifest is a raw PC-data archive. */
     private fun convertZip(
         source: File, total: Long, onProgress: (Progress) -> Unit, check: () -> Unit,
     ): Outcome {
         check()
+        if (installer.readManifest(source.absolutePath) == null) return convertRawZip(source, total, onProgress, check)
         onProgress(Progress(source.name, "verifying zip", 0, 1, 0, total))
         val result = installer.importFile(source.absolutePath) { p ->
             onProgress(Progress(source.name, p.stage, p.doneFiles, p.totalFiles, p.doneBytes, p.totalBytes))
@@ -114,12 +119,93 @@ class DeviceConverter(private val store: JvmPackStore) {
         return Outcome(source.absolutePath, result.ok, result.message)
     }
 
+    /**
+     * Import a PC-data zip directly: each SQLite database inside becomes a verified pack, one at a
+     * time, so a 40 GB archive never needs to be extracted all at once and a cancelled run leaves
+     * no half-built pack. Databases that still use FTS3/FTS4 or spellfix1 are reported honestly —
+     * the bundled SQLite cannot read them — and non-database files are ignored rather than copied.
+     */
+    private fun convertRawZip(
+        source: File, total: Long, onProgress: (Progress) -> Unit, check: () -> Unit,
+    ): Outcome {
+        val root = File(store.root).apply { mkdirs() }
+        val work = File(root, ".convert-zip-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val zip = java.util.zip.ZipFile(source)
+            val entries = zip.entries().toList().filter { e ->
+                !e.isDirectory && isDatabaseName(e.name)
+            }
+            if (entries.isEmpty()) {
+                zip.close()
+                return Outcome(source.absolutePath, false,
+                    "No SQLite databases found in ${source.name}. A PC-data zip should contain .db or .sqlite files.")
+            }
+
+            var installed = 0
+            val skipped = ArrayList<String>()
+            val failed = ArrayList<String>()
+            entries.forEachIndexed { index, entry ->
+                check()
+                val short = File(entry.name).name
+                val extracted = File(work, "data-${index}-${short}")
+                onProgress(Progress(source.name, "extracting $short", index, entries.size, 0, total))
+                try {
+                    zip.getInputStream(entry).use { input ->
+                        java.io.BufferedOutputStream(extracted.outputStream()).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var bytes = 0L
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                output.write(buffer, 0, n)
+                                bytes += n
+                                if (bytes % (4 * 1024 * 1024) < buffer.size)
+                                    onProgress(Progress(source.name, "extracting $short", index, entries.size, bytes, total))
+                            }
+                        }
+                    }
+                    check()
+                    val id = installer.databaseId(short)
+                    val outcome = convertDatabaseFile(extracted, id, total, onProgress, check,
+                        { stage, bytes -> onProgress(Progress(source.name, stage, index, entries.size, bytes, total)) },
+                        displayName = short)
+                    if (outcome.ok) installed++ else skipped += "$short: ${outcome.message}"
+                } catch (e: Cancelled) {
+                    throw e
+                } catch (e: Exception) {
+                    failed += "$short: ${e.message ?: "could not read this entry"}"
+                } finally {
+                    extracted.delete()
+                }
+            }
+            zip.close()
+
+            val parts = mutableListOf("$installed pack${if (installed == 1) "" else "s"} installed from ${source.name}")
+            if (skipped.isNotEmpty()) parts += "${skipped.size} database${if (skipped.size == 1) "" else "s"} skipped (${skipped.take(3).joinToString("; ")})"
+            if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
+            return Outcome(source.absolutePath, installed > 0, parts.joinToString(". "))
+        } catch (e: Cancelled) {
+            throw e
+        } catch (e: Exception) {
+            return Outcome(source.absolutePath, false, "Could not read ${source.name}: ${e.message ?: "invalid zip"}")
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    private fun isDatabaseName(name: String) =
+        name.endsWith(".db", true) || name.endsWith(".sqlite", true) || name.endsWith(".sqlite3", true)
+
     private fun convertDatabase(
         source: File, total: Long, onProgress: (Progress) -> Unit,
         check: () -> Unit, step: (String, Long) -> Unit,
+    ): Outcome = convertDatabaseFile(source, installer.databaseId(source.name), total, onProgress, check, step)
+
+    private fun convertDatabaseFile(
+        source: File, id: String, total: Long, onProgress: (Progress) -> Unit,
+        check: () -> Unit, step: (String, Long) -> Unit, displayName: String = source.name,
     ): Outcome {
         val root = File(store.root).apply { mkdirs() }
-        val id = installer.databaseId(source.name)
         val tmp = File(root, ".convert-$id-${System.nanoTime()}")
         try {
             step("reading schema", 0)
@@ -130,13 +216,15 @@ class DeviceConverter(private val store: JvmPackStore) {
             if (schema.any(::needsDesktopConversion)) {
                 return Outcome(
                     source.absolutePath, false,
-                    "${source.name} still uses FTS3/FTS4 or spellfix1. Convert it with the desktop CLI first; the bundled on-device SQLite can only read FTS5.",
+                    "$displayName still uses FTS3/FTS4 or spellfix1. Convert it with the desktop CLI first; the bundled on-device SQLite can only read FTS5.",
                 )
             }
 
             step("compacting", source.length() / 2)
             check()
-            val converted = File(tmp, "data/${source.name}")
+            // The pack file keeps the database's real name, not the temp name used while extracting
+            // it from a raw archive — otherwise the manifest points at a file no user recognises.
+            val converted = File(tmp, "data/$displayName")
             converted.parentFile?.mkdirs()
             vacuumInto(source, converted)
             check()
@@ -148,28 +236,28 @@ class DeviceConverter(private val store: JvmPackStore) {
             step("hashing", source.length())
             val sha = installer.sha256(converted)
             val bytes = converted.length()
-            val rel = "data/${source.name}"
+            val rel = "data/$displayName"
             check()
 
             step("reading tables", source.length())
             val tables = installer.tableCounts(converted)
             if (tables.isEmpty()) {
-                return Outcome(source.absolutePath, false, "${source.name} has no tables; it is not a SQLite database")
+                return Outcome(source.absolutePath, false, "$displayName has no tables; it is not a SQLite database")
             }
 
             val manifest = PackManifest(
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = id,
-                title = installer.titleFor(source.name.substringBeforeLast('.')),
-                summary = "Compacted on device from ${source.name}",
-                source = source.name,
+                title = installer.titleFor(displayName.substringBeforeLast('.')),
+                summary = "Compacted on device from $displayName",
+                source = displayName,
                 licence = "imported by the user",
                 version = installer.databaseVersion(source),
                 generated = java.time.LocalDate.now().toString(),
                 installBytes = bytes,
                 entries = listOf(PackEntryInfo(rel, bytes, sha, "stored")),
                 tables = mapOf(rel to tables),
-                provenance = listOf(PackProvenance(source.name, 1, bytes)),
+                provenance = listOf(PackProvenance(displayName, 1, bytes)),
             )
             File(tmp, PackJson.MANIFEST).writeText(
                 PackJson.format.encodeToString(PackManifest.serializer(), manifest),

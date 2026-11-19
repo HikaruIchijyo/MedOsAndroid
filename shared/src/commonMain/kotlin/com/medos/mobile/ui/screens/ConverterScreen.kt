@@ -81,7 +81,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "Databases must already be readable. Raw FTS3/FTS4 or spellfix files need the desktop converter first; the app ships no archive/download keys.",
+                        "A PC-data zip is imported directly: each readable SQLite database inside becomes its own verified pack. FTS3/FTS4 or spellfix databases are reported and skipped; the app ships no archive/download keys.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -119,7 +119,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                             Column(Modifier.weight(1f)) {
                                 Text(f.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
                                 Text(
-                                    "${if (f.isZip) "pack zip" else "database"} · ${sizeLabel(f.size)} → ${f.packId}",
+                                    "${if (f.isRawData) "PC-data zip → installs every readable database" else if (f.isZip) "pack zip" else "database"} · ${sizeLabel(f.size)} → ${f.packId}",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }

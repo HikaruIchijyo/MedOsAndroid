@@ -35,7 +35,7 @@
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
 | 💾 | **Backup & restore** | One readable JSON file in `/sdcard/MedOs` — restore by tapping it in the app. |
 | 🎨 | **Material You** | 8 accents in Light, Dark and AMOLED; system back and swipe-from-edge back. |
-| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer. |
+| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw PC-data zips import directly**, installing every readable database inside. |
 
 <details>
 <summary><b>📲 What works on the phone today</b></summary>
@@ -63,6 +63,7 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 ./gradlew :desktopApp:run --args='--calc-selftest'        # every formula runs
 ./gradlew :desktopApp:run --args='--backup-selftest'      # save → list → read → decode → restore
 ./gradlew :desktopApp:run --args='--converter-selftest'   # build a real pack and verify it
+./gradlew :desktopApp:run --args='--rawzip-selftest'      # import a raw PC-data zip directly
 ./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/qbank.db'
 ```
 
@@ -137,7 +138,7 @@ Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.
 | 5 | Wire remaining screens to real data | ✅ |
 | 6 | Content packs: import and readers | ✅ |
 | 7 | Decryption, library, calculators, backup, tabs polish | 🚧 |
-| 8 | Direct PC-data ZIP import & full polish | 🚧 |
+| 8 | Direct PC-data ZIP import & full polish | ✅ |
 | 9 | Next platform (desktop first, then iOS/web) | ⏳ |
 
 </details>

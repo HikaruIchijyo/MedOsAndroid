@@ -25,8 +25,11 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   are not stored anywhere in the app.
 - 🗂 **Browser-style tabs**: focusing an open tab resets its stack, "Close other tabs" was added,
   and `continueOnLaunch` controls whether the app resumes the last screen or opens Home.
-- 🧪 **Self-tests**: `--calc-selftest`, `--backup-selftest`, `--converter-selftest` and
-  `--qbank-selftest=<db>` verify the real code paths on the desktop target.
+- 🧩 **Direct PC-data ZIP import**: a raw zip with no MedOS manifest installs each readable SQLite
+  database inside as its own verified pack, one at a time, so a 40 GB archive is never extracted all
+  at once. FTS3/FTS4 or spellfix databases and non-database files are reported honestly and skipped.
+- 🧪 **Self-tests**: `--calc-selftest`, `--backup-selftest`, `--converter-selftest`,
+  `--rawzip-selftest` and `--qbank-selftest=<db>` verify the real code paths on the desktop target.
 
 ### 🐛 Fixed
 
@@ -69,7 +72,7 @@ screens still used sample content until Phase 5.
 | 5 | Wire remaining screens to real repositories | ✅ |
 | 6 | Content packs: build, import on device, readers over imported data | ✅ |
 | 7 | Decryption, library, calculators, backup, tabs polish | 🚧 |
-| 8 | Direct PC-data ZIP import and full app polish | 🚧 |
+| 8 | Direct PC-data ZIP import and full app polish | ✅ |
 | 9 | Next thin platform shell (desktop first, then iOS/web) | ⏳ |
 
 </details>

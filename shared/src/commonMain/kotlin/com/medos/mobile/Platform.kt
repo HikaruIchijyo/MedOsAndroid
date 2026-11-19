@@ -54,6 +54,8 @@ expect fun loadPackImage(path: String): ImageBitmap?
 data class ConvertItem(
     val path: String, val name: String, val size: Long,
     val packId: String, val title: String, val isZip: Boolean,
+    /** A `.zip` with no MedOS manifest — a raw PC-data archive that will be unpacked on import. */
+    val isRawData: Boolean = false,
 )
 
 /**

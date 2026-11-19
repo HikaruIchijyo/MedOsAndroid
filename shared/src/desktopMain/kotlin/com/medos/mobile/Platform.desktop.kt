@@ -87,7 +87,8 @@ actual fun discoverConvertSources(folder: String, packsRoot: String): List<Conve
     com.medos.mobile.data.packs.DeviceConverter(
         com.medos.mobile.data.packs.JvmPackStore(packsRoot),
     ).discover(folder).map {
-        ConvertItem(it.path, it.name, it.size, it.packId, it.title, it.kind == com.medos.mobile.data.packs.PackFileKind.Zip)
+        ConvertItem(it.path, it.name, it.size, it.packId, it.title,
+            it.kind == com.medos.mobile.data.packs.PackFileKind.Zip, it.isRawData)
     }
 
 actual fun startConverterWork(sources: List<String>, packsRoot: String) {

@@ -26,6 +26,10 @@ fun main(args: Array<String>) {
         println(DeviceConverterSelfTest.run())
         return
     }
+    if (args.contains("--rawzip-selftest")) {
+        println(DeviceConverterSelfTest.runRawZip())
+        return
+    }
     if (args.contains("--calc-selftest")) {
         println(CalcSelfTest.run())
         return

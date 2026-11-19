@@ -64,4 +64,56 @@ object DeviceConverterSelfTest {
             scratch.deleteRecursively()
         }
     }
+
+    /**
+     * Direct PC-data zip import: a raw zip with no manifest must install each SQLite database it
+     * contains as a verified pack, ignore non-database files and leave no temp tree behind.
+     */
+    fun runRawZip(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-rawzip-selftest").toFile()
+        try {
+            val inbox = File(scratch, "inbox").apply { mkdirs() }
+            val packs = File(scratch, "packs")
+            val source = File(inbox, "pc-data.zip")
+            val db = File(scratch, "reference.db")
+
+            BundledSQLiteDriver().open(db.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL)").use { it.step() }
+                conn.prepare("INSERT INTO notes(body) VALUES('gamma')").use { it.step() }
+            }
+
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(source.outputStream())).use { zip ->
+                java.util.zip.ZipEntry("data/reference.db").let { e ->
+                    zip.putNextEntry(e)
+                    db.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                zip.putNextEntry(java.util.zip.ZipEntry("data/readme.txt"))
+                zip.write("not a database".toByteArray())
+                zip.closeEntry()
+            }
+
+            val store = JvmPackStore(packs.absolutePath)
+            val converter = DeviceConverter(store)
+            val found = converter.discover(inbox.absolutePath)
+            check(found.size == 1) { "expected one candidate, got ${found.size}" }
+            check(found[0].isRawData) { "raw data zip was not recognised" }
+
+            val outcome = converter.convert(source.absolutePath, {}, { false })
+            check(outcome.ok) { "raw zip import failed: ${outcome.message}" }
+            check("1 pack installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            check(store.find("reference-db") != null) { "pack from zip was not installed" }
+            val path = store.file("reference-db", "data/reference.db") ?: error("converted DB missing")
+            val count = BundledSQLiteDriver().open(path).use { conn ->
+                conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
+            }
+            check(count == 1L) { "expected 1 row in the imported pack, got $count" }
+            check(store.find("readme-txt") == null) { "non-database entry became a pack" }
+            check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after raw zip import" }
+
+            return "raw PC-data zip self-test OK · 1 database installed, non-database file ignored · ${outcome.message}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
 }
