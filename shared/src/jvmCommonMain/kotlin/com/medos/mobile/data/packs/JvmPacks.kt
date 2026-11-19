@@ -352,8 +352,18 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }
 
+    /**
+     * Install a pack a converter already built in [tmp] (manifest written, files hashed). Reuses the
+     * same atomic swap as a normal import, so a failure leaves the previously installed pack intact.
+     */
+    internal fun commitPack(tmp: File, id: String, bytes: Long, files: Int, title: String): PackImportResult {
+        val failure = moveIntoPlace(tmp, id)
+        if (failure != null) return failure
+        return PackImportResult(id, true, "Converted and installed $title", bytes, files)
+    }
+
     /** Table names and row counts read from the file itself. Empty when it is not a database. */
-    private fun tableCounts(db: File): List<PackTableInfo> = runCatching {
+    internal fun tableCounts(db: File): List<PackTableInfo> = runCatching {
         val driver = BundledSQLiteDriver()
         val connection = driver.open(db.absolutePath)
         try {
@@ -379,7 +389,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }.getOrDefault(emptyList())
 
-    private fun sha256(file: File): String {
+    internal fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(1 shl 20)
@@ -393,7 +403,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     /** A folder-safe id from a file name: "Drug Reference (2026).db" → "drug-reference-2026". */
-    private fun databaseId(fileName: String): String {
+    internal fun databaseId(fileName: String): String {
         val slug = fileName.lowercase()
             .map { if (it.isLetterOrDigit()) it else '-' }
             .joinToString("")
@@ -405,9 +415,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     /** Changes whenever the file changes, so a newer copy of the same database imports again. */
-    private fun databaseVersion(db: File): String = "${db.length()}-${db.lastModified()}"
+    internal fun databaseVersion(db: File): String = "${db.length()}-${db.lastModified()}"
 
-    private fun titleFor(fileName: String): String = fileName
+    internal fun titleFor(fileName: String): String = fileName
         .replace('_', ' ')
         .replace('-', ' ')
         .split(' ')

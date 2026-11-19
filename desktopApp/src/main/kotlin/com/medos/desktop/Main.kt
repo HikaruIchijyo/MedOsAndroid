@@ -11,13 +11,19 @@ import androidx.compose.ui.window.rememberWindowState
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
+import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
 import java.io.File
 
-fun main() = application {
+fun main(args: Array<String>) {
+    if (args.contains("--converter-selftest")) {
+        println(DeviceConverterSelfTest.run())
+        return
+    }
+    application {
     val state = rememberWindowState(size = DpSize(1280.dp, 820.dp))
     val icon = BitmapPainter(useResource("icon-512.png", ::loadImageBitmap))
 
@@ -32,5 +38,6 @@ fun main() = application {
     val storage = SqliteUserDataStore(root.absolutePath, DesktopSettingsStorage())
     Window(onCloseRequest = ::exitApplication, title = "MedOS", icon = icon, state = state) {
         MedApp(storage, repo, PackSources(store, installer, root.absolutePath))
+    }
     }
 }
