@@ -403,7 +403,14 @@ fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSet
         }
         SectionLabel("Display")
         SwitchCard(Icons.Rounded.Visibility, x.blue, "Focus mode", "Hide the bars while reading", reader.focusMode, { reader.focusMode = it })
-        ItemCard(Icons.Rounded.DarkMode, x.amber, "Theme", settings.themeMode.label, { vm.cycleTheme() }) {
+        // Show the mode you are actually in (sun in Light, moon in Dark/AMOLED) instead of one
+        // fixed moon that looks the same on and off, so the current theme is obvious at a glance.
+        val darkMode = when (settings.themeMode) {
+            ThemeMode.System -> isSystemInDarkTheme()
+            ThemeMode.Light -> false
+            else -> true
+        }
+        ItemCard(if (darkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode, x.amber, "Theme", settings.themeMode.label, { vm.cycleTheme() }) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
         }
         if (text != null) {

@@ -20,6 +20,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private val driver = BundledSQLiteDriver()
     private val connections = mutableMapOf<String, SQLiteConnection>()
+    /**
+     * AndroidX SQLite connections are not thread-safe. Typing in Search fires a fresh [search] on
+     * IO every 180 ms, and an in-flight query is not cancelled when the next keystroke restarts the
+     * effect — so two queries can step the same connection at once and crash inside native SQLite
+     * (an uncatchable "random" crash, never a Kotlin exception). Serialise every statement on one
+     * lock so overlapping keystrokes can never use a connection concurrently.
+     */
+    private val queryLock = Any()
 
     private val _changes = MutableStateFlow(0)
     override val changes: StateFlow<Int> = _changes
@@ -39,15 +47,16 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private fun glossaryDb() = db("indexes", "data/glossary.db")
     private fun drugsDb() = db("drug-core", "data/drug_reference.sqlite")
 
-    private inline fun <T> SQLiteConnection.rows(sql: String, args: List<Any?> = emptyList(), block: (SQLiteStatement) -> T): T? {
-        val statement = runCatching { prepare(sql) }.getOrNull() ?: return null
-        try {
-            args.forEachIndexed { i, a -> statement.bindValue(i + 1, a) }
-            return block(statement)
-        } finally {
-            statement.close()
+    private inline fun <T> SQLiteConnection.rows(sql: String, args: List<Any?> = emptyList(), block: (SQLiteStatement) -> T): T? =
+        synchronized(queryLock) {
+            val statement = runCatching { prepare(sql) }.getOrNull() ?: return@synchronized null
+            try {
+                args.forEachIndexed { i, a -> statement.bindValue(i + 1, a) }
+                block(statement)
+            } finally {
+                statement.close()
+            }
         }
-    }
 
     private fun SQLiteStatement.bindValue(index: Int, value: Any?) {
         when (value) {
@@ -553,9 +562,11 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         quizBanksCache = null
         drugsCache = null
         docsCache = null
-        synchronized(connections) {
-            connections.values.forEach { runCatching { it.close() } }
-            connections.clear()
+        synchronized(queryLock) {
+            synchronized(connections) {
+                connections.values.forEach { runCatching { it.close() } }
+                connections.clear()
+            }
         }
         // Tells the UI its snapshot is stale; the reload happens off the main thread.
         _changes.value = _changes.value + 1

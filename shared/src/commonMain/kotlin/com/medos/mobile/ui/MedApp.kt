@@ -168,8 +168,21 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) sheet = SheetPage.Import() }
     val closeSheet: (SheetPage?) -> Unit = { import.sheetOpen = false; sheet = it }
 
-    val navigateBack: () -> Unit = { if (sheet != null) closeSheet(null) else router.back() }
-    PlatformBackHandler(enabled = sheet != null || router.canGoBack, navigateBack)
+    // A restored content tab can be the only entry on the stack (the app reopens the last tab at
+    // startup). Back from there must close that tab and land on Home — otherwise back is disabled,
+    // Android treats the press as "leave the app", and swiping back quits instead of closing the tab.
+    val atTabRoot = router.stack.size == 1 && route != "home" && data.openTabs.any { it.route == route }
+    val navigateBack: () -> Unit = {
+        when {
+            sheet != null -> closeSheet(null)
+            router.canGoBack -> router.back()
+            atTabRoot -> {
+                data.openTabs.firstOrNull { it.route == route }?.let { data.closeTab(it.id) }
+                router.closeTabRoute(route)
+            }
+        }
+    }
+    PlatformBackHandler(enabled = sheet != null || router.canGoBack || atTabRoot, navigateBack)
 
     // Main sections are not tabs: arriving at one means no content tab is current any more.
     LaunchedEffect(route) {
@@ -209,7 +222,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         LocalTabHost provides tabHost,
         LocalOpenNewTab provides openNewTab,
     ) {
-        Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack, navigateBack)) {
+        Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack || atTabRoot, navigateBack)) {
             AnimatedContent(
                 targetState = route, modifier = Modifier.fillMaxSize(), label = "route",
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },

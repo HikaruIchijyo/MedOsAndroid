@@ -471,7 +471,9 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
             DockButton(Icons.Rounded.Add) { vm.setScale(scale + 0.1f) }
             DockDivider()
             DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, active = bookmarked) { topic?.let { data.toggleBookmark(it) } }
-            DockButton(Icons.Rounded.Highlight, active = reader.highlighting) { reader.highlighting = !reader.highlighting }
+            // Swap the icon too, not just the tint: the slashed marker makes "off" obvious so the
+            // toggle no longer looks identical whether highlighting is on or off.
+            DockButton(if (reader.highlighting) Icons.Rounded.Highlight else Icons.Rounded.HighlightOff, active = reader.highlighting) { reader.highlighting = !reader.highlighting }
             DockButton(Icons.Rounded.Notes) { onOpen("notes") }
             DockDivider()
             DockButton(Icons.Rounded.Tune) { onSheet(SheetPage.ReaderTools) }

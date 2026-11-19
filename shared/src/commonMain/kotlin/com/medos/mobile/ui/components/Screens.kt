@@ -105,9 +105,14 @@ fun BottomDock(modifier: Modifier = Modifier, content: @Composable RowScope.() -
 fun DockButton(icon: ImageVector, label: String? = null, active: Boolean = false, onClick: () -> Unit = {}) {
     val nav = LocalNavColors.current
     val fg = if (active) nav.onSelected else MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(15.dp)
     Row(
-        Modifier.height(42.dp).defaultMinSize(minWidth = 42.dp).clip(RoundedCornerShape(15.dp))
-            .background(if (active) nav.selected else Color.Transparent).clickable(onClick = onClick)
+        Modifier.height(42.dp).defaultMinSize(minWidth = 42.dp).clip(shape)
+            .background(if (active) nav.selected else Color.Transparent)
+            // A tinted ring makes "on" unmistakable even when the selected tint is close to the
+            // dock's own colour (AMOLED / light themes) — the icon alone looked the same off/on.
+            .border(1.dp, if (active) nav.onSelected.copy(alpha = 0.7f) else Color.Transparent, shape)
+            .clickable(onClick = onClick)
             .padding(horizontal = if (label != null) 12.dp else 9.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
