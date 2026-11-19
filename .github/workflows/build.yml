@@ -21,7 +21,7 @@ jobs:
     name: Checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Phase 8.0: no medical data, pack, key file or key literal may ever be committed. All
       # secrets come from the environment (MEDOS_ARCHIVE_KEYS / MEDOS_UTD_PASSWORD) or from
@@ -46,7 +46,7 @@ jobs:
           fi
           exit "$bad"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -63,11 +63,11 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
