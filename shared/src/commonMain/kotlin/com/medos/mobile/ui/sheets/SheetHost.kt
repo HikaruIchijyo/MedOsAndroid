@@ -30,6 +30,7 @@ sealed interface SheetPage {
     data class Logs(val back: Boolean = true) : SheetPage
     data object OpenTabs : SheetPage
     data object ReaderTools : SheetPage
+    data object ReaderDocs : SheetPage
     data object CalcResult : SheetPage
     data object DoseSheet : SheetPage
     data class Peek(val item: ContentItem, val route: String? = null) : SheetPage
@@ -86,6 +87,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             }
             ReaderToolsSheet(doc, data.reader, env.settings, env.vm, env.onClose)
         }
+        SheetPage.ReaderDocs -> ReaderDocsSheet(
+            LocalRepoData.current.documents, data.activeDocumentId,
+            // Switching happens in place, like changing tabs: no back-stack of every topic visited.
+            onPick = { id -> data.activeDocumentId = id; env.onClose() },
+            onClose = env.onClose,
+        )
         SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory, onClose = env.onClose)
         SheetPage.DoseSheet -> DoseSheet(env.repo, onOpenMonograph = { env.onNavigate("drug") }, onClose = env.onClose)
         is SheetPage.Peek -> {

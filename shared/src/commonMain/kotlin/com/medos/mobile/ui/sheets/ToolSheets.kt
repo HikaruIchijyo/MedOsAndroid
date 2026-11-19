@@ -2,6 +2,8 @@ package com.medos.mobile.ui.sheets
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -284,12 +286,68 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
     }
 }
 
+// ───────────────────────── Reader: switch topic ─────────────────────────
+/**
+ * Every topic on the device, searchable, so the reader never traps you in one document.
+ *
+ * The reader used to show a chip row only when a handful of documents were imported; with the real
+ * packs there are thousands, so switching lives here instead. It is a lazy list: only the rows on
+ * screen are composed.
+ */
+@Composable
+fun ReaderDocsSheet(docs: List<ReaderDocument>, activeId: String?, onPick: (String) -> Unit, onClose: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val needle = query.trim()
+    val shown = remember(docs, needle) {
+        if (needle.isEmpty()) docs
+        else docs.filter { it.title.contains(needle, true) || it.subtitle.contains(needle, true) }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        SheetHeader("Switch topic", if (docs.isEmpty()) "No topics imported" else "${docs.size} topics on this device") {
+            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+        }
+        SearchField(query, { query = it }, "Search topics", modifier = Modifier.fillMaxWidth())
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            items(shown, key = { it.id }) { d ->
+                val open = d.id == activeId
+                ItemCard(Icons.Rounded.Description, Med.extras.green, d.title, d.subtitle.ifBlank { "Topic" }, onClick = { onPick(d.id) }) {
+                    if (open) StatusBadge("Reading", Med.extras.green.fg, Med.extras.green.bg)
+                    else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+                }
+            }
+            if (shown.isEmpty() && docs.isNotEmpty()) item { Muted("No topic matches “$needle”.") }
+            if (docs.isEmpty()) item { Muted("Import a content pack in Settings › Modules to read topics here.") }
+        }
+    }
+}
+
 // ───────────────────────── Reader tools ─────────────────────────
 /** Outline and settings for the active bundled document — no hardcoded medical headings. */
 @Composable
 fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSettings, vm: AppViewModel, onClose: () -> Unit) {
     val x = Med.extras
     val sections = doc?.sections.orEmpty()
+    val clipboard = LocalClipboardManager.current
+    val share = rememberShareAction()
+    // The whole topic as plain text, the same order the reader shows it in. Built once per document:
+    // a big topic is megabytes, and the sheet recomposes while the text slider moves.
+    val text = remember(doc) {
+        doc?.let { d ->
+            buildString {
+                append(d.title)
+                if (d.subtitle.isNotBlank()) append("\n").append(d.subtitle)
+                d.sections.forEach { s ->
+                    append("\n\n")
+                    if (s.heading.isNotBlank()) append(s.heading).append("\n")
+                    append(s.body)
+                }
+            }
+        }
+    }
     SheetColumn {
         SheetHeader("Reader tools", doc?.title ?: "Reader") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         SectionLabel("Outline")
@@ -325,6 +383,14 @@ fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSet
         SwitchCard(Icons.Rounded.Visibility, x.blue, "Focus mode", "Hide the bars while reading", reader.focusMode, { reader.focusMode = it })
         ItemCard(Icons.Rounded.DarkMode, x.amber, "Theme", settings.themeMode.label, { vm.cycleTheme() }) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+        }
+        if (text != null) {
+            SectionLabel("Document")
+            ItemCard(Icons.Rounded.ContentCopy, x.blue, "Copy the text", "${sections.size} sections, plain text", onClick = {
+                clipboard.setText(AnnotatedString(text))
+                onClose()
+            })
+            ItemCard(Icons.Rounded.Share, x.green, "Share topic", "Title and full text", onClick = { share(text) })
         }
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -368,9 +369,18 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 preview = readerPreview(loaded),
             ),
         )
-        data.tabFor(id)?.let { t -> if (t.scrollIndex > 0 || t.scrollOffset > 0) list.scrollToItem(t.scrollIndex, t.scrollOffset) }
+        // Land where this tab was left. A brand-new tab is at 0, which also resets the list when
+        // the document is switched in place instead of through a route.
+        data.tabFor(id)?.let { t -> list.scrollToItem(t.scrollIndex, t.scrollOffset) }
         snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
-            .collect { (i, o) -> data.tabScrolled(id, i, o) }
+            .collect { (i, o) ->
+                data.tabScrolled(id, i, o)
+                // Keep the outline's "you are here" honest while scrolling: the heading above the
+                // first visible body is the section being read.
+                val last = loaded.sections.lastIndex.coerceAtLeast(0)
+                val k = (if (i <= 4) 0 else (i - 3) / 2).coerceIn(0, last)
+                if (reader.section != k) reader.section = k
+            }
     }
     LaunchedEffect(activeId, doc) {
         if (activeId == null) {
@@ -407,13 +417,16 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 }
             } else {
                 item { Text(d.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
-                if (docs.size in 2..12) {
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(docs) { item -> FilterChip(item.id == d.id, { data.activeDocumentId = item.id }, { Text(item.title) }) }
-                        }
+                // Every topic on the device is one tap away; the picker is searchable because the
+                // real packs hold thousands, far more than a chip row could ever show.
+                item {
+                    OutlinedButton({ onSheet(SheetPage.ReaderDocs) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
+                        Icon(Icons.Rounded.LibraryBooks, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Switch topic", Modifier.weight(1f), textAlign = TextAlign.Start)
+                        Text("${docs.size} topics", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                } else item { Spacer(Modifier.height(0.dp)) }
+                }
                 item { SearchField(reader.highlightTerm, { reader.highlightTerm = it }, "Highlight a word or phrase") }
                 d.sections.forEachIndexed { k, section ->
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
