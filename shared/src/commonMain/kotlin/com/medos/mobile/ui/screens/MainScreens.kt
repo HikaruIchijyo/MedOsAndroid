@@ -169,7 +169,15 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
             candidates.filter { c -> runCatching { repo.search(c) }.getOrNull()?.isNotEmpty() == true }
         }
     }
-    val calcCount = remember { calculatorCatalog().size }
+    // Browse destinations are real screens holding real content; the pills carry no counts, so
+    // they can never advertise a number that is out of date with the loaded packs.
+    val browse = listOf(
+        Triple(Icons.Rounded.Description, x.green to "Topics", "reader"),
+        Triple(Icons.Rounded.Medication, x.rose to "Drugs", "drugs"),
+        Triple(Icons.Rounded.Quiz, x.amber to "Q-Bank", "qbank"),
+        Triple(Icons.Rounded.Calculate, x.teal to "Calculators", "calculators"),
+        Triple(Icons.Rounded.AutoStories, x.violet to "Library", "library"),
+    )
     // "See all" expands one source in place; a new query starts collapsed again.
     val expanded = remember(query) { mutableStateMapOf<Source, Boolean>() }
     // Log every query with its hit count; when nothing is found, say why so the Logs screen is useful.
@@ -212,9 +220,17 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Search", null, onBack) { TabBadge() } }
         item { SearchField(q, { q = it }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
+        // Always-visible browse pills at the top, like a browser's tab strip.
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(browse) { (icon, toneAndLabel, route) ->
+                    browsePill(icon, toneAndLabel.first, toneAndLabel.second) { onOpen(route) }
+                }
+            }
+        }
 
         if (query.isEmpty()) {
-            // ── Idle: recent, real suggestions, browse by type ──
+            // ── Idle: recent searches and real, validated suggestions ──
             if (recent.isNotEmpty()) {
                 item { SectionLabel("Recent") }
                 item {
@@ -229,22 +245,6 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(tryTerms) { t -> FilterChip(false, { q = t }, { Text(t) }) }
-                    }
-                }
-            }
-            item { SectionLabel("Browse by type") }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Each card opens the screen that really holds that content, with its real count.
-                    val chips = listOf(
-                        typeChip(Icons.Rounded.Description, x.green, "Topics", "${rd.documents.size} documents") { onOpen("reader") },
-                        typeChip(Icons.Rounded.Medication, x.rose, "Drugs", "${rd.drugs.size} monographs") { onOpen("drugs") },
-                        typeChip(Icons.Rounded.Quiz, x.amber, "Q-Bank", "${rd.quizQuestionCount} questions") { onOpen("qbank") },
-                        typeChip(Icons.Rounded.Calculate, x.teal, "Calculators", "$calcCount formulas") { onOpen("calculators") },
-                        typeChip(Icons.Rounded.AutoStories, x.violet, "Library", "${rd.quizBanks.size} banks · packs") { onOpen("library") },
-                    )
-                    chunks(3, chips).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { it } }
                     }
                 }
             }
@@ -320,21 +320,16 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     }
 }
 
-/** Browse-by-type chip with an accent colour. */
+/** A compact browse pill: icon and label only, no count that could go stale. */
 @Composable
-private fun typeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone, label: String, sub: String, onClick: () -> Unit) {
-    MedCard(onClick = onClick) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconChip(icon, tone, size = 32.dp)
-            Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-            Muted(sub)
-        }
-    }
+private fun browsePill(icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone, label: String, onClick: () -> Unit) {
+    AssistChip(
+        onClick = onClick,
+        label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+        leadingIcon = { Icon(icon, null, Modifier.size(16.dp), tint = tone.fg) },
+        shape = RoundedCornerShape(20.dp),
+    )
 }
-
-/** Split a list into fixed-size chunks. */
-private fun <T> chunks(size: Int, list: List<T>): List<List<T>> =
-    list.chunked(size)
 
 // ───────── Library ─────────
 @Composable
