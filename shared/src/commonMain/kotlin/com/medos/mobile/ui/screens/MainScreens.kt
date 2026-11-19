@@ -163,7 +163,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
 
     // Typing no longer queries the packs on the UI thread: each keystroke waits 180 ms, then the
     // search runs on IO, so a slow SD card cannot stall the keyboard.
-    LaunchedEffect(query, filter, repo) {
+    LaunchedEffect(query, filter, repo, rd.quizBanks) {
         if (query.length < 2) {
             hits = emptyList(); searching = false; return@LaunchedEffect
         }
@@ -177,7 +177,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
             data.log(LogLevel.Error, "Search", "query “$query” failed: ${e.message}")
             emptyList()
         }
-        hits = found.filter { filter == null || it.source == filter }
+        hits = (found + localSearchHits(query, rd)).filter { filter == null || it.source == filter }
             .distinctBy { "${it.source.label}:${it.title}" }
         searching = false
         logSearch(hits.size)
@@ -314,6 +314,46 @@ private fun typeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, tone
 /** Split a list into fixed-size chunks. */
 private fun <T> chunks(size: Int, list: List<T>): List<List<T>> =
     list.chunked(size)
+
+/**
+ * Hits for content the app already holds in memory rather than in the global search index:
+ * calculators and the Q-Bank's own banks and subjects. Searching "qSOFA" or "Step 2 CK" used to
+ * find nothing even though both are one tap away.
+ */
+private fun localSearchHits(query: String, rd: com.medos.mobile.ui.RepoData): List<SearchHit> {
+    val terms = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (terms.isEmpty()) return emptyList()
+    fun matches(vararg fields: String) = terms.all { t -> fields.any { it.contains(t, true) } }
+    val out = ArrayList<SearchHit>()
+    calculatorCatalog().forEach { c ->
+        if (matches(c.title, c.subtitle)) out += SearchHit(
+            title = c.title,
+            kind = "Calculator · ${c.category.label}",
+            summary = c.subtitle,
+            source = Source.Calculators,
+            route = if (c.title.startsWith("eGFR")) "egfr" else "calc:${c.title}",
+        )
+    }
+    rd.quizBanks.forEach { b ->
+        if (matches(b.name)) out += SearchHit(
+            title = b.name,
+            kind = "Q-Bank · bank",
+            summary = "${b.questionCount} questions · ${b.usableSubjects.size} subjects",
+            source = Source.QBank,
+            route = "qbank:${b.id}",
+        )
+        b.usableSubjects.forEach { s ->
+            if (matches(s.name)) out += SearchHit(
+                title = s.name,
+                kind = "Q-Bank · ${b.name}",
+                summary = "${s.questionCount} questions in this subject",
+                source = Source.QBank,
+                route = "qbank:${b.id}:${s.id}",
+            )
+        }
+    }
+    return out.take(40)
+}
 
 // ───────── Library ─────────
 @Composable

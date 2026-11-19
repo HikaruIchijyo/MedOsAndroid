@@ -172,7 +172,17 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "home" -> HomeScreen(settings, data, repo, open, onSheet, vm::cycleTheme)
                     r == "search" -> SearchScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
-                    r == "qbank" -> QBankScreen(repo, data, open, backIfDetail(r))
+                    // qbank:<bankId>[:<subjectId>] lands on that bank (and subject) directly.
+                    r == "qbank" || r.startsWith("qbank:") -> {
+                        if (r.startsWith("qbank:")) {
+                            val parts = r.removePrefix("qbank:").split(":")
+                            parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
+                            data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
+                            data.activeQuizSystemId = null
+                            data.activeQuizQuestionId = null
+                        }
+                        QBankScreen(repo, data, open, backIfDetail(r))
+                    }
                     r == "clinical" -> ClinicalScreen(repo, data, open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse

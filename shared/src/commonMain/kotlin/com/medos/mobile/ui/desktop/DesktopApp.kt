@@ -83,11 +83,20 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val closeDrawer: (SheetPage?) -> Unit = { import.sheetOpen = false; drawer = it }
 
     val go: (String) -> Unit = { raw ->
+        // A qbank:<bank>[:<subject>] hit is still the Q-Bank section; the ids are set below.
+        val dest = if (raw.startsWith("qbank:")) "qbank" else raw
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
             // Content routes stay content routes on desktop too, so a tab reopens the exact topic,
             // drug, calculator or question block rather than a generic section.
             when {
                 raw.startsWith("reader:") -> data.activeDocumentId = raw.removePrefix("reader:")
+                raw.startsWith("qbank:") -> {
+                    val parts = raw.removePrefix("qbank:").split(":")
+                    parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
+                    data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
+                    data.activeQuizSystemId = null
+                    data.activeQuizQuestionId = null
+                }
                 raw.startsWith("question:") -> {
                     val parts = raw.removePrefix("question:").split(":")
                     parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
@@ -95,8 +104,8 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                     data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
                 }
             }
-            if (!isContentRoute(raw) && raw !in open) open.add(raw)
-            current = raw
+            if (!isContentRoute(dest) && dest !in open) open.add(dest)
+            current = dest
             closeDrawer(null)
         }
     }
