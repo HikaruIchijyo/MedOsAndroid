@@ -144,7 +144,10 @@ fun DesktopClinical(scale: Float, repo: MedRepository, data: AppData) {
                 if (docs.isEmpty()) item { Muted("No documents available.") }
                 else if (shown.isEmpty()) item { Muted("No topic matches “$filter”.") }
                 items(shown, key = { it.id }) { d ->
-                    NavListItem(d.title, d.id == doc?.id) { data.activeDocumentId = d.id }
+                    NavListItem(d.title, d.id == doc?.id) {
+                        data.activeDocumentId = d.id
+                        data.addRecent(ContentItem(d.title, Source.UpToDate, "Topic", d.subtitle, route = "reader:${d.id}"))
+                    }
                 }
             }
         }

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
+import com.medos.mobile.rememberShareAction
 import com.medos.mobile.ui.screens.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
@@ -353,6 +354,7 @@ private fun DockFor(
     calc: CalcState, data: AppData, repo: MedRepository, onPage: (SheetPage) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val share = rememberShareAction()
     when (current) {
         "home" -> {
             DockButton(Icons.Rounded.PlayArrow, "Resume", primary = true) { go("clinical") }
@@ -381,13 +383,23 @@ private fun DockFor(
                 data.reader.highlighting = !data.reader.highlighting
             }
             DockButton(Icons.Rounded.Notes, null) { go("notes") }
+            DockButton(Icons.Rounded.ContentCopy, null) {
+                doc?.let { d ->
+                    clipboard.setText(AnnotatedString(
+                        listOfNotNull(d.title.takeIf { it.isNotBlank() }, d.subtitle.takeIf { it.isNotBlank() })
+                            .joinToString("\n") + "\n\n" + d.sections.joinToString("\n\n") { s ->
+                                listOfNotNull(s.heading.takeIf { it.isNotBlank() }, s.body.takeIf { it.isNotBlank() }).joinToString("\n")
+                            },
+                    ))
+                }
+            }
             DockButton(Icons.Rounded.Share, null) {
                 doc?.let { d ->
                     val text = buildString {
                         append(d.title); append('\n'); append(d.subtitle); append("\n\n")
                         d.sections.forEach { s -> append(s.heading); append('\n'); append(s.body); append("\n\n") }
                     }.trim()
-                    clipboard.setText(AnnotatedString(text))
+                    share(text)
                 }
             }
             DockDivider()
