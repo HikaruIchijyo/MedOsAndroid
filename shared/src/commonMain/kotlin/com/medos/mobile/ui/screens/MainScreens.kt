@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,15 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
     val docs = rd.documents
     val subjects = rd.quizSubjects
     val drugs = rd.drugs
+    // Log what content is actually on this device, so the Logs screen always shows the truth.
+    LaunchedEffect(Unit) {
+        val hasContent = rd.status.installed
+        if (!hasContent) {
+            data.log(LogLevel.Info, "Home", "Opened · no content pack installed · app ships no medical data")
+        } else {
+            data.log(LogLevel.Info, "Home", "Opened · content installed · ${rd.status.rowCount} rows · ${rd.documents.size} topics · ${drugs.size} drugs · ${subjects.sumOf { it.questionCount }} questions")
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -98,20 +108,29 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
 
 // ───────── Search ─────────
 @Composable
-fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+    val x = Med.extras
     var q by rememberSaveable { mutableStateOf("") }
-    var filter by remember { mutableStateOf<Source?>(null) }
     val query = q.trim()
+    var filter by remember { mutableStateOf<Source?>(null) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    val recent = rememberSaveable { mutableStateListOf<String>() }
+    // Log every query with its hit count; when nothing is found, say why so the Logs screen is useful.
+    fun logSearch(found: Int) {
+        if (query.length >= 2) {
+            data.log(
+                if (found == 0) LogLevel.Warn else LogLevel.Info, "Search",
+                if (found == 0) "“$query” · no results (index pack or content may be missing)" else "“$query” · $found hit${if (found == 1) "" else "s"}",
+            )
+        }
+    }
 
     // Typing no longer queries the packs on the UI thread: each keystroke waits 180 ms, then the
     // search runs on IO, so a slow SD card cannot stall the keyboard.
     LaunchedEffect(query, filter, repo) {
         if (query.length < 2) {
-            hits = emptyList()
-            searching = false
-            return@LaunchedEffect
+            hits = emptyList(); searching = false; return@LaunchedEffect
         }
         searching = true
         delay(180)
@@ -119,45 +138,157 @@ fun SearchScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetP
         hits = found.filter { filter == null || it.source == filter }
             .distinctBy { "${it.source.label}:${it.title}" }
         searching = false
+        logSearch(hits.size)
+        if (query.length >= 2 && !recent.contains(query)) {
+            recent.add(0, query)
+            if (recent.size > 8) recent.removeAt(recent.lastIndex)
+        }
     }
+    val results = hits
+    val bySource = results.groupBy { it.source }
+    val topHit = results.firstOrNull()
+
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Search", null, onBack) }
-        item { SearchField(q, { q = it }, "Topic, medication, score or question") }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(filter == null, { filter = null }, { Text("All") }) }
-                items(listOf(Source.UpToDate, Source.Drugs, Source.Glossary)) { s -> FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text(s.label) }) }
-            }
-        }
-        when {
-            query.length < 2 -> item { Muted("Type at least 2 characters", Modifier.padding(top = 24.dp)) }
-            searching && hits.isEmpty() -> item {
-                Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Muted("Searching…")
+        item { SearchField(q, { q = it }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
+
+        if (query.isEmpty()) {
+            // ── Idle: recent, try chips, browse by type ──
+            if (recent.isNotEmpty()) {
+                item { SectionLabel("Recent") }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        recent.forEach { r ->
+                            FilterChip(false, { q = r }, { Text(r) })
+                        }
+                        IconButton({ recent.clear() }) { Icon(Icons.Rounded.Clear, "Clear recent") }
+                    }
                 }
             }
-            hits.isEmpty() -> item { Muted("No results for “$query”", Modifier.padding(top = 24.dp)) }
-            else -> {
-                item { Muted("Long-press a result for a quick peek", Modifier.padding(start = 4.dp)) }
-                items(hits) { h ->
-                    ResultRow(h.title, "${h.source.label} · ${h.kind}", h.source.tone(),
-                        { onOpen(h.route) },
-                        onLongClick = { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) })
+            item { SectionLabel("Try") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("sepsis", "meropenem dosing", "hyponatremia correction", "egfr", "AKI staging", "vancomycin", "qSOFA", "Step 2 CK", "Harrison's")) { t ->
+                        FilterChip(false, { q = t }, { Text(t) })
+                    }
+                }
+            }
+            item { SectionLabel("Browse by type") }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val chips = listOf(
+                        typeChip(Icons.Rounded.Description, x.green, "Topics", "UpToDate and reference topics") { onOpen("search") },
+                        typeChip(Icons.Rounded.Assignment, x.blue, "Guidelines", "NICE, Surviving Sepsis and more") { onOpen("search") },
+                        typeChip(Icons.Rounded.Medication, x.rose, "Drugs", "Monographs, dosing and interactions") { onOpen("search") },
+                        typeChip(Icons.Rounded.Calculate, x.teal, "Calculators", "eGFR, dose and clinical scores") { onOpen("calculators") },
+                        typeChip(Icons.Rounded.Quiz, x.amber, "Q-Bank", "Step 1, 2 CK, 3 and ABIM questions") { onOpen("qbank") },
+                        typeChip(Icons.Rounded.Book, x.violet, "Books", "Textbooks and references") { onOpen("search") },
+                    )
+                    chunks(3, chips).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { it } }
+                    }
+                }
+            }
+            if (recent.isEmpty()) item { Muted("No recent searches yet. Type something above.", Modifier.padding(top = 24.dp)) }
+        } else {
+            // ── Results ──
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(filter == null, { filter = null }, { Text("All (${results.size})") })
+                    val sources = listOf(Source.UpToDate, Source.Drugs, Source.Glossary, Source.QBank, Source.Calculators)
+                    sources.forEach { s ->
+                        val n = bySource[s]?.size ?: 0
+                        if (n > 0) FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text("${s.label} $n") })
+                    }
+                }
+            }
+            if (searching && results.isEmpty()) {
+                item {
+                    Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Muted("Searching…")
+                    }
+                }
+            } else if (results.isEmpty()) {
+                item { MedCard { Text("No results for “$query”.", Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium) } }
+                item { Muted("Try a different word, or import the pack that covers it in Settings › Modules.", Modifier.padding(16.dp)) }
+            } else {
+                // Top hit card
+                topHit?.let { h ->
+                    item { SectionLabel("Top result") }
+                    item {
+                        MedCard(onClick = { onOpen(h.route) }) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(h.source.tone().fg))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(h.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                                        Muted("${h.source.label} · ${h.kind}")
+                                    }
+                                }
+                                if (h.summary.isNotBlank()) Text(h.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MedButton("Open", { onOpen(h.route) }, modifier = Modifier.weight(1f), icon = Icons.Rounded.OpenInNew)
+                                    MedButton("Peek", { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) }, tonal = true, modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+                // Best match in each category
+                bySource.entries.sortedBy { it.key.label }.forEach { (source, sourceHits) ->
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            SectionLabel("${source.label} (${sourceHits.count()})")
+                            if (sourceHits.count() > 3) TextButton(onClick = {}) { Text("See all") }
+                        }
+                    }
+                    item {
+                        Column {
+                            sourceHits.take(3).forEach { h ->
+                                ResultRow(h.title, "${h.kind}", h.source.tone(), { onOpen(h.route) },
+                                    onLongClick = { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) })
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** Browse-by-type chip with an accent colour. */
+@Composable
+private fun typeChip(icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone, label: String, sub: String, onClick: () -> Unit) {
+    MedCard(onClick = onClick) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconChip(icon, tone, size = 32.dp)
+            Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Muted(sub)
+        }
+    }
+}
+
+/** Split a list into fixed-size chunks. */
+private fun <T> chunks(size: Int, list: List<T>): List<List<T>> =
+    list.chunked(size)
+
 // ───────── Library ─────────
 @Composable
-fun LibraryScreen(repo: MedRepository, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
     val x = Med.extras
     val rd = LocalRepoData.current
     val docs = rd.documents
     val subjects = rd.quizSubjects
     val drugs = rd.drugs
+    LaunchedEffect(Unit) {
+        val hasContent = rd.status.installed
+        if (!hasContent) {
+            data.log(LogLevel.Info, "Library", "Opened · no content pack installed")
+        } else {
+            data.log(LogLevel.Info, "Library", "Opened · content installed · ${docs.size} documents · ${drugs.size} drugs · ${subjects.sumOf { it.questionCount }} questions · ${rd.glossaryCount} glossary terms")
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Library", "Imported reference content", onBack) }
         item {

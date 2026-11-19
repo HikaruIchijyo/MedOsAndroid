@@ -150,17 +150,17 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 when {
                     // main tabs (when unpinned they behave as detail screens with a back arrow)
                     r == "home" -> HomeScreen(settings, data, repo, open, onSheet, vm::cycleTheme)
-                    r == "search" -> SearchScreen(repo, open, onSheet, backIfDetail(r))
-                    r == "library" -> LibraryScreen(repo, open, onSheet, backIfDetail(r))
+                    r == "search" -> SearchScreen(repo, data, open, onSheet, backIfDetail(r))
+                    r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "qbank" -> QBankScreen(repo, data, open, backIfDetail(r))
                     r == "clinical" -> ClinicalScreen(repo, data, open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
                     r == "dose" -> DoseScreen(repo, back) { router.push("drug") }
-                    r == "drugs" -> DrugsScreen(repo, open, back)
+                    r == "drugs" -> DrugsScreen(repo, data, open, back)
                     r == "acls" -> AclsScreen(back)
-                    r == "glossary" -> GlossaryScreen(repo, back)
-                    r.startsWith("glossary:") -> GlossaryScreen(repo, back, r.removePrefix("glossary:"))
+                    r == "glossary" -> GlossaryScreen(repo, data, back)
+                    r.startsWith("glossary:") -> GlossaryScreen(repo, data, back, r.removePrefix("glossary:"))
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
                     // every table of an imported pack, for content whose own screen is not written yet
                     r.startsWith("data:") -> {

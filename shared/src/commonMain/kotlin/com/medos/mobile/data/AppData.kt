@@ -78,6 +78,8 @@ class AppData {
     // Quiz selection survives navigation
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
     var activeQuizQuestionId by mutableStateOf<Int?>(null)
+    /** Q-Bank block size: -1 = all, otherwise max questions in the block. */
+    var activeQuizBlockSize by mutableStateOf(40)
     var activeDocumentId by mutableStateOf<String?>(null)
 
     // Saved content

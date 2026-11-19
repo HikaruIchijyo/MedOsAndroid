@@ -34,8 +34,17 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     val subjects = LocalRepoData.current.quizSubjects
     var selected by remember(subjects) { mutableStateOf(subjects.firstOrNull()?.id) }
     var tutor by remember { mutableStateOf(true) }
+    var blockSize by remember { mutableStateOf(40) }
     val chosen = subjects.firstOrNull { it.id == selected }
     val bundledTotal = subjects.sumOf { it.questionCount }
+
+    LaunchedEffect(Unit) {
+        if (subjects.isEmpty()) {
+            data.log(LogLevel.Warn, "Q-Bank", "Opened · no Q-bank pack installed · import one in Settings › Modules")
+        } else {
+            data.log(LogLevel.Info, "Q-Bank", "Opened · ${subjects.size} bank(s) · $bundledTotal questions")
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -82,17 +91,27 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
             }
             item { SectionLabel("Start a block") }
             item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BlockSizeChip("30", blockSize == 30, tone) { blockSize = 30 }
+                    BlockSizeChip("40", blockSize == 40, tone) { blockSize = 40 }
+                    BlockSizeChip("60", blockSize == 60, tone) { blockSize = 60 }
+                    BlockSizeChip("All", blockSize == -1, tone) { blockSize = -1 }
+                }
+            }
+            item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModeChip("Tutor", tutor, tone, Modifier.weight(1f)) { tutor = true }
                     ModeChip("Timed", !tutor, tone, Modifier.weight(1f)) { tutor = false }
                 }
             }
             item {
-                SolidButton("Start ${chosen?.questionCount ?: 0} questions", Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth()) {
+                val take = if (blockSize == -1) chosen?.questionCount ?: 0 else blockSize.coerceAtMost(chosen?.questionCount ?: 0)
+                SolidButton("Start $take questions", Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth()) {
                     chosen?.let {
                         data.activeQuizSubjectId = it.id
                         data.activeQuizQuestionId = null
-                        data.log(LogLevel.Info, "Q-Bank", "Started ${it.name} (${it.questionCount} questions, ${if (tutor) "tutor" else "timed"})")
+                        data.activeQuizBlockSize = blockSize
+                        data.log(LogLevel.Info, "Q-Bank", "Started $take questions of ${it.name} (${it.questionCount} total, ${if (tutor) "tutor" else "timed"}, block $blockSize)")
                         onOpen("question")
                     }
                 }

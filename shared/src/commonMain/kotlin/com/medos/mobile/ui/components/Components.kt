@@ -16,8 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.ui.theme.Tone
@@ -129,6 +131,21 @@ fun ResultRow(title: String, meta: String, tone: Tone, onClick: () -> Unit, modi
     }
 }
 
+/** Block-size toggle chip for Q-Bank blocks (30 / 40 / 60 / All). */
+@Composable
+fun BlockSizeChip(label: String, selected: Boolean, tone: Tone, onClick: () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    Box(
+        Modifier.height(40.dp).widthIn(min = 56.dp).clip(shape)
+            .background(if (selected) tone.fg.copy(alpha = 0.2f) else Color.Transparent)
+            .border(1.dp, if (selected) tone.fg else MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) tone.fg else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+    }
+}
 /** Segmented control used on Clinical. */
 @Composable
 fun <T> Segmented(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {

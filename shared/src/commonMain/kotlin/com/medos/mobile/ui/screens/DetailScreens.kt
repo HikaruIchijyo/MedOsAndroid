@@ -60,9 +60,23 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     val subjectName = LocalRepoData.current.quizSubjects.firstOrNull { it.id == data.activeQuizSubjectId }?.name
     // Questions, answers and references for a whole block are read once, off the main thread:
     // building them inside composition is what used to freeze the screen for a second.
-    val questions by produceState(emptyList<QuizQuestion>(), repo, data.activeQuizSubjectId) {
+    val questionsAll by produceState(emptyList<QuizQuestion>(), repo, data.activeQuizSubjectId) {
         value = withContext(Dispatchers.IO) {
             data.activeQuizSubjectId?.let { repo.quizQuestions(it) } ?: emptyList()
+        }
+    }
+    val blockSize = data.activeQuizBlockSize
+    val questions = remember(questionsAll, blockSize) {
+        if (blockSize == -1) questionsAll else questionsAll.take(blockSize)
+    }
+    LaunchedEffect(data.activeQuizSubjectId, questions) {
+        val subj = data.activeQuizSubjectId
+        if (subj == null) {
+            data.log(LogLevel.Warn, "Q-Bank", "Opened · no subject selected")
+        } else if (questions.isEmpty()) {
+            data.log(LogLevel.Warn, "Q-Bank", "Opened · subject $subj has no questions · pack may be missing or incomplete")
+        } else {
+            data.log(LogLevel.Info, "Q-Bank", "Opened · ${questions.size} questions")
         }
     }
     var idx by remember(questions) {
@@ -209,6 +223,16 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
     }
     val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
+    val d = doc
+    LaunchedEffect(activeId, doc) {
+        if (activeId == null) {
+            data.log(LogLevel.Info, "Reader", "Opened · no document selected")
+        } else if (d == null) {
+            data.log(LogLevel.Warn, "Reader", "Opened · document “$activeId” not found · pack may be missing or incomplete")
+        } else {
+            data.log(LogLevel.Info, "Reader", "Opened · ${d.title} · ${d.sections.size} sections")
+        }
+    }
     LaunchedEffect(reader.jumpTo) { reader.jumpTo?.let { list.animateScrollToItem(it); reader.jumpTo = null } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = lazyPad(!reader.focusMode), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -276,6 +300,13 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
     val docs = LocalRepoData.current.documents
+    LaunchedEffect(Unit) {
+        if (docs.isEmpty()) {
+            data.log(LogLevel.Warn, "Clinical", "Opened · no reader documents · import a content pack in Settings › Modules")
+        } else {
+            data.log(LogLevel.Info, "Clinical", "Opened · ${docs.size} topics")
+        }
+    }
     val topics = remember(query, docs) {
         docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
     }
@@ -374,9 +405,16 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
 
 // ───────── Drugs ─────────
 @Composable
-fun DrugsScreen(repo: MedRepository, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
     val drugs = LocalRepoData.current.drugs
+    LaunchedEffect(Unit) {
+        if (drugs.isEmpty()) {
+            data.log(LogLevel.Warn, "Drugs", "Opened · no drug pack installed · import one in Settings › Modules")
+        } else {
+            data.log(LogLevel.Info, "Drugs", "Opened · ${drugs.size} drugs · ${drugs.sumOf { it.rules.size }} dosing rules")
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) }
         item { SearchField(q, { q = it }, "Search drugs") }
@@ -497,6 +535,13 @@ fun AclsScreen(onBack: () -> Unit) {
 fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
     val docs = LocalRepoData.current.documents
+    LaunchedEffect(Unit) {
+        if (docs.isEmpty()) {
+            data.log(LogLevel.Warn, "Diseases", "Opened · no topics · import a content pack in Settings › Modules")
+        } else {
+            data.log(LogLevel.Info, "Diseases", "Opened · ${docs.size} topics")
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Diseases", "Topics from your packs", onBack) }
         item { SearchField(q, { q = it }, "Search topics") }
@@ -511,7 +556,7 @@ fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
 }
 
 @Composable
-fun GlossaryScreen(repo: MedRepository, onBack: () -> Unit, initialQuery: String = "") {
+fun GlossaryScreen(repo: MedRepository, data: AppData, onBack: () -> Unit, initialQuery: String = "") {
     var q by remember(initialQuery) { mutableStateOf(initialQuery) }
     // FTS over hundreds of thousands of terms: 160 ms after the last keystroke, on IO.
     var entries by remember { mutableStateOf<List<GlossaryEntry>>(emptyList()) }
@@ -520,6 +565,13 @@ fun GlossaryScreen(repo: MedRepository, onBack: () -> Unit, initialQuery: String
         entries = withContext(Dispatchers.IO) { repo.searchGlossary(q) }
     }
     val total = LocalRepoData.current.glossaryCount
+    LaunchedEffect(Unit) {
+        if (total == 0) {
+            data.log(LogLevel.Warn, "Glossary", "Opened · no glossary pack installed · import one in Settings › Modules")
+        } else {
+            data.log(LogLevel.Info, "Glossary", "Opened · $total terms")
+        }
+    }
     val groups = entries.groupBy { it.term.firstOrNull()?.uppercaseChar() ?: '#' }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { ScreenHeader("Glossary", "Abbreviations and definitions · $total terms", onBack) }

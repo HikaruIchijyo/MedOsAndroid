@@ -121,11 +121,11 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "settings" -> DesktopSettings(settings, vm, repo)
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
                         "question" -> Centered { QuestionScreen(repo, data) { go("qbank") } }
-                        "library" -> Centered { LibraryScreen(repo, go, { drawer = it }, null) }
-                        "drugs" -> Centered { DrugsScreen(repo, go) { go("home") } }
+                        "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
+                        "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
                         "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }
                         "acls" -> Centered { AclsScreen { go("home") } }
-                        "glossary" -> Centered { GlossaryScreen(repo, { go("home") }) }
+                        "glossary" -> Centered { GlossaryScreen(repo, data, { go("home") }) }
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }

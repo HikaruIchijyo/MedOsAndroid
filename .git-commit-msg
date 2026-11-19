@@ -1,0 +1,8 @@
+Search redesign, Q-Bank blocks, logging everywhere, shield default icon
+
+- Search: idle state (recent searches, try chips, browse-by-type with accent colors)
+  and results (top-hit card with Open/Peek, per-category best match, See all)
+- Q-Bank: block sizes 30/40/60/All, stored per session and applied in the player
+- Logging: every screen logs open (pack present? row count), empty states say why
+  data is missing, searches log hits or "no results"
+- Default app icon = Shield (dark glowing shield) instead of Cross

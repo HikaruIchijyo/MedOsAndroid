@@ -27,7 +27,7 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     val readerScale: Float = 1.0f,
     val readerFont: ReaderFont = ReaderFont.Sans,
-    val appIcon: AppIcon = AppIcon.Cross,
+    val appIcon: AppIcon = AppIcon.Shield,
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
     val pinnedRoutes: List<String> = DefaultPinned,
