@@ -27,6 +27,7 @@ import com.medos.mobile.data.*
 import com.medos.mobile.rememberAppVersion
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.screens.AccentPicker
 import com.medos.mobile.ui.screens.AppIconPicker
@@ -218,31 +219,58 @@ fun DesktopCalculators(calc: CalcState) {
     }
 }
 
-// ───────────── Search / placeholder ─────────────
+// ───────────── Search ─────────────
 @Composable
-fun DesktopSearch(repo: MedRepository, onPeek: (ContentItem) -> Unit = {}) {
+fun DesktopSearch(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onPeek: (ContentItem) -> Unit = {}) {
+    val rd = LocalRepoData.current
     var q by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
-    LaunchedEffect(q, repo) {
+    LaunchedEffect(q, repo, rd.quizBanks) {
         val query = q.trim()
         if (query.length < 2) {
             hits = emptyList()
             return@LaunchedEffect
         }
         delay(180)
-        hits = withContext(Dispatchers.IO) { repo.search(query) }
+        val found = try {
+            withContext(Dispatchers.IO) { repo.search(query) }
+        } catch (e: Exception) {
+            data.log(LogLevel.Error, "Search", "query “$query” failed: ${e.message}")
+            emptyList()
+        }
+        hits = (found + rd.localSearchHits(query)).distinctBy { "${it.source.label}:${it.title}" }
+        // Same history as the phone, so a term searched on one is offered on the other.
+        data.addSearch(query)
     }
+    val recent = data.recentSearches
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             H1("Search")
             SearchField(q, { q = it }, "Topic, medication, score or question")
             when {
-                q.trim().length < 2 -> Muted("Type at least 2 characters")
+                q.trim().length < 2 -> {
+                    if (recent.isNotEmpty()) {
+                        SectionLabel("Recent")
+                        MedCard {
+                            recent.forEachIndexed { i, r ->
+                                FlatRow(r, null, last = i == recent.lastIndex) { q = r }
+                            }
+                        }
+                    } else {
+                        Muted("Type at least 2 characters")
+                    }
+                }
                 hits.isEmpty() -> Muted("No results for “${q.trim()}”")
                 else -> MedCard {
                     hits.forEachIndexed { i, h ->
                         val item = ContentItem(h.title, h.source, h.kind, h.summary, route = h.route)
-                        FlatRow(h.title, "${h.source.label} · ${h.kind}", last = i == hits.lastIndex, lead = { Dot(h.source.tone().fg) }) { onPeek(item) }
+                        FlatRow(
+                            h.title, "${h.source.label} · ${h.kind}", last = i == hits.lastIndex,
+                            lead = { Dot(h.source.tone().fg) },
+                            trailing = { TextButton({ onPeek(item) }) { Text("Peek") } },
+                            // Open the item itself; the Peek button keeps the quick look.
+                            onClick = { if (h.route.isNotBlank()) onOpen(h.route) else onPeek(item) },
+                        )
                     }
                 }
             }

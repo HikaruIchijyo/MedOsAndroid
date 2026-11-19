@@ -161,7 +161,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, repo)
                         "clinical" -> DesktopClinical(settings.readerScale, repo, data)
                         "calculators" -> DesktopCalculators(calc)
-                        "search" -> DesktopSearch(repo) { drawer = SheetPage.Peek(it) }
+                        "search" -> DesktopSearch(repo, data, go) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, repo)
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
                         "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }

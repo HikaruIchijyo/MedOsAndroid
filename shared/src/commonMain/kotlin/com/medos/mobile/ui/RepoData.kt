@@ -13,6 +13,9 @@ import com.medos.mobile.data.QuizSubject
 import com.medos.mobile.data.QuizSystem
 import com.medos.mobile.data.ReaderDocument
 import com.medos.mobile.data.RealDrug
+import com.medos.mobile.data.SearchHit
+import com.medos.mobile.data.Source
+import com.medos.mobile.data.calculatorCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -120,3 +123,44 @@ private val EmptyRepoData = RepoData(EmptyMedRepository)
 
 /** The current snapshot. Always provided by `MedApp`; the empty default keeps previews working. */
 val LocalRepoData = staticCompositionLocalOf { EmptyRepoData }
+
+/**
+ * Hits for content the app already holds in memory rather than in the global search index:
+ * calculators and the Q-Bank's own banks and subjects. The index only covers reader topics, drugs
+ * and the glossary, so searching "qSOFA" or "Step 2 CK" used to find nothing even though both are
+ * one tap away.
+ */
+fun RepoData.localSearchHits(query: String): List<SearchHit> {
+    val terms = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (terms.isEmpty()) return emptyList()
+    fun matches(vararg fields: String) = terms.all { t -> fields.any { it.contains(t, true) } }
+    val out = ArrayList<SearchHit>()
+    calculatorCatalog().forEach { c ->
+        if (matches(c.title, c.subtitle)) out += SearchHit(
+            title = c.title,
+            kind = "Calculator · ${c.category.label}",
+            summary = c.subtitle,
+            source = Source.Calculators,
+            route = if (c.title.startsWith("eGFR")) "egfr" else "calc:${c.title}",
+        )
+    }
+    quizBanks.forEach { b ->
+        if (matches(b.name)) out += SearchHit(
+            title = b.name,
+            kind = "Q-Bank · bank",
+            summary = "${b.questionCount} questions · ${b.usableSubjects.size} subjects",
+            source = Source.QBank,
+            route = "qbank:${b.id}",
+        )
+        b.usableSubjects.forEach { s ->
+            if (matches(s.name)) out += SearchHit(
+                title = s.name,
+                kind = "Q-Bank · ${b.name}",
+                summary = "${s.questionCount} questions in this subject",
+                source = Source.QBank,
+                route = "qbank:${b.id}:${s.id}",
+            )
+        }
+    }
+    return out.take(40)
+}
