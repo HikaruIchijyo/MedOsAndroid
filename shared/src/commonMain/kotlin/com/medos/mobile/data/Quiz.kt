@@ -58,6 +58,8 @@ data class QuizQuestion(
     val correctAnswerId: Int,
     val answers: List<QuizAnswer>,
     val refs: List<QuizRef>,
+    /** How the source cells were decoded: plain, legacy, v2, or failed. */
+    val scheme: String = "plain",
 )
 
 /**
@@ -66,6 +68,7 @@ data class QuizQuestion(
  */
 fun quizDisplayText(raw: String?): String {
     if (raw == null) return ""
+    if (raw.startsWith("medos-undecipherable:")) return "This question's text could not be decrypted from the installed pack."
     var s = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
     s = s.replace(Regex("(?i)</?(p|div|tr|table|ul|ol|li|h[1-6]|br|thead|tbody|td|th)\\b[^>]*>"), "\n")
     s = s.replace(Regex("<[^>]*>"), "")

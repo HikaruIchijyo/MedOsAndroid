@@ -486,7 +486,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return banks
     }
 
+    /** Decrypting a whole bank is CPU-bound; keep the last few blocks so navigation back is instant. */
+    private val quizQuestionsCache = LinkedHashMap<String, List<QuizQuestion>>(16, 0.75f, true)
+
+    private fun cacheQuizQuestions(key: String, value: List<QuizQuestion>) {
+        if (quizQuestionsCache.size >= 8) quizQuestionsCache.remove(quizQuestionsCache.keys.first())
+        quizQuestionsCache[key] = value
+    }
+
     override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?): List<QuizQuestion> {
+        val cacheKey = "$bankId|$subjectId|$systemId"
+        synchronized(quizQuestionsCache) { quizQuestionsCache[cacheKey]?.let { return it } }
         val bank = discoverQuizDbs().firstOrNull { it.id == bankId } ?: return emptyList()
         val conn = db(bank.pack, bank.rel) ?: return emptyList()
 
@@ -504,62 +514,94 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
         val filter = if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")
 
-        val answers = HashMap<Long, MutableList<QuizAnswer>>()
+        // rows() holds queryLock while its block runs. Read raw strings inside it, then decrypt
+        // outside it: PBKDF2 + AES + gzip over ~20k cells would otherwise block Search for seconds.
+        data class RawAnswer(val qid: Long, val answerId: Long, val text: String?, val pct: Long?)
+        val rawAnswers = ArrayList<RawAnswer>()
         conn.rows(
             "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage " +
                 "FROM Answers a JOIN Questions q ON q.id = a.qId$filter ORDER BY a.qId, a.answerId",
             args,
         ) { st ->
-            while (st.step()) {
-                answers.getOrPut(st.getLong(0)) { ArrayList() } += QuizAnswer(
-                    answerId = st.getLong(1).toInt(),
-                    text = quizDisplayText(st.textOrNull(2)),
-                    correctPercentage = st.longOrNull(3)?.toInt(),
-                )
-            }
+            while (st.step()) rawAnswers += RawAnswer(
+                st.getLong(0), st.getLong(1), st.textOrNull(2), st.longOrNull(3),
+            )
         }
 
-        val refs = HashMap<Long, MutableList<QuizRef>>()
+        data class RawRef(val qid: Long, val title: String, val link: String?)
+        val rawRefs = ArrayList<RawRef>()
         conn.rows(
             "SELECT r.qId, r.refTitle, r.refLink FROM Refs r JOIN Questions q ON q.id = r.qId$filter ORDER BY r.qId, r.id",
             args,
         ) { st ->
             while (st.step()) {
                 val title = st.textOrNull(1) ?: continue
-                if (title.isBlank()) continue
-                refs.getOrPut(st.getLong(0)) { ArrayList() } += QuizRef(title, st.textOrNull(2))
+                if (title.isNotBlank()) rawRefs += RawRef(st.getLong(0), title, st.textOrNull(2))
             }
         }
 
-        return conn.rows(
+        data class RawQuestion(
+            val id: Long, val question: String?, val explanation: String?,
+            val corrAns: Long?, val title: String?, val subId: String?,
+        )
+        val rawQuestions = conn.rows(
             "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId FROM Questions q$filter ORDER BY q.id",
             args,
         ) { st ->
             buildList {
-                while (st.step()) {
-                    val qid = st.getLong(0)
-                    val sub = st.textOrNull(5)?.substringBefore(',')?.trim()?.toIntOrNull()
-                    add(
-                        QuizQuestion(
-                            id = qid.toInt(),
-                            subjectId = sub ?: subjectId ?: 0,
-                            sourceId = st.textOrNull(4),
-                            sourceKind = bank.name,
-                            prompt = quizDisplayText(st.textOrNull(1)),
-                            explanation = quizDisplayText(st.textOrNull(2)),
-                            correctAnswerId = st.longOrNull(3)?.toInt() ?: -1,
-                            answers = answers[qid].orEmpty(),
-                            refs = refs[qid].orEmpty(),
-                        ),
-                    )
-                }
+                while (st.step()) add(RawQuestion(
+                    st.getLong(0), st.textOrNull(1), st.textOrNull(2),
+                    st.longOrNull(3), st.textOrNull(4), st.textOrNull(5),
+                ))
             }
-        } ?: emptyList()
+        }.orEmpty()
+
+        val schemes = HashSet<QBankCrypto.Scheme>()
+        val answers = HashMap<Long, MutableList<QuizAnswer>>()
+        for (a in rawAnswers) {
+            val d = QBankCrypto.decrypt(a.qid.toInt(), a.text)
+            schemes += d.scheme
+            answers.getOrPut(a.qid) { ArrayList() } += QuizAnswer(
+                answerId = a.answerId.toInt(),
+                text = quizDisplayText(d.text),
+                correctPercentage = a.pct?.toInt(),
+            )
+        }
+        val refs = HashMap<Long, MutableList<QuizRef>>()
+        for (r in rawRefs) refs.getOrPut(r.qid) { ArrayList() } += QuizRef(r.title, r.link)
+
+        val result = rawQuestions.map { r ->
+            val q = QBankCrypto.decrypt(r.id.toInt(), r.question)
+            val e = QBankCrypto.decrypt(r.id.toInt(), r.explanation)
+            schemes += q.scheme
+            schemes += e.scheme
+            val sub = r.subId?.substringBefore(',')?.trim()?.toIntOrNull()
+            QuizQuestion(
+                id = r.id.toInt(),
+                subjectId = sub ?: subjectId ?: 0,
+                sourceId = r.title,
+                sourceKind = bank.name,
+                prompt = quizDisplayText(q.text),
+                explanation = quizDisplayText(e.text),
+                correctAnswerId = r.corrAns?.toInt() ?: -1,
+                answers = answers[r.id].orEmpty(),
+                refs = refs[r.id].orEmpty(),
+                scheme = when {
+                    QBankCrypto.Scheme.Failed in schemes -> "failed"
+                    QBankCrypto.Scheme.V2 in schemes -> "v2"
+                    QBankCrypto.Scheme.Legacy in schemes -> "legacy"
+                    else -> "plain"
+                },
+            )
+        }
+        synchronized(quizQuestionsCache) { cacheQuizQuestions(cacheKey, result) }
+        return result
     }
 
     override fun invalidate() {
         quizDbs = null
         quizBanksCache = null
+        synchronized(quizQuestionsCache) { quizQuestionsCache.clear() }
         drugsCache = null
         docsCache = null
         synchronized(queryLock) {

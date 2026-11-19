@@ -11,11 +11,12 @@ import java.io.File
  * listed in a manifest built from the file itself, then installed atomically. Nothing is invented:
  * every row in the installed pack came from the source file, and the manifest records its SHA-256.
  *
- * The app ships no decryption keys and no crypto code. A source database is therefore expected to
- * be readable already (produced by the desktop CLI, or an ordinary SQLite file the user owns). A
- * raw archive database still carrying FTS3/FTS4 or spellfix1 virtual tables cannot be read by the
- * bundled SQLite (it has FTS5 only), so those are reported honestly as needing the desktop
- * converter rather than silently producing a broken pack.
+ * The app ships no archive/download keys, so a source database must be readable already (produced
+ * by the desktop CLI, or an ordinary SQLite file the user owns). The small, public qbank content
+ * constants used by the reader are unrelated: they only decode question cells after a pack is
+ * installed. A raw archive database still carrying FTS3/FTS4 or spellfix1 virtual tables cannot
+ * be read by the bundled SQLite (it has FTS5 only), so those are reported honestly as needing the
+ * desktop converter rather than silently producing a broken pack.
  */
 class DeviceConverter(private val store: JvmPackStore) {
 

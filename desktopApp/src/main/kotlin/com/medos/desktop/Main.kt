@@ -9,6 +9,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.medos.mobile.data.DesktopSettingsStorage
+import com.medos.mobile.data.QBankCryptoSelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
@@ -21,6 +22,10 @@ import java.io.File
 fun main(args: Array<String>) {
     if (args.contains("--converter-selftest")) {
         println(DeviceConverterSelfTest.run())
+        return
+    }
+    args.firstOrNull { it.startsWith("--qbank-selftest=") }?.let {
+        println(QBankCryptoSelfTest.run(it.removePrefix("--qbank-selftest=")))
         return
     }
     application {

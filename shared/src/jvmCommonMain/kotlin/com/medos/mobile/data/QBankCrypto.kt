@@ -1,0 +1,127 @@
+package com.medos.mobile.data
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Decryption of the encrypted HTML cells in the question banks shipped by the vendor app.
+ *
+ * These keys are **not secrets**: they are public constants reverse-engineered from the
+ * iMedicalDoctor APK by the upstream desktop app, and that app ships them in its own source.
+ * They are kept in one small file so their provenance is clear. No archive/download key and
+ * no patient data is involved — this only renders question text that is already on the device.
+ *
+ * Two schemes exist (confirmed against real UWorld, AMBOSS and NBME databases):
+ *  - legacy: PBKDF2-HMAC-SHA1(password, qid padded to 8 bytes, 19, 16) + AES-128-CBC + gzip
+ *  - v2: AES-256-GCM with a fixed device-independent key, AAD = "<qid>|128", optional gzip
+ *
+ * `medos-plain:` cells (our own generated banks) are passed through unchanged.
+ */
+object QBankCrypto {
+
+    const val PLAIN_MARKER = "medos-plain:"
+    const val UNDECRYPTABLE_MARKER = "medos-undecipherable:"
+
+    private const val CONTENT_PASSWORD = "hs;d,hghdk[;ak"
+    private const val V2_SECRET = "YHYZYNVLBEKPQCGDWFNPDAAIO"
+    private const val V2_PREFIX = "v2:"
+    private const val MAX_HTML_BYTES = 4 * 1024 * 1024
+
+    private val PAYLOAD_IV = "1173696667686f6b6c7a787776626e6d"
+        .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private val V2_KEY: ByteArray by lazy {
+        MessageDigest.getInstance("SHA-256").digest(V2_SECRET.toByteArray(Charsets.UTF_8))
+    }
+
+    enum class Scheme { Plain, Legacy, V2, Failed }
+
+    data class Result(val text: String, val scheme: Scheme)
+
+    /** Dispatch on the cell's own marker, exactly as the desktop reader does. */
+    fun decrypt(qid: Int, raw: String?): Result {
+        if (raw.isNullOrEmpty()) return Result("", Scheme.Plain)
+        when {
+            raw.startsWith(PLAIN_MARKER) -> return Result(raw.removePrefix(PLAIN_MARKER), Scheme.Plain)
+            raw.startsWith(V2_PREFIX) -> return runCatching { decryptV2(qid, raw) }
+                .getOrDefault(Result(UNDECRYPTABLE_MARKER, Scheme.Failed))
+            else -> return runCatching { decryptLegacy(qid, raw) }
+                .getOrDefault(Result(UNDECRYPTABLE_MARKER, Scheme.Failed))
+        }
+    }
+
+    private fun decryptV2(qid: Int, payload: String): Result {
+        val blob = Base64.getDecoder().decode(payload.removePrefix(V2_PREFIX).trim())
+        require(blob.size >= 31 && blob[0] == 2.toByte()) { "not a v2 blob" }
+        val flags = blob[1].toInt() and 0xff
+        val nonce = blob.copyOfRange(2, 14)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            SecretKeySpec(V2_KEY, "AES"),
+            GCMParameterSpec(128, nonce),
+        )
+        cipher.updateAAD("$qid|128".toByteArray(Charsets.UTF_8))
+        var bytes = cipher.doFinal(blob, 14, blob.size - 14)
+        if (flags and 1 != 0) bytes = gunzip(bytes) ?: return Result(UNDECRYPTABLE_MARKER, Scheme.Failed)
+        return Result(String(bytes, Charsets.UTF_8), Scheme.V2)
+    }
+
+    private fun decryptLegacy(qid: Int, payload: String): Result {
+        val salt = qid.toString().padEnd(8, ' ').toByteArray(Charsets.UTF_8)
+        val spec = PBEKeySpec(CONTENT_PASSWORD.toCharArray(), salt, 19, 128)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded
+        val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(PAYLOAD_IV))
+        var bytes = cipher.doFinal(Base64.getDecoder().decode(payload.trim()))
+        bytes = stripPkcs7(bytes)
+        val inflated = gunzip(bytes)
+        if (inflated != null) bytes = inflated
+        return Result(String(bytes, Charsets.UTF_8), Scheme.Legacy)
+    }
+
+    /** PKCS7 is present on most rows but not all; the desktop reader tolerates both. */
+    private fun stripPkcs7(bytes: ByteArray): ByteArray {
+        if (bytes.isEmpty()) return bytes
+        val pad = bytes[bytes.size - 1].toInt() and 0xff
+        if (pad in 1..16 && pad <= bytes.size) {
+            var valid = true
+            for (i in bytes.size - pad until bytes.size) {
+                if (bytes[i].toInt() and 0xff != pad) { valid = false; break }
+            }
+            if (valid) return bytes.copyOf(bytes.size - pad)
+        }
+        return bytes
+    }
+
+    /** Bounded inflate: a corrupt or hostile cell must not be able to exhaust device memory. */
+    private fun gunzip(bytes: ByteArray): ByteArray? {
+        if (bytes.size < 2 || bytes[0] != 0x1f.toByte() || bytes[1] != 0x8b.toByte()) return null
+        return try {
+            GZIPInputStream(ByteArrayInputStream(bytes)).use { gz ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val n = gz.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_HTML_BYTES) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+}

@@ -135,7 +135,8 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         total == 0 -> "Question"
                         else -> "Question ${idx + 1} of $total"
                     },
-                    listOfNotNull(bank?.name, subjectName, if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId)
+                    listOfNotNull(bank?.name, subjectName, if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId,
+                        q?.let { "text: ${it.scheme}" })
                         .joinToString(" · "),
                     onBack,
                 ) {

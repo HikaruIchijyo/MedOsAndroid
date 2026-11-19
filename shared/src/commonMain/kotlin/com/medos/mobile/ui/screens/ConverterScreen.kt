@@ -81,7 +81,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "Databases must already be readable. Raw FTS3/FTS4 or spellfix files need the desktop converter first; the app ships no decryption keys.",
+                        "Databases must already be readable. Raw FTS3/FTS4 or spellfix files need the desktop converter first; the app ships no archive/download keys.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
