@@ -636,11 +636,18 @@ fun DrugScreen(
     var tab by remember { mutableStateOf(tabs[0]) }
     val x = Med.extras
     val drugs = LocalRepoData.current.drugs
-    var drug by remember(drugs, drugId) { mutableStateOf(drugs.firstOrNull { it.drugId == drugId } ?: drugs.firstOrNull()) }
+    // A drug opened from a link must be that drug. Falling back to the first monograph in the pack
+    // would show a different medicine under the requested name, which is the worst kind of wrong.
+    val requested = remember(drugs, drugId) { drugId?.let { id -> drugs.firstOrNull { it.drugId == id } } }
+    var missing by remember(drugs, drugId) { mutableStateOf(drugId != null && drugs.isNotEmpty() && requested == null) }
+    var drug by remember(drugs, drugId) { mutableStateOf(requested ?: drugs.firstOrNull()) }
+    // Picking a monograph by hand clears the "not found" state the link left behind.
+    val pickDrug: (RealDrug) -> Unit = { d -> drug = d; missing = false }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
     val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
     // Each monograph is a tab of its own; switching the chip row opens another one.
-    LaunchedEffect(drug?.drugId) {
+    LaunchedEffect(drug?.drugId, missing) {
+        if (missing) return@LaunchedEffect
         val d = drug ?: return@LaunchedEffect
         val first = d.rules.firstOrNull()
         data.openTab(
@@ -669,9 +676,20 @@ fun DrugScreen(
                         Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
+        } else if (missing) {
+            item {
+                MedCard {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("This drug is not in the installed pack", style = MaterialTheme.typography.titleMedium)
+                        Muted("The link points at drug $drugId, which this pack does not contain. Pick another monograph below, or import a pack that includes it.")
+                    }
+                }
+            }
+            item { SectionLabel("Drugs in this pack") }
+            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(false, { pickDrug(d) }, { Text(d.name) }) } } }
         } else {
             item { SectionLabel("Drug") }
-            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(d == drug, { drug = d }, { Text(d.name) }) } } }
+            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(d == drug, { pickDrug(d) }, { Text(d.name) }) } } }
             item { SectionLabel("Population / dose basis") }
             item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
             item { Segmented(tabs, tab, { it }, { tab = it }) }
