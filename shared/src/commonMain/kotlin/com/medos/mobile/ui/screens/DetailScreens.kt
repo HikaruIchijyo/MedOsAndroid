@@ -208,15 +208,20 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                 } else {
                     item { MedCard { Text(q.prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) } }
                     itemsIndexed(q.answers) { i, a ->
+                        // Timed mode reveals the answer only in the block review; showing the
+                        // correct option right after submitting gives the feedback it promises not to.
                         val state = when {
                             !isSubmitted -> if (sel == a.answerId) 1 else 0
-                            a.answerId == correct -> 2
-                            sel == a.answerId -> 3
-                            else -> 0
+                            tutor -> when {
+                                a.answerId == correct -> 2
+                                sel == a.answerId -> 3
+                                else -> 0
+                            }
+                            else -> if (sel == a.answerId) 1 else 0
                         }
                         OptionCard(
                             ('A'.code + i).toChar().toString(), a.text, state, tone,
-                            percentage = if (isSubmitted) a.correctPercentage else null,
+                            percentage = if (isSubmitted && tutor) a.correctPercentage else null,
                         ) { if (!isSubmitted) chosen[q.id] = a.answerId }
                     }
                     if (isSubmitted) {
