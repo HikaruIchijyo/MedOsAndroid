@@ -39,15 +39,19 @@ val LocalOpenNewTab = staticCompositionLocalOf<(String) -> Unit> { {} }
 /** Entry point shared by Android and Desktop. Each platform passes its own [SettingsStorage]. */
 @Composable
 fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = null) {
-    val vm = remember { AppViewModel(storage) }
-    val data = rememberAppData(storage)
+    // A restore replaces the backing data wholesale. Bumping this rebuilds the in-memory holders
+    // so imported Q-Bank progress, tabs, bookmarks and settings take effect without a restart.
+    val userStore = storage as? UserDataStore
+    var dataRevision by remember { mutableStateOf(0) }
+    val vm = remember(storage, dataRevision) { AppViewModel(storage) }
+    val data = remember(storage, dataRevision) { AppData(storage) }
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
     val scope = rememberCoroutineScope()
     // The heavy lists are read once, off the main thread, and shared by every screen. The last
     // snapshot in the packs folder is painted first, so a restart shows content immediately.
     val repoData = remember(repo, packs) { RepoData(repo, packs?.store?.root?.let { repoSnapshotCache(it) }) }
-    val import = remember(repo, packs) { ImportController(repo, packs, data, scope) }
+    val import = remember(repo, packs, data) { ImportController(repo, packs, data, scope) }
     var startupLogged by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon.id) }
@@ -90,6 +94,8 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             LocalAppIcon provides settings.appIcon,
             LocalPacks provides packs,
             LocalRepoData provides repoData,
+            LocalUserDataStore provides userStore,
+            LocalDataRestored provides { dataRevision++ },
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo, import)

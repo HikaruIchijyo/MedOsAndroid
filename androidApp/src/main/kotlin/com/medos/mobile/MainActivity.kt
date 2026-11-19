@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.medos.mobile.data.AndroidSettingsStorage
 import com.medos.mobile.data.SqliteMedRepository
+import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.ui.MedApp
@@ -44,7 +45,9 @@ class MainActivity : ComponentActivity() {
         installer = JvmPackInstaller(store)
         repo = SqliteMedRepository(store)
 
-        val storage = AndroidSettingsStorage(applicationContext)
+        // All user state now lives in a local SQLite DB under the MedOs root. The old prefs are
+        // passed in only so their values can be migrated once on first launch.
+        val storage = SqliteUserDataStore(root.absolutePath, AndroidSettingsStorage(applicationContext))
         setContent {
             MedApp(storage, repo, PackSources(store, installer, root.absolutePath))
         }

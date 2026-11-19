@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberShareAction
+import com.medos.mobile.ui.LocalDataRestored
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.LocalUserDataStore
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.screens.readerSectionItemIndex
 import com.medos.mobile.ui.screens.tone
@@ -412,5 +414,97 @@ fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSet
             })
             ItemCard(Icons.Rounded.Share, x.green, "Share topic", "Title and full text", onClick = { share(text) })
         }
+    }
+}
+
+// ───────────────────────── Backup & restore ─────────────────────────
+/**
+ * Export/import of the local user-data database. The document contains only state the user made
+ * (progress, reading positions, tabs, bookmarks, notes, recents, settings) — never medical content.
+ * A restore replaces the stored values and asks the shell to rebuild its in-memory holders, so the
+ * imported state takes effect immediately without an app restart.
+ */
+@Composable
+fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
+    val store = LocalUserDataStore.current
+    val dataRestored = LocalDataRestored.current
+    val clipboard = LocalClipboardManager.current
+    val share = rememberShareAction()
+    val cs = MaterialTheme.colorScheme
+
+    var exported by remember { mutableStateOf<String?>(null) }
+    var importText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<UserDataBackup?>(null) }
+
+    fun buildExport(): String {
+        val text = UserDataBackup.encode(store?.snapshot().orEmpty())
+        exported = text
+        return text
+    }
+
+    SheetColumn {
+        SheetHeader("Backup & restore", "Your data stays on this device", onBack) {
+            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+        }
+        Text(
+            "Q-Bank answers, reading positions, open tabs, bookmarks, notes, recent items and settings live in a local database. Export a copy to move them to another device or keep a backup — no medical content is included.",
+            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+        )
+        Section("Export") {
+            if (store == null) {
+                MedCard { Text("A local data store is not available here.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+            } else {
+                MedButton("Copy backup", {
+                    val text = buildExport()
+                    clipboard.setText(AnnotatedString(text))
+                    note = "Backup copied to the clipboard."
+                    error = null
+                }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.ContentCopy)
+                MedButton("Share backup", { share(exported ?: buildExport()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Share)
+                exported?.let {
+                    val count = UserDataBackup.decode(it)?.entries?.size ?: 0
+                    Text("$count entries · ${it.length / 1024} KB ready", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+        Section("Import") {
+            OutlinedTextField(
+                importText, { importText = it; error = null; note = null },
+                Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                label = { Text("Paste a MedOS backup") },
+                minLines = 4, maxLines = 10, isError = error != null,
+            )
+            error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
+            MedButton("Import backup", {
+                val parsed = UserDataBackup.decode(importText)
+                if (parsed == null || parsed.entries.isEmpty()) error = "That is not a valid MedOS backup."
+                else pending = parsed
+            }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Restore, enabled = importText.isNotBlank())
+        }
+        note?.let { Text(it, color = cs.primary, style = MaterialTheme.typography.bodyMedium) }
+    }
+
+    pending?.let { backup ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Replace your data?") },
+            text = {
+                Text(
+                    "This overwrites the data on this device with ${backup.entries.size} entries from the backup. " +
+                        "Q-Bank progress, bookmarks, notes, tabs and settings will be replaced. This cannot be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    store?.restore(backup.entries)
+                    pending = null
+                    dataRestored()
+                    onClose()
+                }) { Text("Replace") }
+            },
+            dismissButton = { TextButton({ pending = null }) { Text("Cancel") } },
+        )
     }
 }

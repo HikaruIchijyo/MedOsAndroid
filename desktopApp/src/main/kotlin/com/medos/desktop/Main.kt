@@ -10,6 +10,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.SqliteMedRepository
+import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.ui.MedApp
@@ -27,7 +28,9 @@ fun main() = application {
     val repo = SqliteMedRepository(store)
     root.mkdirs()
 
+    // Same local user-data DB as the phone, with the old prefs migrated once on first launch.
+    val storage = SqliteUserDataStore(root.absolutePath, DesktopSettingsStorage())
     Window(onCloseRequest = ::exitApplication, title = "MedOS", icon = icon, state = state) {
-        MedApp(DesktopSettingsStorage(), repo, PackSources(store, installer, root.absolutePath))
+        MedApp(storage, repo, PackSources(store, installer, root.absolutePath))
     }
 }
