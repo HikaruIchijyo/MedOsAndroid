@@ -232,7 +232,10 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                         Text(if (sel == correct) "Correct" else "Incorrect",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = if (sel == correct) x.green.fg else x.rose.fg)
-                                        Muted(q.explanation)
+                                        Muted(
+                                            if (q.explanation.isNotBlank()) q.explanation
+                                            else "This question has no explanation in the installed pack.",
+                                        )
                                     }
                                 }
                             }
