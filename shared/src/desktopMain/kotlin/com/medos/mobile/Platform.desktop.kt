@@ -63,6 +63,23 @@ actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
     file.absolutePath
 }.getOrNull()
 
+private fun medOsRoot() = java.io.File(System.getProperty("user.home"), "MedOs")
+
+actual fun listMedOsBackups(): List<BackupFile> = runCatching {
+    (medOsRoot().listFiles { f -> f.isFile && f.name.startsWith("MedOS-backup-") && f.name.endsWith(".json") }
+        ?: emptyArray())
+        .map { BackupFile(it.name, it.absolutePath, it.length(), it.lastModified()) }
+        .sortedByDescending { it.modified }
+}.getOrDefault(emptyList())
+
+actual fun readMedOsBackup(path: String): String? = runCatching {
+    val root = medOsRoot().canonicalPath
+    val file = java.io.File(path).canonicalFile
+    if (!file.parentFile?.canonicalPath.equals(root, ignoreCase = true)) return null
+    if (!file.name.startsWith("MedOS-backup-") || !file.name.endsWith(".json")) return null
+    file.readText()
+}.getOrNull()
+
 actual fun discoverLibraryFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
     com.medos.mobile.data.packs.JvmLibraryScanner.scan(folder)
 

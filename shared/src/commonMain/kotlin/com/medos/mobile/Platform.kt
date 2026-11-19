@@ -63,6 +63,15 @@ data class ConvertItem(
  */
 expect fun saveMedOsFile(name: String, text: String): String?
 
+/** A backup document found in the app's MedOs folder, newest first. */
+data class BackupFile(val name: String, val path: String, val size: Long, val modified: Long)
+
+/** List `MedOS-backup-*.json` files in the shared MedOs folder, newest first. */
+expect fun listMedOsBackups(): List<BackupFile>
+
+/** Read one backup document back from the MedOs folder; null if it is gone or unreadable. */
+expect fun readMedOsBackup(path: String): String?
+
 /**
  * List readable book/document files under [folder] (recursively, to a shallow depth). Used by the
  * Library so files the user copied into the MedOs books folder appear as real, openable entries.

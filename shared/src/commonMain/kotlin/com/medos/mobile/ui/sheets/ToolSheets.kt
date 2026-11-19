@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.listMedOsBackups
+import com.medos.mobile.readMedOsBackup
 import com.medos.mobile.rememberShareAction
 import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalDataRestored
@@ -447,13 +449,12 @@ fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSet
 fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
     val store = LocalUserDataStore.current
     val dataRestored = LocalDataRestored.current
-    val clipboard = LocalClipboardManager.current
     val share = rememberShareAction()
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
 
     var exported by remember { mutableStateOf<String?>(null) }
-    var importText by remember { mutableStateOf("") }
+    var backups by remember { mutableStateOf(listMedOsBackups()) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<UserDataBackup?>(null) }
@@ -464,19 +465,39 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
         return text
     }
 
+    fun backupStamp(millis: Long): String {
+        val d = kotlinx.datetime.Instant.fromEpochMilliseconds(millis)
+            .toLocalDateTime(TimeZone.currentSystemDefault())
+        val p = { n: Int -> n.toString().padStart(2, '0') }
+        return "${d.year}-${p(d.monthNumber)}-${p(d.dayOfMonth)} ${p(d.hour)}:${p(d.minute)}"
+    }
+
+    fun openBackup(file: com.medos.mobile.BackupFile) {
+        val text = readMedOsBackup(file.path)
+        val parsed = text?.let { UserDataBackup.decode(it) }
+        if (parsed == null || parsed.entries.isEmpty()) {
+            error = "That backup is unreadable or is not a MedOS backup."
+            note = null
+        } else {
+            pending = parsed
+            error = null
+            note = null
+        }
+    }
+
     SheetColumn {
         SheetHeader("Backup & restore", "Your data stays on this device", onBack) {
             IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
         }
         Text(
-            "Q-Bank answers, reading positions, open tabs, bookmarks, notes, recent items and settings live in a local database. Export a copy to move them to another device or keep a backup — no medical content is included.",
+            "Q-Bank answers, reading positions, open tabs, bookmarks, notes, recent items and settings live in a local database. A backup is a real file in the MedOs folder — never medical content.",
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
         )
-        Section("Export") {
+        Section("Save a backup") {
             if (store == null) {
                 MedCard { Text("A local data store is not available here.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
             } else {
-                MedButton("Save backup to MedOs folder", {
+                MedButton("Save to MedOs folder", {
                     val text = buildExport()
                     scope.launch {
                         val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -484,40 +505,44 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
                         val stamp = "${now.year}${p(now.monthNumber)}${p(now.dayOfMonth)}-${p(now.hour)}${p(now.minute)}"
                         val path = withContext(Dispatchers.IO) { saveMedOsFile("MedOS-backup-$stamp.json", text) }
                         if (path != null) {
-                            note = "Backup saved to $path"
+                            backups = withContext(Dispatchers.IO) { listMedOsBackups() }
+                            note = "Saved to $path"
                             error = null
                         } else {
                             error = "Could not write to the MedOs folder. Grant storage access and try again."
                         }
                     }
                 }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Backup)
-                MedButton("Copy backup", {
-                    val text = buildExport()
-                    clipboard.setText(AnnotatedString(text))
-                    note = "Backup copied to the clipboard."
-                    error = null
-                }, Modifier.fillMaxWidth(), icon = Icons.Rounded.ContentCopy)
-                MedButton("Share backup", { share(exported ?: buildExport()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Share)
+                MedButton("Share backup file", { share(exported ?: buildExport()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Share)
                 exported?.let {
                     val count = UserDataBackup.decode(it)?.entries?.size ?: 0
                     Text("$count entries · ${it.length / 1024} KB ready", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
         }
-        Section("Import") {
-            OutlinedTextField(
-                importText, { importText = it; error = null; note = null },
-                Modifier.fillMaxWidth().heightIn(min = 120.dp),
-                label = { Text("Paste a MedOS backup") },
-                minLines = 4, maxLines = 10, isError = error != null,
-            )
-            error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
-            MedButton("Import backup", {
-                val parsed = UserDataBackup.decode(importText)
-                if (parsed == null || parsed.entries.isEmpty()) error = "That is not a valid MedOS backup."
-                else pending = parsed
-            }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Restore, enabled = importText.isNotBlank())
+        Section("Restore from MedOs folder") {
+            if (backups.isEmpty()) {
+                MedCard {
+                    Muted("No backups found yet. Save one above, or copy a MedOS-backup-*.json file into the MedOs folder.")
+                }
+            } else {
+                backups.forEach { file ->
+                    val count = readMedOsBackup(file.path)?.let { UserDataBackup.decode(it)?.entries?.size }
+                    MedCard(onClick = { openBackup(file) }, modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Description, null, tint = Med.extras.teal.fg)
+                            Column(Modifier.weight(1f)) {
+                                Text(backupStamp(file.modified), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Muted("${file.name} · ${file.size / 1024} KB" + if (count != null) " · $count entries" else "")
+                            }
+                            Icon(Icons.Rounded.Restore, "Restore", tint = cs.primary)
+                        }
+                    }
+                }
+            }
+            TextButton({ backups = listMedOsBackups() }) { Text("Refresh list") }
         }
+        error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
         note?.let { Text(it, color = cs.primary, style = MaterialTheme.typography.bodyMedium) }
     }
 
