@@ -1,110 +1,164 @@
-# MedOS
+<div align="center">
 
-> A fast, offline-first medical reference app — one shared UI, many platforms.
+# 🩺 MedOS
 
-MedOS is being rebuilt from scratch as a **Kotlin Multiplatform** app. Every screen, theme and
-sheet lives in `shared/`; each platform is a thin shell. Mobile is built and verified first, and
-the same code is designed to boot on desktop and other platforms with minimal extra work.
+### Your medical library, question banks and calculators — offline, in one app.
 
----
+[![Build](https://github.com/HikaruIchijyo/MedOsApp/actions/workflows/build.yml/badge.svg?branch=kate)](https://github.com/HikaruIchijyo/MedOsApp/actions/workflows/build.yml)
+[![Pre-release](https://img.shields.io/github/v/release/HikaruIchijyo/MedOsApp?include_prereleases&label=build)](https://github.com/HikaruIchijyo/MedOsApp/releases)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/docs/multiplatform.html)
 
-## Current state — Phase 6 (content packs)
+**One shared UI. Android first. Desktop from the same code. Zero bundled medical data.**
 
-The app ships **no medical data at all**. Every row it shows is read from a *content pack* the
-user imported: a `.zip` on shared storage (`/sdcard/MedOs` on the phone, `~/MedOs` on the
-desktop), verified file by file against its own manifest before it is used. Packs are verbatim,
-traceable copies of the source databases — nothing is written, summarised or sampled by hand.
-See [`docs/PACKS.md`](docs/PACKS.md) for the format and the import contract.
-
-- **Import** (Settings › Modules, or automatically on launch): `.zip` packs are verified
-  (SHA-256 per file, row counts, schema version) and installed into `packs/<id>/`; a failed or
-  interrupted import leaves the previous version untouched. Log: `/sdcard/MedOs/import.log`.
-- **Reader** reads UpToDate topics from the `uptodate` pack: title, outline, disclosure and the
-  full body, on demand, straight from the pack's SQLite file.
-- **Search** queries the `indexes` pack's FTS5 `entries_fts` (the one cross-source index) and the
-  glossary's own index, and only offers hits the app can open.
-- **Drugs** lists every drug of the `drug-core` pack with its verbatim dosing rules, renal
-  adjustments and interactions. Unreviewed source doses stay marked `UNCONFIRMED`.
-- **Q-Bank** discovers every installed pack that carries `Questions`/`Answers` and plays the
-  questions verbatim, with source answers, explanations and references.
-- **Glossary** searches 33k real terms from `glossary.db`.
-- Every full-text table is **FTS5**; only `global_search.sqlite` has `entries_fts`.
-- Navigation uses the shared `Router`, Android system back and **swipe-from-left-edge** back, so
-  every screen has a way out. Material You plus 8 accents, in Light, Dark and AMOLED.
-- The desktop build uses the same screens (`shared/src/commonMain/.../ui/desktop`) with the same
-  pack layout, so what works on the phone is checked on a big screen too.
-
-The standalone dose calculator is currently hidden (`AppFlags.doseCalculatorVisible`); the drug
-list, monographs and their dosing rules remain available.
+</div>
 
 ---
 
-## Repository layout
+> ## 🔒 Nothing is invented
+> MedOS ships **no topics, drugs, questions or patient data**. Every row you see comes from a
+> content pack **you** import, verified file-by-file against its manifest before use. Packs are
+> verbatim, traceable copies of the source databases — never summaries or samples written by hand.
+> See [📦 Packs](docs/PACKS.md).
+
+---
+
+## ✨ Highlights
+
+| | Feature | What it does |
+|:--:|---|---|
+| 🔎 | **Global search** | FTS5 across every installed pack, with a `LIKE` fallback — only results the app can actually open. |
+| 📖 | **Reader & library** | Full UpToDate topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
+| 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
+| 🧮 | **59 calculators** | The real desktop formulas: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II and more. |
+| 📝 | **Q-Bank** | UWorld / AMBOSS / NBME questions decrypted **on device** with source answers and explanations. |
+| 📚 | **Glossary** | 33k real terms with FTS5 search. |
+| 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
+| 💾 | **Backup & restore** | One readable JSON file in `/sdcard/MedOs` — restore by tapping it in the app. |
+| 🎨 | **Material You** | 8 accents in Light, Dark and AMOLED; system back and swipe-from-edge back. |
+| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer. |
+
+<details>
+<summary><b>📲 What works on the phone today</b></summary>
+
+- **Search** queries the `indexes` pack's `entries_fts` and the glossary's own index.
+- **Reader** loads a topic's title, outline, disclosure and full body on demand from the pack's SQLite file. Library books open from real files; the selected book is remembered.
+- **Drugs** lists every drug of `drug-core` with its verbatim dosing rules; unreviewed source doses are marked `UNCONFIRMED`.
+- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts UWorld (legacy PBKDF2 + AES-CBC), AMBOSS and NBME (AES-GCM) cells in the app.
+- **Backup** writes `MedOS-backup-YYYYMMDD-HHMM.json` to `/sdcard/MedOs`; restore lists those files and replaces user state after confirmation.
+- Navigation uses the shared `Router`, Android system back and swipe-from-left-edge back, so every screen has a way out.
+
+</details>
+
+<details>
+<summary><b>🖥 Same screens on desktop</b></summary>
+
+The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. What works on the phone is compiled and checked on the desktop target in CI. Self-tests are available with `--converter-selftest`, `--qbank-selftest=<db>`, `--calc-selftest` and `--backup-selftest`.
+
+</details>
+
+<details>
+<summary><b>🧪 Self-tests</b></summary>
+
+```sh
+./gradlew :desktopApp:run --args='--calc-selftest'        # every formula runs
+./gradlew :desktopApp:run --args='--backup-selftest'      # save → list → read → decode → restore
+./gradlew :desktopApp:run --args='--converter-selftest'   # build a real pack and verify it
+./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/qbank.db'
+```
+
+</details>
+
+---
+
+## 🚀 Get started
+
+1. Install the current APK from [Releases](https://github.com/HikaruIchijyo/MedOsApp/releases).
+2. Copy your `.zip` packs to **`/sdcard/MedOs`** (or `~/MedOs` on desktop).
+3. Open **Settings → Modules** (or let the launch import find them) and grant file access if asked.
+4. Pick a pack — content appears as soon as verification finishes. Import logs go to `/sdcard/MedOs/import.log`.
+5. **Settings → Backup & restore** saves your progress to a real file, and restores from any saved file.
+
+> The standalone dose calculator is hidden for now; the drug list, monographs and dosing rules remain available.
+
+---
+
+## 🧭 Repository map
 
 ```
 shared/
   commonMain/      every screen, theme, sheet, model and repository contract
-  jvmCommonMain/   pack store/installer, SQLite repository, HTML→text (Android + desktop)
-  androidMain/     Android back handler, system bars, share, settings storage
-  desktopMain/     desktop settings storage
-androidApp/        MainActivity — storage permission, bootstrap import, wiring
-desktopApp/        Main.kt — nothing but wiring
-tools/             prepare_packs.py (build + verify packs), extract_utd.py, extract_amboss.py
-design/            desktop shell specification and preview
-docs/              PACKS.md (format + import), PLAN.md, DATABASES.md, DRUG_DATA.md
-.github/workflows  build.yml — checks, APK build, pre-release publishing
+  jvmCommonMain/   pack store/installer, SQLite repository, qbank crypto, formatters
+  androidMain/     Android back handler, system bars, share, storage, settings
+  desktopMain/     desktop settings and file storage
+androidApp/        MainActivity — permission, bootstrap import, wiring
+desktopApp/        Main.kt — wiring and self-test entry points
+tools/             pack preparation and source extraction
+docs/              PACKS · PLAN · DATABASES · DRUG_DATA · CROSS_PLATFORM
+.github/workflows  build.yml — checks, APK, pre-release
 ```
 
-Everything user-facing is written once in `commonMain`. Adding a platform later means adding a
-new thin target, not porting the UI.
+Everything user-facing is written once in `commonMain`. A new platform is a thin shell, not a port.
 
 ---
 
-## Builds, versions and changelog
+## 📦 Builds & versions
 
-Every push to `kate` runs `.github/workflows/build.yml`:
+Every push to `kate` runs [`.github/workflows/build.yml`](.github/workflows/build.yml): checks compile the shared code and desktop host with JDK 17, then the Android APK is built and published as the single current pre-release.
 
-1. **Checks** compiles the shared code (including the desktop host) with Java 17.
-2. **Android APK** is built only when checks pass, then published as the single current
-   **pre-release**.
-
-The version follows **`0.1.<build>`**, where `<build>` is the GitHub run number:
-
-| Item | Value |
-| --- | --- |
-| Version name | `0.1.<build>` |
-| Version code | `<build>` |
-| Pre-release tag | `v0.1.<build>` |
-| APK | `MedOS-0.1.<build>-android.apk` |
+| | Value |
+|---|---|
+| Version | `0.1.<GitHub run number>` |
+| Tag | `v0.1.<run>` |
+| APK | `MedOS-0.1.<run>-android.apk` |
 | Checksums | `SHA256SUMS.txt` |
 
-Older pre-releases (and their tags) are removed automatically, so there is always exactly one
-current build. Each pre-release notes carry the highlights from [`CHANGELOG.md`](CHANGELOG.md)
-and the commit list — see [`.github/release_notes.py`](.github/release_notes.py).
-
-Locally, with JDK 17 and the Android SDK installed:
+Older pre-releases and tags are retired automatically. Release notes come from [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 ./gradlew :shared:compileKotlinDesktop   # shared code check
-./gradlew :androidApp:assembleRelease    # release APK (needs a signing keystore; CI generates one)
+./gradlew :desktopApp:run                # desktop app
 ```
 
-The full database map and the drug-dosing contract live in
-[`docs/DATABASES.md`](docs/DATABASES.md) and [`docs/DRUG_DATA.md`](docs/DRUG_DATA.md).
+Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.11.1 · JDK 17.
 
 ---
 
-## Roadmap
+## 🗺 Roadmap
+
+<details>
+<summary><b>Status at a glance</b></summary>
 
 | Phase | Goal | Status |
-| --- | --- | --- |
-| 1 | Clean GitHub restart — no old history, releases or tags | done |
-| 2 | Mobile pilot: one DB-backed screen + reader, back/swipe-back, CI | done |
-| 3 | Data layer: module registry, one small FTS5 global index, drug dosing improvements | done |
-| 4 | Data prep: extract packs, convert every FTS4 table to FTS5, SHA256 manifest | done |
-| 5 | Wire remaining screens one by one | done |
-| 6 | Content packs: build, import on device, readers over imported data | done (see `docs/PLAN.md`) |
-| 7 | On-device converter, background import, optional direct-archive import | planned |
-| 8 | Secrets cleanup before any public flip | before public |
+|:--:|---|:--:|
+| 1 | Clean GitHub restart | ✅ |
+| 2 | Mobile pilot: DB-backed screen + reader, CI | ✅ |
+| 3 | Data layer: modules, one FTS5 global index | ✅ |
+| 4 | Data prep: FTS5, SHA256 manifests | ✅ |
+| 5 | Wire remaining screens to real data | ✅ |
+| 6 | Content packs: import and readers | ✅ |
+| 7 | Decryption, library, calculators, backup, tabs polish | 🚧 |
+| 8 | Direct PC-data ZIP import & full polish | 🚧 |
+| 9 | Next platform (desktop first, then iOS/web) | ⏳ |
 
-Toolchain: Kotlin 2.1.0, Compose Multiplatform 1.7.3, AGP 8.7.3, Gradle 8.11.1, JDK 17.
+</details>
+
+<details>
+<summary><b>Design documents</b></summary>
+
+- [📦 Pack format & import contract](docs/PACKS.md)
+- [🗄 Database catalog](docs/DATABASES.md)
+- [💊 Drug dosing contract](docs/DRUG_DATA.md)
+- [🧱 Cross-platform plan](docs/CROSS_PLATFORM.md)
+- [🗺 Whole-app plan](docs/PLAN.md)
+- [🔐 Q-Bank decryption](docs/QBANK-ANDROID-PLAN.md)
+- [🖥 Desktop shell spec](design/DESKTOP.md)
+
+</details>
+
+---
+
+<div align="center">
+
+**Offline. Verifiable. Yours.**
+
+</div>
