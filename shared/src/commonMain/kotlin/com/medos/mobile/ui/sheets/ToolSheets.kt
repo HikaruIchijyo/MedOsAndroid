@@ -239,7 +239,7 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
         val r = rule ?: return@remember null
         RealDoseEngine.compute(d, r, weight.toDoubleOrNull(), null)
     }
-    val confirmed = rule?.let { it.rxReady && it.reviewStatus == "reviewed" } ?: false
+    val confirmed = rule?.let { it.rxReady && it.reviewStatus.equals("reviewed", ignoreCase = true) } ?: false
     SheetColumn {
         SheetHeader("Dose calculator", drug?.name ?: "No drug data") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         if (drugs.isEmpty()) {
@@ -252,7 +252,9 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
             SectionLabel("Population / dose basis")
             Segmented(DosePopulation.entries, population, { it.label }, { population = it })
             SectionLabel("Indication / rule")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (rules.isEmpty()) {
+                Muted("This drug has no ${population.label.lowercase()} dosing rule in the pack. Choose another population or drug.")
+            } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rules.forEach { r -> FilterChip(r === rule, { rule = r }, { Text(r.indication) }) }
             }
             SectionLabel("Weight")
@@ -263,7 +265,10 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
             MedCard {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Muted("Recommended dose")
-                    if (result == null) Text("Enter a weight", style = MaterialTheme.typography.bodyLarge)
+                    if (result == null) Text(
+                        if (rule == null) "No dosing rule to calculate from" else "Enter a weight to calculate",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                     else {
                         Text(result.doseLabel, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 34.sp, lineHeight = 38.sp))
                         Muted(result.intervalHours?.let { "every $it h" } ?: "interval from source")
@@ -285,11 +290,13 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
                             "${drug?.name}: ${it.doseLabel}" +
                                 (it.intervalHours?.let { h -> " every $h h" } ?: "") +
                                 " (${it.basis})\n${it.dailyLabel}" +
+                                (it.note?.let { n -> "\nRenal: $n" } ?: "") +
                                 it.warnings.joinToString("") { w -> "\n$w" } +
-                                "\nUNCONFIRMED — verify before use",
+                                // Only say a dose is unconfirmed when it really is.
+                                if (confirmed) "\nReviewed · rx-ready" else "\nUNCONFIRMED — verify before use",
                         ))
                     }
-                }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy)
+                }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy, enabled = result != null)
             }
         }
     }
