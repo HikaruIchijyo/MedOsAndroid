@@ -193,11 +193,8 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
     val values = remember(spec) { mutableStateMapOf<String, String>() }
     var female by remember(spec) { mutableStateOf<Boolean?>(null) }
     val nums = spec.fields.associate { it.key to values[it.key]?.toDoubleOrNull() }
-    val out = when {
-        spec.usesSex && female == null -> null
-        nums.values.any { it == null } -> null
-        else -> spec.run(nums.mapValues { it.value!! }, female ?: true)
-    }
+    val allEntered = nums.values.all { it != null } && (!spec.usesSex || female != null)
+    val out = if (!allEntered) null else spec.run(nums.mapValues { it.value!! }, female ?: true)
     val x = Med.extras
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         spec.fields.chunked(2).forEach { pair ->
@@ -219,7 +216,13 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Muted("Result")
                 if (out == null) Text(
-                    if (spec.usesSex && female == null) "Enter the values and choose sex" else "Enter all values",
+                    when {
+                        !allEntered && spec.usesSex && female == null -> "Enter the values and choose sex"
+                        !allEntered -> "Enter all values"
+                        // Everything is filled in but the formula cannot use it (a zero height, a
+                        // value outside its domain): say that instead of asking for the same input again.
+                        else -> "These values give no result — check for a zero or an out-of-range input."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 else {
