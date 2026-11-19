@@ -11,6 +11,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -122,3 +123,7 @@ private fun dynamicScheme(dark: Boolean): ColorScheme {
 @Composable
 actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? =
     if (dynamicColorSupported()) dynamicScheme(dark) else null
+
+actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
+}.getOrNull()

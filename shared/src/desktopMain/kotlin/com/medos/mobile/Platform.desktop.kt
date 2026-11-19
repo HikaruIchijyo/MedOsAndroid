@@ -44,3 +44,7 @@ actual fun dynamicColorSupported(): Boolean = false
 
 @Composable
 actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? = null
+
+actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    java.io.File(path).inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
+}.getOrNull()

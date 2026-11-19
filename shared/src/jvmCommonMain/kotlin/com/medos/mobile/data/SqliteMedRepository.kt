@@ -330,7 +330,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     // ───────────── quiz ─────────────
 
     private data class QuizDb(
-        val pack: String, val rel: String, val name: String, val id: Int, val family: String,
+        val pack: String, val rel: String, val name: String, val id: Int,
+        val family: String, val iconPath: String?,
     )
 
     private var quizDbs: List<QuizDb>? = null
@@ -373,6 +374,24 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return source.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifBlank { "Question banks" }
     }
 
+    /**
+     * A bank's own icon, as recorded in the pack manifest beside its database (NBME ships nbme.jpg,
+     * UWorld uworld.png, AMBOSS amboss.png, Mehlman mehlman.png, …). Only a small image in the same
+     * directory qualifies — question media folders are excluded — so nothing is invented here.
+     */
+    private fun bankIcon(pack: InstalledPack, rel: String): String? {
+        val dir = rel.substringBeforeLast('/')
+        val images = pack.manifest.entries.filter { e ->
+            e.path.substringBeforeLast('/') == dir && e.bytes in 1..256_000 &&
+                (e.path.endsWith(".png", true) || e.path.endsWith(".jpg", true) ||
+                    e.path.endsWith(".jpeg", true) || e.path.endsWith(".webp", true))
+        }
+        if (images.isEmpty()) return null
+        val known = listOf("uworld.png", "amboss.png", "mehlman.png", "nbme.jpg", "mksap19.png", "icon.png", "logo.png")
+        return known.firstNotNullOfOrNull { k -> images.firstOrNull { it.path.endsWith("/$k", true) } }?.path
+            ?: images.minByOrNull { it.bytes }?.path
+    }
+
     /** Every installed pack's database that has the Q-Bank `Questions`/`Answers` pair. */
     private fun discoverQuizDbs(): List<QuizDb> {
         quizDbs?.let { return it }
@@ -386,13 +405,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             if (rels.isEmpty()) continue
             val family = bankFamily(pack.title, pack.manifest.source)
             for (rel in rels) {
+                val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
                     .removePrefix("medos-")
                 val name = bankName(pack.title, pack.id, file, rels.size > 1)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
-                out += QuizDb(pack.id, rel, name, id, family)
+                out += QuizDb(pack.id, rel, name, id, family, iconPath)
             }
         }
         val sorted = out.sortedBy { it.name.lowercase() }
@@ -451,7 +471,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 subjects.clear()
                 subjects += QuizSubject(-1, "All questions", total, total, qdb.id)
             }
-            QuizBank(qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family)
+            QuizBank(qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family, qdb.iconPath)
         }
         quizBanksCache = banks
         return banks

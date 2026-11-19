@@ -84,6 +84,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
                     // Old snapshot files have no family; derive one from the name so a cached
                     // list is still grouped until the live read replaces it a moment later.
                     family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
+                    iconPath = b.iconPath,
                 )
             }
         }
@@ -117,6 +118,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
                 subjects = b.subjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                 systems = b.systems.map { SnapshotSystem(it.id, it.name, it.questionCount) },
                 family = b.family,
+                iconPath = b.iconPath,
             )
         },
         glossaryCount = glossaryCount,

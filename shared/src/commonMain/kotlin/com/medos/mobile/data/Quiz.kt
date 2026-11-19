@@ -20,6 +20,8 @@ data class QuizBank(
      * the first picker level so many per-exam banks group under one source. Never hard-coded.
      */
     val family: String = "",
+    /** Pack-relative path of a pack-supplied icon image beside this bank's database, when present. */
+    val iconPath: String? = null,
 ) {
     /** The bank's own subjects that actually hold imported questions. */
     val usableSubjects: List<QuizSubject> get() = subjects.filter { it.questionCount > 0 }

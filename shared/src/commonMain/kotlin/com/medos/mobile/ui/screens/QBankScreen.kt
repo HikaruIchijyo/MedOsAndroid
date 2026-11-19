@@ -17,11 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
+import com.medos.mobile.loadPackImage
+import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
@@ -30,6 +34,29 @@ import com.medos.mobile.ui.theme.Tone
 @Composable
 private fun Muted(t: String, m: Modifier = Modifier) =
     Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/**
+ * A pack-supplied Q-Bank icon when the source shipped one beside its database, otherwise the
+ * semantic fallback. The path is pack-relative, so it is resolved through the installed pack store.
+ */
+@Composable
+private fun BankIcon(packId: String, iconPath: String?, fallback: ImageVector, tone: Tone) {
+    val packs = LocalPacks.current
+    val absolute = remember(packs, packId, iconPath) {
+        iconPath?.let { packs?.store?.file(packId, it) }
+    }
+    val bitmap = remember(absolute) { absolute?.let { loadPackImage(it) } }
+    if (bitmap != null) {
+        Image(
+            bitmap, contentDescription = null,
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentScale = ContentScale.Fit,
+        )
+    } else {
+        IconChip(fallback, tone, size = 40.dp)
+    }
+}
 
 /**
  * Q-Bank in three steps: pick a bank, pick a subject inside it, then answer a block.
@@ -208,7 +235,10 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
     MedCard(onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconChip(Icons.Rounded.AccountTree, tone, size = 40.dp)
+                BankIcon(
+                    banks.firstOrNull()?.packId.orEmpty(), banks.firstOrNull()?.iconPath,
+                    Icons.Rounded.AccountTree, tone,
+                )
                 Column(Modifier.weight(1f)) {
                     Text(family, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Muted("${banks.size} banks · $total questions")
@@ -291,7 +321,7 @@ private fun BankCard(bank: QuizBank, progress: QuizProgress, onClick: () -> Unit
     MedCard(onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconChip(Icons.Rounded.Quiz, tone, size = 40.dp)
+                BankIcon(bank.packId, bank.iconPath, Icons.Rounded.Quiz, tone)
                 Column(Modifier.weight(1f)) {
                     Text(bank.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Muted("${bank.usableSubjects.size} subjects · ${bank.questionCount} questions")

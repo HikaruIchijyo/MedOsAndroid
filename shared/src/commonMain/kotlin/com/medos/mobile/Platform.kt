@@ -2,6 +2,7 @@ package com.medos.mobile
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
 
 /** System back (Android). No-op on desktop. */
 @Composable
@@ -41,3 +42,9 @@ expect fun rememberAppVersion(): String
 /** The system wallpaper palette, or null where the platform has none (desktop, Android < 12). */
 @Composable
 expect fun rememberSystemColorScheme(dark: Boolean): ColorScheme?
+
+/**
+ * Decode a small image from an absolute file path (a pack-supplied Q-Bank icon), or null when the
+ * file is missing or not a readable image. Callers wrap this in `remember(path)` so it runs once.
+ */
+expect fun loadPackImage(path: String): ImageBitmap?
