@@ -78,7 +78,7 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeTabId by mutableStateOf<String?>(null)
         private set
 
-    init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches() }
+    init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches(); restoreLibrary() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -94,7 +94,7 @@ class AppData(private val storage: SettingsStorage? = null) {
     val quizProgress = QuizProgress(storage)
     var activeDocumentId by mutableStateOf<String?>(null)
 
-    // Saved content
+    // Saved content, restored from the last session
     val bookmarks = mutableStateListOf<ContentItem>()
     val notes = mutableStateListOf<NoteEntry>()
     fun isBookmarked(title: String) = bookmarks.any { it.title == title }
@@ -102,8 +102,19 @@ class AppData(private val storage: SettingsStorage? = null) {
         val i = bookmarks.indexOfFirst { it.title == item.title }
         if (i >= 0) { bookmarks.removeAt(i); log(LogLevel.Info, "Bookmarks", "Removed ${item.title}") }
         else { bookmarks.add(0, item); log(LogLevel.Info, "Bookmarks", "Saved ${item.title}") }
+        while (bookmarks.size > MaxBookmarks) bookmarks.removeAt(bookmarks.lastIndex)
+        saveBookmarks()
     }
-    fun addNote(source: String, text: String) { if (text.isNotBlank()) { notes.add(0, NoteEntry(source, text.trim())); log(LogLevel.Info, "Notes", "Note added to $source") } }
+    fun addNote(source: String, text: String) {
+        if (text.isBlank()) return
+        notes.add(0, NoteEntry(source, text.trim()))
+        while (notes.size > MaxNotes) notes.removeAt(notes.lastIndex)
+        saveNotes()
+        log(LogLevel.Info, "Notes", "Note added to $source")
+    }
+    fun removeNote(note: NoteEntry) {
+        if (notes.remove(note)) { saveNotes(); log(LogLevel.Info, "Notes", "Note deleted") }
+    }
 
     /** Newest first. */
     fun log(level: LogLevel, tag: String, message: String) {
@@ -172,6 +183,27 @@ class AppData(private val storage: SettingsStorage? = null) {
 
     private fun saveRecentSearches() {
         runCatching { storage?.write(RecentSearchesKey, TabsJson.encodeToString(recentSearches.toList())) }
+    }
+
+    private fun restoreLibrary() {
+        storage?.read(BookmarksKey)?.let { raw ->
+            runCatching { TabsJson.decodeFromString<List<ContentItem>>(raw) }.getOrNull()?.let {
+                bookmarks.clear(); bookmarks.addAll(it.take(MaxBookmarks))
+            }
+        }
+        storage?.read(NotesKey)?.let { raw ->
+            runCatching { TabsJson.decodeFromString<List<NoteEntry>>(raw) }.getOrNull()?.let {
+                notes.clear(); notes.addAll(it.take(MaxNotes))
+            }
+        }
+    }
+
+    private fun saveBookmarks() {
+        runCatching { storage?.write(BookmarksKey, TabsJson.encodeToString(bookmarks.toList())) }
+    }
+
+    private fun saveNotes() {
+        runCatching { storage?.write(NotesKey, TabsJson.encodeToString(notes.toList())) }
     }
     /**
      * Open [tab], or focus it when it is already open. The live title and preview replace what the
@@ -263,6 +295,10 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val CalcHistoryKey = "calc_history"
         const val MaxRecentSearches = 8
         const val RecentSearchesKey = "recent_searches"
+        const val MaxBookmarks = 200
+        const val BookmarksKey = "bookmarks"
+        const val MaxNotes = 200
+        const val NotesKey = "notes"
         val TabsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

@@ -3,7 +3,8 @@ package com.medos.mobile.data
 import kotlinx.serialization.Serializable
 
 enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Calculators("Calculators"), QBank("QBank"), Glossary("Glossary") }
-data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList())
+@Serializable
+data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList(), /** Route that reopens this exact item; blank when the source has no detail screen. */ val route: String = "")
 
 enum class CalcCategory(val label: String) { BodyMetrics("Body metrics"), Renal("Renal"), AcidBase("Acid-base") }
 data class Calculator(val title: String, val subtitle: String, val category: CalcCategory)
@@ -41,6 +42,7 @@ data class OpenTab(
     }
 }
 
+@Serializable
 data class NoteEntry(val source: String, val text: String)
 @Serializable data class CalcHistory(val value: Int, val stage: String, val meta: String, val whenText: String)
 

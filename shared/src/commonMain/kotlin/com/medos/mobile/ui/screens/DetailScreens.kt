@@ -347,7 +347,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
     val doc by produceState<ReaderDocument?>(null, repo, activeId) {
         value = withContext(Dispatchers.IO) { activeId?.let { repo.document(it) } }
     }
-    val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty()) }
+    val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty(), route = "reader:${it.id}") }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
     val d = doc
     // The open document is a tab, with its live title and first lines on the switcher card.

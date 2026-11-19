@@ -359,7 +359,7 @@ private fun DockFor(
             val doc by produceState<ReaderDocument?>(null, repo, activeId) {
                 value = withContext(Dispatchers.IO) { activeId?.let { repo.document(it) } }
             }
-            val item = doc?.let { ContentItem(it.title, Source.UpToDate, it.subtitle) }
+            val item = doc?.let { ContentItem(it.title, Source.UpToDate, it.subtitle, route = "reader:${it.id}") }
             val bookmarked = item?.let { data.isBookmarked(it.title) } ?: false
             DockButton(Icons.Rounded.Remove, null) { onScale(scale - 0.1f) }
             Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

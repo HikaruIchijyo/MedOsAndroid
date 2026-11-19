@@ -96,12 +96,16 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
         SheetPage.CalcResult -> CalcResultSheet(data.calc, data.calcHistory, onNote = data::saveCalcToHistory, onClear = data::clearCalcHistory, onClose = env.onClose)
         SheetPage.DoseSheet -> DoseSheet(env.repo, onOpenMonograph = { env.onNavigate("drug") }, onClose = env.onClose)
         is SheetPage.Peek -> {
-            var saved by remember(p.item.title) { mutableStateOf(false) }
+            // Saving really saves: the sheet used to flip a local flag and log "Saved" while the
+            // Bookmarks screen stayed empty. The route travels with the item so reopening it lands
+            // on the same topic, drug or calculator instead of a generic screen.
+            val item = remember(p.item, p.route) { p.item.copy(route = p.route ?: p.item.route) }
+            val saved = data.bookmarks.any { it.title == item.title && it.source == item.source }
             QuickPeekSheet(
-                p.item, emptyList(),
-                onOpen = { env.onNavigate(p.route ?: if (p.item.source == Source.Drugs) "drug" else if (p.item.source == Source.Calculators) "egfr" else "reader") },
+                item, emptyList(),
+                onOpen = { env.onNavigate(item.route.ifBlank { if (item.source == Source.Drugs) "drug" else if (item.source == Source.Calculators) "egfr" else "reader" }) },
                 onOpenRelated = { r -> env.onPage(SheetPage.Peek(r)) },
-                onSave = { saved = !saved; data.log(LogLevel.Info, "Bookmarks", "${if (saved) "Saved" else "Removed"} ${p.item.title}") }, saved = saved,
+                onSave = { data.toggleBookmark(item) }, saved = saved,
                 onClose = env.onClose,
             )
         }

@@ -240,7 +240,7 @@ fun DesktopSearch(repo: MedRepository, onPeek: (ContentItem) -> Unit = {}) {
                 hits.isEmpty() -> Muted("No results for “${q.trim()}”")
                 else -> MedCard {
                     hits.forEachIndexed { i, h ->
-                        val item = ContentItem(h.title, h.source, h.kind, h.summary)
+                        val item = ContentItem(h.title, h.source, h.kind, h.summary, route = h.route)
                         FlatRow(h.title, "${h.source.label} · ${h.kind}", last = i == hits.lastIndex, lead = { Dot(h.source.tone().fg) }) { onPeek(item) }
                     }
                 }

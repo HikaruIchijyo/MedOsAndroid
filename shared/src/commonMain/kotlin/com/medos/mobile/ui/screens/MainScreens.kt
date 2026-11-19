@@ -65,7 +65,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                 FilledTonalIconButton(onClick = onCycleTheme, shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.Contrast, "Change theme") }
             }
         }
-        item { SearchEntry("Search drugs, glossary and Q-Bank", { onOpen("search") }) }
+        item { SearchEntry("Search topics, drugs and glossary", { onOpen("search") }) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionLabel("Quick tools")

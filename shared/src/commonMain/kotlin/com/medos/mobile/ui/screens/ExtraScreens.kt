@@ -112,7 +112,10 @@ fun BookmarksScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit)
     SubScreen("Bookmarks", "Saved topics and pages", onBack) {
         if (data.bookmarks.isEmpty()) item { EmptyState(Icons.Rounded.BookmarkBorder, Med.extras.amber, "Nothing saved yet", "Tap the bookmark in the reader dock, or Save in a quick peek.") }
         else items(data.bookmarks.toList()) { b ->
-            ItemCard(b.source.icon(), b.source.tone(), b.title, "${b.source.label} · ${b.kind}", { onOpen(if (b.source == Source.Drugs) "drug" else "reader") }) {
+            ItemCard(b.source.icon(), b.source.tone(), b.title, "${b.source.label} · ${b.kind}", {
+                // Reopen the exact item that was saved, not whatever happens to be active.
+                onOpen(b.route.ifBlank { if (b.source == Source.Drugs) "drug" else "reader" })
+            }) {
                 IconButton({ data.toggleBookmark(b) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Remove bookmark", Modifier.size(18.dp)) }
             }
         }
@@ -143,7 +146,7 @@ fun NotesScreen(data: AppData, onBack: () -> Unit) {
                         Text(n.source.uppercase(), style = MaterialTheme.typography.labelSmall, color = Med.extras.green.fg)
                         Text(n.text, style = MaterialTheme.typography.bodyLarge)
                     }
-                    IconButton({ data.notes.remove(n) }) { Icon(Icons.Rounded.Close, "Delete note", Modifier.size(18.dp)) }
+                    IconButton({ data.removeNote(n) }) { Icon(Icons.Rounded.Close, "Delete note", Modifier.size(18.dp)) }
                 }
             }
         }
