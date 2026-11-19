@@ -43,7 +43,7 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
         val r = rule ?: return@remember null
         RealDoseEngine.compute(d, r, weight.toDoubleOrNull(), crcl.toDoubleOrNull())
     }
-    val confirmed = rule?.let { it.rxReady && it.reviewStatus == "reviewed" } ?: false
+    val confirmed = rule?.let { it.rxReady && it.reviewStatus.equals("reviewed", ignoreCase = true) } ?: false
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = false, bottomBar = true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -61,7 +61,19 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
                 item { SectionLabel("Population / dose basis") }
                 item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
                 item { SectionLabel("Indication / rule") }
-                item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(rules) { r -> FilterChip(r === rule, { rule = r }, { Text(r.indication) }) } } }
+                item {
+                    if (rules.isEmpty()) {
+                        Text(
+                            "This drug has no ${population.label.lowercase()} dosing rule in the pack. Choose another population or drug.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(rules) { r -> FilterChip(r === rule, { rule = r }, { Text(r.indication) }) }
+                        }
+                    }
+                }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(weight, { weight = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f), label = { Text("Weight (kg)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -72,7 +84,10 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
                     MedCard {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Recommended dose", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (result == null) Text("Enter a weight to calculate", style = MaterialTheme.typography.bodyLarge)
+                            if (result == null) Text(
+                                if (rule == null) "No dosing rule to calculate from" else "Enter a weight to calculate",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                             else {
                                 Text(result.doseLabel, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp))
                                 Text(result.intervalHours?.let { "every $it h" } ?: "interval from source", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
