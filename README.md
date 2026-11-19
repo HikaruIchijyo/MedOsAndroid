@@ -7,6 +7,7 @@
 [![Build](https://github.com/HikaruIchijyo/MedOsApp/actions/workflows/build.yml/badge.svg?branch=kate)](https://github.com/HikaruIchijyo/MedOsApp/actions/workflows/build.yml)
 [![Pre-release](https://img.shields.io/github/v/release/HikaruIchijyo/MedOsApp?include_prereleases&label=build)](https://github.com/HikaruIchijyo/MedOsApp/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/docs/multiplatform.html)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **One shared UI. Android first. Desktop from the same code. Zero bundled medical data.**
 
@@ -113,7 +114,8 @@ Every push to `kate` runs [`.github/workflows/build.yml`](.github/workflows/buil
 | APK | `MedOS-0.1.<run>-android.apk` |
 | Checksums | `SHA256SUMS.txt` |
 
-Older pre-releases and tags are retired automatically. Release notes come from [CHANGELOG.md](CHANGELOG.md).
+Older pre-releases and tags are retired automatically. Release notes show the major features from
+[CHANGELOG.md](CHANGELOG.md) — not individual commits. Licensed under [MIT](LICENSE).
 
 ```sh
 ./gradlew :shared:compileKotlinDesktop   # shared code check
@@ -137,7 +139,7 @@ Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.
 | 4 | Data prep: FTS5, SHA256 manifests | ✅ |
 | 5 | Wire remaining screens to real data | ✅ |
 | 6 | Content packs: import and readers | ✅ |
-| 7 | Decryption, library, calculators, backup, tabs polish | 🚧 |
+| 7 | Decryption, library, calculators, backup, tabs polish | ✅ |
 | 8 | Direct PC-data ZIP import & full polish | ✅ |
 | 9 | Next platform (desktop first, then iOS/web) | ⏳ |
 

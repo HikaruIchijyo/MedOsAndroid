@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Render the pre-release notes for one build from CHANGELOG.md and the commit log."""
+"""Render feature-focused pre-release notes for one build from CHANGELOG.md."""
 
 import pathlib
 import re
-import subprocess
 import sys
 
 tag, build, sha = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -32,13 +31,6 @@ def section(text: str, heading: str) -> str:
 changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
 highlights = section(changelog, "Unreleased")
 
-try:
-    commits = subprocess.check_output(
-        ["git", "log", "--pretty=format:- %s (`%h`)"], text=True
-    ).strip() or "- (no commits)"
-except Exception:
-    commits = "- (changelog unavailable)"
-
 print(f"""# 🩺 MedOS 0.1 · build {build}
 
 `{sha[:7]}` · checked by CI, then published as the single current pre-release. Older builds and
@@ -61,7 +53,4 @@ their tags are retired automatically.
 5. Verify back arrow, system back and swipe-from-edge; try the tabs and light/dark/AMOLED themes.
 
 </details>
-
-## 📝 Commits (newest first)
-{commits}
 """)

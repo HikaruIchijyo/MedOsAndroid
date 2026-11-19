@@ -71,7 +71,7 @@ screens still used sample content until Phase 5.
 | 4 | Data prep: convert every FTS4 table to FTS5, SHA256 manifest | ✅ |
 | 5 | Wire remaining screens to real repositories | ✅ |
 | 6 | Content packs: build, import on device, readers over imported data | ✅ |
-| 7 | Decryption, library, calculators, backup, tabs polish | 🚧 |
+| 7 | Decryption, library, calculators, backup, tabs polish | ✅ |
 | 8 | Direct PC-data ZIP import and full app polish | ✅ |
 | 9 | Next thin platform shell (desktop first, then iOS/web) | ⏳ |
 
