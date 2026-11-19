@@ -47,10 +47,8 @@ class SheetEnv(
 fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
     val clipboard = LocalClipboardManager.current
-    // Read from the shared snapshot instead of opening SQLite files during composition.
-    val status = LocalRepoData.current.status
     when (p) {
-        SheetPage.More -> MoreSheet(env.unpinned, if (status.installed) 1 else 0, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
+        SheetPage.More -> MoreSheet(env.unpinned, env.import.installed.size, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
         is SheetPage.Modules -> ModulesSheet(env.import, p.back, onBack = { env.onPage(SheetPage.More) }, onOpenPack = { env.onNavigate("data:$it") })
         is SheetPage.Import -> ImportSheet(env.import, onClose = env.onClose)
         is SheetPage.Logs -> LogsSheet(

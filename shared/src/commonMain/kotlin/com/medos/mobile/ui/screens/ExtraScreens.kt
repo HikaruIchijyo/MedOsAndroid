@@ -162,7 +162,7 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
         "What content is included?" to "Nothing by default. Content arrives as packs you import: UpToDate, AMBOSS, Lexi, Sanford, drug references and question banks. Settings > Modules shows row counts and integrity checks.",
         "Can I add more content?" to "Yes. Each pack is imported separately and can be removed again; the app works with any subset.",
         "Which Q-Bank questions are available?" to "Every complete question of the Q-bank packs you imported, with source answers, explanations and references.",
-        "Is the dose calculator a prescription?" to "No. Doses are derived from verbatim imported drug rules and stay unconfirmed until you verify them. Always check your local protocol.",
+        "Is the dose calculator a prescription?" to "No. Doses are calculated from verbatim imported drug rules; a rule the pack marks reviewed is labelled so, but every dose still needs checking against your local protocol.",
     )
     SubScreen("Help and feedback", "Guides, report a problem", onBack) {
         item { Section("Quick fixes") {

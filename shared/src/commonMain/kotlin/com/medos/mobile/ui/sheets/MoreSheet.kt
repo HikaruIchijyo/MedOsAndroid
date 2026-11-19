@@ -35,7 +35,15 @@ fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onO
             ItemCard(Icons.Rounded.StickyNote2, x.green, "Notes", "Highlights and notes", { onNavigate("notes") })
         }
         Section("Data") {
-            ItemCard(Icons.Rounded.Folder, x.blue, "Modules", if (installedModules > 0) "$installedModules content pack installed" else "No content installed", { onOpenPage(SheetPage.Modules()) })
+            ItemCard(
+                Icons.Rounded.Folder, x.blue, "Modules",
+                when (installedModules) {
+                    0 -> "No content installed"
+                    1 -> "1 content pack installed"
+                    else -> "$installedModules content packs installed"
+                },
+                { onOpenPage(SheetPage.Modules()) },
+            )
             ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "$logCount events · filter, copy and clear", { onNavigate("logs") })
         }
         Section("App") {
