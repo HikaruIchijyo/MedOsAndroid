@@ -269,7 +269,7 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
             Section("Preview · ${(scale * 100).roundToInt()}%") {
                 MedCard {
                     Text(
-                        "Hyponatremia is defined as a serum sodium concentration below 135 mmol/L. Severity and tempo guide how quickly it should be corrected.",
+                        "This preview uses the same type as the topics, drug monographs and explanations you import. Choose a size that stays comfortable on your screen.",
                         Modifier.padding(16.dp), fontSize = (15 * scale).sp, lineHeight = (23 * scale).sp, color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
