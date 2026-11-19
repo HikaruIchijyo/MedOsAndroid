@@ -69,6 +69,8 @@ class AppData(private val storage: SettingsStorage? = null) {
     val reader = ReaderState()
     /** Results the user chose to save, newest first. Restored from the last session. */
     val calcHistory = mutableStateListOf<CalcHistory>()
+    /** Search terms the user actually ran, newest first. Restored from the last session. */
+    val recentSearches = mutableStateListOf<String>()
     // ── Open tabs ──
     /** Every content tab that is open, oldest first. Restored from the last session. */
     val openTabs = mutableStateListOf<OpenTab>()
@@ -76,7 +78,7 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeTabId by mutableStateOf<String?>(null)
         private set
 
-    init { restoreTabs(); restoreCalcHistory() }
+    init { restoreTabs(); restoreCalcHistory(); restoreRecentSearches() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -137,6 +139,39 @@ class AppData(private val storage: SettingsStorage? = null) {
 
     private fun saveCalcHistory() {
         runCatching { storage?.write(CalcHistoryKey, TabsJson.encodeToString(calcHistory.toList())) }
+    }
+
+    /** Record a search the user actually ran; repeated terms move back to the front. */
+    fun addSearch(term: String) {
+        val t = term.trim()
+        if (t.length < 2) return
+        // Typing "sepsis" settles on every prefix along the way; the newest one replaces the
+        // prefix it grew out of instead of filling the list with "sep", "seps", "sepsi".
+        val newest = recentSearches.firstOrNull()
+        if (newest != null && t.startsWith(newest, ignoreCase = true) && !t.equals(newest, ignoreCase = true)) {
+            recentSearches.removeAt(0)
+        }
+        recentSearches.removeAll { it.equals(t, ignoreCase = true) }
+        recentSearches.add(0, t)
+        while (recentSearches.size > MaxRecentSearches) recentSearches.removeAt(recentSearches.lastIndex)
+        saveRecentSearches()
+    }
+
+    fun clearSearches() {
+        if (recentSearches.isEmpty()) return
+        recentSearches.clear()
+        saveRecentSearches()
+    }
+
+    private fun restoreRecentSearches() {
+        val raw = storage?.read(RecentSearchesKey) ?: return
+        val restored = runCatching { TabsJson.decodeFromString<List<String>>(raw) }.getOrNull() ?: return
+        recentSearches.clear()
+        recentSearches.addAll(restored.filter { it.isNotBlank() }.take(MaxRecentSearches))
+    }
+
+    private fun saveRecentSearches() {
+        runCatching { storage?.write(RecentSearchesKey, TabsJson.encodeToString(recentSearches.toList())) }
     }
     /**
      * Open [tab], or focus it when it is already open. The live title and preview replace what the
@@ -226,6 +261,8 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val ActiveTabKey = "active_tab"
         const val MaxCalcHistory = 50
         const val CalcHistoryKey = "calc_history"
+        const val MaxRecentSearches = 8
+        const val RecentSearchesKey = "recent_searches"
         val TabsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

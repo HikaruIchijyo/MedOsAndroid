@@ -130,7 +130,27 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     var filter by remember { mutableStateOf<Source?>(null) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
-    val recent = rememberSaveable { mutableStateListOf<String>() }
+    val recent = data.recentSearches
+    val rd = LocalRepoData.current
+    // Real suggestions from the packs, shown only when they actually return a hit: a "Try" chip
+    // that leads to "no results" is worse than no chip at all.
+    val candidates = remember(rd.documents, rd.drugs, rd.quizBanks) {
+        buildList {
+            rd.drugs.take(4).forEach { add(it.name) }
+            rd.documents.take(4).forEach { add(it.title.split(" ").take(3).joinToString(" ")) }
+            rd.quizBanks.firstOrNull()?.usableSubjects?.take(2)?.forEach { add(it.name) }
+        }.map { it.trim() }.filter { it.length >= 2 }.distinct().take(8)
+    }
+    var tryTerms by remember(repo, candidates) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(candidates, repo) {
+        if (candidates.isEmpty()) { tryTerms = emptyList(); return@LaunchedEffect }
+        tryTerms = withContext(Dispatchers.IO) {
+            candidates.filter { c -> runCatching { repo.search(c) }.getOrNull()?.isNotEmpty() == true }
+        }
+    }
+    val calcCount = remember { calculatorCatalog().size }
+    // "See all" expands one source in place; a new query starts collapsed again.
+    val expanded = remember(query) { mutableStateMapOf<Source, Boolean>() }
     // Log every query with its hit count; when nothing is found, say why so the Logs screen is useful.
     fun logSearch(found: Int) {
         if (query.length >= 2) {
@@ -161,10 +181,8 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
             .distinctBy { "${it.source.label}:${it.title}" }
         searching = false
         logSearch(hits.size)
-        if (query.length >= 2 && !recent.contains(query)) {
-            recent.add(0, query)
-            if (recent.size > 8) recent.removeAt(recent.lastIndex)
-        }
+        // Remember the query itself, not every prefix typed on the way to it.
+        data.addSearch(query)
     }
     val results = hits
     val bySource = results.groupBy { it.source }
@@ -175,52 +193,53 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         item { SearchField(q, { q = it }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
 
         if (query.isEmpty()) {
-            // ── Idle: recent, try chips, browse by type ──
+            // ── Idle: recent, real suggestions, browse by type ──
             if (recent.isNotEmpty()) {
                 item { SectionLabel("Recent") }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        recent.forEach { r ->
-                            FilterChip(false, { q = r }, { Text(r) })
-                        }
-                        IconButton({ recent.clear() }) { Icon(Icons.Rounded.Clear, "Clear recent") }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        items(recent.toList()) { r -> FilterChip(false, { q = r }, { Text(r) }) }
+                        item { IconButton({ data.clearSearches() }) { Icon(Icons.Rounded.Clear, "Clear recent") } }
                     }
                 }
             }
-            item { SectionLabel("Try") }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("sepsis", "meropenem dosing", "hyponatremia correction", "egfr", "AKI staging", "vancomycin", "qSOFA", "Step 2 CK", "Harrison's")) { t ->
-                        FilterChip(false, { q = t }, { Text(t) })
+            if (tryTerms.isNotEmpty()) {
+                item { SectionLabel("Try") }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(tryTerms) { t -> FilterChip(false, { q = t }, { Text(t) }) }
                     }
                 }
             }
             item { SectionLabel("Browse by type") }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Each card opens the screen that really holds that content, with its real count.
                     val chips = listOf(
-                        typeChip(Icons.Rounded.Description, x.green, "Topics", "UpToDate and reference topics") { onOpen("search") },
-                        typeChip(Icons.Rounded.Assignment, x.blue, "Guidelines", "NICE, Surviving Sepsis and more") { onOpen("search") },
-                        typeChip(Icons.Rounded.Medication, x.rose, "Drugs", "Monographs, dosing and interactions") { onOpen("search") },
-                        typeChip(Icons.Rounded.Calculate, x.teal, "Calculators", "eGFR, dose and clinical scores") { onOpen("calculators") },
-                        typeChip(Icons.Rounded.Quiz, x.amber, "Q-Bank", "Step 1, 2 CK, 3 and ABIM questions") { onOpen("qbank") },
-                        typeChip(Icons.Rounded.Book, x.violet, "Books", "Textbooks and references") { onOpen("search") },
+                        typeChip(Icons.Rounded.Description, x.green, "Topics", "${rd.documents.size} documents") { onOpen("reader") },
+                        typeChip(Icons.Rounded.Medication, x.rose, "Drugs", "${rd.drugs.size} monographs") { onOpen("drugs") },
+                        typeChip(Icons.Rounded.Quiz, x.amber, "Q-Bank", "${rd.quizQuestionCount} questions") { onOpen("qbank") },
+                        typeChip(Icons.Rounded.Calculate, x.teal, "Calculators", "$calcCount formulas") { onOpen("calculators") },
+                        typeChip(Icons.Rounded.AutoStories, x.violet, "Library", "${rd.quizBanks.size} banks · packs") { onOpen("library") },
                     )
                     chunks(3, chips).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { it } }
                     }
                 }
             }
-            if (recent.isEmpty()) item { Muted("No recent searches yet. Type something above.", Modifier.padding(top = 24.dp)) }
+            if (rd.loaded && rd.documents.isEmpty() && rd.drugs.isEmpty() && rd.quizBanks.isEmpty()) {
+                item { Muted("Nothing is imported yet. Add a pack in Settings › Modules to search it here.", Modifier.padding(top = 24.dp)) }
+            } else if (recent.isEmpty() && tryTerms.isEmpty()) {
+                item { Muted("No recent searches yet. Type something above.", Modifier.padding(top = 24.dp)) }
+            }
         } else {
             // ── Results ──
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(filter == null, { filter = null }, { Text("All (${results.size})") })
-                    val sources = listOf(Source.UpToDate, Source.Drugs, Source.Glossary, Source.QBank, Source.Calculators)
-                    sources.forEach { s ->
-                        val n = bySource[s]?.size ?: 0
-                        if (n > 0) FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text("${s.label} $n") })
+                    // Only sources that really have hits: a chip that can never match is a dead end.
+                    bySource.keys.sortedBy { it.ordinal }.forEach { s ->
+                        FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text("${s.label} ${bySource[s]?.size ?: 0}") })
                     }
                 }
             }
@@ -257,17 +276,18 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                         }
                     }
                 }
-                // Best match in each category
-                bySource.entries.sortedBy { it.key.label }.forEach { (source, sourceHits) ->
+                // Best match in each category, expandable in place.
+                bySource.entries.sortedBy { it.key.ordinal }.forEach { (source, sourceHits) ->
+                    val open = expanded[source] == true
                     item {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            SectionLabel("${source.label} (${sourceHits.count()})")
-                            if (sourceHits.count() > 3) TextButton(onClick = {}) { Text("See all") }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            SectionLabel("${source.label} (${sourceHits.size})", Modifier.weight(1f))
+                            if (sourceHits.size > 3) TextButton(onClick = { expanded[source] = !open }) { Text(if (open) "Show less" else "See all") }
                         }
                     }
                     item {
                         Column {
-                            sourceHits.take(3).forEach { h ->
+                            (if (open) sourceHits else sourceHits.take(3)).forEach { h ->
                                 ResultRow(h.title, "${h.kind}", h.source.tone(), { onOpen(h.route) },
                                     onLongClick = { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) })
                             }
