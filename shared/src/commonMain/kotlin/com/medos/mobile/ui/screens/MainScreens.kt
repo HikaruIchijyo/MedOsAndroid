@@ -134,7 +134,14 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         }
         searching = true
         delay(180)
-        val found = withContext(Dispatchers.IO) { repo.search(query) }
+        // Never let a bad query or a missing index pack crash the Search screen: surface it in the
+        // Logs screen instead and keep showing what we already have.
+        val found = try {
+            withContext(Dispatchers.IO) { repo.search(query) }
+        } catch (e: Exception) {
+            data.log(LogLevel.Error, "Search", "query “$query” failed: ${e.message}")
+            emptyList()
+        }
         hits = found.filter { filter == null || it.source == filter }
             .distinctBy { "${it.source.label}:${it.title}" }
         searching = false
@@ -309,10 +316,6 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         item {
             ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank",
                 "${subjects.sumOf { it.questionCount }} questions across ${subjects.size} subjects") { onOpen("qbank") }
-        }
-        item {
-            ItemCard(Icons.Rounded.Translate, x.blue, "Glossary",
-                "${rd.glossaryCount} indexed terms") { onOpen("glossary") }
         }
         item { Muted("Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
     }
