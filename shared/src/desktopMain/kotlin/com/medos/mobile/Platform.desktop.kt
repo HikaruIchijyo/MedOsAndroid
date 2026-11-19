@@ -2,6 +2,8 @@ package com.medos.mobile
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: use the on-screen back arrow / Esc handled in the shell */ }
@@ -48,3 +50,58 @@ actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? = null
 actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
     java.io.File(path).inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
 }.getOrNull()
+
+// Desktop converter runs on a single IO coroutine; cancel just flips a flag the engine checks.
+private val desktopCancel = java.util.concurrent.atomic.AtomicBoolean(false)
+private val desktopScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+
+actual fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem> =
+    com.medos.mobile.data.packs.DeviceConverter(
+        com.medos.mobile.data.packs.JvmPackStore(packsRoot),
+    ).discover(folder).map {
+        ConvertItem(it.path, it.name, it.size, it.packId, it.title, it.kind == com.medos.mobile.data.packs.PackFileKind.Zip)
+    }
+
+actual fun startConverterWork(sources: List<String>, packsRoot: String) {
+    desktopCancel.set(false)
+    desktopScope.launch {
+        val store = com.medos.mobile.data.packs.JvmPackStore(packsRoot)
+        val converter = com.medos.mobile.data.packs.DeviceConverter(store)
+        val results = ArrayList<String>()
+        sources.forEachIndexed { i, path ->
+            if (desktopCancel.get()) return@forEachIndexed
+            com.medos.mobile.ui.ConverterController.update(path.substringAfterLast('/'), "starting", i, sources.size, 0, 0)
+            val outcome = runCatching {
+                converter.convert(path, { p ->
+                    com.medos.mobile.ui.ConverterController.update(p.file, p.stage, p.index, p.count, p.bytes, p.totalBytes)
+                }, { desktopCancel.get() })
+            }.getOrElse {
+                com.medos.mobile.data.packs.DeviceConverter.Outcome(path, false, it.message ?: "Conversion failed")
+            }
+            results += "${if (outcome.ok) "OK" else "FAIL"} · ${outcome.message}"
+            com.medos.mobile.ui.ConverterController.line(results.last())
+        }
+        val summary = if (desktopCancel.get()) "Conversion cancelled" else "${results.count { it.startsWith("OK") }}/${sources.size} converted"
+        com.medos.mobile.ui.ConverterController.finish(summary)
+    }
+}
+
+actual fun cancelConverterWork() { desktopCancel.set(true) }
+
+@Composable
+actual fun rememberFolderPicker(onPicked: (String) -> Unit): () -> Unit = remember(onPicked) {
+    {
+        runCatching {
+            val chooser = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY }
+            if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                onPicked(chooser.selectedFile.absolutePath)
+            }
+        }
+    }
+}
+
+@Composable
+actual fun rememberNotificationPermissionRequest(): () -> Unit = {}
+
+@Composable
+actual fun rememberStorageAccess(): StorageAccess = StorageAccess(true) {}

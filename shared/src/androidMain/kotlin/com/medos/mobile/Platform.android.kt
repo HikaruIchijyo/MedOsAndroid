@@ -2,14 +2,21 @@ package com.medos.mobile
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -127,3 +134,71 @@ actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? =
 actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
     android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
 }.getOrNull()
+
+actual fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem> =
+    com.medos.mobile.data.packs.DeviceConverter(
+        com.medos.mobile.data.packs.JvmPackStore(packsRoot),
+    ).discover(folder).map {
+        ConvertItem(it.path, it.name, it.size, it.packId, it.title, it.kind == com.medos.mobile.data.packs.PackFileKind.Zip)
+    }
+
+actual fun startConverterWork(sources: List<String>, packsRoot: String) {
+    val ctx = AndroidEnv.appContext ?: return
+    runCatching {
+        val intent = Intent(ctx, ConverterService::class.java).apply {
+            action = ConverterService.ACTION_START
+            putExtra(ConverterService.EXTRA_SOURCES, sources.toTypedArray())
+            putExtra(ConverterService.EXTRA_PACKS_ROOT, packsRoot)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(intent)
+        else ctx.startService(intent)
+    }.onFailure {
+        com.medos.mobile.ui.ConverterController.finish("Could not start the converter: ${it.message ?: "unknown error"}")
+    }
+}
+
+actual fun cancelConverterWork() {
+    val ctx = AndroidEnv.appContext ?: return
+    runCatching {
+        ctx.startService(Intent(ctx, ConverterService::class.java).setAction(ConverterService.ACTION_CANCEL))
+    }
+}
+
+/**
+ * SAF tree picker (plan 7.7): a persisted grant to the chosen folder, so the user can point the app
+ * at `/sdcard/MedOs` without the all-files permission. On primary shared storage we resolve the tree
+ * back to a plain path the converter engine can use; other providers keep the (persisted) URI.
+ */
+@Composable
+actual fun rememberFolderPicker(onPicked: (String) -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, flags) }
+        onPicked(resolveTreePath(uri) ?: uri.toString())
+    }
+    return { launcher.launch(null) }
+}
+
+private fun resolveTreePath(uri: Uri): String? {
+    if (!DocumentsContract.isTreeUri(uri)) return null
+    val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+    val parts = id.split(":", limit = 2)
+    if (parts.size == 2 && parts[0].equals("primary", true)) {
+        return java.io.File(Environment.getExternalStorageDirectory(), parts[1]).absolutePath
+    }
+    return null
+}
+
+@Composable
+actual fun rememberNotificationPermissionRequest(): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    return { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+}
+
+@Composable
+actual fun rememberStorageAccess(): StorageAccess {
+    val granted by AndroidEnv.storageGranted
+    return StorageAccess(granted) { AndroidEnv.requestStorageAccess?.invoke() }
+}

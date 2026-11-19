@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -25,6 +26,7 @@ import com.medos.mobile.ui.components.LocalBarLift
 import com.medos.mobile.ui.components.LocalTabHost
 import com.medos.mobile.ui.components.NavBarHeight
 import com.medos.mobile.ui.components.TabHost
+import com.medos.mobile.ui.components.StorageAccessBanner
 import com.medos.mobile.ui.desktop.DesktopApp
 import com.medos.mobile.ui.screens.*
 import com.medos.mobile.ui.sheets.*
@@ -108,9 +110,12 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             LocalUserDataStore provides userStore,
             LocalDataRestored provides { dataRevision++ },
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo, import)
-                else PhoneApp(settings, vm, data, repo, import)
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                StorageAccessBanner()
+                BoxWithConstraints(Modifier.fillMaxSize().weight(1f)) {
+                    if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo, import)
+                    else PhoneApp(settings, vm, data, repo, import)
+                }
             }
         }
     }
@@ -285,6 +290,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         val spec = CalcSpec.find(r.removePrefix("calc:"))
                         if (spec != null) GenericCalcScreen(spec, data, back) else CalculatorsScreen(open, back)
                     }
+                    r == "converter" -> ConverterScreen(
+                        packsRoot = import.packsRoot,
+                        importFolder = import.importFolder,
+                        onBack = backIfDetail(r),
+                    )
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
                     r == "notes" -> NotesScreen(data, back)

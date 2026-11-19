@@ -48,3 +48,40 @@ expect fun rememberSystemColorScheme(dark: Boolean): ColorScheme?
  * file is missing or not a readable image. Callers wrap this in `remember(path)` so it runs once.
  */
 expect fun loadPackImage(path: String): ImageBitmap?
+
+/** One source file the converter can turn into a pack, as seen by the shared UI. */
+data class ConvertItem(
+    val path: String, val name: String, val size: Long,
+    val packId: String, val title: String, val isZip: Boolean,
+)
+
+/** List readable source files in a folder without opening the large databases. */
+expect fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem>
+
+/** Launch the platform's on-device converter runner (Android foreground service / desktop coroutine). */
+expect fun startConverterWork(sources: List<String>, packsRoot: String)
+
+/** Ask the running converter to stop and clean up its partial output. */
+expect fun cancelConverterWork()
+
+/**
+ * A folder chooser for the source of a conversion. The returned callback opens it; [onPicked]
+ * receives a plain path when the platform can resolve one (a primary-storage SAF tree, or a
+ * desktop directory), otherwise a content URI the user can still read through the system picker.
+ */
+@Composable
+expect fun rememberFolderPicker(onPicked: (String) -> Unit): () -> Unit
+
+/** Ask for notification permission where it is needed (Android 13+); a no-op elsewhere. */
+@Composable
+expect fun rememberNotificationPermissionRequest(): () -> Unit
+
+/**
+ * State of plain-path access to shared storage, which the pack store needs. SAF folder picking is
+ * the non-scary primary path for choosing a conversion source; all-files access stays an explicit
+ * opt-in, requested through [request] only when the user taps the in-app prompt.
+ */
+data class StorageAccess(val granted: Boolean, val request: () -> Unit)
+
+@Composable
+expect fun rememberStorageAccess(): StorageAccess

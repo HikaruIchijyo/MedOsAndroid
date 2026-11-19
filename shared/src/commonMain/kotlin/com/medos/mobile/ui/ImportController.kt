@@ -69,6 +69,7 @@ class ImportController(
     var removing by mutableStateOf<InstalledPack?>(null)
 
     val importFolder: String get() = packs?.importFolder.orEmpty()
+    val packsRoot: String get() = packs?.store?.root.orEmpty()
     val canImport: Boolean get() = packs != null
     val running: Boolean get() = busy != null
 

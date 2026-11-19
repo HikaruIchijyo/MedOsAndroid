@@ -170,6 +170,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "calculators" -> DesktopCalculators(calc)
                         "search" -> DesktopSearch(repo, data, go) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, repo)
+                        "converter" -> Centered { ConverterScreen(import.packsRoot, import.importFolder, null) }
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
                         "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
                         "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
@@ -288,6 +289,7 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
         }
         Spacer(Modifier.weight(1f))
         RailItem(Icons.Rounded.Folder, "Modules", drawer is SheetPage.Modules, labels) { openDrawer(SheetPage.Modules(false)) }
+        RailItem(Icons.Rounded.Build, "Convert", current == "converter" && drawer == null, labels) { go("converter") }
         RailItem(Icons.Rounded.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
         RailItem(Icons.Rounded.Bookmarks, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
         RailItem(Icons.Rounded.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }

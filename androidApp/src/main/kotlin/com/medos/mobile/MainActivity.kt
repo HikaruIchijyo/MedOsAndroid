@@ -26,6 +26,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
 
     private val legacyStorage = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private lateinit var root: File
     private lateinit var store: JvmPackStore
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        AndroidEnv.appContext = applicationContext
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
         // Packs live on shared storage so they can be copied over USB or downloaded and imported:
@@ -48,16 +50,31 @@ class MainActivity : ComponentActivity() {
         // All user state now lives in a local SQLite DB under the MedOs root. The old prefs are
         // passed in only so their values can be migrated once on first launch.
         val storage = SqliteUserDataStore(root.absolutePath, AndroidSettingsStorage(applicationContext))
+
+        // SAF folder picking is the non-scary primary path for choosing a conversion source.
+        // All-files access stays an explicit opt-in: the in-app banner calls this only on a tap,
+        // and on old Androids the ordinary runtime permission is requested up front.
+        AndroidEnv.requestStorageAccess = { openAllFilesSettings() }
+        AndroidEnv.storageGranted.value = hasStorageAccess()
+
         setContent {
             MedApp(storage, repo, PackSources(store, installer, root.absolutePath))
         }
-        ensureStorageAccess()
+        if (Build.VERSION.SDK_INT <= 29) legacyStorage.launch(
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+        )
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     override fun onStart() {
         super.onStart()
-        // Packs can only be installed once the user has granted storage access, which happens in
-        // Settings, so try again every time the app comes back to the front until it works.
+        // Packs can only be installed once the user has granted storage access. Refresh the prompt's
+        // state on every return, and try the bootstrap again until it works.
+        AndroidEnv.storageGranted.value = hasStorageAccess()
         if (!bootstrapped && hasStorageAccess()) {
             bootstrapped = true
             Thread(::bootstrap, "pack-bootstrap").start()
@@ -98,15 +115,13 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** All-files access on 30+ (packs are gigabytes, so they stay where the user put them), legacy read on 29-. */
-    private fun ensureStorageAccess() {
+    /** Opt-in all-files access on 30+ (packs are gigabytes, so they stay where the user put them). */
+    private fun openAllFilesSettings() {
         if (Build.VERSION.SDK_INT >= 30) {
-            if (!Environment.isExternalStorageManager()) {
-                runCatching {
-                    startActivity(
-                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
-                    )
-                }
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                )
             }
         } else {
             legacyStorage.launch(

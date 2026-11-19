@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <!-- On-device converter (7.5): an ongoing notification keeps a multi-hour job alive, and the
+         data-sync service type is required on Android 14+. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <application android:label="MedOS" android:icon="@mipmap/icon_a" android:roundIcon="@mipmap/icon_a"
         android:theme="@style/Theme.MedOS" android:supportsRtl="true" android:requestLegacyExternalStorage="true"
         android:enableOnBackInvokedCallback="true">
@@ -33,6 +38,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
+        <!-- On-device pack conversion: declared here but implemented in the shared Android source
+             set, so the same converter code runs behind the desktop app. -->
+        <service android:name=".ConverterService" android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+
         <!-- Hands a pack file to another app (a PDF or EPUB reader, a gallery) with a temporary
              read grant, since Android refuses file:// URIs since 7.0. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"

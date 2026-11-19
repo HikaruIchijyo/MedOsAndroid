@@ -47,6 +47,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         item {
             Section("Data and support") {
                 ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
+                ItemCard(Icons.Rounded.Build, x.blue, "Convert to pack", "Build packs from databases on this device", { onOpen("converter") })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
             }
         }
