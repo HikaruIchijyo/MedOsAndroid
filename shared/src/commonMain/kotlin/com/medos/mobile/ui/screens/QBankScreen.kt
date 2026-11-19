@@ -205,6 +205,8 @@ private fun SubjectPicker(
 ) {
     val x = Med.extras
     val tone = x.amber
+    // The primary action follows the chosen accent, not a fixed yellow that clashes with it.
+    val accent = Tone(MaterialTheme.colorScheme.primary)
     val needle = query.trim()
     val systems = remember(bank) { bank.systems.filter { it.questionCount > 0 } }
     val subjects = remember(bank, needle) {
@@ -223,9 +225,10 @@ private fun SubjectPicker(
         if (block == -1) available else block.coerceAtMost(available)
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = listPadding(main = false),
+        contentPadding = listPadding(main = false, bottomBar = true),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -290,20 +293,22 @@ private fun SubjectPicker(
             }
         }
         item {
+            Muted(
+                if (tutor) "Tutor shows the correct answer and explanation after each question."
+                else "Timed hides explanations until the block is finished.",
+            )
+        }
+    }
+        // A floating primary action stays reachable while the long subject list scrolls.
+        BottomActions(Modifier.align(Alignment.BottomCenter)) {
             val label = when {
                 selected == null -> "Choose a subject"
                 startCount == 0 -> "No questions in this selection"
                 else -> "Start $startCount questions"
             }
-            SolidButton(label, Icons.Rounded.PlayArrow, tone, Modifier.fillMaxWidth(), enabled = (startCount ?: 0) > 0) {
+            SolidButton(label, Icons.Rounded.PlayArrow, accent, Modifier.fillMaxWidth(), enabled = (startCount ?: 0) > 0) {
                 selected?.let { onStart(it, systemId) }
             }
-        }
-        item {
-            Muted(
-                if (tutor) "Tutor shows the correct answer and explanation after each question."
-                else "Timed hides explanations until the block is finished.",
-            )
         }
     }
 }
