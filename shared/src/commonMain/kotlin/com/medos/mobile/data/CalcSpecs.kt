@@ -3,7 +3,7 @@ package com.medos.mobile.data
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-data class CalcField(val key: String, val label: String, val default: String)
+data class CalcField(val key: String, val label: String, val example: String)
 data class CalcOutput(val value: String, val unit: String, val label: String)
 
 /**

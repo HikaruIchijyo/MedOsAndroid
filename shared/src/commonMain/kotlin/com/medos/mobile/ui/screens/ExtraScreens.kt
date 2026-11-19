@@ -188,10 +188,16 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
 // ───────────────────────── Generic calculator ─────────────────────────
 @Composable
 fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
-    val values = remember(spec) { mutableStateMapOf<String, String>().apply { spec.fields.forEach { put(it.key, it.default) } } }
-    var female by remember(spec) { mutableStateOf(true) }
+    // Fields start empty: a prefilled weight, age and creatinine is invented patient data, and a
+    // result computed from it is one the user never asked for. The old value is only a hint.
+    val values = remember(spec) { mutableStateMapOf<String, String>() }
+    var female by remember(spec) { mutableStateOf<Boolean?>(null) }
     val nums = spec.fields.associate { it.key to values[it.key]?.toDoubleOrNull() }
-    val out = if (nums.values.any { it == null }) null else spec.run(nums.mapValues { it.value!! }, female)
+    val out = when {
+        spec.usesSex && female == null -> null
+        nums.values.any { it == null } -> null
+        else -> spec.run(nums.mapValues { it.value!! }, female ?: true)
+    }
     val x = Med.extras
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         spec.fields.chunked(2).forEach { pair ->
@@ -199,19 +205,23 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
                 pair.forEach { f ->
                     OutlinedTextField(
                         values[f.key] ?: "", { values[f.key] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f),
-                        label = { Text(f.label) }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        label = { Text(f.label) }, placeholder = { Text("e.g. ${f.example}") }, singleLine = true,
+                        shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         if (spec.usesSex) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(female, { female = true }, { Text("Female") }); FilterChip(!female, { female = false }, { Text("Male") })
+            FilterChip(female == true, { female = true }, { Text("Female") }); FilterChip(female == false, { female = false }, { Text("Male") })
         }
         MedCard {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Muted("Result")
-                if (out == null) Text("Enter all values", style = MaterialTheme.typography.bodyLarge)
+                if (out == null) Text(
+                    if (spec.usesSex && female == null) "Enter the values and choose sex" else "Enter all values",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
                 else {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(out.value, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 44.sp, lineHeight = 48.sp))
