@@ -57,6 +57,13 @@ data class ConvertItem(
 )
 
 /**
+ * Write a user-data backup as a real file under the app's shared MedOs folder (Android:
+ * `/sdcard/MedOs`). Returns the absolute path written, or null when the device refused it.
+ * The file holds only user state — never medical content.
+ */
+expect fun saveMedOsFile(name: String, text: String): String?
+
+/**
  * List readable book/document files under [folder] (recursively, to a shallow depth). Used by the
  * Library so files the user copied into the MedOs books folder appear as real, openable entries.
  */

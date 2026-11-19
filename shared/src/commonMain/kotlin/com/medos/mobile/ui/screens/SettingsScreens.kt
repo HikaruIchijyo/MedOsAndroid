@@ -203,6 +203,16 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
     val full = pinned.size >= MaxPinned
     SubScreen("Navigation", "Tabs and the bottom bar", onBack) {
         item {
+            Section("Startup") {
+                SwitchCard(
+                    Icons.Rounded.History, Med.extras.teal, "Continue where you left off",
+                    if (settings.continueOnLaunch) "Reopen the last tab when the app starts"
+                    else "Always start on Home",
+                    settings.continueOnLaunch, { vm.setContinueOnLaunch(it) },
+                )
+            }
+        }
+        item {
             Section("New tabs") {
                 MedCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

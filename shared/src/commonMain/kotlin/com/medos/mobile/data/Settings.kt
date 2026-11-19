@@ -37,6 +37,8 @@ data class AppSettings(
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
     val tabOpenMode: TabOpenMode = TabOpenMode.Always,
+    /** Resume the last open tab on launch; when off, every launch starts at Home. */
+    val continueOnLaunch: Boolean = true,
     val pinnedRoutes: List<String> = DefaultPinned,
     // Desktop / wide-window shell
     val sidebarLabels: Boolean = false,
@@ -62,6 +64,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
         tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.Always,
+        continueOnLaunch = storage.read("continue_on_launch")?.toBooleanStrictOrNull() ?: true,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
         sidebarLabels = storage.read("sidebar_labels")?.toBooleanStrictOrNull() ?: false,
         showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: true,
@@ -80,6 +83,7 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
     fun setTabOpenMode(m: TabOpenMode) = save("tab_open_mode", m.name) { copy(tabOpenMode = m) }
+    fun setContinueOnLaunch(v: Boolean) = save("continue_on_launch", v.toString()) { copy(continueOnLaunch = v) }
     fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
     fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v) }
     fun setDock(v: Boolean) = save("dock", v.toString()) { copy(showDock = v) }

@@ -45,6 +45,7 @@ fun tabIcon(kind: String): ImageVector = when (kind) {
     OpenTab.KIND_DRUG -> Icons.Rounded.Medication
     OpenTab.KIND_CALCULATOR -> Icons.Rounded.Calculate
     OpenTab.KIND_QUESTION -> Icons.Rounded.Quiz
+    OpenTab.KIND_BOOK -> Icons.Rounded.MenuBook
     else -> Icons.Rounded.Description
 }
 
@@ -55,6 +56,7 @@ fun tabTone(kind: String): Tone = Med.extras.let { x ->
         OpenTab.KIND_DRUG -> x.violet
         OpenTab.KIND_CALCULATOR -> x.teal
         OpenTab.KIND_QUESTION -> x.amber
+        OpenTab.KIND_BOOK -> x.rose
         else -> x.green
     }
 }

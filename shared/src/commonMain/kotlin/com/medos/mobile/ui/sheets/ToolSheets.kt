@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberShareAction
+import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalDataRestored
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.LocalUserDataStore
@@ -36,6 +37,12 @@ import com.medos.mobile.ui.screens.readerSectionItemIndex
 import com.medos.mobile.ui.screens.tone
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.math.roundToInt
 
 @Composable
@@ -53,7 +60,7 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 fun OpenTabsSheet(
     tabs: List<OpenTab>, activeId: String?,
     onSelect: (OpenTab) -> Unit, onClose: (OpenTab) -> Unit, onCloseAll: () -> Unit, onNew: () -> Unit,
-    onCloseSheet: () -> Unit,
+    onCloseOthers: () -> Unit, onCloseSheet: () -> Unit,
 ) {
     SheetColumn {
         SheetHeader("Open tabs", if (tabs.isEmpty()) "Nothing open yet" else "${tabs.size} open") {
@@ -78,7 +85,12 @@ fun OpenTabsSheet(
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        Muted("Tabs stay open across restarts. Closing one never deletes content or progress.")
+        if (tabs.size > 1 && activeId != null) {
+            OutlinedButton(onCloseOthers, Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
+                Text("Close other tabs")
+            }
+        }
+        Muted("Tabs stay open across restarts. Switching to an open tab starts it fresh; Back walks the pages you visited inside it. Closing one never deletes content or progress.")
     }
 }
 
@@ -437,6 +449,7 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
     val dataRestored = LocalDataRestored.current
     val clipboard = LocalClipboardManager.current
     val share = rememberShareAction()
+    val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
 
     var exported by remember { mutableStateOf<String?>(null) }
@@ -463,12 +476,27 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
             if (store == null) {
                 MedCard { Text("A local data store is not available here.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
             } else {
+                MedButton("Save backup to MedOs folder", {
+                    val text = buildExport()
+                    scope.launch {
+                        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                        val p = { n: Int -> n.toString().padStart(2, '0') }
+                        val stamp = "${now.year}${p(now.monthNumber)}${p(now.dayOfMonth)}-${p(now.hour)}${p(now.minute)}"
+                        val path = withContext(Dispatchers.IO) { saveMedOsFile("MedOS-backup-$stamp.json", text) }
+                        if (path != null) {
+                            note = "Backup saved to $path"
+                            error = null
+                        } else {
+                            error = "Could not write to the MedOs folder. Grant storage access and try again."
+                        }
+                    }
+                }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Backup)
                 MedButton("Copy backup", {
                     val text = buildExport()
                     clipboard.setText(AnnotatedString(text))
                     note = "Backup copied to the clipboard."
                     error = null
-                }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.ContentCopy)
+                }, Modifier.fillMaxWidth(), icon = Icons.Rounded.ContentCopy)
                 MedButton("Share backup", { share(exported ?: buildExport()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Share)
                 exported?.let {
                     val count = UserDataBackup.decode(it)?.entries?.size ?: 0

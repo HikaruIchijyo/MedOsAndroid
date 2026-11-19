@@ -78,6 +78,11 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
                 }
             },
             onCloseAll = { data.closeAllTabs(); env.onNavigate("home") },
+            onCloseOthers = {
+                data.activeTabId?.let { id ->
+                    data.closeOtherTabs(id).forEach { env.onTabClosed(it.id) }
+                }
+            },
             onNew = { env.onNavigate("search") },
             onCloseSheet = env.onClose,
         )

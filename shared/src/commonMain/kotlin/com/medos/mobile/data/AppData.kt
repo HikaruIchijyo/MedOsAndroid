@@ -308,6 +308,16 @@ class AppData(private val storage: SettingsStorage? = null) {
         saveTabs()
     }
 
+    /** Browser-style "close other tabs": keep [id] (and therefore the current place). */
+    fun closeOtherTabs(id: String): List<OpenTab> {
+        val removed = openTabs.filter { it.id != id }
+        if (removed.isEmpty()) return emptyList()
+        openTabs.removeAll { it.id != id }
+        if (activeTabId != id) activeTabId = id
+        saveTabs()
+        return removed
+    }
+
     /**
      * Remember where a reader tab is scrolled to. Called as the list scrolls, so it only writes to
      * storage when the first visible item changes; the pixel offset rides along with that write.

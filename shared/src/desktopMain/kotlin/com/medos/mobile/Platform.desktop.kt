@@ -55,6 +55,14 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 private val desktopCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 private val desktopScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
 
+actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
+    val root = java.io.File(System.getProperty("user.home"), "MedOs").apply { mkdirs() }
+    val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+    val file = java.io.File(root, safe)
+    file.writeText(text)
+    file.absolutePath
+}.getOrNull()
+
 actual fun discoverLibraryFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
     com.medos.mobile.data.packs.JvmLibraryScanner.scan(folder)
 

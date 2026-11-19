@@ -151,9 +151,11 @@ private fun parentTab(route: String): String? = when {
 
 @Composable
 private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository, import: ImportController) {
-    // Reopen the tab the last session ended on, so a restart does not lose the topic being read.
+    // Reopen the tab the last session ended on — unless the user turned that off in Navigation,
+    // in which case every launch starts cleanly at Home.
     val router = remember {
-        Router(data.activeTabId?.let { id -> data.tabFor(id)?.route } ?: "home")
+        val resume = if (settings.continueOnLaunch) data.activeTabId?.let { id -> data.tabFor(id)?.route } else null
+        Router(resume ?: "home")
     }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     val route = router.route
@@ -200,9 +202,13 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         if (Feature.fromRoute(r) != null) router.tab(r)
         else {
             // Focusing an already-open tab is always tab behaviour; a brand-new open follows the
-            // setting. Back-navigation does not go through here, so a closed tab stays closed.
-            data.openNextAsTab = data.tabFor(r) != null || settings.tabOpenMode == TabOpenMode.Always
-            router.push(r)
+            // setting. Like a browser, switching to an open tab starts that tab at its own root
+            // instead of stacking it on top of whichever tab you were reading — Back still walks
+            // the pages you visited inside a tab. Back-navigation never comes through here, so a
+            // closed tab stays closed.
+            val focused = data.tabFor(r) != null
+            data.openNextAsTab = focused || settings.tabOpenMode == TabOpenMode.Always
+            if (focused) router.tab(r) else router.push(r)
         }
     }
     val openNewTab: (String) -> Unit = { r ->

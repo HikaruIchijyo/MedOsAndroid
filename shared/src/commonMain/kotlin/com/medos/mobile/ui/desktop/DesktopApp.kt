@@ -76,7 +76,10 @@ private fun sectionTab(id: String): TabView = when (id) {
  */
 @Composable
 fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository, import: ImportController) {
-    var current by rememberSaveable { mutableStateOf("home") }
+    var current by rememberSaveable {
+        val resume = if (settings.continueOnLaunch) data.activeTabId?.let { id -> data.tabFor(id)?.route } else null
+        mutableStateOf(resume ?: "home")
+    }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
     var forceTabNext by remember { mutableStateOf(false) }
