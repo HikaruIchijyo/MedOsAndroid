@@ -81,6 +81,9 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
                     id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
                     subjects = b.subjects.map { QuizSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                     systems = b.systems.map { QuizSystem(it.id, it.name, it.questionCount) },
+                    // Old snapshot files have no family; derive one from the name so a cached
+                    // list is still grouped until the live read replaces it a moment later.
+                    family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
                 )
             }
         }
@@ -113,6 +116,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
                 id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
                 subjects = b.subjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                 systems = b.systems.map { SnapshotSystem(it.id, it.name, it.questionCount) },
+                family = b.family,
             )
         },
         glossaryCount = glossaryCount,

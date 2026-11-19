@@ -15,6 +15,11 @@ data class QuizBank(
     val questionCount: Int,
     val subjects: List<QuizSubject> = emptyList(),
     val systems: List<QuizSystem> = emptyList(),
+    /**
+     * Coarse family derived from the pack's own title (NBME, UWorld, AMBOSS, Mehlman, …), used as
+     * the first picker level so many per-exam banks group under one source. Never hard-coded.
+     */
+    val family: String = "",
 ) {
     /** The bank's own subjects that actually hold imported questions. */
     val usableSubjects: List<QuizSubject> get() = subjects.filter { it.questionCount > 0 }

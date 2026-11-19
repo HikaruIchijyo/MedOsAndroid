@@ -47,6 +47,14 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     val bank = banks.firstOrNull { it.id == data.activeQuizBankId }
     var query by rememberSaveable { mutableStateOf("") }
     var subjectQuery by rememberSaveable { mutableStateOf("") }
+    // First picker level. Saved state keeps the chosen source across a process death; a source
+    // whose pack was uninstalled is dropped so we never show an empty family.
+    var family by rememberSaveable { mutableStateOf<String?>(null) }
+    val families = remember(banks) { banks.map { it.family }.filter { it.isNotBlank() }.distinct().sorted() }
+
+    LaunchedEffect(families) {
+        if (family != null && family !in families) family = null
+    }
 
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
@@ -64,21 +72,34 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         subjectQuery = ""
     }
 
-    // Inside a bank, system back returns to the bank list before it leaves Q-Bank.
-    PlatformBackHandler(enabled = bank != null) { leaveBank() }
+    // Back walks subjects → banks → sources, then leaves Q-Bank to the parent.
+    PlatformBackHandler(enabled = bank != null || family != null) {
+        if (bank != null) leaveBank() else family = null
+    }
 
     if (bank == null) {
-        BankPicker(
-            banks = banks, loading = !rd.loaded, query = query, onQuery = { query = it },
-            progress = data.quizProgress, onBack = onBack,
-            onPick = { picked ->
-                data.activeQuizBankId = picked.id
-                data.activeQuizSubjectId = null
-                data.activeQuizSystemId = null
-                query = ""
-                data.log(LogLevel.Info, "Q-Bank", "Bank · ${picked.name} · ${picked.usableSubjects.size} subjects · ${picked.questionCount} questions")
-            },
-        )
+        if (family == null || families.isEmpty()) {
+            FamilyPicker(
+                families = families, banks = banks, loading = !rd.loaded,
+                query = query, onQuery = { query = it },
+                progress = data.quizProgress, onBack = onBack,
+                onPick = { picked -> family = picked; query = "" },
+            )
+        } else {
+            BankPicker(
+                family = family!!, banks = banks.filter { it.family == family },
+                loading = !rd.loaded, query = query, onQuery = { query = it },
+                progress = data.quizProgress,
+                onBack = { family = null; query = "" },
+                onPick = { picked ->
+                    data.activeQuizBankId = picked.id
+                    data.activeQuizSubjectId = null
+                    data.activeQuizSystemId = null
+                    query = ""
+                    data.log(LogLevel.Info, "Q-Bank", "Bank · ${picked.name} · ${picked.usableSubjects.size} subjects · ${picked.questionCount} questions")
+                },
+            )
+        }
     } else {
         SubjectPicker(
             bank = bank, data = data, query = subjectQuery, onQuery = { subjectQuery = it },
@@ -113,11 +134,100 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
 }
 
+// ───────── Step 0: sources / families ─────────
+
+/**
+ * The top level groups the many per-exam banks by their source family — NBME's assessment forms,
+ * UWorld's steps, Mehlman's books — so a flat wall of 60 banks becomes a short list of sources.
+ */
+@Composable
+private fun FamilyPicker(
+    families: List<String>, banks: List<QuizBank>, loading: Boolean,
+    query: String, onQuery: (String) -> Unit, progress: QuizProgress,
+    onBack: (() -> Unit)?, onPick: (String) -> Unit,
+) {
+    val x = Med.extras
+    val tone = x.amber
+    val needle = query.trim()
+    val shown = remember(families, banks, needle) {
+        if (needle.isEmpty()) families
+        else families.filter { f ->
+            f.contains(needle, true) || banks.any { it.family == f && it.name.contains(needle, true) }
+        }
+    }
+    val totalQuestions = banks.sumOf { it.questionCount }
+    val answered = banks.sumOf { progress.answered(it.id) }
+
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = listPadding(main = onBack == null),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            ScreenHeader(
+                "Q-Bank",
+                if (families.isEmpty()) "Questions from your imported packs"
+                else "${families.size} sources · $totalQuestions questions",
+                onBack,
+            ) {
+                TabBadge()
+                if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
+            }
+        }
+        if (loading && families.isEmpty()) {
+            item { SkeletonList(3) }
+        } else if (families.isEmpty()) {
+            item {
+                MedCard {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("No question bank is installed", style = MaterialTheme.typography.titleMedium)
+                        Muted("Import a Q-bank pack in Settings › Modules. Questions, answers, explanations and references are copied verbatim from the source.")
+                    }
+                }
+            }
+        } else {
+            item { SearchField(query, onQuery, "Search sources and banks") }
+            if (shown.isEmpty()) {
+                item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
+            }
+            items(shown, key = { it }) { f ->
+                FamilyCard(f, banks.filter { it.family == f }, progress) { onPick(f) }
+            }
+        }
+        item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
+    }
+}
+
+@Composable
+private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProgress, onClick: () -> Unit) {
+    val x = Med.extras
+    val tone = x.amber
+    val total = banks.sumOf { it.questionCount }
+    val answered = banks.sumOf { progress.answered(it.id) }
+    val correct = banks.sumOf { progress.correct(it.id) }
+    MedCard(onClick = onClick) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconChip(Icons.Rounded.AccountTree, tone, size = 40.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(family, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Muted("${banks.size} banks · $total questions")
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (answered > 0) {
+                MedProgress(answered.toFloat() / total.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
+                Muted("$answered answered · $correct correct (${(correct * 100 / answered.coerceAtLeast(1))}%)")
+            }
+        }
+    }
+}
+
 // ───────── Step 1: banks ─────────
 
 @Composable
 private fun BankPicker(
-    banks: List<QuizBank>, loading: Boolean, query: String, onQuery: (String) -> Unit,
+    family: String, banks: List<QuizBank>, loading: Boolean, query: String, onQuery: (String) -> Unit,
     progress: QuizProgress, onBack: (() -> Unit)?, onPick: (QuizBank) -> Unit,
 ) {
     val x = Med.extras
@@ -139,7 +249,7 @@ private fun BankPicker(
     ) {
         item {
             ScreenHeader(
-                "Q-Bank",
+                family,
                 if (banks.isEmpty()) "Questions from your imported packs"
                 else "${banks.size} banks · $totalQuestions questions",
                 onBack,

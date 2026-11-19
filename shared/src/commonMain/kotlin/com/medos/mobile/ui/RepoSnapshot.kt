@@ -30,6 +30,7 @@ data class SnapshotBank(
     val questionCount: Int,
     val subjects: List<SnapshotSubject> = emptyList(),
     val systems: List<SnapshotSystem> = emptyList(),
+    val family: String = "",
 )
 
 @Serializable

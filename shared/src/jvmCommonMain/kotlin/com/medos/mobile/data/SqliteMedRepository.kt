@@ -329,7 +329,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     // ───────────── quiz ─────────────
 
-    private data class QuizDb(val pack: String, val rel: String, val name: String, val id: Int)
+    private data class QuizDb(
+        val pack: String, val rel: String, val name: String, val id: Int, val family: String,
+    )
 
     private var quizDbs: List<QuizDb>? = null
     private var quizBanksCache: List<QuizBank>? = null
@@ -360,6 +362,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return if (label.isBlank()) packTitle else "$packTitle · $label"
     }
 
+    /**
+     * Bank family from the pack's own title, not a hard-coded list: the first word groups the four
+     * UWorld packs under "UWorld", the NBME forms under "NBME", and so on. Falls back to the source
+     * field, then to a neutral label, so a pack with an unusual title is still reachable.
+     */
+    private fun bankFamily(title: String, source: String): String {
+        val fromTitle = title.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+        if (fromTitle.isNotBlank()) return fromTitle
+        return source.trim().split(Regex("\\s+")).firstOrNull().orEmpty().ifBlank { "Question banks" }
+    }
+
     /** Every installed pack's database that has the Q-Bank `Questions`/`Answers` pair. */
     private fun discoverQuizDbs(): List<QuizDb> {
         quizDbs?.let { return it }
@@ -370,6 +383,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 val names = pack.manifest.tables[rel].orEmpty().map { it.name }.toSet()
                 "Questions" in names && "Answers" in names
             }
+            if (rels.isEmpty()) continue
+            val family = bankFamily(pack.title, pack.manifest.source)
             for (rel in rels) {
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
                     .removePrefix("medos-")
@@ -377,7 +392,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
-                out += QuizDb(pack.id, rel, name, id)
+                out += QuizDb(pack.id, rel, name, id, family)
             }
         }
         val sorted = out.sortedBy { it.name.lowercase() }
@@ -436,7 +451,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 subjects.clear()
                 subjects += QuizSubject(-1, "All questions", total, total, qdb.id)
             }
-            QuizBank(qdb.id, qdb.name, qdb.pack, total, subjects, systems)
+            QuizBank(qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family)
         }
         quizBanksCache = banks
         return banks
