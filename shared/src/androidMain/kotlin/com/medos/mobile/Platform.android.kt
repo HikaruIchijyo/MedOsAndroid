@@ -164,6 +164,9 @@ actual fun readMedOsBackup(path: String): String? = runCatching {
 actual fun discoverLibraryFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
     com.medos.mobile.data.packs.JvmLibraryScanner.scan(folder)
 
+actual fun discoverDataFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
+    com.medos.mobile.data.packs.JvmLibraryScanner.scanDataFiles(folder)
+
 actual fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem> =
     com.medos.mobile.data.packs.DeviceConverter(
         com.medos.mobile.data.packs.JvmPackStore(packsRoot),

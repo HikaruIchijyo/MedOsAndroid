@@ -80,6 +80,9 @@ expect fun readMedOsBackup(path: String): String?
  */
 expect fun discoverLibraryFiles(folder: String): List<LibraryFile>
 
+/** List loose databases/archives (including unreadable FTS3/FTS4 ones) so the Library can show them. */
+expect fun discoverDataFiles(folder: String): List<LibraryFile>
+
 /** List readable source files in a folder without opening the large databases. */
 expect fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem>
 

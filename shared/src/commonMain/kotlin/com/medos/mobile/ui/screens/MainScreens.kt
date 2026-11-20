@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.discoverDataFiles
 import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.rememberFileOpener
 import com.medos.mobile.ui.LocalOpenNewTab
@@ -341,11 +342,19 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
     val medosRoot = packsRoot.substringBeforeLast('/', "")
     val booksFolder = if (medosRoot.isBlank()) "" else "$medosRoot/books"
     var books by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
+    var dataFiles by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
+    var showData by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    val openFile = rememberFileOpener()
     LaunchedEffect(booksFolder, rd.revision, packs) {
         val found = withContext(Dispatchers.IO) {
             val out = ArrayList<LibraryFile>()
             if (booksFolder.isNotBlank()) out += discoverLibraryFiles(booksFolder)
+            // Also scan the MedOs root so a book dropped anywhere under it is found, not only one
+            // placed in books/. Installed packs are skipped — they are listed separately below.
+            if (medosRoot.isNotBlank()) {
+                out += discoverLibraryFiles(medosRoot).filter { "/packs/" !in it.path && "/userdata/" !in it.path }
+            }
             val store = packs?.store
             store?.installed()?.forEach { p ->
                 repo.packFiles(p.id).forEach { f ->
@@ -357,6 +366,12 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
             out.distinctBy { it.path }.sortedWith(compareBy({ it.name.lowercase() }, { it.source }))
         }
         books = found
+        // Loose databases/archives in the MedOs folder, including raw FTS3/FTS4 SQLite files the
+        // bundled engine cannot open. Listed here so they are visible rather than silently skipped.
+        dataFiles = withContext(Dispatchers.IO) {
+            if (medosRoot.isBlank()) emptyList()
+            else discoverDataFiles(medosRoot).filter { "/packs/" !in it.path }
+        }
     }
     val shown = remember(books, query) {
         val q = query.trim()
@@ -425,6 +440,35 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         item {
             ItemCard(Icons.Rounded.Inventory2, x.green, "Installed packs",
                 "Imported packs, integrity checks and the import log") { onSheet(SheetPage.Modules(back = false)) }
+        }
+        // Loose source files (databases, FTS3/FTS4 SQLite, archives) live outside the packs. Show
+        // them on demand so the Library stays uncluttered, but nothing is hidden from the user.
+        if (dataFiles.isNotEmpty()) {
+            item { SectionLabel("Source files & databases") }
+            item {
+                MedCard(onClick = { showData = !showData }) {
+                    Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(if (showData) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = x.blue.fg)
+                        Column(Modifier.weight(1f)) {
+                            Text(if (showData) "Hide source files" else "Show source files", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${dataFiles.size} files in $medosRoot · raw databases and archives",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (showData) {
+                items(dataFiles, key = { it.path }) { f ->
+                    LongPressItemCard(
+                        iconFor(f.kind), toneFor(f.kind, x), f.name,
+                        listOfNotNull(f.kind.label, sizeText(f.bytes)).joinToString(" · "),
+                        onClick = { openFile(f.path) },
+                    )
+                }
+                item { Muted("Raw FTS3/FTS4 databases can't be read by the bundled SQLite (FTS5 only). Open them with a database app, or convert them on a computer first.") }
+            }
         }
         item { Muted("Book files stay where you put them. Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
         }
