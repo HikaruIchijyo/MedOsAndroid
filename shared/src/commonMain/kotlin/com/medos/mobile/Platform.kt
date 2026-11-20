@@ -50,6 +50,9 @@ expect fun rememberSystemColorScheme(dark: Boolean): ColorScheme?
  */
 expect fun loadPackImage(path: String): ImageBitmap?
 
+/** Read a small text file by absolute path (e.g. a pack's anatomy_defs.json), or null if unreadable. */
+expect fun readTextFile(path: String): String?
+
 /** One source file the converter can turn into a pack, as seen by the shared UI. */
 data class ConvertItem(
     val path: String, val name: String, val size: Long,

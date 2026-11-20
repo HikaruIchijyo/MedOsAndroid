@@ -135,6 +135,8 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
     android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
 }.getOrNull()
 
+actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
+
 actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
     val root = java.io.File(Environment.getExternalStorageDirectory(), "MedOs").apply { mkdirs() }
     // A fixed prefix keeps backups together and stops a crafted name escaping the folder.

@@ -203,6 +203,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "acls" -> Centered { AclsScreen { go("home") } }
                         "glossary" -> Centered { GlossaryScreen(repo, data, { go("home") }) }
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
+                        "anatomy" -> Centered { AnatomyScreen(data) { go("library") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "book" -> Centered { BookScreen(data) { go("library") } }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }

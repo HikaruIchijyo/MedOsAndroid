@@ -178,6 +178,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         Triple(Icons.Rounded.Medication, x.rose to "Drugs", "drugs"),
         Triple(Icons.Rounded.Quiz, x.amber to "Q-Bank", "qbank"),
         Triple(Icons.Rounded.Calculate, x.teal to "Calculators", "calculators"),
+        Triple(Icons.Rounded.ViewInAr, x.blue to "Anatomy", "anatomy"),
         Triple(Icons.Rounded.AutoStories, x.violet to "Library", "library"),
     )
     // "See all" expands one source in place; a new query starts collapsed again.
@@ -435,6 +436,10 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         item {
             ItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank",
                 "${rd.quizQuestionCount} questions across ${rd.quizSubjectCount} subjects · ${banks.size} banks") { onOpen("qbank") }
+        }
+        item {
+            ItemCard(Icons.Rounded.ViewInAr, x.blue, "3D anatomy",
+                "GLB models and the anatomy atlas · from the Anatomy pack") { onOpen("anatomy") }
         }
         item { SectionLabel("Content") }
         item {

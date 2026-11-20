@@ -51,6 +51,8 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
     java.io.File(path).inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
 }.getOrNull()
 
+actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
+
 // Desktop converter runs on a single IO coroutine; cancel just flips a flag the engine checks.
 private val desktopCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 private val desktopScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)

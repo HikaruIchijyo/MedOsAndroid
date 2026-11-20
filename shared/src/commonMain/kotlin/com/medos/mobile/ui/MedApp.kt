@@ -278,6 +278,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "glossary" -> GlossaryScreen(repo, data, back)
                     r.startsWith("glossary:") -> GlossaryScreen(repo, data, back, r.removePrefix("glossary:"))
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
+                    r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back)
                     // every table of an imported pack, for content whose own screen is not written yet
                     r.startsWith("data:") -> {
                         val packId = r.removePrefix("data:")
