@@ -320,7 +320,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     }
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "book" -> BookScreen(data, back, open)
-                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(data, settings, it, back) }
+                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(data, settings, vm, it, back) }
                         ?: run { BookScreen(data, back, open) }
                     r == "epub" -> data.activeBook?.let { EpubReaderScreen(data, settings, vm, it, back) }
                         ?: run { BookScreen(data, back, open) }

@@ -214,7 +214,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "book" -> Centered { BookScreen(data = data, onBack = { go("library") }, onOpen = go) }
                         "pdf" -> Centered {
                             val b = data.activeBook
-                            if (b != null) PdfReaderScreen(data, settings, b) { go("book") }
+                            if (b != null) PdfReaderScreen(data, settings, vm, b) { go("book") }
                             else BookScreen(data = data, onBack = { go("library") }, onOpen = go)
                         }
                         "epub" -> Centered {

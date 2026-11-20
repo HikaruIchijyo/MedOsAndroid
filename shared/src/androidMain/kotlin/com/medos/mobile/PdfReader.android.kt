@@ -7,11 +7,9 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PointF
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -25,6 +23,8 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
+
+actual fun preloadPdfPages(path: String, page: Int, count: Int) = PdfDocuments.preload(path, page, count)
 
 actual fun loadPdfHighlights(key: String): List<PdfHighlight> {
     val dir = File(android.os.Environment.getExternalStorageDirectory(), "MedOs/pdf-notes")
@@ -40,23 +40,110 @@ actual fun savePdfHighlights(key: String, highlights: List<PdfHighlight>) {
 }
 
 /**
- * Renders PDF pages with the platform PdfRenderer. Supports pinch zoom, drag to pan, long-press-free
- * drag-to-highlight when [highlightMode] is on, and tap-a-highlight to remove it. Coordinates are
- * normalised so notes survive zoom, resize and page changes.
+ * One renderer per open PDF, shared by every page on screen. Continuous mode composes several
+ * pages at once; opening the whole file (and allocating a full-size bitmap) per page was the
+ * stutter between pages. Page bitmaps are cached, and rendering runs off the main thread.
+ */
+private object PdfDocuments {
+    private data class OpenDoc(val parcel: ParcelFileDescriptor, val renderer: PdfRenderer)
+
+    private val lock = Any()
+    private val docs = LinkedHashMap<String, OpenDoc>(4, 0.75f, true)
+    private val pageCounts = HashMap<String, Int>()
+    private val bitmaps = LinkedHashMap<String, Bitmap>()
+    private val preloading = HashSet<String>()
+
+    /** Render the current page and the next few in the background, one time each. */
+    fun preload(path: String, from: Int, count: Int) {
+        val wanted = synchronized(lock) {
+            (from.coerceAtLeast(0)..(from + count).coerceAtMost(Int.MAX_VALUE))
+                .map { "$path#$it" }
+                .filterNot { bitmaps.containsKey(it) || preloading.contains(it) }
+                .also { preloading.addAll(it) }
+        }
+        if (wanted.isEmpty()) return
+        Thread {
+            wanted.forEach { key ->
+                val p = key.substringAfterLast('#').toIntOrNull() ?: return@forEach
+                render(path, p)
+            }
+            synchronized(lock) { preloading.removeAll(wanted) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Bitmap for one page, rendered synchronously on the caller's (background) thread. */
+    fun render(path: String, page: Int): Bitmap? {
+        synchronized(lock) {
+            val key = "$path#$page"
+            bitmaps[key]?.let { return it }
+            val doc = open(path) ?: return null
+            return try {
+                val index = page.coerceIn(0, doc.renderer.pageCount - 1)
+                val pg = doc.renderer.openPage(index)
+                // Cap the long edge so a poster-sized page does not allocate a 100 MB bitmap. 1800 px
+                // is still sharper than a phone screen at the fit-to-width size used by the reader.
+                val scale = min(2f, 1800f / max(pg.width, pg.height).coerceAtLeast(1))
+                val bmp = Bitmap.createBitmap(
+                    (pg.width * scale).toInt().coerceAtLeast(1),
+                    (pg.height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888,
+                )
+                bmp.eraseColor(Color.WHITE)
+                pg.render(bmp, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                pg.close()
+                bitmaps[key] = bmp
+                while (bitmaps.size > 4) bitmaps.remove(bitmaps.keys.first())
+                bmp
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    fun pageCount(path: String): Int = synchronized(lock) {
+        pageCounts[path] ?: open(path)?.let { pageCounts[path] ?: 0 } ?: 0
+    }
+
+    private fun open(path: String): OpenDoc? {
+        docs[path]?.let { return it }
+        return try {
+            val pfd = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
+            val r = PdfRenderer(pfd)
+            val doc = OpenDoc(pfd, r)
+            docs[path] = doc
+            pageCounts[path] = r.pageCount
+            // Keep only a few files open; the rest reopen on demand.
+            while (docs.size > 4) {
+                val eldest = docs.entries.first()
+                runCatching { eldest.value.renderer.close() }
+                runCatching { eldest.value.parcel.close() }
+                docs.remove(eldest.key)
+            }
+            doc
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+/**
+ * Renders PDF pages with the platform PdfRenderer. Supports pinch zoom, drag to pan, drag-to-
+ * highlight when [highlightMode] is on, and tap-a-highlight to remove it. In continuous mode the
+ * view refuses ordinary touches so the parent list keeps the vertical drag: pages scroll smoothly
+ * instead of each page fighting the list.
  */
 private class PdfPageView(context: Context) : View(context) {
-    private var renderer: PdfRenderer? = null
-    private var parcel: ParcelFileDescriptor? = null
     private var bitmap: Bitmap? = null
-    private var pageCount = 0
+    private var pageCount = -1
     private var pageW = 1
     private var pageH = 1
     private var path = ""
-    private var page = 0
+    private var page = -1
     private var zoom = 1f
     private var highlights: List<PdfHighlight> = emptyList()
     private var highlightMode = false
     private var color = 0x55FFC107L
+    private var parentScrolls = false
 
     private var panX = 0f
     private var panY = 0f
@@ -65,6 +152,8 @@ private class PdfPageView(context: Context) : View(context) {
     private var last = PointF()
     private var down = PointF()
     private var moved = false
+    private var generation = 0
+    private var destroyed = false
 
     var onPageCount: (Int) -> Unit = {}
     var onZoom: (Float) -> Unit = {}
@@ -77,7 +166,7 @@ private class PdfPageView(context: Context) : View(context) {
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            val next = (zoom * detector.scaleFactor).coerceIn(0.5f, 6f)
+            val next = (zoom * detector.scaleFactor).coerceIn(0.5f, 3f)
             onZoom(next)
             return true
         }
@@ -85,54 +174,51 @@ private class PdfPageView(context: Context) : View(context) {
 
     fun bind(
         newPath: String, newPage: Int, newZoom: Float, newHighlights: List<PdfHighlight>,
-        newMode: Boolean, newColor: Long,
+        newMode: Boolean, newColor: Long, scrollsParent: Boolean,
     ) {
-        val pathChanged = newPath != path
-        val pageChanged = newPage != page
         highlights = newHighlights
         highlightMode = newMode
         color = newColor
-        if (newZoom != zoom) {
-            // Keep the point under the centre stable when zoom changes from the toolbar.
-            zoom = newZoom
-        }
-        if (pathChanged || pageChanged) {
+        parentScrolls = scrollsParent
+        zoom = newZoom
+        if (newPath != path || newPage != page) {
+            path = newPath
             page = newPage.coerceAtLeast(0)
-            render(newPath, pathChanged)
+            loadPage()
+        } else {
+            invalidate()
         }
-        invalidate()
     }
 
-    private fun render(newPath: String, reopen: Boolean) {
-        try {
-            if (reopen || renderer == null) {
-                renderer?.close()
-                parcel?.close()
-                val pfd = ParcelFileDescriptor.open(File(newPath), ParcelFileDescriptor.MODE_READ_ONLY)
-                parcel = pfd
-                renderer = PdfRenderer(pfd)
-                path = newPath
-                pageCount = renderer!!.pageCount
-                onPageCount(pageCount)
+    private fun loadPage() {
+        val expected = ++generation
+        val wantedPath = path
+        val wantedPage = page
+        bitmap = null
+        panX = 0f
+        panY = 0f
+        selStart = null
+        selEnd = null
+        invalidate()
+        Thread {
+            val bmp = PdfDocuments.render(wantedPath, wantedPage)
+            val count = PdfDocuments.pageCount(wantedPath)
+            post {
+                if (destroyed || expected != generation || path != wantedPath || page != wantedPage) return@post
+                if (bmp == null) {
+                    onError("Could not open this PDF. The file may be damaged or password-protected.")
+                    return@post
+                }
+                bitmap = bmp
+                pageW = bmp.width
+                pageH = bmp.height
+                if (count > 0 && count != pageCount) {
+                    pageCount = count
+                    onPageCount(count)
+                }
+                invalidate()
             }
-            val r = renderer!!
-            val idx = page.coerceIn(0, pageCount - 1)
-            val pg = r.openPage(idx)
-            pageW = pg.width
-            pageH = pg.height
-            // Render at 2x so zooming up to ~2x stays sharp without a re-render every frame.
-            val scale = 2f
-            bitmap?.recycle()
-            bitmap = Bitmap.createBitmap(pageW * 2, pageH * 2, Bitmap.Config.ARGB_8888)
-            bitmap!!.eraseColor(Color.WHITE)
-            val m = Matrix().apply { setScale(scale, scale) }
-            pg.render(bitmap!!, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            pg.close()
-            panX = 0f
-            panY = 0f
-        } catch (e: Exception) {
-            onError("Could not open this PDF: ${e.message}")
-        }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun pageRect(): RectF {
@@ -150,8 +236,8 @@ private class PdfPageView(context: Context) : View(context) {
         val bmp = bitmap ?: return
         val r = pageRect()
         canvas.drawBitmap(bmp, null, r, imagePaint)
-        // Existing highlights.
-        for (h in highlights.filter { it.page == page }) {
+        for (h in highlights) {
+            if (h.page != page) continue
             val rect = RectF(
                 r.left + h.x * r.width(), r.top + h.y * r.height(),
                 r.left + (h.x + h.w) * r.width(), r.top + (h.y + h.h) * r.height(),
@@ -159,7 +245,6 @@ private class PdfPageView(context: Context) : View(context) {
             fillPaint.color = h.color.toInt()
             canvas.drawRect(rect, fillPaint)
         }
-        // Live selection being dragged.
         val s = selStart
         val e = selEnd
         if (s != null && e != null) {
@@ -170,13 +255,15 @@ private class PdfPageView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        scaleDetector.onTouchEvent(event)
+        // Scrolling belongs to the reader list; only highlighting needs the page itself.
+        if (parentScrolls && !highlightMode) return false
+        if (!parentScrolls) scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down.set(event.x, event.y)
                 last.set(event.x, event.y)
                 moved = false
-                if (highlightMode && !scaleDetector.isInProgress) {
+                if (highlightMode) {
                     selStart = PointF(event.x, event.y)
                     selEnd = PointF(event.x, event.y)
                     invalidate()
@@ -184,13 +271,13 @@ private class PdfPageView(context: Context) : View(context) {
                 performClick()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (scaleDetector.isInProgress) return true
+                if (!parentScrolls && scaleDetector.isInProgress) return true
                 val dx = event.x - last.x
                 val dy = event.y - last.y
                 if (kotlin.math.abs(event.x - down.x) > 6 || kotlin.math.abs(event.y - down.y) > 6) moved = true
                 if (highlightMode && selStart != null) {
                     selEnd = PointF(event.x, event.y)
-                } else {
+                } else if (!parentScrolls) {
                     panX += dx
                     panY += dy
                 }
@@ -201,7 +288,7 @@ private class PdfPageView(context: Context) : View(context) {
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     selStart = null; selEnd = null; invalidate(); return true
                 }
-                if (scaleDetector.isInProgress) return true
+                if (!parentScrolls && scaleDetector.isInProgress) return true
                 val s = selStart
                 val e = selEnd
                 if (highlightMode && s != null && e != null) {
@@ -222,7 +309,6 @@ private class PdfPageView(context: Context) : View(context) {
                     }
                     selStart = null; selEnd = null
                 } else if (!moved) {
-                    // Tap an existing highlight to remove it.
                     val r = pageRect()
                     val hit = highlights.firstOrNull { h ->
                         h.page == page &&
@@ -243,13 +329,10 @@ private class PdfPageView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        renderer?.close()
-        parcel?.close()
-        renderer = null
-        parcel = null
-        bitmap?.recycle()
+        destroyed = true
+        generation++
         bitmap = null
+        super.onDetachedFromWindow()
     }
 }
 
@@ -261,6 +344,7 @@ actual fun PdfPageCanvas(
     highlights: List<PdfHighlight>,
     highlightMode: Boolean,
     highlightColor: Long,
+    parentScrolls: Boolean,
     onPageCount: (Int) -> Unit,
     onZoom: (Float) -> Unit,
     onAddHighlight: (PdfHighlight) -> Unit,
@@ -278,7 +362,7 @@ actual fun PdfPageCanvas(
             view.onAddHighlight = onAddHighlight
             view.onRemoveHighlight = onRemoveHighlight
             view.onError = onError
-            view.bind(path, page, zoom, highlights, highlightMode, highlightColor)
+            view.bind(path, page, zoom, highlights, highlightMode, highlightColor, parentScrolls)
         },
     )
 }

@@ -2,12 +2,17 @@ package com.medos.mobile.ui.screens
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vaccines
@@ -23,6 +28,16 @@ import com.medos.mobile.ui.theme.Tone
 
 @Composable fun Source.tone(): Tone = Med.extras.let {
     when (this) { Source.UpToDate -> it.green; Source.Drugs -> it.violet; Source.Calculators -> it.teal; Source.QBank -> it.amber; Source.Glossary -> it.rose; Source.Library -> it.blue }
+}
+
+/** Stable icon per source, shared by search chips, result cards and category headers. */
+fun Source.icon(): ImageVector = when (this) {
+    Source.UpToDate -> Icons.Rounded.Description
+    Source.Drugs -> Icons.Rounded.Medication
+    Source.Calculators -> Icons.Rounded.Calculate
+    Source.QBank -> Icons.Rounded.Quiz
+    Source.Glossary -> Icons.Rounded.MenuBook
+    Source.Library -> Icons.Rounded.AutoStories
 }
 @Composable fun CalcCategory.tone(): Tone = Med.extras.let {
     when (this) {

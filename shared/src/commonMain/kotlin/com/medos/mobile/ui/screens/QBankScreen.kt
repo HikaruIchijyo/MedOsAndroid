@@ -195,7 +195,7 @@ private fun FamilyPicker(
             ScreenHeader(
                 "Q-Bank",
                 if (families.isEmpty()) "Questions from your imported packs"
-                else "${families.size} sources · $totalQuestions questions",
+                else "${families.size} providers · ${banks.size} banks · ${thousands(totalQuestions)} questions",
                 onBack,
             ) {
                 TabBadge()
@@ -367,7 +367,9 @@ private fun SubjectPicker(
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = listPadding(main = false, bottomBar = true),
+        // The start bar is taller than a normal dock (mode switch + stepper + Start), so leave
+        // room for all of it plus the floating navigation bar.
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 196.dp + LocalBarLift.current),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -422,7 +424,7 @@ private fun SubjectPicker(
     Box(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .imePadding().navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp + LocalBarLift.current),
     ) {
         QBankStartBar(
             tutor = tutor, onTutor = { data.activeQuizTutor = true },
@@ -492,7 +494,7 @@ fun QBankStartBar(
                 IconButton({ onCount(count - 10) }, Modifier.size(40.dp), enabled = canMinus) {
                     Icon(Icons.Rounded.Remove, "Fewer questions", Modifier.size(18.dp))
                 }
-                Text("$count Q", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(if (count == -1) "All" else "$count Q", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 IconButton({ onCount(count + 10) }, Modifier.size(40.dp), enabled = canPlus) {
                     Icon(Icons.Rounded.Add, "More questions", Modifier.size(18.dp))
                 }

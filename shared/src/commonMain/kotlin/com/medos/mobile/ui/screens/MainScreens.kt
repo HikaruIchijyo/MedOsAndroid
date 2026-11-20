@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
@@ -171,8 +173,8 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     var searching by remember { mutableStateOf(false) }
     val recent = data.recentSearches
     val rd = LocalRepoData.current
-    // Browse destinations are real screens holding real content; the pills carry no counts, so
-    // they can never advertise a number that is out of date with the loaded packs.
+    // Browse destinations are real screens holding real content; shown only when the search box
+    // is empty so results own the screen once the user starts typing.
     val browse = listOf(
         Triple(Icons.Rounded.Description, x.green to "Topics", "reader"),
         Triple(Icons.Rounded.Medication, x.rose to "Drugs", "drugs"),
@@ -181,8 +183,6 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         Triple(Icons.Rounded.ViewInAr, x.blue to "Anatomy", "anatomy"),
         Triple(Icons.Rounded.AutoStories, x.violet to "Library", "library"),
     )
-    // "See all" expands one source in place; a new query starts collapsed again.
-    val expanded = remember(query) { mutableStateMapOf<Source, Boolean>() }
     // Log every query with its hit count; when nothing is found, say why so the Logs screen is useful.
     fun logSearch(found: Int) {
         if (query.length >= 2) {
@@ -195,7 +195,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
 
     // Typing no longer queries the packs on the UI thread: each keystroke waits 180 ms, then the
     // search runs on IO, so a slow SD card cannot stall the keyboard.
-    LaunchedEffect(query, filter, repo, rd.quizBanks) {
+    LaunchedEffect(query, repo, rd.quizBanks) {
         if (query.length < 2) {
             hits = emptyList(); searching = false; return@LaunchedEffect
         }
@@ -209,31 +209,36 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
             data.log(LogLevel.Error, "Search", "query “$query” failed: ${e.message}")
             emptyList()
         }
-        hits = (found + rd.localSearchHits(query)).filter { filter == null || it.source == filter }
-            .distinctBy { "${it.source.label}:${it.title}" }
+        hits = (found + rd.localSearchHits(query)).distinctBy { "${it.source.label}:${it.title}" }
         searching = false
         logSearch(hits.size)
         // Remember the query itself, not every prefix typed on the way to it.
         data.addSearch(query)
     }
-    val results = hits
-    val bySource = results.groupBy { it.source }
+    // Counts per source always describe the whole query, not the active chip: filtering must not
+    // make the other categories look empty.
+    val allHits = hits
+    val results = if (filter == null) allHits else allHits.filter { it.source == filter }
+    val bySource = allHits.groupBy { it.source }
     val topHit = results.firstOrNull()
+    val expandedSource = filter
 
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = listPadding(main = onBack == null),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         item { ScreenHeader("Search", null, onBack) { TabBadge() } }
-        item { SearchField(q, { q = it }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
-        // Always-visible browse pills at the top, like a browser's tab strip.
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(browse) { (icon, toneAndLabel, route) ->
-                    browsePill(icon, toneAndLabel.first, toneAndLabel.second) { onOpen(route) }
-                }
-            }
-        }
+        item { SearchField(q, { q = it; filter = null }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
 
         if (query.isEmpty()) {
-            // ── Idle: recent searches only ──
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(browse) { (icon, toneAndLabel, route) ->
+                        browsePill(icon, toneAndLabel.first, toneAndLabel.second) { onOpen(route) }
+                    }
+                }
+            }
             if (recent.isNotEmpty()) {
                 item { SectionLabel("Recent") }
                 item {
@@ -251,11 +256,23 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         } else {
             // ── Results ──
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(filter == null, { filter = null }, { Text("All (${results.size})") })
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = filter == null, onClick = { filter = null },
+                            label = { Text("All (${allHits.size})") },
+                        )
+                    }
                     // Only sources that really have hits: a chip that can never match is a dead end.
                     bySource.keys.sortedBy { it.ordinal }.forEach { s ->
-                        FilterChip(filter == s, { filter = if (filter == s) null else s }, { Text("${s.label} ${bySource[s]?.size ?: 0}") })
+                        item(key = "chip-${s.name}") {
+                            FilterChip(
+                                selected = filter == s,
+                                onClick = { filter = if (filter == s) null else s },
+                                label = { Text("${s.label} ${bySource[s]?.size ?: 0}") },
+                                leadingIcon = { Icon(s.icon(), null, Modifier.size(16.dp), tint = s.tone().fg) },
+                            )
+                        }
                     }
                 }
             }
@@ -269,47 +286,127 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
             } else if (results.isEmpty()) {
                 item { MedCard { Text("No results for “$query”.", Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium) } }
                 item { Muted("Try a different word, or import the pack that covers it in Settings › Modules.", Modifier.padding(16.dp)) }
-            } else {
-                // Top hit card
+            } else if (expandedSource == null) {
+                // Top hit: the single best row, with the exact query marked in its title.
                 topHit?.let { h ->
                     item { SectionLabel("Top result") }
-                    item {
-                        MedCard(onClick = { onOpen(h.route) }) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(h.source.tone().fg))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(h.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                                        Muted("${h.source.label} · ${h.kind}")
-                                    }
-                                }
-                                if (h.summary.isNotBlank()) Text(h.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MedButton("Open", { onOpen(h.route) }, modifier = Modifier.weight(1f), icon = Icons.Rounded.OpenInNew)
-                                    MedButton("Peek", { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) }, tonal = true, modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
+                    item { TopHitCard(h, query, onOpen, onSheet) }
                 }
-                // Best match in each category, expandable in place.
+                item { SectionLabel("Best match in each category") }
+                // One best match per category, with See all switching the chip filter.
                 bySource.entries.sortedBy { it.key.ordinal }.forEach { (source, sourceHits) ->
-                    val open = expanded[source] == true
-                    item {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            SectionLabel("${source.label} (${sourceHits.size})", Modifier.weight(1f))
-                            if (sourceHits.size > 3) TextButton(onClick = { expanded[source] = !open }) { Text(if (open) "Show less" else "See all") }
+                    item(key = "head-${source.name}") {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(source.icon(), null, Modifier.size(18.dp), tint = source.tone().fg)
+                            Spacer(Modifier.width(8.dp))
+                            Text(source.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${sourceHits.size} ${if (sourceHits.size == 1) "result" else "results"}",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton({ filter = source }) { Text("See all") }
                         }
                     }
-                    item {
-                        Column {
-                            (if (open) sourceHits else sourceHits.take(3)).forEach { h ->
-                                ResultRow(h.title, "${h.kind}", h.source.tone(), { onOpen(h.route) },
-                                    onLongClick = { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) })
-                            }
-                        }
+                    item(key = "best-${source.name}") {
+                        SearchResultCard(sourceHits.first(), query, onOpen, onSheet)
                     }
                 }
+            } else {
+                // See all: every result in one category, with the category named above.
+                val source = expandedSource
+                val sourceHits = bySource[source].orEmpty()
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(source.icon(), null, Modifier.size(18.dp), tint = source.tone().fg)
+                        Spacer(Modifier.width(8.dp))
+                        Text(source.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${sourceHits.size} for “$query”",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(sourceHits, key = { "${it.source.label}:${it.title}" }) { h ->
+                    SearchResultCard(h, query, onOpen, onSheet)
+                }
+            }
+        }
+    }
+}
+
+/** The exact query, marked with a soft highlight so the matched text is obvious at a glance. */
+private fun markedTitle(text: String, query: String): androidx.compose.ui.text.AnnotatedString {
+    val needle = query.trim()
+    if (needle.isEmpty()) return androidx.compose.ui.text.AnnotatedString(text)
+    val start = text.indexOf(needle, ignoreCase = true)
+    if (start < 0) return androidx.compose.ui.text.AnnotatedString(text)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        append(text.substring(0, start))
+        withStyle(
+            androidx.compose.ui.text.SpanStyle(
+                background = Color(0xFFFFE066),
+                color = Color(0xFF1A1A1A),
+            ),
+        ) { append(text.substring(start, start + needle.length)) }
+        append(text.substring(start + needle.length))
+    }
+}
+
+/** One result card: category icon, highlighted title, source and a short summary. */
+@Composable
+private fun SearchResultCard(
+    h: SearchHit, query: String,
+    onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit,
+) {
+    val tone = h.source.tone()
+    MedCard(
+        onClick = { onOpen(h.route) },
+        onLongClick = { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) },
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconChip(h.source.icon(), tone, size = 42.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(markedTitle(h.title, query), style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                Text("${h.source.label} · ${h.kind}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (h.summary.isNotBlank()) {
+                    Text(
+                        h.summary, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+        }
+    }
+}
+
+/** The single best result, promoted above the category sections. */
+@Composable
+private fun TopHitCard(h: SearchHit, query: String, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit) {
+    val tone = h.source.tone()
+    MedCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.clip(RoundedCornerShape(9.dp)).background(tone.bg)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(h.source.icon(), null, Modifier.size(15.dp), tint = tone.fg)
+                Text(h.source.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = tone.fg)
+            }
+            Text(markedTitle(h.title, query), style = MaterialTheme.typography.titleLarge)
+            Text("${h.source.label} · ${h.kind}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (h.summary.isNotBlank()) {
+                Text(h.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MedButton("Open", { onOpen(h.route) }, modifier = Modifier.weight(1f), icon = Icons.Rounded.OpenInNew)
+                MedButton(
+                    "Peek",
+                    { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) },
+                    tonal = true, modifier = Modifier.weight(1f), icon = Icons.Rounded.Visibility,
+                )
             }
         }
     }

@@ -362,11 +362,35 @@ fun ReaderDocsSheet(docs: List<ReaderDocument>, activeId: String?, onPick: (Stri
 }
 
 // ───────────────────────── Reader tools ─────────────────────────
-/** Outline and settings for the active document from an installed pack — no hardcoded medical headings. */
+/**
+ * Outline and settings for the active reader. Normal topics get their section outline and font
+ * controls; PDF/EPUB pass their own [outline] (pages/chapters), [showText] and size mapping so the
+ * same sheet — outline, text size, font, focus mode, theme — works for every reader.
+ */
 @Composable
-fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSettings, vm: AppViewModel, onClose: () -> Unit) {
+fun ReaderToolsSheet(
+    doc: ReaderDocument?,
+    reader: ReaderState,
+    settings: AppSettings,
+    vm: AppViewModel,
+    onClose: () -> Unit,
+    title: String? = null,
+    outline: List<String>? = null,
+    outlineTitle: String = "Outline",
+    emptyOutline: String = "This document has no sections.",
+    outlineSelected: Int = reader.section,
+    onOutline: ((Int) -> Unit)? = null,
+    showText: Boolean = true,
+    showFont: Boolean = showText,
+    sizeTitle: String = "Text",
+    sizeValue: Float = settings.readerScale,
+    onSize: (Float) -> Unit = { vm.setScale(it) },
+    sizeRange: ClosedFloatingPointRange<Float> = 0.8f..1.4f,
+    sizeSteps: Int = 5,
+) {
     val x = Med.extras
     val sections = doc?.sections.orEmpty()
+    val entries = outline ?: sections.mapIndexed { i, s -> "${i + 1}. ${s.heading.ifBlank { "Section ${i + 1}" }}" }
     val clipboard = LocalClipboardManager.current
     val share = rememberShareAction()
     // The whole topic as plain text, the same order the reader shows it in. Built once per document:
@@ -385,33 +409,41 @@ fun ReaderToolsSheet(doc: ReaderDocument?, reader: ReaderState, settings: AppSet
         }
     }
     SheetColumn {
-        SheetHeader("Reader tools", doc?.title ?: "Reader") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
-        SectionLabel("Outline")
-        if (sections.isEmpty()) {
-            Muted("This document has no sections.")
+        SheetHeader("Reader tools", doc?.title ?: title ?: "Reader") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+        SectionLabel(outlineTitle)
+        if (entries.isEmpty()) {
+            Muted(emptyOutline)
         } else MedCard {
-            sections.forEachIndexed { i, section ->
-                val on = i == reader.section
-                val name = "${i + 1}. ${section.heading.ifBlank { "Section ${i + 1}" }}"
+            entries.forEachIndexed { i, name ->
+                val on = i == outlineSelected
                 Text(
                     name, Modifier.fillMaxWidth().background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                        .clickable { reader.section = i; reader.jumpTo = readerSectionItemIndex(i); onClose() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        .clickable {
+                            if (onOutline != null) onOutline(i)
+                            else { reader.section = i; reader.jumpTo = readerSectionItemIndex(i) }
+                            onClose()
+                        }.padding(horizontal = 16.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.titleMedium,
                     color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 )
-                if (i < sections.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (i < entries.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
-        SectionLabel("Text")
-        MedCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("A−", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Slider(settings.readerScale, { vm.setScale(it) }, Modifier.weight(1f), valueRange = 0.8f..1.4f, steps = 5)
-                    Text("A+", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReaderFont.entries.forEach { f -> FilterChip(settings.readerFont == f, { vm.setFont(f) }, { Text(f.label) }) }
+        // Every reader needs a size control: text readers scale the font, the PDF scales the page.
+        run {
+            SectionLabel(sizeTitle)
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("A−", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Slider(sizeValue, onSize, Modifier.weight(1f), valueRange = sizeRange, steps = sizeSteps)
+                        Text("A+", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (showFont) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ReaderFont.entries.forEach { f -> FilterChip(settings.readerFont == f, { vm.setFont(f) }, { Text(f.label) }) }
+                        }
+                    }
                 }
             }
         }

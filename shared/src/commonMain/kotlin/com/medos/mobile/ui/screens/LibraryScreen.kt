@@ -74,7 +74,7 @@ import kotlinx.coroutines.withContext
 private enum class BookType(val label: String) { Pdf("PDF"), Epub("EPUB"), Doc("Doc") }
 
 private enum class LibraryFilter(val label: String) {
-    All("All"), PDFs("PDFs"), EPUBs("EPUBs"), Docs("Docs");
+    All("All"), PDFs("PDFs"), EPUBs("EPUBs");
 }
 
 private data class ShelfBook(
@@ -103,9 +103,9 @@ private fun bookTitle(name: String): String = name
 private fun shortTitle(title: String): String =
     if (title.length <= 34) title else "${title.take(33).trimEnd()}…"
 
-/** PDF, EPUB and plain-text documents only — databases, manifests and other pack files never appear. */
-private fun isReadable(file: LibraryFile): Boolean = file.kind == PackEntryKind.Pdf ||
-    file.kind == PackEntryKind.Epub || file.kind == PackEntryKind.Text
+/** PDF and EPUB only — text files, databases, manifests and other pack files never appear. */
+private fun isReadable(file: LibraryFile): Boolean =
+    file.kind == PackEntryKind.Pdf || file.kind == PackEntryKind.Epub
 
 /** The route of the screen that can actually open this file, not a guess from its title. */
 private fun LibraryFile.readerRoute(): String = when (kind) {
@@ -187,7 +187,6 @@ fun LibraryScreen(
             LibraryFilter.All to shelf.size,
             LibraryFilter.PDFs to shelf.count { it.type == BookType.Pdf },
             LibraryFilter.EPUBs to shelf.count { it.type == BookType.Epub },
-            LibraryFilter.Docs to shelf.count { it.type == BookType.Doc },
         )
     }
 
@@ -198,7 +197,6 @@ fun LibraryScreen(
                 LibraryFilter.All -> true
                 LibraryFilter.PDFs -> b.type == BookType.Pdf
                 LibraryFilter.EPUBs -> b.type == BookType.Epub
-                LibraryFilter.Docs -> b.type == BookType.Doc
             }
             val passesQuery = q.isBlank() || b.title.contains(q, true) || b.author.contains(q, true)
             passesFilter && passesQuery

@@ -15,23 +15,34 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.Highlight
+import androidx.compose.material.icons.rounded.HighlightOff
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,8 +50,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,23 +67,27 @@ import com.medos.mobile.data.AppViewModel
 import com.medos.mobile.data.EpubBook
 import com.medos.mobile.data.LibraryFile
 import com.medos.mobile.data.ReaderFont
+import com.medos.mobile.data.SavedHighlight
 import com.medos.mobile.loadEpubBook
 import com.medos.mobile.ui.components.BottomDock
 import com.medos.mobile.ui.components.DockButton
 import com.medos.mobile.ui.components.DockDivider
 import com.medos.mobile.ui.components.LongPressText
 import com.medos.mobile.ui.highlightSaved
-import com.medos.mobile.ui.savedHighlights
+import com.medos.mobile.ui.sheets.ReaderToolsSheet
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * A real in-app EPUB reader. The EPUB's spine is parsed to plain-text chapters; each chapter is one
- * continuous, scrollable page. The same exact-range highlight engine as the article reader is used,
- * so a passage saved here appears at that exact place when the book is opened again.
+ * A real in-app EPUB reader. The spine is flattened into one continuous list: every chapter is a
+ * heading plus its selectable body inside a single [LazyColumn], so scrolling never stops at a
+ * chapter boundary and one scroll position covers the whole book. Text tools, outline, focus mode
+ * and theme come from the same Reader tools sheet as the normal reader.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EpubReaderScreen(
     data: AppData,
@@ -82,17 +99,49 @@ fun EpubReaderScreen(
     val epub by produceState<EpubBook?>(null, book.path) {
         value = withContext(Dispatchers.IO) { loadEpubBook(book.path) }
     }
+    val count = epub?.chapters?.size ?: 0
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var chapter by rememberSaveable(book.path) {
         mutableIntStateOf(data.bookProgress[book.path]?.page ?: 0)
     }
     var showIndex by rememberSaveable(book.path) { mutableStateOf(false) }
+    var findOpen by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
     var indexQuery by remember { mutableStateOf("") }
-    val scroll = rememberScrollState()
+    var toolsOpen by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val reader = data.reader
 
-    val count = epub?.chapters?.size ?: 0
-    LaunchedEffect(book.path, chapter, count) { data.rememberBookPosition(book.path, chapter, count) }
-    LaunchedEffect(count) { if (count > 0 && chapter >= count) chapter = count - 1 }
+    fun goTo(target: Int) {
+        if (count == 0) return
+        chapter = target.coerceIn(0, count - 1)
+        scope.launch { listState.scrollToItem(chapter * 2) }
+    }
+
+    // Restore the saved chapter once the book has parsed: chapters are two list items each
+    // (heading + body), so the item index is chapter * 2.
+    var restored by remember(book.path) { mutableStateOf(false) }
+    LaunchedEffect(count) {
+        if (count > 0 && !restored) {
+            val target = (data.bookProgress[book.path]?.page ?: 0).coerceIn(0, count - 1)
+            chapter = target
+            listState.scrollToItem(target * 2)
+            restored = true
+        }
+    }
+    LaunchedEffect(book.path, count) {
+        if (count > 0) data.rememberBookPosition(book.path, chapter, count)
+    }
+    // One scroll position for the whole book: the chapter under the top edge is the progress.
+    LaunchedEffect(count) {
+        if (count == 0) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
+            val visible = (index / 2).coerceIn(0, count - 1)
+            if (visible != chapter) chapter = visible
+            data.rememberBookPosition(book.path, visible, count)
+        }
+    }
 
     val scale = settings.readerScale
     val family = when (settings.readerFont) {
@@ -102,58 +151,59 @@ fun EpubReaderScreen(
     }
     val body = (16f * scale).sp
     val line = (26f * scale).sp
-
-    val current = epub?.chapters?.getOrNull(chapter)
     val x = Med.extras
-    val locator = "epub:${book.path}:$chapter"
     val source = "EPUB: ${book.name}"
-    val saved = remember(data.highlights.size, locator, source) {
-        savedHighlights(data, locator, source)
+    val locatorPrefix = "epub:${book.path}:"
+    // Group once instead of scanning every saved highlight for every chapter on every frame.
+    val savedByChapter = remember(data.highlights.size, locatorPrefix) {
+        data.highlights.filter { it.locator.startsWith(locatorPrefix) }
+            .groupBy { it.locator }
     }
-    val marked = remember(current?.text, saved, find) {
-        val text = current?.text.orEmpty()
-        val terms = if (data.reader.highlighting && find.trim().length >= 2) listOf(find.trim()) else emptyList()
-        highlightSaved(text, saved, x.amber.fg, terms)
-    }
+    val current = epub?.chapters?.getOrNull(chapter)
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                androidx.compose.material3.IconButton(onBack) { androidx.compose.material3.Icon(Icons.Rounded.ArrowBack, "Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(book.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        when {
-                            epub == null -> "Opening…"
-                            count == 0 -> "No readable chapters"
-                            else -> "${current?.title ?: "Chapter"} · ${chapter + 1} of $count"
+            if (!reader.focusMode) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    IconButton(onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+                    Column(Modifier.weight(1f)) {
+                        Text(book.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            when {
+                                epub == null -> "Opening…"
+                                count == 0 -> "No readable chapters"
+                                else -> "${current?.title ?: "Chapter"} · ${chapter + 1} of $count"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    FilledTonalIconButton({ findOpen = !findOpen; if (!findOpen) find = "" }) {
+                        Icon(Icons.Rounded.Search, "Find in book")
+                    }
+                    FilledTonalIconButton({ showIndex = true }) {
+                        Icon(Icons.Rounded.List, "Chapters")
+                    }
+                }
+                if (findOpen) {
+                    OutlinedTextField(
+                        find, { find = it },
+                        label = { Text("Find in this book") },
+                        singleLine = true,
+                        trailingIcon = {
+                            if (find.isNotEmpty()) IconButton({ find = "" }) { Icon(Icons.Rounded.Close, "Clear") }
                         },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
-                androidx.compose.material3.FilledTonalIconButton({ find = if (find.isBlank()) find else "" }) {
-                    androidx.compose.material3.Icon(Icons.Rounded.Search, "Find in book")
-                }
-                androidx.compose.material3.FilledTonalIconButton({ showIndex = true }) {
-                    androidx.compose.material3.Icon(Icons.Rounded.List, "Chapters")
-                }
             }
 
-            if (find.isNotBlank()) {
-                OutlinedTextField(
-                    find, { find = it },
-                    label = { Text("Find in this chapter") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
-
-            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     epub == null -> Row(
                         Modifier.align(Alignment.Center),
@@ -169,40 +219,87 @@ fun EpubReaderScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    else -> Column(
-                        Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = 12.dp),
+                    else -> LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp,
+                        ),
                     ) {
-                        Text(
-                            current?.title.orEmpty(),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                        LongPressText(
-                            text = marked,
-                            source = source,
-                            locator = locator,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = body, lineHeight = line, fontFamily = family,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                        )
-                        Spacer(Modifier.height(40.dp))
+                        itemsIndexed(epub?.chapters.orEmpty()) { i, ch ->
+                            val chapterLocator = "$locatorPrefix$i"
+                            val saved = savedByChapter[chapterLocator].orEmpty()
+                            val terms = if (reader.highlighting && find.trim().length >= 2) listOf(find.trim()) else emptyList()
+                            val marked = remember(ch.text, saved, terms) {
+                                highlightSaved(ch.text, saved, x.amber.fg, terms)
+                            }
+                            Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                                Text(
+                                    ch.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                                LongPressText(
+                                    text = marked,
+                                    source = source,
+                                    locator = chapterLocator,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = body, lineHeight = line, fontFamily = family,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                )
+                                Spacer(Modifier.height(28.dp))
+                            }
+                        }
                     }
                 }
             }
+        }
 
-            BottomDock(Modifier.align(Alignment.CenterHorizontally)) {
-                DockButton(Icons.Rounded.ArrowBackIosNew) { chapter = (chapter - 1).coerceAtLeast(0) }
-                Text("${if (count == 0) 0 else chapter + 1} / $count", style = MaterialTheme.typography.labelMedium)
-                DockButton(Icons.Rounded.ArrowForwardIos) { chapter = (chapter + 1).coerceAtMost(count - 1) }
+        if (reader.focusMode) {
+            FilledTonalIconButton(
+                { reader.focusMode = false },
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+                shape = RoundedCornerShape(13.dp),
+            ) { Icon(Icons.Rounded.CloseFullscreen, "Exit focus mode") }
+        } else if (count > 0) {
+            BottomDock(Modifier.align(Alignment.BottomCenter)) {
+                DockButton(Icons.Rounded.ArrowBackIosNew) { goTo(chapter - 1) }
+                Text("${chapter + 1} / $count", style = MaterialTheme.typography.labelMedium)
+                DockButton(Icons.Rounded.ArrowForwardIos) { goTo(chapter + 1) }
                 DockDivider()
                 DockButton(Icons.Rounded.Remove) { vm.setScale(scale - 0.1f) }
                 Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
                 DockButton(Icons.Rounded.Add) { vm.setScale(scale + 0.1f) }
                 DockDivider()
-                DockButton(Icons.Rounded.List, "Index", active = showIndex) { showIndex = true }
+                DockButton(
+                    if (reader.highlighting) Icons.Rounded.Highlight else Icons.Rounded.HighlightOff,
+                    active = reader.highlighting,
+                ) { reader.highlighting = !reader.highlighting }
+                DockButton(Icons.Rounded.Tune) { toolsOpen = true }
             }
+        }
+    }
+
+    if (toolsOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { toolsOpen = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 0.dp,
+        ) {
+            ReaderToolsSheet(
+                doc = null, reader = reader, settings = settings, vm = vm,
+                onClose = { toolsOpen = false },
+                title = book.name,
+                outline = epub?.chapters?.map { it.title }.orEmpty(),
+                outlineTitle = "Chapters",
+                emptyOutline = "This EPUB has no readable chapters.",
+                outlineSelected = chapter,
+                onOutline = { target -> goTo(target) },
+            )
         }
     }
 
@@ -223,7 +320,7 @@ fun EpubReaderScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     LazyColumn(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                        itemsIndexed(shown) { i, ch ->
+                        itemsIndexed(shown) { _, ch ->
                             val actual = chapters.indexOf(ch)
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -231,7 +328,7 @@ fun EpubReaderScreen(
                                         if (actual == chapter) MaterialTheme.colorScheme.primaryContainer
                                         else MaterialTheme.colorScheme.surfaceContainerLow,
                                     )
-                                    .clickable { chapter = actual; showIndex = false }
+                                    .clickable { showIndex = false; goTo(actual) }
                                     .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

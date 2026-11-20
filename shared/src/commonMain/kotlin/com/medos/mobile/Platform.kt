@@ -68,6 +68,9 @@ expect fun readBytesFile(path: String): ByteArray?
  */
 expect fun loadEpubBook(path: String): EpubBook?
 
+/** Render nearby pages ahead of the scroll so continuous mode never pauses on a blank page. */
+expect fun preloadPdfPages(path: String, page: Int, count: Int)
+
 /** Where a PDF document's highlights are persisted. Only user annotations — never the PDF itself. */
 expect fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight>
 expect fun savePdfHighlights(key: String, highlights: List<com.medos.mobile.data.PdfHighlight>)
@@ -84,6 +87,8 @@ expect fun PdfPageCanvas(
     highlights: List<com.medos.mobile.data.PdfHighlight>,
     highlightMode: Boolean,
     highlightColor: Long,
+    /** Continuous mode: leave vertical drags to the parent list instead of panning the page. */
+    parentScrolls: Boolean = false,
     onPageCount: (Int) -> Unit,
     onZoom: (Float) -> Unit,
     onAddHighlight: (com.medos.mobile.data.PdfHighlight) -> Unit,

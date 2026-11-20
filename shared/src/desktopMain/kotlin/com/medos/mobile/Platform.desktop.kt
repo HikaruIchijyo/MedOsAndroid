@@ -74,6 +74,8 @@ actual fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlig
     return com.medos.mobile.data.decodePdfHighlights(raw)
 }
 
+actual fun preloadPdfPages(path: String, page: Int, count: Int) = Unit
+
 actual fun savePdfHighlights(key: String, highlights: List<com.medos.mobile.data.PdfHighlight>) {
     runCatching {
         val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes").apply { mkdirs() }
@@ -89,6 +91,7 @@ actual fun PdfPageCanvas(
     highlights: List<com.medos.mobile.data.PdfHighlight>,
     highlightMode: Boolean,
     highlightColor: Long,
+    parentScrolls: Boolean,
     onPageCount: (Int) -> Unit,
     onZoom: (Float) -> Unit,
     onAddHighlight: (com.medos.mobile.data.PdfHighlight) -> Unit,
