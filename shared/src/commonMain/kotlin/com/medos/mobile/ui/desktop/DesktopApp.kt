@@ -206,11 +206,11 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
                         "anatomy" -> Centered { AnatomyScreen(data) { go("library") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
-                        "book" -> Centered { BookScreen(data = data, onBack = { go("library") }) }
+                        "book" -> Centered { BookScreen(data = data, onBack = { go("library") }, onOpen = go) }
                         "pdf" -> Centered {
                             val b = data.activeBook
                             if (b != null) PdfReaderScreen(b) { go("book") }
-                            else BookScreen(data = data, onBack = { go("library") })
+                            else BookScreen(data = data, onBack = { go("library") }, onOpen = go)
                         }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
