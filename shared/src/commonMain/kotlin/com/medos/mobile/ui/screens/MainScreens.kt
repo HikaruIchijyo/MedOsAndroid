@@ -161,9 +161,9 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
 
 // ───────── Search ─────────
 @Composable
-fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null) {
+fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit, onBack: (() -> Unit)? = null, initialQuery: String = "") {
     val x = Med.extras
-    var q by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     val query = q.trim()
     var filter by remember { mutableStateOf<Source?>(null) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }

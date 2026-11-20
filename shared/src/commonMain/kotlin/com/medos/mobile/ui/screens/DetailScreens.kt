@@ -207,7 +207,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         }
                     }
                 } else {
-                    item { MedCard { Text(q.prompt, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) } }
+                    item { MedCard { LongPressText(q.prompt, Modifier.padding(16.dp), "Question", MaterialTheme.typography.bodyLarge) } }
                     itemsIndexed(q.answers) { i, a ->
                         // Timed mode reveals the answer only in the block review; showing the
                         // correct option right after submitting gives the feedback it promises not to.
@@ -233,9 +233,11 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                         Text(if (sel == correct) "Correct" else "Incorrect",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = if (sel == correct) x.green.fg else x.rose.fg)
-                                        Muted(
+                                        LongPressText(
                                             if (q.explanation.isNotBlank()) q.explanation
                                             else "This question has no explanation in the installed pack.",
+                                            source = "Explanation",
+                                            style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                                         )
                                     }
                                 }
@@ -457,9 +459,14 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 d.sections.forEachIndexed { k, section ->
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     item {
-                        Text(
-                            highlightAll(section.body, reader.highlightTerm, reader.highlighting, amber),
-                            fontSize = body, lineHeight = line, fontFamily = family, color = MaterialTheme.colorScheme.onSurface,
+                        // Long-press any passage to copy it, search globally, highlight or note it.
+                        LongPressText(
+                            text = highlightAll(section.body, reader.highlightTerm, reader.highlighting, amber),
+                            source = "Reader: ${d.title}",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = body, lineHeight = line, fontFamily = family,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
                         )
                     }
                 }
@@ -910,7 +917,7 @@ fun GlossaryScreen(repo: MedRepository, data: AppData, onBack: () -> Unit, initi
                     group.forEachIndexed { i, entry ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(entry.term, Modifier.width(64.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(entry.definition, style = MaterialTheme.typography.bodyMedium)
+                            LongPressText(entry.definition, Modifier.weight(1f), "Glossary: ${entry.term}", MaterialTheme.typography.bodyMedium)
                         }
                         if (i < group.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }

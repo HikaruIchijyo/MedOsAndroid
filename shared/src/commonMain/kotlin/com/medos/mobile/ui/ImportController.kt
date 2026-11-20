@@ -91,7 +91,7 @@ class ImportController(
      * Look for new packs in the import folder. With [importNow] it goes straight on to importing
      * them — that is what the automatic import at start-up does.
      */
-    fun scan(importNow: Boolean = false) {
+    fun scan(importNow: Boolean = false, showSheet: Boolean = true) {
         val p = packs ?: return
         scope.launch {
             val list = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
@@ -101,13 +101,13 @@ class ImportController(
             if (list.isEmpty()) {
                 line("No new packs in ${p.importFolder}")
             } else {
-                importAll()
+                importAll(showSheet = showSheet)
             }
         }
     }
 
-    /** Start-up path: find whatever the user dropped in the folder and import it. */
-    fun autoImport() = scan(importNow = true)
+    /** Start-up path: find whatever the user dropped in the folder and import it quietly. */
+    fun autoImport() = scan(importNow = true, showSheet = false)
 
     /**
      * Full device rescan: forget the cached manifests, re-read the installed packs and the import
@@ -147,11 +147,11 @@ class ImportController(
     // ───────────── importing ─────────────
 
     /** Import every waiting file, one after another. */
-    fun importAll() {
+    fun importAll(showSheet: Boolean = true) {
         val p = packs ?: return
         val queue = found
         if (queue.isEmpty() || busy != null) return
-        sheetOpen = true
+        if (showSheet) sheetOpen = true
         scope.launch {
             results = emptyList()
             line("Import started · ${queue.size} file${if (queue.size == 1) "" else "s"} in ${p.importFolder}")

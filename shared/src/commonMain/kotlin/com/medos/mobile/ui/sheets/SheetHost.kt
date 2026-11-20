@@ -127,7 +127,10 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 @Composable
 fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit, onTabClosed: (String) -> Unit = {}) {
     if (page == null) return
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Reader tools open part-way up so the page stays visible; drag the handle to expand. Every
+    // other sheet still opens fully (its content is the whole point of opening it).
+    val partway = page is SheetPage.ReaderTools
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = !partway)
     val scope = rememberCoroutineScope()
     fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { onPage(null); after() } }
     val env = SheetEnv(data, settings, vm, repo, import, unpinned, onPage, onNavigate = { r -> close { onNavigate(r) } }, onClose = { close() }, onTabClosed = onTabClosed)

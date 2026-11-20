@@ -32,6 +32,8 @@ import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
 import com.medos.mobile.ui.components.LocalTabHost
+import com.medos.mobile.ui.components.LocalTextActions
+import com.medos.mobile.ui.components.TextActions
 import com.medos.mobile.ui.components.MedLogo
 import com.medos.mobile.ui.components.TabHost
 import com.medos.mobile.ui.components.tabIcon
@@ -83,6 +85,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
     var forceTabNext by remember { mutableStateOf(false) }
+    var searchSeed by remember { mutableStateOf("") }
     val calc = data.calc
 
     // An import opens its log in the drawer, like the phone opens its sheet.
@@ -90,8 +93,12 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val closeDrawer: (SheetPage?) -> Unit = { import.sheetOpen = false; drawer = it }
 
     val go: (String) -> Unit = { raw ->
-        // A qbank:<bank>[:<subject>] hit is still the Q-Bank section; the ids are set below.
-        val dest = if (raw.startsWith("qbank:")) "qbank" else raw
+        // Detail-style routes still land on their section; the ids/query are set below.
+        val dest = when {
+            raw.startsWith("qbank:") -> "qbank"
+            raw.startsWith("search:") -> "search"
+            else -> raw
+        }
         // Focusing an open tab always registers it; a fresh open follows the setting, so desktop
         // and phone behave the same.
         data.openNextAsTab = forceTabNext || data.tabFor(dest) != null || settings.tabOpenMode == TabOpenMode.Always
@@ -114,6 +121,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                     data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
                     data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
                 }
+                raw.startsWith("search:") -> searchSeed = raw.removePrefix("search:")
             }
             if (!isContentRoute(dest) && dest !in open) open.add(dest)
             current = dest
@@ -141,6 +149,14 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     }
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { drawer = SheetPage.OpenTabs }) }
     val visibleTabHost = if (settings.browserTabs) tabHost else null
+    // Long-press any text to copy it, search it globally, highlight it or add a note.
+    val textActions = remember(data, go) {
+        TextActions(
+            onSearch = { text -> go("search:$text") },
+            onHighlight = { term -> data.reader.highlightTerm = term; data.reader.highlighting = true },
+            onNote = { source, note -> data.addNote(source, note) },
+        )
+    }
 
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val canvas = if (isLight) Color(0xFFE4EAEC) else MaterialTheme.colorScheme.surfaceContainerLowest
@@ -149,7 +165,11 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val topPad = if (settings.showTopTabs) 64.dp else 24.dp
     val bottomPad = if (settings.showDock && hasDock) 80.dp else 24.dp
 
-    CompositionLocalProvider(LocalTabHost provides visibleTabHost, LocalOpenNewTab provides { r -> forceTabNext = settings.browserTabs; go(r) }) {
+    CompositionLocalProvider(
+        LocalTabHost provides visibleTabHost,
+        LocalOpenNewTab provides { r -> forceTabNext = settings.browserTabs; go(r) },
+        LocalTextActions provides textActions,
+    ) {
     Box(
         Modifier.fillMaxSize().background(canvas).onPreviewKeyEvent {
             when {
@@ -173,7 +193,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, repo)
                         "clinical" -> DesktopClinical(settings.readerScale, repo, data)
                         "calculators" -> DesktopCalculators(calc)
-                        "search" -> DesktopSearch(repo, data, go) { drawer = SheetPage.Peek(it) }
+                        "search" -> DesktopSearch(repo, data, go, searchSeed) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, repo)
                         "converter" -> Centered { ConverterScreen(import.packsRoot, import.importFolder, null) }
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }

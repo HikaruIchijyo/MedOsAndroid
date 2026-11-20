@@ -24,6 +24,8 @@ import com.medos.mobile.ui.components.FloatingNavBar
 import com.medos.mobile.ui.components.LocalAppIcon
 import com.medos.mobile.ui.components.LocalBarLift
 import com.medos.mobile.ui.components.LocalTabHost
+import com.medos.mobile.ui.components.LocalTextActions
+import com.medos.mobile.ui.components.TextActions
 import com.medos.mobile.ui.components.NavBarHeight
 import com.medos.mobile.ui.components.TabHost
 import com.medos.mobile.ui.components.StorageAccessBanner
@@ -146,6 +148,7 @@ private fun parentTab(route: String): String? = when {
     route == "reader" || route.startsWith("reader:") -> "clinical"
     route == "egfr" || route == "dose" || route.startsWith("calc:") -> "calculators"
     route == "drug" || route.startsWith("drug:") -> "drugs"
+    route == "search" || route.startsWith("search:") -> "search"
     else -> null
 }
 
@@ -221,6 +224,15 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val back: () -> Unit = { router.back() }
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
     val onSheet: (SheetPage) -> Unit = { sheet = it }
+    // One provider for the whole app: long-press any text to copy it, search it, highlight it or
+    // add a note, without each screen having to know how those actions are wired.
+    val textActions = remember(data, open) {
+        TextActions(
+            onSearch = { text -> open("search:$text") },
+            onHighlight = { term -> data.reader.highlightTerm = term; data.reader.highlighting = true },
+            onNote = { source, note -> data.addNote(source, note) },
+        )
+    }
 
     val items = pinned.map { f ->
         BarItem(f.shortLabel, f.icon, f.idleIcon, selected = sheet == null && activeTab == f.route) { sheet = null; router.tab(f.route) }
@@ -230,6 +242,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         LocalBarLift provides if (showBar) NavBarHeight else 0.dp,
         LocalTabHost provides visibleTabHost,
         LocalOpenNewTab provides openNewTab,
+        LocalTextActions provides textActions,
     ) {
         Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack || atTabRoot, navigateBack)) {
             AnimatedContent(
@@ -239,7 +252,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 when {
                     // main tabs (when unpinned they behave as detail screens with a back arrow)
                     r == "home" -> HomeScreen(settings, data, repo, open, onSheet, vm::cycleTheme)
-                    r == "search" -> SearchScreen(repo, data, open, onSheet, backIfDetail(r))
+                    r == "search" || r.startsWith("search:") -> {
+                        val seed = if (r.startsWith("search:")) r.removePrefix("search:") else ""
+                        SearchScreen(repo, data, open, onSheet, backIfDetail(r), seed)
+                    }
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "book" -> BookScreen(data, back)
                     // qbank:<bankId>[:<subjectId>] lands on that bank (and subject) directly.

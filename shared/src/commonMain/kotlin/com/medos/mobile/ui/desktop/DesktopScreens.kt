@@ -228,9 +228,9 @@ fun DesktopCalculators(calc: CalcState) {
 
 // ───────────── Search ─────────────
 @Composable
-fun DesktopSearch(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onPeek: (ContentItem) -> Unit = {}) {
+fun DesktopSearch(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, initialQuery: String = "", onPeek: (ContentItem) -> Unit = {}) {
     val rd = LocalRepoData.current
-    var q by remember { mutableStateOf("") }
+    var q by remember(initialQuery) { mutableStateOf(initialQuery) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     LaunchedEffect(q, repo, rd.quizBanks) {
         val query = q.trim()
