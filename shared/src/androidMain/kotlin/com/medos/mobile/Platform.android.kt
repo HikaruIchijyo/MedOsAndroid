@@ -269,6 +269,9 @@ actual fun discoverLibraryFiles(folder: String): List<com.medos.mobile.data.Libr
 actual fun discoverDataFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
     com.medos.mobile.data.packs.JvmLibraryScanner.scanDataFiles(folder)
 
+actual fun discoverModelFiles(folder: String): List<com.medos.mobile.data.LibraryFile> =
+    com.medos.mobile.data.packs.JvmLibraryScanner.scanModels(folder)
+
 actual fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem> =
     com.medos.mobile.data.packs.DeviceConverter(
         com.medos.mobile.data.packs.JvmPackStore(packsRoot),

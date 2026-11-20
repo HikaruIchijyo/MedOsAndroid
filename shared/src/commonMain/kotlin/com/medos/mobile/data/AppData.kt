@@ -86,7 +86,7 @@ class AppData(private val storage: SettingsStorage? = null) {
      */
     var openNextAsTab: Boolean = true
 
-    init { restoreTabs(); restoreActiveBook(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights() }
+    init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -104,6 +104,38 @@ class AppData(private val storage: SettingsStorage? = null) {
     /** Book file the Library's detail screen is showing (kept here so the route is just "book"). */
     var activeBook by mutableStateOf<LibraryFile?>(null)
         private set
+
+    /**
+     * Real reading positions, keyed by absolute file path. The PDF reader writes here whenever the
+     * visible page changes; the Library reads it for the progress bars and the Continue card.
+     */
+    val bookProgress = mutableStateMapOf<String, BookProgress>()
+
+    /** Called by the reader as the user turns pages. No position is invented when a page count is unknown. */
+    fun rememberBookPosition(path: String, page: Int, pageCount: Int) {
+        if (path.isBlank() || pageCount <= 0) return
+        val safe = page.coerceIn(0, pageCount - 1)
+        val previous = bookProgress[path]
+        if (previous != null && previous.page == safe && previous.pageCount == pageCount) return
+        bookProgress[path] = BookProgress(path, safe, pageCount, Clock.System.now().toEpochMilliseconds())
+        if (bookProgress.size > MaxBookProgress) {
+            bookProgress.entries.sortedBy { it.value.updatedAt }.firstOrNull()?.let { bookProgress.remove(it.key) }
+        }
+        saveBookProgress()
+    }
+
+    private fun restoreBookProgress() {
+        val raw = storage?.read(BookProgressKey) ?: return
+        runCatching { TabsJson.decodeFromString<List<BookProgress>>(raw) }
+            .getOrNull()?.let { restored ->
+                bookProgress.clear()
+                restored.take(MaxBookProgress).forEach { bookProgress[it.path] = it }
+            }
+    }
+
+    private fun saveBookProgress() {
+        runCatching { storage?.write(BookProgressKey, TabsJson.encodeToString(bookProgress.values.toList())) }
+    }
 
     /** Page a saved PDF highlight wants to jump to; consumed by the PDF reader on entry. */
     var pendingPdfPage by mutableStateOf<Int?>(null)
@@ -402,6 +434,8 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val TabsKey = "open_tabs"
         const val ActiveTabKey = "active_tab"
         const val ActiveBookKey = "active_book"
+        const val MaxBookProgress = 500
+        const val BookProgressKey = "book_progress"
         const val MaxCalcHistory = 50
         const val CalcHistoryKey = "calc_history"
         const val MaxRecentSearches = 8

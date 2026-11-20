@@ -119,8 +119,9 @@ fun HighlightsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit
 
 /** Reopen the exact place a highlight came from, marking the passage again on arrival. */
 private fun openHighlight(data: AppData, h: SavedHighlight, onOpen: (String) -> Unit) {
-    data.reader.highlightTerm = h.anchor
-    data.reader.highlighting = true
+    // The saved highlight carries its exact character range, so the destination screen marks only
+    // the passage the user actually selected. Setting the global find term here used to paint every
+    // occurrence of short words like "it" throughout the document.
     if (h.kind == "Library" && h.coords.isNotBlank()) {
         val parts = h.coords.split(':')
         val path = h.locator.removePrefix("pdf:").removePrefix("book:")

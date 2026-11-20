@@ -18,6 +18,7 @@ import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
+import com.medos.mobile.ui.HighlightSelfTest
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
 import java.io.File
@@ -53,6 +54,10 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--glb-selftest")) {
         println(GlbSelfTest.run())
+        return
+    }
+    if (args.contains("--highlight-selftest")) {
+        println(HighlightSelfTest.run())
         return
     }
     args.firstOrNull { it.startsWith("--glb-file=") }?.let {

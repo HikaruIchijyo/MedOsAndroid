@@ -244,6 +244,23 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // the only entry on the stack — the screen looked frozen and the only way out was to kill the
     // app. Route all backs through the same guarded handler the system back button uses.
     val back: () -> Unit = navigateBack
+    // Pack/table/file browsers need a back that always pops their own route. It must not consult
+    // the sheet state: a sheet closing at the same time must never swallow the close button and
+    // leave the database screen stuck open (the "can't exit" loop the user reported).
+    val browserBack: () -> Unit = {
+        if (router.canGoBack) router.back() else { sheet = null; router.tab("home") }
+    }
+    // A 3D model inside a pack opens the in-app glTF viewer, not FileScreen's "open in another app"
+    // dead end. Other files keep the pack file screen (text preview, tables, hand-off).
+    val packsHere = LocalPacks.current
+    val openPackFile: (String, String) -> Unit = { id, rel ->
+        val absolute = packsHere?.store?.file(id, rel)
+        if ((rel.endsWith(".glb", true) || rel.endsWith(".gltf", true)) && absolute != null) {
+            router.push("glb:${rel.substringAfterLast('/')}|$absolute")
+        } else {
+            router.push("file:$id|$rel")
+        }
+    }
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
     val onSheet: (SheetPage) -> Unit = { sheet = it }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
@@ -251,7 +268,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val textActions = remember(data, open, route) {
         TextActions(
             onSearch = { text -> open("search:$text") },
-            onHighlight = { text, source, locator -> saveTextHighlight(data, route, text, source, locator) },
+            onHighlight = { text, source, locator, start, end -> saveTextHighlight(data, route, text, source, locator, start, end) },
+            onUnhighlight = { text, source, locator -> removeTextHighlight(data, text, source, locator) },
             onNote = { source, note -> data.addNote(source, note) },
         )
     }
@@ -303,29 +321,30 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r.startsWith("glossary:") -> GlossaryScreen(repo, data, back, r.removePrefix("glossary:"))
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
                     r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back, open)
+                    r == "anatomy3d" -> Anatomy3DScreen(data, open, backIfDetail(r) ?: back)
                     // every table of an imported pack, for content whose own screen is not written yet
                     r.startsWith("data:") -> {
                         val packId = r.removePrefix("data:")
                         PackScreen(
                             repo, packId,
                             { rel, t -> router.push("table:$packId|$rel|$t") },
-                            { rel -> router.push("file:$packId|$rel") },
-                            back,
+                            { rel -> openPackFile(packId, rel) },
+                            browserBack,
                         )
                     }
                     r.startsWith("file:") -> {
                         val parts = r.removePrefix("file:").split("|", limit = 2)
-                        if (parts.size == 2) FileScreen(repo, parts[0], parts[1], back)
-                        else PackScreen(repo, parts.firstOrNull().orEmpty(), { rel, t -> router.push("table:${parts[0]}|$rel|$t") }, { rel -> router.push("file:${parts[0]}|$rel") }, back)
+                        if (parts.size == 2) FileScreen(repo, parts[0], parts[1], browserBack)
+                        else PackScreen(repo, parts.firstOrNull().orEmpty(), { rel, t -> router.push("table:${parts[0]}|$rel|$t") }, { rel -> openPackFile(parts[0], rel) }, browserBack)
                     }
                     r.startsWith("table:") -> {
                         val parts = r.removePrefix("table:").split("|", limit = 3)
-                        if (parts.size == 3) TableScreen(repo, parts[0], parts[1], parts[2], back)
+                        if (parts.size == 3) TableScreen(repo, parts[0], parts[1], parts[2], browserBack)
                         else PackScreen(
                             repo, parts.firstOrNull().orEmpty(),
                             { rel, t -> router.push("table:${parts[0]}|$rel|$t") },
-                            { rel -> router.push("file:${parts[0]}|$rel") },
-                            back,
+                            { rel -> openPackFile(parts[0], rel) },
+                            browserBack,
                         )
                     }
                     // detail screens

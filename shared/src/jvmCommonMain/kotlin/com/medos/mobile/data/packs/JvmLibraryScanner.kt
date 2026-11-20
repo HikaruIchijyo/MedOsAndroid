@@ -30,6 +30,12 @@ object JvmLibraryScanner {
     fun scanDataFiles(folder: String, source: String = "On this device"): List<LibraryFile> =
         scanWith(folder, source, DATA_EXT)
 
+    /** GLB / glTF models, for the Anatomy 3D module. Only names and sizes are read. */
+    private val MODEL_EXT = setOf("glb", "gltf")
+
+    fun scanModels(folder: String, source: String = "On this device"): List<LibraryFile> =
+        scanWith(folder, source, MODEL_EXT)
+
     private fun scanWith(folder: String, source: String, exts: Set<String>): List<LibraryFile> {
         val root = File(folder)
         if (!root.isDirectory) return emptyList()

@@ -44,6 +44,8 @@ fun saveTextHighlight(
     text: String,
     source: String,
     locator: String? = null,
+    start: Int = -1,
+    end: Int = -1,
 ): SavedHighlight {
     val anchor = text.trim()
     val fallback = highlightContext(route, source)
@@ -53,18 +55,91 @@ fun saveTextHighlight(
         source = source.ifBlank { fallback.first },
         anchor = anchor,
         locator = locator?.takeIf { it.isNotBlank() } ?: fallback.second,
+        startOffset = start.coerceAtLeast(-1),
+        endOffset = end.coerceAtLeast(-1),
         createdAt = highlightStamp(),
     )
-    // Mark the passage in place too, not just in the Highlights list.
-    data.reader.highlightTerm = anchor
-    data.reader.highlighting = true
+    // Do NOT set the global live term here: that would mark every occurrence of the words in the
+    // document. The saved range is rendered by [highlightSaved] on the screen it came from.
     data.addHighlight(h)
     return h
 }
 
-/** All saved anchors for one exact locator, so a reopened screen can re-mark them in place. */
+/** Remove the saved highlight(s) matching one selected passage, so a highlight can be undone. */
+fun removeTextHighlight(data: AppData, text: String, source: String, locator: String? = null) {
+    val anchor = text.trim()
+    if (anchor.isBlank()) return
+    val targets = data.highlights.filter { h ->
+        h.anchor.equals(anchor, true) && h.source == source && (locator == null || h.locator == locator)
+    }
+    targets.forEach { data.removeHighlight(it) }
+    if (data.reader.highlightTerm.equals(anchor, true)) data.reader.highlightTerm = ""
+}
+
+/** Saved highlights belonging to one exact locator, so a reopened screen can re-mark them in place. */
+fun savedHighlights(data: AppData, locator: String, source: String? = null): List<SavedHighlight> =
+    data.highlights.filter { h ->
+        (h.locator == locator || (source != null && h.source == source)) && h.anchor.length >= 2
+    }
+
+/** All saved anchors for one exact locator (legacy callers that only need the words). */
 fun anchorsFor(data: AppData, locator: String): List<String> =
-    data.highlights.filter { it.locator == locator && it.anchor.length >= 2 }.map { it.anchor }
+    savedHighlights(data, locator).map { it.anchor }
+
+/**
+ * Mark saved highlights on one screen. When a highlight remembers its exact character range only
+ * that range is painted; older highlights without a range fall back to the first matching words.
+ * A short word such as "it" is therefore never painted everywhere in the document.
+ *
+ * [extraAnchors] is only for the reader's explicit "find in this document" box, where painting
+ * every occurrence is the intended behaviour. Saved highlights never use it.
+ */
+fun highlightSaved(
+    text: String,
+    highlights: Collection<SavedHighlight>,
+    color: Color,
+    extraAnchors: Collection<String> = emptyList(),
+): AnnotatedString {
+    val ranges = mutableListOf<Pair<Int, Int>>()
+    highlights.filter { it.anchor.length >= 2 }.forEach { h ->
+        val from = h.startOffset
+        val to = h.endOffset
+        if (from in text.indices && to > from && to <= text.length) {
+            ranges += from to to
+        } else {
+            val at = text.indexOf(h.anchor, ignoreCase = true)
+            if (at >= 0) ranges += at to (at + h.anchor.length)
+        }
+    }
+    extraAnchors.filter { it.length >= 2 }.forEach { a ->
+        var from = 0
+        while (true) {
+            val at = text.indexOf(a, from, ignoreCase = true)
+            if (at < 0) break
+            ranges += at to (at + a.length)
+            from = at + a.length
+        }
+    }
+    if (ranges.isEmpty()) return AnnotatedString(text)
+    val merged = mutableListOf<Pair<Int, Int>>()
+    ranges.sortedBy { it.first }.forEach { (a, b) ->
+        val last = merged.lastOrNull()
+        if (last != null && a <= last.second) merged[merged.lastIndex] = last.first to maxOf(last.second, b)
+        else merged += a to b
+    }
+    val bg = color.copy(alpha = 0.35f)
+    return buildAnnotatedString {
+        var from = 0
+        merged.forEach { (a, b) ->
+            val s = a.coerceIn(0, text.length)
+            val e = b.coerceIn(s, text.length)
+            if (s > from) append(text, from, s)
+            withStyle(SpanStyle(background = bg)) { append(text, s, e) }
+            from = e
+        }
+        if (from < text.length) append(text, from, text.length)
+    }
+}
 
 /**
  * Mark every saved anchor that occurs in [text] with a translucent background. Used by Q-Bank,

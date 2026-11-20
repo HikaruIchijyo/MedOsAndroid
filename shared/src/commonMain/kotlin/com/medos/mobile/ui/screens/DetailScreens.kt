@@ -31,8 +31,8 @@ import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
-import com.medos.mobile.ui.anchorsFor
-import com.medos.mobile.ui.highlightAnchors
+import com.medos.mobile.ui.savedHighlights
+import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -213,7 +213,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                     item {
                         MedCard {
                             LongPressText(
-                                highlightAnchors(q.prompt, anchorsFor(data, qlocator), tone.fg),
+                                highlightSaved(q.prompt, savedHighlights(data, qlocator), tone.fg),
                                 Modifier.padding(16.dp), "Question", MaterialTheme.typography.bodyLarge,
                                 locator = qlocator,
                             )
@@ -246,7 +246,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                         Text("Hint", style = MaterialTheme.typography.titleMedium, color = x.amber.fg)
                                     }
                                     LongPressText(
-                                        highlightAnchors(q.hint.orEmpty(), anchorsFor(data, qlocator), x.amber.fg),
+                                        highlightSaved(q.hint.orEmpty(), savedHighlights(data, qlocator), x.amber.fg),
                                         source = "Hint", style = MaterialTheme.typography.bodyMedium,
                                         locator = qlocator,
                                     )
@@ -280,10 +280,10 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                             style = MaterialTheme.typography.titleMedium,
                                             color = if (sel == correct) x.green.fg else x.rose.fg)
                                         LongPressText(
-                                            highlightAnchors(
+                                            highlightSaved(
                                                 if (q.explanation.isNotBlank()) q.explanation
                                                 else "This question has no explanation in the installed pack.",
-                                                anchorsFor(data, qlocator), tone.fg,
+                                                savedHighlights(data, qlocator), tone.fg,
                                             ),
                                             source = "Explanation",
                                             style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -490,15 +490,17 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                     }
                 }
                 item { SearchField(reader.highlightTerm, { reader.highlightTerm = it }, "Highlight a word or phrase") }
-                // Re-mark every highlight saved from this document as well as the live search term.
-                val savedAnchors = data.highlights.filter { it.source == "Reader: ${d.title}" && it.anchor.length >= 2 }.map { it.anchor }
-                val activeAnchors = if (reader.highlighting && reader.highlightTerm.length >= 2) savedAnchors + reader.highlightTerm else savedAnchors
+                // Saved highlights are marked at their exact range; only the explicit find box
+                // paints every occurrence of the term the user typed.
+                val readerLocator = "reader:${data.activeDocumentId.orEmpty()}"
+                val savedHere = savedHighlights(data, readerLocator, "Reader: ${d.title}")
+                val findTerm = if (reader.highlighting && reader.highlightTerm.length >= 2) listOf(reader.highlightTerm) else emptyList()
                 d.sections.forEachIndexed { k, section ->
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     item {
                         // Long-press any passage to copy it, search globally, highlight or note it.
                         LongPressText(
-                            text = highlightAnchors(section.body, activeAnchors, amber),
+                            text = highlightSaved(section.body, savedHere, amber, findTerm),
                             source = "Reader: ${d.title}",
                             locator = "reader:${data.activeDocumentId.orEmpty()}",
                             style = MaterialTheme.typography.bodyLarge.copy(
@@ -1023,7 +1025,7 @@ fun GlossaryScreen(repo: MedRepository, data: AppData, onBack: () -> Unit, initi
                             Text(entry.term, Modifier.width(64.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                             val glocator = "glossary:${entry.term}"
                             LongPressText(
-                                highlightAnchors(entry.definition, anchorsFor(data, glocator), Med.extras.green.fg),
+                                highlightSaved(entry.definition, savedHighlights(data, glocator), Med.extras.green.fg),
                                 Modifier.weight(1f), "Glossary: ${entry.term}", MaterialTheme.typography.bodyMedium,
                                 locator = glocator,
                             )

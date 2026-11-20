@@ -83,6 +83,8 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
     var draftNote by remember { mutableStateOf("") }
 
     LaunchedEffect(highlights) { savePdfHighlights(key, highlights) }
+    // Remember the real page the user reached so the Library's Continue card stays truthful.
+    LaunchedEffect(book.path, page, pageCount) { data.rememberBookPosition(book.path, page, pageCount) }
     LaunchedEffect(pageCount) {
         if (page >= pageCount && pageCount > 0) page = pageCount - 1
         // A highlight opened from the Highlights screen lands on its exact page.

@@ -28,8 +28,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.saveTextHighlight
+import com.medos.mobile.ui.removeTextHighlight
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalOpenNewTab
+import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
 import com.medos.mobile.ui.components.LocalTabHost
@@ -155,7 +157,8 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val textActions = remember(data, go, current) {
         TextActions(
             onSearch = { text -> go("search:$text") },
-            onHighlight = { text, source, locator -> saveTextHighlight(data, current, text, source, locator) },
+            onHighlight = { text, source, locator, start, end -> saveTextHighlight(data, current, text, source, locator, start, end) },
+            onUnhighlight = { text, source, locator -> removeTextHighlight(data, text, source, locator) },
             onNote = { source, note -> data.addNote(source, note) },
         )
     }
@@ -206,6 +209,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "glossary" -> Centered { GlossaryScreen(repo, data, { go("home") }) }
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
                         "anatomy" -> Centered { AnatomyScreen(data, { go("library") }, go) }
+                        "anatomy3d" -> Centered { Anatomy3DScreen(data, go) { go("library") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "book" -> Centered { BookScreen(data = data, onBack = { go("library") }, onOpen = go) }
                         "pdf" -> Centered {
@@ -239,10 +243,16 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         } else if (current.startsWith("data:")) {
                             val packId = current.removePrefix("data:")
                             Centered {
+                                val packsHere = LocalPacks.current
                                 PackScreen(
                                     repo, packId,
                                     { rel, t -> go("table:$packId|$rel|$t") },
-                                    { rel -> go("file:$packId|$rel") },
+                                    { rel ->
+                                        val absolute = packsHere?.store?.file(packId, rel)
+                                        if ((rel.endsWith(".glb", true) || rel.endsWith(".gltf", true)) && absolute != null)
+                                            go("glb:${rel.substringAfterLast('/')}|$absolute")
+                                        else go("file:$packId|$rel")
+                                    },
                                 ) { go("settings") }
                             }
                         } else if (current.startsWith("file:")) {

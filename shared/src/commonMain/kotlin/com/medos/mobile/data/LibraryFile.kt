@@ -12,6 +12,11 @@ data class LibraryFile(
     val bytes: Long,
     val kind: PackEntryKind,
     val source: String,
+    /**
+     * False when the file is listed in an installed pack's manifest but its bytes are not on this
+     * device. Such a row can be browsed but not opened; the Library calls it "Not downloaded".
+     */
+    val available: Boolean = true,
 )
 
 /** Only these formats are real, readable books; databases and images stay in their own screens. */

@@ -75,6 +75,9 @@ data class SavedHighlight(
     val color: Long = 0x55FFC107L,
     val locator: String = "",
     val coords: String = "",
+    /** Exact character range inside the text of one screen, when the user selected a passage. */
+    val startOffset: Int = -1,
+    val endOffset: Int = -1,
     val createdAt: String = "",
 )
 
