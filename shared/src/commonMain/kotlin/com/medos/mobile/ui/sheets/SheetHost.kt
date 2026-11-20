@@ -137,16 +137,16 @@ fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: App
     val partway = page is SheetPage.ReaderTools
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = !partway)
     val scope = rememberCoroutineScope()
-    fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { onPage(null); after() } }
     // Clearing the sheet must be synchronous with navigation. The old animated `close { navigate }`
     // left `sheet` set for the duration of the hide animation, so the first Back/X on the screen
     // that opened (a pack browser, a table) was swallowed by the sheet branch and the route never
     // popped — the "can't exit the database" loop. Drop the sheet first, then navigate; the sheet
     // disappearing instantly is a fair trade for a back stack that always works.
+    fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { after() } }
     val env = SheetEnv(
         data, settings, vm, repo, import, unpinned, onPage,
         onNavigate = { r -> onPage(null); onNavigate(r) },
-        onClose = { close() }, onTabClosed = onTabClosed,
+        onClose = { onPage(null); close() }, onTabClosed = onTabClosed,
     )
 
     ModalBottomSheet(

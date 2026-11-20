@@ -1,6 +1,7 @@
 package com.medos.mobile.ui.screens
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -363,7 +364,7 @@ private fun SubjectPicker(
         // The system narrows the block, so count its questions, not the whole subject's.
         val available = systemId?.let { id -> systems.firstOrNull { it.id == id }?.questionCount } ?: s.questionCount
         if (block == -1) available else block.coerceAtMost(available)
-    }
+    } ?: 0
 
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
@@ -419,36 +420,99 @@ private fun SubjectPicker(
         }
         item { SectionLabel("Block") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BlockSizeChip("20", block == 20, tone) { data.activeQuizBlockSize = 20 }
-                BlockSizeChip("40", block == 40, tone) { data.activeQuizBlockSize = 40 }
-                BlockSizeChip("60", block == 60, tone) { data.activeQuizBlockSize = 60 }
-                BlockSizeChip("All", block == -1, tone) { data.activeQuizBlockSize = -1 }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModeChip("Tutor", tutor, tone, Modifier.weight(1f)) { data.activeQuizTutor = true }
-                ModeChip("Timed", !tutor, tone, Modifier.weight(1f)) { data.activeQuizTutor = false }
-            }
-        }
-        item {
-            Muted(
-                if (tutor) "Tutor shows the correct answer and explanation after each question."
-                else "Timed hides explanations until the block is finished.",
+            QBankStartBar(
+                tutor = tutor, onTutor = { data.activeQuizTutor = true },
+                onTimed = { data.activeQuizTutor = false },
+                count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
+                canMinus = block > 10, canPlus = true,
+                selected = selected,
+                startCount = startCount,
+                onStart = { selected?.let { onStart(it, systemId) } },
             )
         }
+    } // close LazyColumn
+    // A floating primary action stays reachable while the long subject list scrolls.
+    BottomActions(Modifier.align(Alignment.BottomCenter)) {
+        val label = when {
+            selected == null -> "Choose a subject"
+            startCount == 0 -> "No questions in this selection"
+            else -> "Start $startCount questions"
+        }
+        SolidButton(label, Icons.Rounded.PlayArrow, accent, Modifier.fillMaxWidth(), enabled = (startCount ?: 0) > 0) {
+            selected?.let { onStart(it, systemId) }
+        }
     }
-        // A floating primary action stays reachable while the long subject list scrolls.
-        BottomActions(Modifier.align(Alignment.BottomCenter)) {
-            val label = when {
-                selected == null -> "Choose a subject"
-                startCount == 0 -> "No questions in this selection"
-                else -> "Start $startCount questions"
+} // close Box
+} // close SubjectPicker
+
+/** Formats an integer with thousands separators (1,677). */
+fun thousands(n: Int): String {
+    val s = n.toString()
+    return if (s.length <= 3) s else s.dropLast(3) + "," + s.takeLast(3)
+}
+
+/**
+ * Floating start bar for Q-Bank block setup: tutor / timed switch, a question-count stepper
+ * (−/+ 10), a one-line summary and the Start button — matches the PC Q-Bank screens.
+ */
+@Composable
+fun QBankStartBar(
+    tutor: Boolean, onTutor: () -> Unit, onTimed: () -> Unit,
+    count: Int, onCount: (Int) -> Unit, canMinus: Boolean, canPlus: Boolean,
+    selected: QuizSubject?, startCount: Int, onStart: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val summary = when {
+        selected == null -> "Choose a subject to begin"
+        else -> "${selected.name} · ${thousands(startCount)} questions · ${if (tutor) "tutor" else "timed"}"
+    }
+    val enabled = selected != null && startCount > 0
+    val startLabel = if (selected == null) "Choose a subject" else "Start · $startCount questions"
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(cs.surfaceContainerHigh)
+            .border(1.dp, cs.outlineVariant, RoundedCornerShape(28.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(summary, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 2)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Tutor / timed toggle, two chips in one rounded box.
+            Row(modifier = Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(3.dp)) {
+                val tutorOn = tutor
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(13.dp))
+                        .background(if (tutorOn) cs.primaryContainer else Color.Transparent)
+                        .clickable(onClick = onTutor),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Tutor", style = MaterialTheme.typography.labelLarge, color = if (tutorOn) cs.onPrimaryContainer else cs.onSurfaceVariant, fontWeight = if (tutorOn) FontWeight.Bold else FontWeight.Medium) }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(13.dp))
+                        .background(if (!tutorOn) cs.primaryContainer else Color.Transparent)
+                        .clickable(onClick = onTimed),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Timed", style = MaterialTheme.typography.labelLarge, color = if (!tutorOn) cs.onPrimaryContainer else cs.onSurfaceVariant, fontWeight = if (!tutorOn) FontWeight.Bold else FontWeight.Medium) }
             }
-            SolidButton(label, Icons.Rounded.PlayArrow, accent, Modifier.fillMaxWidth(), enabled = (startCount ?: 0) > 0) {
-                selected?.let { onStart(it, systemId) }
+            // Question-count stepper: − / "N Q" / +
+            Row(Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ onCount(count - 10) }, Modifier.size(40.dp), enabled = canMinus) {
+                    Icon(Icons.Rounded.Remove, "Fewer questions", Modifier.size(18.dp))
+                }
+                Text("$count Q", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                IconButton({ onCount(count + 10) }, Modifier.size(40.dp), enabled = canPlus) {
+                    Icon(Icons.Rounded.Add, "More questions", Modifier.size(18.dp))
+                }
             }
+        }
+        Button(
+            onStart, Modifier.fillMaxWidth().height(50.dp), enabled = enabled, shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary, disabledContainerColor = cs.surfaceVariant, disabledContentColor = cs.onSurfaceVariant),
+        ) {
+            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(startLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }
