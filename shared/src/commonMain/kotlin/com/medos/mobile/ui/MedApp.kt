@@ -212,7 +212,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         val content = route == "reader" || route.startsWith("reader:") ||
             route == "drug" || route.startsWith("drug:") ||
             route == "egfr" || route.startsWith("calc:") ||
-            route == "question" || route.startsWith("question:") || route == "book"
+            route == "question" || route.startsWith("question:") || route == "book" ||
+            route.startsWith("glb:")
         if (!content) data.clearActiveTab()
     }
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { sheet = SheetPage.OpenTabs }) }
@@ -294,11 +295,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     // tools and browse
                     r == "dose" -> DoseScreen(repo, back) { router.push("drug") }
                     r == "drugs" -> DrugsScreen(repo, data, open, back)
-                    r == "acls" -> AclsScreen(back)
+                    r == "acls" -> AclsScreen(data, repo, open, back)
                     r == "glossary" -> GlossaryScreen(repo, data, back)
                     r.startsWith("glossary:") -> GlossaryScreen(repo, data, back, r.removePrefix("glossary:"))
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
-                    r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back)
+                    r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back, open)
                     // every table of an imported pack, for content whose own screen is not written yet
                     r.startsWith("data:") -> {
                         val packId = r.removePrefix("data:")
@@ -339,6 +340,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
                         data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
                         QuestionScreen(repo, data, back)
+                    }
+                    r.startsWith("glb:") -> {
+                        // glb:<display name>|<absolute path>; '|' keeps Windows drive colons intact.
+                        val parts = r.removePrefix("glb:").split("|", limit = 2)
+                        if (parts.size == 2) GlbViewerScreen(parts[0], parts[1], back)
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
                     r == "drug" -> DrugScreen(repo, data, back, { router.push("dose") }, onSheet)

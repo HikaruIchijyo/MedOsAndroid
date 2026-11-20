@@ -21,10 +21,11 @@ object JvmLibraryScanner {
         scanWith(folder, source, BOOK_EXT)
 
     /**
-     * Databases and archives in the MedOs folder — including raw FTS3/FTS4 SQLite files that the
-     * bundled engine cannot open. We show them honestly instead of silently skipping them; tapping
-     * one hands it to an app that can read it. Installed packs are excluded (they are already
-     * represented by the pack rows), so this is only the loose files the user copied in.
+     * Databases and archives in the MedOs folder. We show them honestly instead of silently
+     * skipping them; tapping one hands it to an app that can read it, or the converter can import
+     * an old PC-data zip directly (FTS3/FTS4/FTS5 all work; only spellfix1 needs a desktop step).
+     * Installed packs are excluded (they are already represented by the pack rows), so this is
+     * only the loose files the user copied in.
      */
     fun scanDataFiles(folder: String, source: String = "On this device"): List<LibraryFile> =
         scanWith(folder, source, DATA_EXT)

@@ -54,6 +54,9 @@ expect fun loadPackImage(path: String): ImageBitmap?
 /** Read a small text file by absolute path (e.g. a pack's anatomy_defs.json), or null if unreadable. */
 expect fun readTextFile(path: String): String?
 
+/** Read a binary file by absolute path (e.g. an anatomy GLB model), or null if unreadable. */
+expect fun readBytesFile(path: String): ByteArray?
+
 /** Where a PDF document's highlights are persisted. Only user annotations — never the PDF itself. */
 expect fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight>
 expect fun savePdfHighlights(key: String, highlights: List<com.medos.mobile.data.PdfHighlight>)

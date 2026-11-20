@@ -10,8 +10,10 @@ of what each source pack contains.
 
 - **One global index.** `global_search.sqlite::entries_fts` (FTS5) is the only cross-source index.
   Feature DBs keep their own local FTS for in-feature search; global search reads only `entries`.
-- **FTS5 only.** Any `fts4` or `spellfix1` table in the source files must be converted before it
-  ships — Android's SQLite build has neither module. See "Conversions" below.
+- **Shipped packs use FTS5.** The authored DBs below are converted to FTS5 on the desktop. The app's
+  bundled SQLite (3.46) also understands FTS3/FTS4, so an old *unconverted* PC-data zip imports
+  directly with its search index intact — no re-download or desktop step. Only `spellfix1` is
+  unavailable and must be converted first. See "Conversions" below.
 - **Read-only at runtime.** The app opens these files read-only. Mutable state (bookmarks, notes,
   logs, settings) is separate. The `Tests`/`flags`/`logs` tables in the Q-bank files are not used.
 

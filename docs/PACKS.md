@@ -26,9 +26,10 @@ Rules the builder follows, and the installer enforces:
   display (`HtmlText.kt`), and WAL/SHM sidecars merged into the main file.
 - **Nothing invented.** No summary, no rephrasing, no "representative sample". A pack
   contains either the whole selected table or nothing.
-- **FTS5 only.** Every full-text table is FTS5. The one cross-source index,
-  `entries_fts`, lives only in `global_search.sqlite`; a pack's own index uses its own
-  name (`topics_fts`, `glossary_fts`, `drug_fts`, …).
+- **FTS5 in authored packs.** Every full-text table the desktop CLI builds is FTS5. The one
+  cross-source index, `entries_fts`, lives only in `global_search.sqlite`; a pack's own index
+  uses its own name (`topics_fts`, `glossary_fts`, `drug_fts`, …). Packs converted from an old
+  PC-data zip keep their original FTS3/FTS4 index — the bundled SQLite reads those directly.
 - **Self-describing.** `manifest.json` lists every file with its SHA-256 and byte size,
   the row count of every table, and where the content came from.
 

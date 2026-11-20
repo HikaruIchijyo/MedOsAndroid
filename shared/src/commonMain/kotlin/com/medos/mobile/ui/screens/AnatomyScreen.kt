@@ -43,12 +43,13 @@ private data class AnatomyState(val definitions: List<Pair<String, String>>, val
 
 /**
  * The 3D anatomy pack is real content on the device: a JSON atlas of named structures and a set of
- * GLB models. We render the atlas in-app (searchable, with long-press copy/search/note) and hand the
- * GLB files to a native 3D viewer — the bundled app has no WebGL surface, and pretending otherwise
- * would be a dead end. Nothing is shown unless the pack is actually installed.
+ * GLB models. Both are shown in-app: the atlas is searchable text, and each GLB is parsed and drawn
+ * by our own Canvas viewer (no WebView, no network, no dependency on an external 3D app). A secondary
+ * "Open externally" action keeps a native glTF viewer as an option. Nothing is shown unless the pack
+ * is actually installed.
  */
 @Composable
-fun AnatomyScreen(data: AppData, onBack: () -> Unit) {
+fun AnatomyScreen(data: AppData, onBack: () -> Unit, onOpenModel: (String) -> Unit) {
     val packs = LocalPacks.current
     val x = com.medos.mobile.ui.theme.Med.extras
     val json = remember { Json { ignoreUnknownKeys = true } }
@@ -124,15 +125,20 @@ fun AnatomyScreen(data: AppData, onBack: () -> Unit) {
                                     Text(sizeText(m.bytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Button(onClick = { openModel(m.path) }) {
-                                Text("Open in a 3D viewer")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onOpenModel(m.path) }) {
+                                    Text("View in app")
+                                }
+                                androidx.compose.material3.TextButton(onClick = { openModel(m.path) }) {
+                                    Text("Open externally")
+                                }
                             }
                         }
                     }
                 }
                 item {
                     Text(
-                        "GLB models are handed to an app that can render 3D. Install a glTF/GLB viewer if none is available.",
+                        "Models are drawn in-app from the GLB file. Drag to rotate and pinch to zoom; “Open externally” uses a native glTF viewer if you have one.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

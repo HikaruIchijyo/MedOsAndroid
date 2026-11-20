@@ -142,6 +142,7 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 }.getOrNull()
 
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
+actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(path).readBytes() }.getOrNull()
 
 /**
  * Native lock: the platform BiometricPrompt with device credentials allowed, so a phone with no
@@ -195,15 +196,17 @@ actual fun rememberAppLock(): AppLock {
                 }
                 if (Build.VERSION.SDK_INT >= 28 && lockAvailable(context)) {
                     val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-                    val prompt = runCatching {
-                        BiometricPrompt.Builder(context)
+                    // Both build() and authenticate() can throw SecurityException when the process
+                    // lacks USE_BIOMETRIC (older installs, restrictive OEM builds). Catch both so a
+                    // lock can never crash the app on the main thread; fall through to the device-
+                    // credential activity below, which needs only an ordinary device lock.
+                    val authenticated = runCatching {
+                        val prompt = BiometricPrompt.Builder(context)
                             .setTitle("Unlock MedOS")
                             .setSubtitle("Confirm your device lock")
                             .setDeviceCredentialAllowed(true)
                             .setNegativeButton("Cancel", executor) { _: DialogInterface?, _: Int -> done("Unlock cancelled") }
                             .build()
-                    }.getOrNull()
-                    if (prompt != null) {
                         prompt.authenticate(
                             CancellationSignal(), executor,
                             object : BiometricPrompt.AuthenticationCallback() {
@@ -217,11 +220,13 @@ actual fun rememberAppLock(): AppLock {
                                 }
                             },
                         )
-                        return
-                    }
+                    }.isSuccess
+                    if (authenticated) return
                 }
                 val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                val intent = km?.createConfirmDeviceCredentialIntent("Unlock MedOS", "Confirm your device lock")
+                val intent = runCatching {
+                    km?.createConfirmDeviceCredentialIntent("Unlock MedOS", "Confirm your device lock")
+                }.getOrNull()
                 if (intent != null) credentialLauncher.launch(intent)
                 else done("No device lock is configured on this phone")
             }

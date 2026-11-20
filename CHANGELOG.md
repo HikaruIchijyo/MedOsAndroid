@@ -15,12 +15,20 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 - 🔐 **Native app lock** using Android's BiometricPrompt with a device-credential (PIN/pattern) fallback,
   re-locking when the app returns from the background. No password is stored in the app.
 - 👤 **First-run onboarding** asks for an optional local name, with a Profile & security settings page.
-- ✍️ **Long-press any text** in the reader, Q-Bank and glossary to copy, search, highlight or note it.
-- 🧬 **3D anatomy** screen showing the installed atlas definitions and GLB models from the Anatomy pack.
+- ✍️ **Long-press any text** in the reader, Q-Bank and glossary to copy it, search globally using
+  **only the selected text**, highlight the exact selection, or note it. Highlights are saved with
+  their exact source location and shown in accent colour. In landscape the selection menu sits above
+  the text.
+- 🧬 **3D anatomy** screen showing the installed atlas definitions and GLB models from the Anatomy pack,
+  with a dependency-free in-app GLB viewer (no WebView or internet needed).
+- 💡 **Q-Bank hints**: questions that carry a real hint get a "Show hint" button at the end of the
+  question; questions with no hint data show nothing. Hints are never invented.
+- 🩺 **ACLS & BLS manuals**: the Emergency entry opens the ACLS/BLS provider PDFs/EPUBs already on
+  the device and in the ACLS pack, in the in-app reader. The live arrest-clock mode is now a toggle.
 - ⚙️ **Reader toolkit settings** and a categorised Settings hub; browser tabs and per-screen resume are
   independent toggles.
-- 📚 **Library source files**: loose databases/archives (including unreadable FTS3/FTS4 SQLite files)
-  are listed on demand instead of being silently skipped.
+- 📚 **Library source files**: loose databases/archives are listed on demand instead of being
+  silently skipped. Old FTS3/FTS4 PC-data files import directly; only spellfix1 needs a desktop step.
 - 🧮 **59 real calculators** ported from the desktop runtime — BMI, IBW, BSA, eGFR, Cockcroft-Gault,
   anion gap, Winter's, A-a gradient, QTc, Framingham, GBS, MELD/MELD-Na, FIB-4, acetaminophen,
   opioid MME, Calvert, 4-2-1 fluids, corrected calcium/sodium, osmolality, FENa, MDRD, Schwartz,
@@ -39,12 +47,18 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   and `continueOnLaunch` controls whether the app resumes the last screen or opens Home.
 - 🧩 **Direct PC-data ZIP import**: a raw zip with no MedOS manifest installs each readable SQLite
   database inside as its own verified pack, one at a time, so a 40 GB archive is never extracted all
-  at once. FTS3/FTS4 or spellfix databases and non-database files are reported honestly and skipped.
+  at once. Old FTS3/FTS4/FTS5 databases import as-is with their search index intact — no re-download
+  and no desktop conversion. Only the rare spellfix1 file and non-database files are skipped.
 - 🧪 **Self-tests**: `--calc-selftest`, `--backup-selftest`, `--converter-selftest`,
-  `--rawzip-selftest` and `--qbank-selftest=<db>` verify the real code paths on the desktop target.
+  `--rawzip-selftest`, `--rawzip-fts-selftest`, `--fts-selftest`, `--glb-selftest` and
+  `--qbank-selftest=<db>` verify the real code paths on the desktop target.
 
 ### 🐛 Fixed
 
+- App lock no longer crashes on phones that deny `USE_BIOMETRIC`; it falls back to the device
+  credential screen, so the app still unlocks with a PIN/pattern.
+- The Library no longer lists raw data files (e.g. `anatomy_defs.json`) as books, so the "500
+  definitions" no longer appear as a phantom book on top of the atlas modules.
 - Steroid Conversion now converts between any two corticosteroids (Convert from / Convert to), not
   just to prednisone-equivalent.
 - The Library no longer opens a Modules sheet over itself on launch, and finds books dropped anywhere

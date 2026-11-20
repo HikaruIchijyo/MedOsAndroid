@@ -11,6 +11,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.medos.mobile.data.BackupSelfTest
 import com.medos.mobile.data.CalcSelfTest
 import com.medos.mobile.data.DesktopSettingsStorage
+import com.medos.mobile.data.GlbSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
@@ -26,8 +27,16 @@ fun main(args: Array<String>) {
         println(DeviceConverterSelfTest.run())
         return
     }
+    if (args.contains("--fts-selftest")) {
+        println(DeviceConverterSelfTest.runFtsSupport())
+        return
+    }
     if (args.contains("--rawzip-selftest")) {
         println(DeviceConverterSelfTest.runRawZip())
+        return
+    }
+    if (args.contains("--rawzip-fts-selftest")) {
+        println(DeviceConverterSelfTest.runRawZipFts())
         return
     }
     if (args.contains("--calc-selftest")) {
@@ -40,6 +49,14 @@ fun main(args: Array<String>) {
     }
     args.firstOrNull { it.startsWith("--qbank-selftest=") }?.let {
         println(QBankCryptoSelfTest.run(it.removePrefix("--qbank-selftest=")))
+        return
+    }
+    if (args.contains("--glb-selftest")) {
+        println(GlbSelfTest.run())
+        return
+    }
+    args.firstOrNull { it.startsWith("--glb-file=") }?.let {
+        println(GlbSelfTest.runFile(it.removePrefix("--glb-file=")))
         return
     }
     application {

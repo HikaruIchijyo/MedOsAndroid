@@ -31,16 +31,17 @@
 | 📖 | **Reader & library** | Full UpToDate topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
 | 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
 | 🧮 | **59 calculators** | The real desktop formulas: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II and more. |
-| 📝 | **Q-Bank** | UWorld / AMBOSS / NBME questions decrypted **on device** with source answers and explanations. |
+| 📝 | **Q-Bank** | UWorld / AMBOSS / NBME questions decrypted **on device** with source answers, explanations and real hints. |
 | 📚 | **Glossary** | 33k real terms with FTS5 search. |
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
 | 📄 | **PDF reader** | Read PDFs in-app with page navigation, pinch zoom, drag-to-highlight and notes saved on the device. |
-| ✍️ | **Long-press any text** | Copy, search, highlight or note a passage right where you're reading. |
-| 🧬 | **3D anatomy** | Searchable anatomy atlas and GLB models from the installed Anatomy pack. |
+| ✍️ | **Long-press any text** | Copy, search (only the selected text), highlight the exact selection or note it, right where you're reading. |
+| 🧬 | **3D anatomy** | Searchable anatomy atlas and GLB models in a dependency-free in-app viewer. |
+| 🩺 | **ACLS & BLS** | The Emergency entry opens the ACLS/BLS provider manuals from the device in the in-app reader. |
 | 🔐 | **Profile & app lock** | First-run name setup and Android native biometric/device-credential lock. |
 | 💾 | **Backup & restore** | One readable JSON file in `/sdcard/MedOs` — restore by tapping it in the app. |
 | 🎨 | **Material You** | 8 accents in Light, Dark and AMOLED; system back and swipe-from-edge back. |
-| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw PC-data zips import directly**, installing every readable database inside. |
+| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw PC-data zips import directly**, installing every readable database inside. Old FTS3/FTS4/FTS5 files work as-is; no re-download or desktop step. |
 
 <details>
 <summary><b>📲 What works on the phone today</b></summary>
@@ -48,10 +49,11 @@
 - **Search** queries the `indexes` pack's `entries_fts` and the glossary's own index.
 - **Reader** loads a topic's title, outline, disclosure and full body on demand from the pack's SQLite file. Library books open from real files; the selected book is remembered.
 - **Drugs** lists every drug of `drug-core` with its verbatim dosing rules; unreviewed source doses are marked `UNCONFIRMED`.
-- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts UWorld (legacy PBKDF2 + AES-CBC), AMBOSS and NBME (AES-GCM) cells in the app.
+- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts UWorld (legacy PBKDF2 + AES-CBC), AMBOSS and NBME (AES-GCM) cells in the app. Questions with a real hint show a "Show hint" button; none is invented.
 - **PDF books** open in the in-app reader: navigate pages, pinch or use the toolbar to zoom, drag to highlight in four colours, and tap a highlight to add a note or remove it. Notes are kept in `/sdcard/MedOs/pdf-notes`; the PDF file is never modified.
-- **Long-press text** in a topic, question or glossary entry to copy it, search it globally, highlight a term or add a note.
-- **Anatomy** opens the installed GLB models in a 3D viewer and shows the searchable `anatomy_defs.json` atlas in-app.
+- **Long-press text** in a topic, question or glossary entry to copy it, search globally with **only the selected text**, highlight the exact selection or add a note. Saved highlights keep their source location and show in accent colour; in landscape the menu sits above the text.
+- **Anatomy** opens the installed GLB models in a dependency-free in-app viewer and shows the searchable `anatomy_defs.json` atlas in-app.
+- **Emergency / ACLS** opens the ACLS and BLS provider manuals from `/sdcard/MedOs/books` and the ACLS pack in the in-app reader; the live arrest-clock mode is a separate toggle.
 - **Profile & lock**: the first launch asks for an optional local name; App lock uses the phone's own fingerprint, face or screen lock and re-locks when you return from the background.
 - **Settings** are grouped into Profile, Personalise, Navigation, Your data and About, with a dedicated Reader toolkit page.
 - **Backup** writes `MedOS-backup-YYYYMMDD-HHMM.json` to `/sdcard/MedOs`; restore lists those files and replaces user state after confirmation.
@@ -62,7 +64,7 @@
 <details>
 <summary><b>🖥 Same screens on desktop</b></summary>
 
-The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. What works on the phone is compiled and checked on the desktop target in CI. Self-tests are available with `--converter-selftest`, `--qbank-selftest=<db>`, `--calc-selftest` and `--backup-selftest`.
+The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. What works on the phone is compiled and checked on the desktop target in CI. Self-tests cover the converter, PC-data zip import, FTS modules, GLB parsing, calculators, backup and the Q-Bank.
 
 </details>
 
@@ -70,10 +72,13 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 <summary><b>🧪 Self-tests</b></summary>
 
 ```sh
-./gradlew :desktopApp:run --args='--calc-selftest'        # every formula runs
-./gradlew :desktopApp:run --args='--backup-selftest'      # save → list → read → decode → restore
-./gradlew :desktopApp:run --args='--converter-selftest'   # build a real pack and verify it
-./gradlew :desktopApp:run --args='--rawzip-selftest'      # import a raw PC-data zip directly
+./gradlew :desktopApp:run --args='--calc-selftest'          # every formula runs
+./gradlew :desktopApp:run --args='--backup-selftest'        # save → list → read → decode → restore
+./gradlew :desktopApp:run --args='--converter-selftest'     # build a real pack and verify it
+./gradlew :desktopApp:run --args='--rawzip-selftest'        # import a raw PC-data zip directly
+./gradlew :desktopApp:run --args='--rawzip-fts-selftest'    # old FTS4 zip keeps its search index
+./gradlew :desktopApp:run --args='--fts-selftest'           # probe bundled FTS3/FTS4/spellfix1
+./gradlew :desktopApp:run --args='--glb-selftest'           # parse a synthetic GLB
 ./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/qbank.db'
 ```
 

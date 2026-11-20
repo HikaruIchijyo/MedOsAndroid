@@ -202,10 +202,10 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
                         "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
                         "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }
-                        "acls" -> Centered { AclsScreen { go("home") } }
+                        "acls" -> Centered { AclsScreen(data, repo, go) { go("home") } }
                         "glossary" -> Centered { GlossaryScreen(repo, data, { go("home") }) }
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
-                        "anatomy" -> Centered { AnatomyScreen(data) { go("library") } }
+                        "anatomy" -> Centered { AnatomyScreen(data, { go("library") }, go) }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
                         "book" -> Centered { BookScreen(data = data, onBack = { go("library") }, onOpen = go) }
                         "pdf" -> Centered {
@@ -228,6 +228,10 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                             }
                         } else if (current == "egfr") {
                             Centered { EgfrScreen(data, { drawer = it }) { go("calculators") } }
+                        } else if (current.startsWith("glb:")) {
+                            val parts = current.removePrefix("glb:").split("|", limit = 2)
+                            if (parts.size == 2) Centered { GlbViewerScreen(parts[0], parts[1]) { go("anatomy") } }
+                            else DesktopUnavailable("3D model", "This model path is no longer available.") { go("anatomy") }
                         } else if (current.startsWith("calc:")) {
                             val spec = CalcSpec.find(current.removePrefix("calc:"))
                             if (spec != null) Centered { GenericCalcScreen(spec, data) { go("calculators") } }
@@ -292,7 +296,8 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
 /** Routes that show content in a tab rather than a section of the shell. */
 private fun isContentRoute(r: String): Boolean =
     r == "reader" || r.startsWith("reader:") || r == "drug" || r.startsWith("drug:") ||
-        r == "egfr" || r.startsWith("calc:") || r == "question" || r.startsWith("question:") || r == "book" || r == "pdf"
+        r == "egfr" || r.startsWith("calc:") || r == "question" || r.startsWith("question:") || r == "book" ||
+        r == "pdf" || r.startsWith("glb:")
 
 // ───────────── Sidebar ─────────────
 /** Phone screens reused on desktop: centred, max 760dp wide. */

@@ -14,9 +14,9 @@ import java.io.File
  * The app ships no archive/download keys, so a source database must be readable already (produced
  * by the desktop CLI, or an ordinary SQLite file the user owns). The small, public qbank content
  * constants used by the reader are unrelated: they only decode question cells after a pack is
- * installed. A raw archive database still carrying FTS3/FTS4 or spellfix1 virtual tables cannot
- * be read by the bundled SQLite (it has FTS5 only), so those are reported honestly as needing the
- * desktop converter rather than silently producing a broken pack.
+ * installed. The bundled SQLite understands FTS3, FTS4 and FTS5 (verified by the FTS probe), so old
+ * PC-data databases that use FTS3/FTS4 import directly with no re-download or desktop step. Only the
+ * rare spellfix1 module is unavailable; such a file is reported honestly rather than half-imported.
  */
 class DeviceConverter(private val store: JvmPackStore) {
 
@@ -82,11 +82,12 @@ class DeviceConverter(private val store: JvmPackStore) {
             }
     }
 
-    /** True when a `CREATE VIRTUAL TABLE` statement uses a module the bundled SQLite cannot read. */
-    fun needsDesktopConversion(sql: String): Boolean {
-        val low = sql.lowercase()
-        return "using fts3" in low || "using fts4" in low || "using spellfix1" in low
-    }
+    /**
+     * True only when a `CREATE VIRTUAL TABLE` uses a module the bundled SQLite cannot read. The
+     * bundled 3.46 build has FTS3/FTS4/FTS5, so old PC-data archives import as-is; spellfix1 is the
+     * one module still missing and is the only reason to send a file back to the desktop CLI.
+     */
+    fun needsDesktopConversion(sql: String): Boolean = "using spellfix1" in sql.lowercase()
 
     /**
      * Convert one source file and install the result. [isCancelled] is checked between every step;
@@ -122,8 +123,8 @@ class DeviceConverter(private val store: JvmPackStore) {
     /**
      * Import a PC-data zip directly: each SQLite database inside becomes a verified pack, one at a
      * time, so a 40 GB archive never needs to be extracted all at once and a cancelled run leaves
-     * no half-built pack. Databases that still use FTS3/FTS4 or spellfix1 are reported honestly —
-     * the bundled SQLite cannot read them — and non-database files are ignored rather than copied.
+     * no half-built pack. FTS3/FTS4 databases import directly; only the rare spellfix1 file is
+     * reported honestly, and non-database files are ignored rather than copied.
      */
     private fun convertRawZip(
         source: File, total: Long, onProgress: (Progress) -> Unit, check: () -> Unit,
@@ -216,7 +217,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             if (schema.any(::needsDesktopConversion)) {
                 return Outcome(
                     source.absolutePath, false,
-                    "$displayName still uses FTS3/FTS4 or spellfix1. Convert it with the desktop CLI first; the bundled on-device SQLite can only read FTS5.",
+                    "$displayName uses spellfix1, which the on-device SQLite does not have. Convert it with the desktop CLI first; FTS3/FTS4/FTS5 databases import directly.",
                 )
             }
 

@@ -196,7 +196,7 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
     var openFailed by remember(packId, relPath) { mutableStateOf(false) }
 
     LaunchedEffect(packId, relPath) {
-        if (kind == PackEntryKind.Text) {
+        if (kind == PackEntryKind.Text || kind == PackEntryKind.Data) {
             val body = withContext(Dispatchers.IO) { repo.packText(packId, relPath, TextPreviewLimit) }
             text = body
             failed = body == null
@@ -384,6 +384,7 @@ internal val PackEntryKind.label: String
         PackEntryKind.Video -> "Video"
         PackEntryKind.Model -> "3-D model"
         PackEntryKind.Text -> "Text"
+        PackEntryKind.Data -> "Data file"
         PackEntryKind.Archive -> "Archive"
         PackEntryKind.Other -> "File"
     }
@@ -397,6 +398,7 @@ internal fun iconFor(kind: PackEntryKind): ImageVector = when (kind) {
     PackEntryKind.Video -> Icons.Rounded.Movie
     PackEntryKind.Model -> Icons.Rounded.ViewInAr
     PackEntryKind.Text -> Icons.Rounded.Description
+    PackEntryKind.Data -> Icons.Rounded.DataObject
     PackEntryKind.Archive -> Icons.Rounded.FolderZip
     PackEntryKind.Other -> Icons.Rounded.InsertDriveFile
 }
@@ -407,6 +409,7 @@ internal fun toneFor(kind: PackEntryKind, x: MedExtras): Tone = when (kind) {
     PackEntryKind.Pdf, PackEntryKind.Epub -> x.amber
     PackEntryKind.Audio -> x.teal
     PackEntryKind.Text -> x.green
+    PackEntryKind.Data -> x.blue
     PackEntryKind.Archive, PackEntryKind.Other -> x.rose
 }
 

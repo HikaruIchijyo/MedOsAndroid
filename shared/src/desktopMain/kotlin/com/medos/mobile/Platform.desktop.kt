@@ -60,6 +60,7 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 }.getOrNull()
 
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
+actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(path).readBytes() }.getOrNull()
 
 actual fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight> {
     val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes")

@@ -29,8 +29,9 @@ object DeviceConverterSelfTest {
             val store = JvmPackStore(packs.absolutePath)
             val converter = DeviceConverter(store)
 
-            check(converter.needsDesktopConversion("CREATE VIRTUAL TABLE x USING fts4(body)")) { "FTS4 not detected" }
-            check(converter.needsDesktopConversion("CREATE VIRTUAL TABLE x USING FTS3(a,b)")) { "FTS3 not detected" }
+            check(!converter.needsDesktopConversion("CREATE VIRTUAL TABLE x USING fts4(body)")) { "FTS4 should import directly now" }
+            check(!converter.needsDesktopConversion("CREATE VIRTUAL TABLE x USING FTS3(a,b)")) { "FTS3 should import directly now" }
+            check(converter.needsDesktopConversion("CREATE VIRTUAL TABLE x USING spellfix1")) { "spellfix1 not detected" }
             check(!converter.needsDesktopConversion("CREATE TABLE notes(id INTEGER)")) { "plain table misdetected" }
 
             val found = converter.discover(inbox.absolutePath)
@@ -60,6 +61,83 @@ object DeviceConverterSelfTest {
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after cancel" }
 
             return "converter self-test OK · discovered ${found[0].name} → ${installed.title} · $count rows · stages=${stages.joinToString("/")}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * An old PC-data zip whose database uses FTS4 must import end-to-end with its search index
+     * intact — no desktop re-conversion, no re-download. This is the exact case the user hit.
+     */
+    fun runRawZipFts(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-rawzip-fts-selftest").toFile()
+        try {
+            val inbox = File(scratch, "inbox").apply { mkdirs() }
+            val packs = File(scratch, "packs")
+            val source = File(inbox, "pc-data-fts.zip")
+            val db = File(scratch, "old-fts4.db")
+            val driver = BundledSQLiteDriver()
+            driver.open(db.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE topics(id INTEGER PRIMARY KEY, body TEXT)").use { it.step() }
+                conn.prepare("CREATE VIRTUAL TABLE topics_fts USING fts4(body, content=topics)").use { it.step() }
+                conn.prepare("INSERT INTO topics(body) VALUES('bleeding and shock')").use { it.step() }
+                conn.prepare("INSERT INTO topics_fts(docid,body) VALUES(1,'bleeding and shock')").use { it.step() }
+            }
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(source.outputStream())).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("data/old-fts4.db"))
+                db.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            val store = JvmPackStore(packs.absolutePath)
+            val outcome = DeviceConverter(store).convert(source.absolutePath, {}, { false })
+            check(outcome.ok) { "old FTS4 zip import failed: ${outcome.message}" }
+            val path = store.file("old-fts4-db", "data/old-fts4.db") ?: error("FTS4 DB pack missing")
+            driver.open(path).use { conn ->
+                val hits = conn.prepare("SELECT count(*) FROM topics_fts WHERE topics_fts MATCH 'bleeding'").use { st ->
+                    if (st.step()) st.getLong(0) else -1
+                }
+                check(hits == 1L) { "FTS4 MATCH in installed pack returned $hits" }
+            }
+            return "old FTS4 PC-data zip self-test OK · index survived VACUUM · ${outcome.message}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * Does the bundled SQLite that ships in the app actually understand the old FTS3/FTS4 modules?
+     * The raw source DBs in PC-data archives use them; the answer decides whether the converter can
+     * import them directly or must keep the honest "convert on a computer" message.
+     */
+    fun runFtsSupport(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-fts-selftest").toFile()
+        try {
+            val driver = BundledSQLiteDriver()
+            val results = ArrayList<String>()
+            fun probe(module: String) {
+                val file = File(scratch, "$module.db")
+                val ok = runCatching {
+                    driver.open(file.absolutePath).use { conn ->
+                        when (module) {
+                            "spellfix1" -> conn.prepare("CREATE VIRTUAL TABLE t USING spellfix1").use { it.step() }
+                            else -> {
+                                conn.prepare("CREATE VIRTUAL TABLE t USING $module(body)").use { it.step() }
+                                conn.prepare("INSERT INTO t(body) VALUES('alpha beta')").use { it.step() }
+                                val n = conn.prepare("SELECT count(*) FROM t WHERE t MATCH 'alpha'").use { st ->
+                                    if (st.step()) st.getLong(0) else -1
+                                }
+                                check(n == 1L) { "$module MATCH returned $n" }
+                            }
+                        }
+                    }
+                }
+                results += "$module=${if (ok.isSuccess) "yes" else "no (${ok.exceptionOrNull()?.message})"}"
+            }
+            probe("fts3")
+            probe("fts4")
+            probe("spellfix1")
+            return "bundled SQLite FTS probe · ${results.joinToString(" · ")}"
         } finally {
             scratch.deleteRecursively()
         }

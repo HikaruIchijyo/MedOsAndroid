@@ -27,7 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.anchorsFor
 import com.medos.mobile.ui.highlightAnchors
@@ -217,8 +219,25 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                             )
                         }
                     }
-                    // A hint nudges toward the topic; it is opt-in so it never gives the answer away.
-                    if (!q.hint.isNullOrBlank() && showHint[q.id] == true) {
+                    // Only questions that really carry a hint get this button, placed at the end of
+                    // the question before the options. It is opt-in so it never gives the answer away.
+                    val hasHint = q.hint?.isNotBlank() == true
+                    if (hasHint) {
+                        item {
+                            TextButton(
+                                onClick = { showHint[q.id] = showHint[q.id] != true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Lightbulb, null, Modifier.size(16.dp), tint = x.amber.fg)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (showHint[q.id] == true) "Hide hint" else "Show hint",
+                                    color = x.amber.fg,
+                                )
+                            }
+                        }
+                    }
+                    if (hasHint && showHint[q.id] == true) {
                         item {
                             MedCard {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -304,13 +323,6 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                 MedButton("Back to subjects", onBack, Modifier.weight(1f), primary = true)
             } else {
                 MedButton("Previous", { if (idx > 0) idx-- }, Modifier.weight(1f), enabled = idx > 0)
-                if (q?.hint?.isNotBlank() == true) {
-                    MedButton(
-                        if (showHint[q.id] == true) "Hide hint" else "Hint",
-                        { showHint[q.id] = showHint[q.id] != true },
-                        Modifier.weight(1f), icon = Icons.Rounded.Lightbulb,
-                    )
-                }
                 if (!isSubmitted) {
                     MedButton("Submit answer", {
                         if (q != null && sel != null) {
@@ -812,9 +824,38 @@ private fun aclsNext(shockable: Boolean?, shocks: Int, epiCount: Int, epiAt: Int
     }
 }
 
+/** ACLS/BLS provider manuals the user already has on the device, plus any in the ACLS pack. */
 @Composable
-fun AclsScreen(onBack: () -> Unit) {
+private fun rememberAclsManuals(repo: MedRepository): List<LibraryFile> {
+    val packs = LocalPacks.current
+    val store = packs?.store
+    val booksFolder = packs?.importFolder?.trimEnd('/').let { medosRoot ->
+        if (medosRoot.isNullOrBlank()) "" else "$medosRoot/books"
+    }
+    var manuals by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
+    LaunchedEffect(booksFolder, packs, repo) {
+        manuals = withContext(Dispatchers.IO) {
+            val loose = if (booksFolder.isBlank()) emptyList() else discoverLibraryFiles(booksFolder)
+            val inPack = store?.installed()?.filter { it.id == "acls" }?.flatMap { p ->
+                repo.packFiles(p.id).filter { it.kind.isBook }.mapNotNull { f ->
+                    store.file(p.id, f.path)?.let { abs -> LibraryFile(abs, f.name, f.bytes, f.kind, p.title) }
+                }
+            }.orEmpty()
+            (loose + inPack)
+                .filter { it.name.contains("acls", true) || it.name.contains("bls", true) }
+                .distinctBy { it.path }
+                .sortedBy { it.name.lowercase() }
+        }
+    }
+    return manuals
+}
+
+@Composable
+fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val x = Med.extras
+    val manuals = rememberAclsManuals(repo)
+    var liveMode by rememberSaveable { mutableStateOf(false) }
+
     // Code time comes from the wall clock, so backgrounding the app does not freeze the clock.
     val startedAt = rememberSaveable { Clock.System.now().toEpochMilliseconds() }
     var sec by remember { mutableIntStateOf(0) }
@@ -825,8 +866,8 @@ fun AclsScreen(onBack: () -> Unit) {
     var amioCount by rememberSaveable { mutableIntStateOf(0) }
     var shocks by rememberSaveable { mutableIntStateOf(0) }
     val shockable: Boolean? = when (rhythm) { 1 -> true; 2 -> false; else -> null }
-    LaunchedEffect(startedAt) {
-        while (true) {
+    LaunchedEffect(startedAt, liveMode) {
+        while (liveMode) {
             sec = ((Clock.System.now().toEpochMilliseconds() - startedAt) / 1000).toInt().coerceAtLeast(0)
             delay(250)
         }
@@ -834,56 +875,93 @@ fun AclsScreen(onBack: () -> Unit) {
     val left = 120 - sec % 120
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { ScreenHeader("ACLS", "Live code mode", onBack) { StatusBadge("Live", x.rose.fg, x.rose.bg) } }
-            item {
-                MedCard {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Muted("Code time")
-                        Text("${pad2(sec / 60)}:${pad2(sec % 60)}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 52.sp, lineHeight = 56.sp), fontFamily = FontFamily.Monospace)
-                        Muted("Cycle ${sec / 120 + 1} · rhythm check in ${left / 60}:${pad2(left % 60)}")
-                        MedProgress(1f - left / 120f, color = x.rose.fg)
-                    }
-                }
-            }
-            item { SectionLabel("Rhythm") }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MedButton("Shockable · VF / pVT", { rhythm = 1 }, Modifier.weight(1f), primary = shockable == true)
-                    MedButton("Non-shockable", { rhythm = 2 }, Modifier.weight(1f), primary = shockable == false)
-                }
-            }
-            item { SectionLabel("Next") }
-            if (shockable == null) {
+            item { ScreenHeader("ACLS & BLS", "AHA provider manuals", onBack) }
+
+            if (!liveMode) {
                 item {
                     MedCard {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Choose the rhythm", style = MaterialTheme.typography.titleMedium)
-                            Muted("The next step depends on whether the rhythm is shockable.")
+                            Text("Provider manuals", style = MaterialTheme.typography.titleMedium)
+                            Muted("The ACLS and BLS manuals installed on this device. Open one to read it in the app.")
                         }
                     }
                 }
-            }
-            val next = aclsNext(shockable, shocks, epiCount, epiAt, sec, amioCount).take(3)
-            items(next, key = { it.step }) { a ->
-                val (icon, tone) = when (a.step) {
-                    AclsStep.Shock -> Icons.Rounded.Bolt to x.amber
-                    AclsStep.Cpr -> Icons.Rounded.FavoriteBorder to x.rose
-                    AclsStep.Epi -> Icons.Rounded.Vaccines to x.rose
-                    AclsStep.Amio -> Icons.Rounded.Medication to x.violet
+                if (manuals.isEmpty()) {
+                    item {
+                        ItemCard(Icons.Rounded.FolderOff, x.amber, "No ACLS/BLS manuals found",
+                            "Copy the AHA ACLS and BLS PDFs into the MedOs › books folder, then reopen this screen")
+                    }
+                } else {
+                    items(manuals, key = { it.path }) { b ->
+                        val label = if (b.name.contains("bls", true)) "BLS" else "ACLS"
+                        LongPressItemCard(
+                            if (b.kind == PackEntryKind.Pdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.MenuBook,
+                            if (label == "BLS") x.blue else x.rose,
+                            b.name,
+                            listOfNotNull(label, b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
+                            onClick = { data.selectBook(b); onOpen("pdf") },
+                        )
+                    }
                 }
-                val act: (() -> Unit)? = when (a.step) {
-                    AclsStep.Shock -> ({ shocks++ })
-                    AclsStep.Epi -> ({ epiAt = sec; epiCount++ })
-                    AclsStep.Amio -> ({ amioCount++ })
-                    AclsStep.Cpr -> null
+                item {
+                    ItemCard(Icons.Rounded.Timer, x.rose, "Live code mode",
+                        "Rhythm-based arrest clock and drug/shock prompts") { liveMode = true }
                 }
-                ItemCard(icon, tone, a.title, a.sub, act)
+            } else {
+                item { ScreenHeader("ACLS", "Live code mode", onBack) { StatusBadge("Live", x.rose.fg, x.rose.bg) } }
+                item {
+                    MedCard {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Muted("Code time")
+                            Text("${pad2(sec / 60)}:${pad2(sec % 60)}", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 52.sp, lineHeight = 56.sp), fontFamily = FontFamily.Monospace)
+                            Muted("Cycle ${sec / 120 + 1} · rhythm check in ${left / 60}:${pad2(left % 60)}")
+                            MedProgress(1f - left / 120f, color = x.rose.fg)
+                        }
+                    }
+                }
+                item { SectionLabel("Rhythm") }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MedButton("Shockable · VF / pVT", { rhythm = 1 }, Modifier.weight(1f), primary = shockable == true)
+                        MedButton("Non-shockable", { rhythm = 2 }, Modifier.weight(1f), primary = shockable == false)
+                    }
+                }
+                item { SectionLabel("Next") }
+                if (shockable == null) {
+                    item {
+                        MedCard {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Choose the rhythm", style = MaterialTheme.typography.titleMedium)
+                                Muted("The next step depends on whether the rhythm is shockable.")
+                            }
+                        }
+                    }
+                }
+                val next = aclsNext(shockable, shocks, epiCount, epiAt, sec, amioCount).take(3)
+                items(next, key = { it.step }) { a ->
+                    val (icon, tone) = when (a.step) {
+                        AclsStep.Shock -> Icons.Rounded.Bolt to x.amber
+                        AclsStep.Cpr -> Icons.Rounded.FavoriteBorder to x.rose
+                        AclsStep.Epi -> Icons.Rounded.Vaccines to x.rose
+                        AclsStep.Amio -> Icons.Rounded.Medication to x.violet
+                    }
+                    val act: (() -> Unit)? = when (a.step) {
+                        AclsStep.Shock -> ({ shocks++ })
+                        AclsStep.Epi -> ({ epiAt = sec; epiCount++ })
+                        AclsStep.Amio -> ({ amioCount++ })
+                        AclsStep.Cpr -> null
+                    }
+                    ItemCard(icon, tone, a.title, a.sub, act)
+                }
+                item { TextButton({ liveMode = false }) { Text("Back to manuals") } }
             }
         }
-        BottomActions(Modifier.align(Alignment.BottomCenter)) {
-            MedButton("Epi · $epiCount", { epiAt = sec; epiCount++ }, Modifier.weight(1f), icon = Icons.Rounded.Vaccines)
-            MedButton("Shock · $shocks", { shocks++ }, Modifier.weight(1f), icon = Icons.Rounded.Bolt)
-            MedButton("End", onBack, Modifier.weight(0.7f))
+        if (liveMode) {
+            BottomActions(Modifier.align(Alignment.BottomCenter)) {
+                MedButton("Epi · $epiCount", { epiAt = sec; epiCount++ }, Modifier.weight(1f), icon = Icons.Rounded.Vaccines)
+                MedButton("Shock · $shocks", { shocks++ }, Modifier.weight(1f), icon = Icons.Rounded.Bolt)
+                MedButton("End", { liveMode = false }, Modifier.weight(0.7f))
+            }
         }
     }
 }

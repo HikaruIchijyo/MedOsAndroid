@@ -141,7 +141,7 @@ data class PackTableRef(
 )
 
 /** What a file in a pack is, from its extension: enough to pick an icon and an opener. */
-enum class PackEntryKind { Database, Image, Pdf, Epub, Audio, Video, Model, Text, Archive, Other }
+enum class PackEntryKind { Database, Image, Pdf, Epub, Audio, Video, Model, Text, Data, Archive, Other }
 
 /** One file of a pack, as its manifest lists it. */
 data class PackFileRef(
@@ -163,7 +163,8 @@ fun packEntryKind(path: String): PackEntryKind {
         "mp3", "m4a", "aac", "ogg", "wav", "opus" -> PackEntryKind.Audio
         "mp4", "mkv", "webm", "mov" -> PackEntryKind.Video
         "glb", "gltf", "obj", "stl" -> PackEntryKind.Model
-        "txt", "md", "json", "html", "htm", "csv", "tsv", "xml", "yaml", "yml", "log" -> PackEntryKind.Text
+        "txt", "md" -> PackEntryKind.Text
+        "json", "html", "htm", "csv", "tsv", "xml", "yaml", "yml", "log" -> PackEntryKind.Data
         "zip", "gz", "tar", "7z" -> PackEntryKind.Archive
         else -> PackEntryKind.Other
     }

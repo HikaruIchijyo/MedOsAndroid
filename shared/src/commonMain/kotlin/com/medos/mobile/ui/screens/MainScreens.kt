@@ -339,8 +339,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
 
     // Loose books the user copied in, plus book files inside installed packs. Both are found off
     // the main thread; the manifest reads are in-memory so they do not touch the large databases.
-    val packsRoot = packs?.store?.root.orEmpty()
-    val medosRoot = packsRoot.substringBeforeLast('/', "")
+    val medosRoot = packs?.importFolder?.trimEnd('/').orEmpty()
     val booksFolder = if (medosRoot.isBlank()) "" else "$medosRoot/books"
     var books by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
     var dataFiles by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
@@ -367,8 +366,8 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
             out.distinctBy { it.path }.sortedWith(compareBy({ it.name.lowercase() }, { it.source }))
         }
         books = found
-        // Loose databases/archives in the MedOs folder, including raw FTS3/FTS4 SQLite files the
-        // bundled engine cannot open. Listed here so they are visible rather than silently skipped.
+        // Loose databases/archives in the MedOs folder. Listed here so they are visible rather than
+        // silently skipped; installed packs are excluded because they have their own rows.
         dataFiles = withContext(Dispatchers.IO) {
             if (medosRoot.isBlank()) emptyList()
             else discoverDataFiles(medosRoot).filter { "/packs/" !in it.path }
@@ -446,8 +445,8 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
             ItemCard(Icons.Rounded.Inventory2, x.green, "Installed packs",
                 "Imported packs, integrity checks and the import log") { onSheet(SheetPage.Modules(back = false)) }
         }
-        // Loose source files (databases, FTS3/FTS4 SQLite, archives) live outside the packs. Show
-        // them on demand so the Library stays uncluttered, but nothing is hidden from the user.
+        // Loose source files (databases, archives) live outside the packs. Show them on demand so
+        // the Library stays uncluttered, but nothing is hidden from the user.
         if (dataFiles.isNotEmpty()) {
             item { SectionLabel("Source files & databases") }
             item {
@@ -472,7 +471,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
                         onClick = { openFile(f.path) },
                     )
                 }
-                item { Muted("Raw FTS3/FTS4 databases can't be read by the bundled SQLite (FTS5 only). Open them with a database app, or convert them on a computer first.") }
+                item { Muted("Old PC-data databases (FTS3/FTS4/FTS5) import directly from the converter. Only spellfix1 files need a desktop conversion first.") }
             }
         }
         item { Muted("Book files stay where you put them. Rows are verbatim copies of the source databases, imported as content packs. Nothing is bundled with the app.") }
