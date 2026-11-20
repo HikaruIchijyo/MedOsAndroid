@@ -10,6 +10,31 @@ import com.medos.mobile.data.SavedHighlight
 import kotlinx.datetime.Clock
 import kotlin.random.Random
 
+/**
+ * True when the character range [start, end) overlaps a saved highlight. Highlights are the only
+ * background spans we put into readable text ([highlightSaved] / [highlightAnchors]), so the menu
+ * can offer "Remove highlight" only for text that actually has one — not for every selection.
+ */
+fun AnnotatedString.hasHighlightIn(start: Int, end: Int): Boolean =
+    start < end && spanStyles.any { span ->
+        span.item.background != Color.Unspecified && span.start < end && span.end > start
+    }
+
+/**
+ * Desktop's selection toolbar cannot report offsets, only the selected words. Treat a selection as
+ * highlighted when those words fall inside a highlighted span. Used solely to gate the menu item.
+ */
+fun AnnotatedString.hasHighlightedWords(selected: String): Boolean {
+    if (selected.isBlank()) return false
+    var from = 0
+    while (true) {
+        val at = text.indexOf(selected, from, ignoreCase = true)
+        if (at < 0) return false
+        if (hasHighlightIn(at, at + selected.length)) return true
+        from = at + 1
+    }
+}
+
 /** A fresh id for a highlight; time plus randomness so two quick long-presses never collide. */
 fun newHighlightId(): String =
     "${Clock.System.now().toEpochMilliseconds()}-${Random.nextInt(0, Int.MAX_VALUE).toString(36)}"

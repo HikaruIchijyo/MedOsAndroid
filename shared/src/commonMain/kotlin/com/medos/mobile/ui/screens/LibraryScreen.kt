@@ -358,9 +358,12 @@ fun LibraryScreen(
                     }
                     if (used > 0) {
                         Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
-                            Box(Modifier.weight(bookBytes.toFloat()).background(MaterialTheme.colorScheme.primary))
-                            Box(Modifier.weight(pdfBytes.toFloat()).background(x.blue.fg))
-                            Box(Modifier.weight(chapterBytes.toFloat()).background(x.violet.fg))
+                            // Compose rejects a weight of 0. A shelf with books but no chapters
+                            // (the common case) used to crash here on `chapterBytes.toFloat()`.
+                            // Draw only the segments that have real bytes; the rest have no width.
+                            if (bookBytes > 0) Box(Modifier.weight(bookBytes.toFloat()).background(MaterialTheme.colorScheme.primary))
+                            if (pdfBytes > 0) Box(Modifier.weight(pdfBytes.toFloat()).background(x.blue.fg))
+                            if (chapterBytes > 0) Box(Modifier.weight(chapterBytes.toFloat()).background(x.violet.fg))
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {

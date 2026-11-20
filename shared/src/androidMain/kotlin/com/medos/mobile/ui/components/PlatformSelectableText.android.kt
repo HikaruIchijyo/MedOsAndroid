@@ -1,5 +1,6 @@
 package com.medos.mobile.ui.components
 
+import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.viewinterop.AndroidView
+import com.medos.mobile.ui.hasHighlightIn
 
 private const val ID_SEARCH = 10001
 private const val ID_HIGHLIGHT = 10002
@@ -73,14 +75,17 @@ actual fun PlatformSelectableText(
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
-            val tv = TextView(ctx).apply {
+            val tv = SelectionAwareTextView(ctx).apply {
                 setTextIsSelectable(true)
                 // Isolate our ActionMode from the host Activity's own callback (if any) by keeping
                 // the reference alive for as long as this view is attached.
                 tag = handler
+                // Re-evaluate "Remove highlight" as the user drags the selection handles.
+                onSelectionListener = { _, _ -> handler.actionMode?.invalidate() }
             }
             tv.setCustomSelectionActionModeCallback(object : ActionMode.Callback {
                 override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                    handler.actionMode = mode
                     // Android's standard Copy / Select all / Share are already in [menu]. We add
                     // MedOS actions into that same toolbar rather than building a second popup.
                     menu.add(Menu.NONE, ID_SEARCH, 100, "Search in MedOS")
@@ -90,7 +95,12 @@ actual fun PlatformSelectableText(
                     return true
                 }
 
-                override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+                override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                    // Only offer removal when the selected characters really carry a highlight.
+                    menu.findItem(ID_UNHIGHLIGHT)?.isVisible =
+                        text.hasHighlightIn(tv.selectionStart, tv.selectionEnd)
+                    return true
+                }
 
                 override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                     val start = tv.selectionStart.coerceAtLeast(0)
@@ -109,7 +119,9 @@ actual fun PlatformSelectableText(
                     return true
                 }
 
-                override fun onDestroyActionMode(mode: ActionMode) = Unit
+                override fun onDestroyActionMode(mode: ActionMode) {
+                    handler.actionMode = null
+                }
             })
             tv
         },
@@ -142,7 +154,18 @@ actual fun PlatformSelectableText(
     )
 }
 
-/** Stable holder for the action callback captured by the native view. */
+/** Stable holder for the action callback and the live ActionMode, captured by the native view. */
 private class SelectionHandler {
     var onSelection: (TextSelection) -> Unit = {}
+    var actionMode: ActionMode? = null
+}
+
+/** TextView that reports selection moves so the toolbar can hide "Remove highlight" again. */
+private class SelectionAwareTextView(ctx: Context) : TextView(ctx) {
+    var onSelectionListener: ((Int, Int) -> Unit)? = null
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        onSelectionListener?.invoke(selStart, selEnd)
+    }
 }

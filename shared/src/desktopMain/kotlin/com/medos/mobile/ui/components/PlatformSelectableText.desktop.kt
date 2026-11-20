@@ -25,6 +25,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.medos.mobile.ui.hasHighlightedWords
 
 /**
  * Desktop has no Android ActionMode. We keep real Compose selection and add the same MedOS
@@ -89,7 +90,11 @@ actual fun PlatformSelectableText(
                 Text(text, style = style, color = MaterialTheme.colorScheme.onSurface)
             }
         }
-        val rows = 5
+        // Compose reports no selection offsets; capture the words once when the menu opens so
+        // "Remove highlight" appears only when those words actually carry a saved highlight.
+        val selection = remember(menuOpen, copyRequested) { if (menuOpen) capture() else "" }
+        val canRemoveHighlight = text.hasHighlightedWords(selection)
+        val rows = if (canRemoveHighlight) 5 else 4
         val menuHeight = (rows * 40 + 8).dp
         val menuX = with(density) { rectLeft.toDp() }.coerceIn(0.dp, (maxWidth - 200.dp).coerceAtLeast(0.dp))
         val menuY = with(density) { rectTop.toDp() } - menuHeight - 4.dp
@@ -104,7 +109,7 @@ actual fun PlatformSelectableText(
             DropdownMenuItem(text = { Text("Highlight") }, onClick = {
                 onSelection(TextSelection(SelectionAction.Highlight, capture(), -1, -1)); menuOpen = false
             })
-            DropdownMenuItem(text = { Text("Remove highlight") }, onClick = {
+            if (canRemoveHighlight) DropdownMenuItem(text = { Text("Remove highlight") }, onClick = {
                 onSelection(TextSelection(SelectionAction.Unhighlight, capture(), -1, -1)); menuOpen = false
             })
             DropdownMenuItem(text = { Text("Add note") }, onClick = {

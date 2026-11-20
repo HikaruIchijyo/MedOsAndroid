@@ -31,6 +31,15 @@ object HighlightSelfTest {
             .spanStyles.filter { it.item.background != Color.Unspecified }
         check(findAll.size == 3) { "find-in-page: expected 3 spans, got ${findAll.size}" }
 
-        return "highlight self-test OK · exact range · legacy first-only · find paints all"
+        // "Remove highlight" must only be offered for a selection that actually overlaps a span.
+        val annotated = highlightSaved(text, listOf(exact), Color.Red)
+        check(annotated.hasHighlightIn(6, 8)) { "highlighted selection should offer removal" }
+        check(annotated.hasHighlightIn(7, 12)) { "overlapping selection should offer removal" }
+        check(!annotated.hasHighlightIn(0, 2)) { "plain selection must not offer removal" }
+        check(!annotated.hasHighlightIn(2, 2)) { "empty selection must not offer removal" }
+        check(annotated.hasHighlightedWords("is it")) { "desktop captured words inside span" }
+        check(!annotated.hasHighlightedWords("again")) { "desktop plain words must not offer removal" }
+
+        return "highlight self-test OK · exact range · legacy first-only · find paints all · menu gating"
     }
 }
