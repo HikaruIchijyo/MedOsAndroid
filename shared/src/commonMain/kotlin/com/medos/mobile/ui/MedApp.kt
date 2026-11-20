@@ -154,7 +154,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // Reopen the tab the last session ended on — unless the user turned that off in Navigation,
     // in which case every launch starts cleanly at Home.
     val router = remember {
-        val resume = if (settings.continueOnLaunch) data.activeTabId?.let { id -> data.tabFor(id)?.route } else null
+        val resume = if (settings.continueOnLaunch && settings.resumeScreens) data.activeTabId?.let { id -> data.tabFor(id)?.route } else null
         Router(resume ?: "home")
     }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
@@ -195,6 +195,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         if (!content) data.clearActiveTab()
     }
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { sheet = SheetPage.OpenTabs }) }
+    // With browser tabs disabled there is no multi-tab switcher to show on the headers.
+    val visibleTabHost = if (settings.browserTabs) tabHost else null
 
     // A top-level destination is a tab: switching to it resets history instead of stacking
     // it, so back (button or edge swipe) never walks through the tabs you visited.
@@ -206,14 +208,15 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             // instead of stacking it on top of whichever tab you were reading — Back still walks
             // the pages you visited inside a tab. Back-navigation never comes through here, so a
             // closed tab stays closed.
-            val focused = data.tabFor(r) != null
-            data.openNextAsTab = focused || settings.tabOpenMode == TabOpenMode.Always
+            val focused = settings.browserTabs && data.tabFor(r) != null
+            data.openNextAsTab = focused || (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always)
             if (focused) router.tab(r) else router.push(r)
         }
     }
     val openNewTab: (String) -> Unit = { r ->
-        data.openNextAsTab = true
-        if (Feature.fromRoute(r) != null) router.tab(r) else router.push(r)
+        // With browser tabs off, a long-press still just opens the item in place.
+        data.openNextAsTab = settings.browserTabs
+        if (settings.browserTabs && Feature.fromRoute(r) != null) router.tab(r) else router.push(r)
     }
     val back: () -> Unit = { router.back() }
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
@@ -225,7 +228,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
 
     CompositionLocalProvider(
         LocalBarLift provides if (showBar) NavBarHeight else 0.dp,
-        LocalTabHost provides tabHost,
+        LocalTabHost provides visibleTabHost,
         LocalOpenNewTab provides openNewTab,
     ) {
         Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack || atTabRoot, navigateBack)) {

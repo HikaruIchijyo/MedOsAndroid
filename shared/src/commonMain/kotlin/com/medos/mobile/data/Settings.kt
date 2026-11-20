@@ -39,6 +39,10 @@ data class AppSettings(
     val tabOpenMode: TabOpenMode = TabOpenMode.Always,
     /** Resume the last open tab on launch; when off, every launch starts at Home. */
     val continueOnLaunch: Boolean = true,
+    /** Browser-style multi-tab content switching. Off = one screen opens in place. */
+    val browserTabs: Boolean = true,
+    /** Each screen resumes where it was left (reader scroll, last question, etc.). */
+    val resumeScreens: Boolean = true,
     val pinnedRoutes: List<String> = DefaultPinned,
     // Desktop / wide-window shell
     val sidebarLabels: Boolean = false,
@@ -65,6 +69,8 @@ class AppViewModel(private val storage: SettingsStorage) {
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
         tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.Always,
         continueOnLaunch = storage.read("continue_on_launch")?.toBooleanStrictOrNull() ?: true,
+        browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: true,
+        resumeScreens = storage.read("resume_screens")?.toBooleanStrictOrNull() ?: true,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
         sidebarLabels = storage.read("sidebar_labels")?.toBooleanStrictOrNull() ?: false,
         showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: true,
@@ -84,6 +90,8 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
     fun setTabOpenMode(m: TabOpenMode) = save("tab_open_mode", m.name) { copy(tabOpenMode = m) }
     fun setContinueOnLaunch(v: Boolean) = save("continue_on_launch", v.toString()) { copy(continueOnLaunch = v) }
+    fun setBrowserTabs(v: Boolean) = save("browser_tabs", v.toString()) { copy(browserTabs = v) }
+    fun setResumeScreens(v: Boolean) = save("resume_screens", v.toString()) { copy(resumeScreens = v) }
     fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
     fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v) }
     fun setDock(v: Boolean) = save("dock", v.toString()) { copy(showDock = v) }

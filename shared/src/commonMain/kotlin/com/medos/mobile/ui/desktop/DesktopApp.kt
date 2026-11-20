@@ -140,6 +140,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         data.openTabs.forEach { t -> if (none { it.id == t.route }) add(TabView(t.route, t.title, tabIcon(t.kind), t)) }
     }
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { drawer = SheetPage.OpenTabs }) }
+    val visibleTabHost = if (settings.browserTabs) tabHost else null
 
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val canvas = if (isLight) Color(0xFFE4EAEC) else MaterialTheme.colorScheme.surfaceContainerLowest
@@ -148,7 +149,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val topPad = if (settings.showTopTabs) 64.dp else 24.dp
     val bottomPad = if (settings.showDock && hasDock) 80.dp else 24.dp
 
-    CompositionLocalProvider(LocalTabHost provides tabHost, LocalOpenNewTab provides { r -> forceTabNext = true; go(r) }) {
+    CompositionLocalProvider(LocalTabHost provides visibleTabHost, LocalOpenNewTab provides { r -> forceTabNext = settings.browserTabs; go(r) }) {
     Box(
         Modifier.fillMaxSize().background(canvas).onPreviewKeyEvent {
             when {

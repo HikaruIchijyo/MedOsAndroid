@@ -35,17 +35,26 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> Unit, onSheet: (SheetPage) -> Unit) {
     val x = Med.extras
-    SubScreen("Settings", "Appearance, navigation and app info", onBack) {
+    SubScreen("Settings", "Appearance, navigation, data and app info", onBack) {
         item {
             Section("Personalise") {
                 ItemCard(Icons.Rounded.Palette, x.violet, "Appearance", "Theme · ${settings.themeMode.label}", { onOpen("settings/appearance") })
-                ItemCard(Icons.Rounded.Tab, x.teal, "Navigation", "${settings.pinnedRoutes.size} tabs in the bottom bar", { onOpen("settings/navigation") })
                 ItemCard(Icons.Rounded.FormatSize, x.blue, "Reading", "Text size · ${(settings.readerScale * 100).roundToInt()}%", { onOpen("settings/reading") })
                 ItemCard(Icons.Rounded.Tune, x.amber, "Home and feedback", "Recent items, haptics", { onOpen("settings/experience") })
             }
         }
         item {
-            Section("Data and support") {
+            Section("Navigation") {
+                ItemCard(
+                    Icons.Rounded.Tab, x.teal, "Tabs & startup",
+                    "Browser tabs ${if (settings.browserTabs) "on" else "off"} · ${settings.pinnedRoutes.size} in the bar",
+                    { onOpen("settings/navigation") },
+                )
+            }
+        }
+        item {
+            Section("Your data") {
+                ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
                 ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
                 ItemCard(Icons.Rounded.Build, x.blue, "Convert to pack", "Build packs from databases on this device", { onOpen("converter") })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
@@ -206,9 +215,25 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
             Section("Startup") {
                 SwitchCard(
                     Icons.Rounded.History, Med.extras.teal, "Continue where you left off",
-                    if (settings.continueOnLaunch) "Reopen the last tab when the app starts"
+                    if (settings.continueOnLaunch) "Reopen the last screen when the app starts"
                     else "Always start on Home",
                     settings.continueOnLaunch, { vm.setContinueOnLaunch(it) },
+                )
+                SwitchCard(
+                    Icons.Rounded.PlayArrow, Med.extras.violet, "Resume each screen",
+                    if (settings.resumeScreens) "Topics, questions and lists reopen where you left them"
+                    else "Every screen starts fresh",
+                    settings.resumeScreens, { vm.setResumeScreens(it) },
+                )
+            }
+        }
+        item {
+            Section("Browser-style tabs") {
+                SwitchCard(
+                    Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
+                    if (settings.browserTabs) "Open several topics side by side and switch between them"
+                    else "One screen at a time — opening something replaces the current view",
+                    settings.browserTabs, { vm.setBrowserTabs(it) },
                 )
             }
         }

@@ -396,7 +396,8 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
         )
         // Land where this tab was left. A brand-new tab is at 0, which also resets the list when
         // the document is switched in place instead of through a route.
-        data.tabFor(id)?.let { t -> list.scrollToItem(t.scrollIndex, t.scrollOffset) }
+        if (settings.resumeScreens) data.tabFor(id)?.let { t -> list.scrollToItem(t.scrollIndex, t.scrollOffset) }
+        else list.scrollToItem(0, 0)
         snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
             .collect { (i, o) ->
                 data.tabScrolled(id, i, o)
