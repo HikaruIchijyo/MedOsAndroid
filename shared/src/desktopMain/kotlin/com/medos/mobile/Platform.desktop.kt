@@ -53,6 +53,13 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
 
+@Composable
+actual fun rememberAppLock(): AppLock = object : AppLock {
+    override val available: Boolean = false
+    override val foreground: Boolean = true
+    override fun authenticate(onSuccess: () -> Unit, onError: (String) -> Unit) = onSuccess()
+}
+
 // Desktop converter runs on a single IO coroutine; cancel just flips a flag the engine checks.
 private val desktopCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 private val desktopScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)

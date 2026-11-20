@@ -53,6 +53,17 @@ expect fun loadPackImage(path: String): ImageBitmap?
 /** Read a small text file by absolute path (e.g. a pack's anatomy_defs.json), or null if unreadable. */
 expect fun readTextFile(path: String): String?
 
+/** Native device unlock: biometrics with a device-credential (PIN/pattern) fallback. */
+interface AppLock {
+    val available: Boolean
+    /** Tracks whether the app is in the foreground, so a returning user is asked to unlock again. */
+    val foreground: Boolean
+    fun authenticate(onSuccess: () -> Unit, onError: (String) -> Unit)
+}
+
+@Composable
+expect fun rememberAppLock(): AppLock
+
 /** One source file the converter can turn into a pack, as seen by the shared UI. */
 data class ConvertItem(
     val path: String, val name: String, val size: Long,

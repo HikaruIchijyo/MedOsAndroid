@@ -44,6 +44,11 @@ data class AppSettings(
     /** Each screen resumes where it was left (reader scroll, last question, etc.). */
     val resumeScreens: Boolean = true,
     val pinnedRoutes: List<String> = DefaultPinned,
+    /** Local display name from first-run onboarding; never sent anywhere. */
+    val profileName: String = "",
+    val onboardingDone: Boolean = false,
+    /** Require the device lock / biometrics to open the app. */
+    val appLock: Boolean = false,
     // Desktop / wide-window shell
     val sidebarLabels: Boolean = false,
     val showTopTabs: Boolean = true,
@@ -72,6 +77,9 @@ class AppViewModel(private val storage: SettingsStorage) {
         browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: true,
         resumeScreens = storage.read("resume_screens")?.toBooleanStrictOrNull() ?: true,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
+        profileName = storage.read("profile_name").orEmpty(),
+        onboardingDone = storage.read("onboarding_done")?.toBooleanStrictOrNull() ?: false,
+        appLock = storage.read("app_lock")?.toBooleanStrictOrNull() ?: false,
         sidebarLabels = storage.read("sidebar_labels")?.toBooleanStrictOrNull() ?: false,
         showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: true,
         showDock = storage.read("dock")?.toBooleanStrictOrNull() ?: true,
@@ -92,6 +100,9 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun setContinueOnLaunch(v: Boolean) = save("continue_on_launch", v.toString()) { copy(continueOnLaunch = v) }
     fun setBrowserTabs(v: Boolean) = save("browser_tabs", v.toString()) { copy(browserTabs = v) }
     fun setResumeScreens(v: Boolean) = save("resume_screens", v.toString()) { copy(resumeScreens = v) }
+    fun setProfileName(v: String) = save("profile_name", v.take(60)) { copy(profileName = v.take(60)) }
+    fun finishOnboarding() = save("onboarding_done", "true") { copy(onboardingDone = true) }
+    fun setAppLock(v: Boolean) = save("app_lock", v.toString()) { copy(appLock = v) }
     fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
     fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v) }
     fun setDock(v: Boolean) = save("dock", v.toString()) { copy(showDock = v) }

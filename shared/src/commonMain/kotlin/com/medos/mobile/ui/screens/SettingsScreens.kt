@@ -10,6 +10,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +26,7 @@ import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.dynamicColorSupported
+import com.medos.mobile.rememberAppLock
 import com.medos.mobile.rememberAppVersion
 import com.medos.mobile.rememberShareAction
 import com.medos.mobile.ui.theme.Accent
@@ -38,8 +43,14 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
     SubScreen("Settings", "Appearance, navigation, data and app info", onBack) {
         item {
             Section("Personalise") {
+                ItemCard(
+                    Icons.Rounded.Person, x.green, "Profile & security",
+                    "${settings.profileName.ifBlank { "Your profile" }} · ${if (settings.appLock) "App lock on" else "App lock off"}",
+                    { onOpen("settings/profile") },
+                )
                 ItemCard(Icons.Rounded.Palette, x.violet, "Appearance", "Theme · ${settings.themeMode.label}", { onOpen("settings/appearance") })
                 ItemCard(Icons.Rounded.FormatSize, x.blue, "Reading", "Text size · ${(settings.readerScale * 100).roundToInt()}%", { onOpen("settings/reading") })
+                ItemCard(Icons.Rounded.MenuBook, x.teal, "Reader toolkit", "Text, font, highlights and notes", { onOpen("settings/reader-toolkit") })
                 ItemCard(Icons.Rounded.Tune, x.amber, "Home and feedback", "Recent items, haptics", { onOpen("settings/experience") })
             }
         }
@@ -61,6 +72,95 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
             }
         }
         item { Section("About") { ItemCard(Icons.Rounded.Info, x.green, "About MedOS", "Version ${rememberAppVersion()}", { onOpen("settings/about") }) } }
+    }
+}
+
+// ───────────── Profile & security ─────────────
+/**
+ * The local display name from onboarding and the native app lock. The name never leaves the device;
+ * the lock is the OS biometric/device-credential gate, with no secret stored in MedOS.
+ */
+@Composable
+fun ProfileSecuritySettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    val x = Med.extras
+    val lock = rememberAppLock()
+    var name by remember { mutableStateOf(settings.profileName) }
+    var error by remember { mutableStateOf<String?>(null) }
+    SubScreen("Profile & security", "Your name and the app lock", onBack) {
+        item {
+            Section("Profile") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            name, { name = it; vm.setProfileName(it.trim().take(60)) },
+                            label = { Text("Your name") },
+                            placeholder = { Text("Optional — shown only on this device") },
+                            singleLine = true, maxLines = 1, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Used only to greet you in MedOS. It is never sent anywhere or added to a backup of medical content.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item {
+            Section("App lock") {
+                SwitchCard(
+                    Icons.Rounded.Lock, x.blue, "Require device unlock",
+                    if (lock.available) "Use your fingerprint, face or screen lock" else "Set a PIN, pattern or password on this device first",
+                    settings.appLock,
+                    { enabled ->
+                        if (!enabled) { error = null; vm.setAppLock(false) }
+                        else if (!lock.available) error = "No device lock is configured. Add one in your device settings first."
+                        else lock.authenticate({ error = null; vm.setAppLock(true) }) { err -> error = err }
+                    },
+                    enabled = lock.available || settings.appLock,
+                )
+                error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = Med.extras.rose.fg) }
+                Text("MedOS holds no password of its own. Unlocking uses Android's native prompt; turning the lock off asks for no confirmation.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// ───────────── Reader toolkit ─────────────
+/** Reader controls reachable from Settings, mirroring the in-reader tools sheet. */
+@Composable
+fun ReaderToolkitSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    val scale = settings.readerScale
+    SubScreen("Reader toolkit", "How imported text looks and behaves", onBack) {
+        item {
+            Section("Text size") {
+                MedCard {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton({ vm.setScale(scale - 0.1f) }, enabled = scale > 0.81f) { Text("A−", style = MaterialTheme.typography.labelLarge) }
+                        Slider(scale, { vm.setScale(it) }, valueRange = 0.8f..1.4f, steps = 5, modifier = Modifier.weight(1f))
+                        FilledTonalIconButton({ vm.setScale(scale + 0.1f) }, enabled = scale < 1.39f) { Text("A+", style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+            }
+        }
+        item {
+            Section("Typeface") {
+                MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReaderFont.entries.forEach { f -> FilterChip(settings.readerFont == f, { vm.setFont(f) }, { Text(f.label) }) }
+                } }
+            }
+        }
+        item {
+            Section("Working with text") {
+                Text("Long-press any passage in a topic, question or glossary entry to copy it, search it globally, highlight a term or add a note. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item {
+            Section("Preview · ${(scale * 100).roundToInt()}%") {
+                MedCard {
+                    Text(
+                        "This preview uses the same type as the topics, drug monographs and explanations you import.",
+                        Modifier.padding(16.dp), fontSize = (15 * scale).sp, lineHeight = (23 * scale).sp, color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
     }
 }
 

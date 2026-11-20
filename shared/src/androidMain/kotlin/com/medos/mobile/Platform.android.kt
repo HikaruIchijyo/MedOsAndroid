@@ -1,10 +1,14 @@
 package com.medos.mobile
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
@@ -17,7 +21,9 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -136,6 +142,95 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 }.getOrNull()
 
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
+
+/**
+ * Native lock: the platform BiometricPrompt with device credentials allowed, so a phone with no
+ * enrolled biometrics still unlocks with the user's PIN/pattern/password. API 26–27 fall back to
+ * KeyguardManager's credential intent. Nothing about the lock is stored in the app — it is purely
+ * the OS gate in front of the UI.
+ */
+@Composable
+actual fun rememberAppLock(): AppLock {
+    val context = LocalContext.current
+    var callbacks by remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
+    val foregroundState = remember { mutableStateOf(true) }
+    // While the OS credential activity is on screen, our activity stops; that is not the user leaving
+    // the app, so ignore foreground changes until authentication finishes to avoid an unlock loop.
+    var authInFlight by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val app = context.applicationContext as? android.app.Application
+        val cb = object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: Activity, b: android.os.Bundle?) {}
+            override fun onActivityStarted(a: Activity) { if (!authInFlight) foregroundState.value = true }
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityStopped(a: Activity) { if (!authInFlight) foregroundState.value = false }
+            override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        }
+        app?.registerActivityLifecycleCallbacks(cb)
+        onDispose { app?.unregisterActivityLifecycleCallbacks(cb) }
+    }
+    val credentialLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val pair = callbacks
+        callbacks = null
+        authInFlight = false
+        if (result.resultCode == Activity.RESULT_OK) pair?.first?.invoke()
+        else pair?.second?.invoke("Device unlock was not completed")
+    }
+    return remember(context, credentialLauncher) {
+        object : AppLock {
+            override val available: Boolean get() = lockAvailable(context)
+            override val foreground: Boolean get() = foregroundState.value
+
+            override fun authenticate(onSuccess: () -> Unit, onError: (String) -> Unit) {
+                callbacks = onSuccess to onError
+                authInFlight = true
+                fun done(error: String? = null) {
+                    callbacks = null
+                    authInFlight = false
+                    if (error != null) onError(error) else onSuccess()
+                }
+                if (Build.VERSION.SDK_INT >= 28 && lockAvailable(context)) {
+                    val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+                    val prompt = runCatching {
+                        BiometricPrompt.Builder(context)
+                            .setTitle("Unlock MedOS")
+                            .setSubtitle("Confirm your device lock")
+                            .setDeviceCredentialAllowed(true)
+                            .setNegativeButton("Cancel", executor) { _: DialogInterface?, _: Int -> done("Unlock cancelled") }
+                            .build()
+                    }.getOrNull()
+                    if (prompt != null) {
+                        prompt.authenticate(
+                            CancellationSignal(), executor,
+                            object : BiometricPrompt.AuthenticationCallback() {
+                                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                    executor.execute { done() }
+                                }
+                                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                                    // ERROR_CANCELED = 1, ERROR_USER_CANCELED = 10 (stable platform values).
+                                    val cancelled = errorCode == 1 || errorCode == 10
+                                    executor.execute { if (cancelled) done("Unlock cancelled") else done(errString.toString()) }
+                                }
+                            },
+                        )
+                        return
+                    }
+                }
+                val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val intent = km?.createConfirmDeviceCredentialIntent("Unlock MedOS", "Confirm your device lock")
+                if (intent != null) credentialLauncher.launch(intent)
+                else done("No device lock is configured on this phone")
+            }
+        }
+    }
+}
+
+private fun lockAvailable(context: Context): Boolean =
+    (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
 
 actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
     val root = java.io.File(Environment.getExternalStorageDirectory(), "MedOs").apply { mkdirs() }

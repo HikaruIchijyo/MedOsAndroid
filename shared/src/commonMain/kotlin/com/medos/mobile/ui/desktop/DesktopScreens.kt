@@ -310,13 +310,26 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(210.dp).fillMaxHeight().padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Settings", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-            listOf("Appearance", "Window", "Reading", "Data", "About").forEach { c -> NavListItem(c, c == cat) { cat = c } }
+            listOf("Profile", "Appearance", "Window", "Reading", "Data", "About").forEach { c -> NavListItem(c, c == cat) { cat = c } }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
             Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 H1(cat)
                 when (cat) {
+                    "Profile" -> {
+                        SectionLabel("Name")
+                        var name by remember { mutableStateOf(settings.profileName) }
+                        MedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(name, { name = it; vm.setProfileName(it.trim().take(60)) }, label = { Text("Your name") }, placeholder = { Text("Optional — shown only here") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Muted("Used only to greet you on this device. Never sent anywhere.", Modifier.padding(4.dp))
+                        } }
+                        SectionLabel("App lock")
+                        MedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlatRow("Require device unlock", "Available in the phone app", last = true)
+                            Muted("App lock uses the native Android prompt and is available in the phone app.", Modifier.padding(4.dp))
+                        } }
+                    }
                     "Appearance" -> {
                         SectionLabel("Theme")
                         MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -343,6 +356,12 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                             Text("A−"); Slider(settings.readerScale, { vm.setScale(it) }, Modifier.weight(1f), valueRange = 0.8f..1.4f, steps = 5); Text("A+")
                         } }
                         Muted("${(settings.readerScale * 100).roundToInt()}%")
+                        SectionLabel("Typeface")
+                        MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ReaderFont.entries.forEach { f -> FilterChip(settings.readerFont == f, { vm.setFont(f) }, { Text(f.label) }) }
+                        } }
+                        SectionLabel("Reader toolkit")
+                        Muted("Long-press any passage to copy, search, highlight or note it. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(4.dp))
                     }
                     "Data" -> {
                         val status = LocalRepoData.current.status

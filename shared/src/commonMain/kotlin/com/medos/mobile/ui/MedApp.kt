@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.rememberAppIconSetter
+import com.medos.mobile.rememberAppLock
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.components.BarItem
 import com.medos.mobile.ui.components.edgeSwipeBack
@@ -53,6 +54,17 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
     val scope = rememberCoroutineScope()
+    val appLock = rememberAppLock()
+    // First run asks for an optional local name; App lock sits in front of the whole UI when on.
+    var showOnboarding by remember { mutableStateOf(!settings.onboardingDone) }
+    var unlocked by remember { mutableStateOf(!settings.appLock) }
+    var wentBackground by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.appLock) { if (!settings.appLock) unlocked = true }
+    // Returning from the background re-locks the app, just like the native lock screen.
+    LaunchedEffect(appLock.foreground) {
+        if (!appLock.foreground) wentBackground = true
+        else if (wentBackground && settings.appLock) { unlocked = false; wentBackground = false }
+    }
     // The heavy lists are read once, off the main thread, and shared by every screen. The last
     // snapshot in the packs folder is painted first, so a restart shows content immediately.
     val repoData = remember(repo, packs) { RepoData(repo, packs?.store?.root?.let { repoSnapshotCache(it) }) }
@@ -113,10 +125,16 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             LocalDataRestored provides { dataRevision++ },
         ) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                StorageAccessBanner()
-                BoxWithConstraints(Modifier.fillMaxSize().weight(1f)) {
-                    if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo, import)
-                    else PhoneApp(settings, vm, data, repo, import)
+                when {
+                    showOnboarding -> OnboardingScreen(vm) { showOnboarding = false }
+                    settings.appLock && !unlocked -> AppLockScreen(appLock) { unlocked = true }
+                    else -> {
+                        StorageAccessBanner()
+                        BoxWithConstraints(Modifier.fillMaxSize().weight(1f)) {
+                            if (maxWidth >= DesktopBreakpoint) DesktopApp(settings, vm, data, repo, import)
+                            else PhoneApp(settings, vm, data, repo, import)
+                        }
+                    }
                 }
             }
         }
@@ -341,8 +359,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "help" -> HelpScreen(data, open, back)
                     // settings
                     r == "settings" -> SettingsHub(settings, back, router::push, onSheet)
+                    r == "settings/profile" -> ProfileSecuritySettings(settings, vm, back)
                     r == "settings/appearance" -> AppearanceSettings(settings, vm, back)
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
+                    r == "settings/reader-toolkit" -> ReaderToolkitSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
                     r == "settings/about" -> AboutSettings(back, router::push)
