@@ -240,7 +240,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         data.openNextAsTab = settings.browserTabs
         if (settings.browserTabs && Feature.fromRoute(r) != null) router.tab(r) else router.push(r)
     }
-    val back: () -> Unit = { router.back() }
+    // Detail screens used to get a bare router.back(), which did nothing when the browser route was
+    // the only entry on the stack — the screen looked frozen and the only way out was to kill the
+    // app. Route all backs through the same guarded handler the system back button uses.
+    val back: () -> Unit = navigateBack
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
     val onSheet: (SheetPage) -> Unit = { sheet = it }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
@@ -345,6 +348,12 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         // glb:<display name>|<absolute path>; '|' keeps Windows drive colons intact.
                         val parts = r.removePrefix("glb:").split("|", limit = 2)
                         if (parts.size == 2) GlbViewerScreen(parts[0], parts[1], back)
+                        else if (parts[0].startsWith("/")) GlbViewerScreen(parts[0].substringAfterLast('/'), parts[0], back)
+                    }
+                    // A bare absolute GLB path (older callers) must still open the viewer instead of
+                    // falling through to a blank screen.
+                    r.startsWith("/") && (r.endsWith(".glb", true) || r.endsWith(".gltf", true)) -> {
+                        GlbViewerScreen(r.substringAfterLast('/'), r, back)
                     }
                     r == "egfr" -> EgfrScreen(data, onSheet, back)
                     r == "drug" -> DrugScreen(repo, data, back, { router.push("dose") }, onSheet)
@@ -371,7 +380,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "settings/profile" -> ProfileSecuritySettings(settings, vm, back)
                     r == "settings/appearance" -> AppearanceSettings(settings, vm, back)
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
-                    r == "settings/reader-toolkit" -> ReaderToolkitSettings(settings, vm, back)
+                    r == "settings/reader-toolkit" -> ReadingSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
                     r == "settings/about" -> AboutSettings(back, router::push)

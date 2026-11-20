@@ -49,8 +49,9 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
                     { onOpen("settings/profile") },
                 )
                 ItemCard(Icons.Rounded.Palette, x.violet, "Appearance", "Theme · ${settings.themeMode.label}", { onOpen("settings/appearance") })
-                ItemCard(Icons.Rounded.FormatSize, x.blue, "Reading", "Text size · ${(settings.readerScale * 100).roundToInt()}%", { onOpen("settings/reading") })
-                ItemCard(Icons.Rounded.MenuBook, x.teal, "Reader toolkit", "Text, font, highlights and notes", { onOpen("settings/reader-toolkit") })
+                // One Reading entry holds every reader control (text, font, highlights, notes).
+                // A second "Reader toolkit" card used to appear here as a confusing duplicate.
+                ItemCard(Icons.Rounded.MenuBook, x.blue, "Reading", "Text size, font, highlights and notes", { onOpen("settings/reading") })
                 ItemCard(Icons.Rounded.Tune, x.amber, "Home and feedback", "Recent items, haptics", { onOpen("settings/experience") })
             }
         }
@@ -410,7 +411,7 @@ private fun BarPreview(pinned: List<Feature>) {
 @Composable
 fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     val scale = settings.readerScale
-    SubScreen("Reading", "Text size for articles and explanations", onBack) {
+    SubScreen("Reading", "How imported text looks and behaves", onBack) {
         item {
             Section("Text size") {
                 MedCard {
@@ -420,6 +421,18 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
                         FilledTonalIconButton({ vm.setScale(scale + 0.1f) }, enabled = scale < 1.39f) { Text("A+", style = MaterialTheme.typography.labelLarge) }
                     }
                 }
+            }
+        }
+        item {
+            Section("Typeface") {
+                MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReaderFont.entries.forEach { f -> FilterChip(settings.readerFont == f, { vm.setFont(f) }, { Text(f.label) }) }
+                } }
+            }
+        }
+        item {
+            Section("Working with text") {
+                Text("Long-press any passage in a topic, question or glossary entry to copy it, search it globally, highlight a term or add a note. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {

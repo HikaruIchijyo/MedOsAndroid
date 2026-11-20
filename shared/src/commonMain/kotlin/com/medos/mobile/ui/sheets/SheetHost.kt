@@ -54,7 +54,12 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val clipboard = LocalClipboardManager.current
     when (p) {
         SheetPage.More -> MoreSheet(env.unpinned, env.import.installed.size, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
-        is SheetPage.Modules -> ModulesSheet(env.import, p.back, onBack = { env.onPage(SheetPage.More) }, onOpenPack = { env.onNavigate("data:$it") })
+        is SheetPage.Modules -> ModulesSheet(
+            env.import, p.back,
+            onBack = { if (p.back) env.onPage(SheetPage.More) else env.onClose() },
+            onOpenPack = { env.onNavigate("data:$it") },
+            onClose = env.onClose,
+        )
         is SheetPage.Import -> ImportSheet(env.import, onClose = env.onClose)
         is SheetPage.Logs -> LogsSheet(
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },

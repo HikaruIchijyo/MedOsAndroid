@@ -33,7 +33,7 @@ private fun Muted(t: String, m: Modifier = Modifier) =
  * composition.
  */
 @Composable
-fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, onOpenPack: (String) -> Unit) {
+fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, onOpenPack: (String) -> Unit, onClose: () -> Unit) {
     val x = Med.extras
     val status = LocalRepoData.current.status
     val installed = import.installed
@@ -52,6 +52,9 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
             onBack.takeIf { back },
         ) {
             IconButton({ import.sheetOpen = true }) { Icon(Icons.Rounded.Terminal, "Import log") }
+            // Always reachable, even when the sheet was opened without a back arrow (e.g. from the
+            // Library). Swiping a tall sheet down is easy to miss; this is an unmistakable exit.
+            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
         }
 
         MedCard {

@@ -126,7 +126,9 @@ fun AnatomyScreen(data: AppData, onBack: () -> Unit, onOpenModel: (String) -> Un
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpenModel(m.path) }) {
+                                // The router opens GLBs through the glb:<name>|<absolute path> route.
+                                // Passing a bare path matched no route and left a blank screen.
+                                Button(onClick = { onOpenModel("glb:${m.name}|${m.path}") }) {
                                     Text("View in app")
                                 }
                                 androidx.compose.material3.TextButton(onClick = { openModel(m.path) }) {

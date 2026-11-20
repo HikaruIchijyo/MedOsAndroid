@@ -365,7 +365,7 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                         MedCard { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ReaderFont.entries.forEach { f -> FilterChip(settings.readerFont == f, { vm.setFont(f) }, { Text(f.label) }) }
                         } }
-                        SectionLabel("Reader toolkit")
+                        SectionLabel("Working with text")
                         Muted("Long-press any passage to copy, search, highlight or note it. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(4.dp))
                     }
                     "Data" -> {

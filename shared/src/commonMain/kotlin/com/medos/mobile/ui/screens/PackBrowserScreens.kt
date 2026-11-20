@@ -80,7 +80,7 @@ fun PackScreen(
         contentPadding = listPadding(main = false),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { ScreenHeader(title, "Everything in this pack", onBack) }
+        item { ScreenHeader(title, "Everything in this pack", onBack) { IconButton(onBack) { Icon(Icons.Rounded.Close, "Close") } } }
         if (tables != null && files != null && (tableList.isNotEmpty() || fileList.isNotEmpty())) {
             item {
                 OutlinedTextField(
@@ -214,7 +214,7 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
         .joinToString(" · ")
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        ScreenHeader(relPath.substringAfterLast('/'), subtitle, onBack)
+        ScreenHeader(relPath.substringAfterLast('/'), subtitle, onBack) { IconButton(onBack) { Icon(Icons.Rounded.Close, "Close") } }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
@@ -298,7 +298,7 @@ fun TableScreen(
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        ScreenHeader(table, relPath.substringAfterLast('/'), onBack)
+        ScreenHeader(table, relPath.substringAfterLast('/'), onBack) { IconButton(onBack) { Icon(Icons.Rounded.Close, "Close") } }
         val p = page
         when {
             failed -> Muted("This table could not be read from the pack.", Modifier.padding(18.dp))

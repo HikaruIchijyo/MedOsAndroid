@@ -22,6 +22,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
@@ -45,11 +46,12 @@ val LocalTextActions = staticCompositionLocalOf<TextActions?> { null }
 /**
  * Readable text with a selection menu: Copy, Search globally, Highlight and Add note.
  *
- * The actions always act on the text the user actually selected, not the first N characters of the
- * passage. Compose 1.7 has no public API to read the selection range, so we intercept the platform
- * [TextToolbar]: when a selection appears, the toolbar runs the system "copy" action, which puts
- * exactly the selected text on the clipboard, and we read it straight back. The stock selection
- * menu is replaced with ours, so there is a single toolbar and no duplicate system menu.
+ * The menu is anchored to the exact selection rectangle Android reports to [TextToolbar.showMenu]:
+ * it opens just above the words the user actually selected, never at a fixed screen position.
+ * Compose has no public API to read a selection range, so when an action is chosen we ask the
+ * platform for a copy of the current selection and read it straight back. Crucially this happens
+ * only after an explicit tap — long-pressing alone never touches the clipboard. Non-copy actions
+ * restore the previous clipboard contents afterwards.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -63,15 +65,19 @@ fun LongPressText(
     val plain = text.text
     val clipboard: ClipboardManager = LocalClipboardManager.current
     val actions = LocalTextActions.current
+    val density = LocalDensity.current
+
     var menuOpen by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf("") }
+    var anchorTop by remember { mutableStateOf(0f) }   // px, top of the reported selection rect
+    var anchorLeft by remember { mutableStateOf(0f) }  // px, left of the reported selection rect
+    var copySelection by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var selected by remember { mutableStateOf(plain) }
     var noteOpen by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
 
-    // Our toolbar captures the selected text by triggering the platform copy callback, then reads
-    // it back from the clipboard. hide() is deliberately inert: the DropdownMenu owns when our menu
-    // closes, and clearing it here would make it vanish the instant selection loses focus.
-    val toolbar = remember(clipboard, plain) {
+    // Nothing is copied here. We only remember how to copy the live selection and where it is, so
+    // the menu can appear above it and an explicit action can act on exactly those words.
+    val toolbar = remember(clipboard) {
         object : TextToolbar {
             override val status: TextToolbarStatus
                 get() = if (menuOpen) TextToolbarStatus.Shown else TextToolbarStatus.Hidden
@@ -83,26 +89,36 @@ fun LongPressText(
                 onCutRequested: (() -> Unit)?,
                 onSelectAllRequested: (() -> Unit)?,
             ) {
-                var captured = ""
-                if (onCopyRequested != null) {
-                    runCatching {
-                        onCopyRequested()
-                        captured = clipboard.getText()?.text.orEmpty()
-                    }
-                }
-                selected = captured.ifBlank { plain }
+                copySelection = onCopyRequested
+                anchorTop = rect.top
+                anchorLeft = rect.left
                 menuOpen = true
             }
 
-            override fun hide() { /* the dropdown closes itself */ }
+            override fun hide() { /* the menu owns when it closes */ }
         }
     }
 
+    // Read the selected words on demand. The platform "copy" callback is the only public way to get
+    // the exact selection in Compose 1.7; the original clipboard is put back for non-copy actions.
+    fun capture(): String {
+        val copy = copySelection ?: return plain
+        val previous = runCatching { clipboard.getText()?.text }.getOrNull()
+        val captured = runCatching {
+            copy()
+            clipboard.getText()?.text?.toString().orEmpty()
+        }.getOrNull().orEmpty()
+        if (previous != null) runCatching { clipboard.setText(AnnotatedString(previous)) }
+        return captured.ifBlank { plain }
+    }
+
     BoxWithConstraints(modifier) {
-        // In landscape the screen is short, so anchor the four-item menu above the passage; in
-        // portrait there is room below it, which is the natural reading position.
-        val landscape = maxWidth > maxHeight
-        val menuOffset = if (landscape) DpOffset(0.dp, (-208).dp) else DpOffset.Zero
+        // Place the menu above the selection's top edge, horizontally aligned with its first word.
+        // Four rows is the tallest menu; keeping a little gap avoids covering the highlighted text.
+        val rows = if (actions != null) 4 else 1
+        val menuHeight = (rows * 48 + 8).dp
+        val menuX = with(density) { anchorLeft.toDp() }.coerceIn(0.dp, (maxWidth - 220.dp).coerceAtLeast(0.dp))
+        val menuY = with(density) { anchorTop.toDp() } - menuHeight - 4.dp
 
         CompositionLocalProvider(LocalTextToolbar provides toolbar) {
             SelectionContainer {
@@ -110,28 +126,33 @@ fun LongPressText(
             }
         }
 
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, offset = menuOffset) {
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, offset = DpOffset(menuX, menuY)) {
             DropdownMenuItem(
                 text = { Text("Copy") },
-                onClick = { clipboard.setText(AnnotatedString(selected)); menuOpen = false },
+                onClick = {
+                    val copy = copySelection
+                    if (copy != null) runCatching { copy() } else clipboard.setText(AnnotatedString(selected))
+                    menuOpen = false
+                },
             )
             if (actions != null) {
                 DropdownMenuItem(
                     text = { Text("Search globally") },
                     // Use only the selected text — no quotes, prefixes or the surrounding passage.
+                    onClick = { actions.onSearch(capture()); menuOpen = false },
+                )
+                DropdownMenuItem(
+                    text = { Text("Highlight") },
                     onClick = {
-                        clipboard.setText(AnnotatedString(selected))
-                        actions.onSearch(selected)
+                        val words = capture()
+                        selected = words
+                        actions.onHighlight(words, source, locator ?: source)
                         menuOpen = false
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("Highlight") },
-                    onClick = { actions.onHighlight(selected, source, locator ?: source); menuOpen = false },
-                )
-                DropdownMenuItem(
                     text = { Text("Add note") },
-                    onClick = { note = ""; noteOpen = true; menuOpen = false },
+                    onClick = { selected = capture(); note = ""; noteOpen = true; menuOpen = false },
                 )
             }
         }

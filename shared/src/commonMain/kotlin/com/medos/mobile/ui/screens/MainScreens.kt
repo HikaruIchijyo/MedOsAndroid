@@ -343,6 +343,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
     val booksFolder = if (medosRoot.isBlank()) "" else "$medosRoot/books"
     var books by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
     var dataFiles by remember { mutableStateOf<List<LibraryFile>>(emptyList()) }
+    var installedPacks by remember { mutableStateOf<List<com.medos.mobile.data.packs.InstalledPack>>(emptyList()) }
     var showData by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val openFile = rememberFileOpener()
@@ -356,9 +357,10 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
                 out += discoverLibraryFiles(medosRoot).filter { "/packs/" !in it.path && "/userdata/" !in it.path }
             }
             val store = packs?.store
-            store?.installed()?.forEach { p ->
+            installedPacks = store?.installed().orEmpty()
+            installedPacks.forEach { p ->
                 repo.packFiles(p.id).forEach { f ->
-                    if (f.kind.isBook) store.file(p.id, f.path)?.let { abs ->
+                    if (f.kind.isBook) store?.file(p.id, f.path)?.let { abs ->
                         out += LibraryFile(abs, f.name, f.bytes, f.kind, p.title)
                     }
                 }
@@ -440,10 +442,18 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
             ItemCard(Icons.Rounded.ViewInAr, x.blue, "3D anatomy",
                 "GLB models and the anatomy atlas · from the Anatomy pack") { onOpen("anatomy") }
         }
-        item { SectionLabel("Content") }
+        item { SectionLabel("Content packs") }
+        // The Library itself is the browser: every installed pack is a real row that opens its
+        // tables and files directly. Managing packs stays one clearly-labelled action below.
+        if (installedPacks.isNotEmpty()) {
+            items(installedPacks, key = { it.id }) { p ->
+                ItemCard(Icons.Rounded.Inventory2, x.green, p.title,
+                    "Browse tables and files · ${sizeText(p.bytesOnDisk)}") { onOpen("data:${p.id}") }
+            }
+        }
         item {
-            ItemCard(Icons.Rounded.Inventory2, x.green, "Installed packs",
-                "Imported packs, integrity checks and the import log") { onSheet(SheetPage.Modules(back = false)) }
+            ItemCard(Icons.Rounded.Tune, x.blue, "Manage modules",
+                "Import, remove and check installed packs") { onSheet(SheetPage.Modules(back = false)) }
         }
         // Loose source files (databases, archives) live outside the packs. Show them on demand so
         // the Library stays uncluttered, but nothing is hidden from the user.
