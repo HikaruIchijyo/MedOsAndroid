@@ -1,5 +1,6 @@
 package com.medos.mobile
 
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,6 +22,10 @@ import com.medos.mobile.ui.ConverterController
 object AndroidEnv {
     @Volatile
     var appContext: Context? = null
+
+    /** The foreground Activity, so the confirmed Home-back prompt can finish it. */
+    @Volatile
+    var activity: Activity? = null
 
     /** Observed by the in-app storage prompt; updated by MainActivity whenever access may have changed. */
     val storageGranted = mutableStateOf(true)

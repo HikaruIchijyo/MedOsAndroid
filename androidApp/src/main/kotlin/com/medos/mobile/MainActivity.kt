@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         AndroidEnv.appContext = applicationContext
+        AndroidEnv.activity = this
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
 
         // Packs live on shared storage so they can be copied over USB or downloaded and imported:

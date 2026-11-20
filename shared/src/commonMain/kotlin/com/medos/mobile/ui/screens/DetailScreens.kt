@@ -67,14 +67,19 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     var secs by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1000); secs++ } }
 
-    // Questions, answers and references for a whole block are read once, off the main thread:
-    // building them inside composition is what used to freeze the screen for a second.
-    val questionsAll by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId) {
+    // Read only this block, on IO. Decrypting the entire bank just to show 40 questions was the
+    // 3–5 second wait before the first prompt: the repository now limits both the question rows
+    // and the answers/refs it decrypts, so the first frame is immediate.
+    val blockSize = data.activeQuizBlockSize
+    val questionsAll by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId, blockSize) {
         value = withContext(Dispatchers.IO) {
-            if (bankId == null) emptyList() else repo.quizQuestions(bankId, subjectId, systemId)
+            if (bankId == null) emptyList()
+            else repo.quizQuestions(
+                bankId, subjectId, systemId,
+                if (blockSize == -1) Int.MAX_VALUE else blockSize,
+            )
         }
     }
-    val blockSize = data.activeQuizBlockSize
     val questions = remember(questionsAll, blockSize) {
         if (blockSize == -1) questionsAll else questionsAll.take(blockSize)
     }

@@ -10,12 +10,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
+import com.medos.mobile.exitApp
 import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
 import com.medos.mobile.data.*
@@ -179,6 +183,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         Router(resume ?: "home")
     }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
+    // Back from Home and back out of a live question block are both destructive enough to confirm:
+    // a swipe can be accidental, and a half-answered block should not vanish without asking.
+    var confirmExit by remember { mutableStateOf(false) }
+    var confirmLeaveQuiz by remember { mutableStateOf(false) }
     val route = router.route
     val pinned = settings.pinnedFeatures()
     val pinnedRoutes = pinned.map { it.route }
@@ -195,17 +203,29 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // startup). Back from there must close that tab and land on Home — otherwise back is disabled,
     // Android treats the press as "leave the app", and swiping back quits instead of closing the tab.
     val atTabRoot = router.stack.size == 1 && route != "home" && data.openTabs.any { it.route == route }
+    val inQuestionBlock = route == "question" || route.startsWith("question:")
+    val closeQuestionBlock: () -> Unit = {
+        if (router.canGoBack) router.back()
+        else {
+            data.openTabs.firstOrNull { it.route == route }?.let { data.closeTab(it.id) }
+            router.closeTabRoute(route)
+        }
+    }
     val navigateBack: () -> Unit = {
         when {
             sheet != null -> closeSheet(null)
+            inQuestionBlock -> confirmLeaveQuiz = true
             router.canGoBack -> router.back()
             atTabRoot -> {
                 data.openTabs.firstOrNull { it.route == route }?.let { data.closeTab(it.id) }
                 router.closeTabRoute(route)
             }
+            else -> confirmExit = true
         }
     }
-    PlatformBackHandler(enabled = sheet != null || router.canGoBack || atTabRoot, navigateBack)
+    // Always enabled: at Home the handler shows the exit prompt instead of letting Android close
+    // the Activity behind the user's back. The same prompt covers the edge-swipe gesture below.
+    PlatformBackHandler(enabled = true, navigateBack)
 
     // Main sections are not tabs: arriving at one means no content tab is current any more.
     LaunchedEffect(route) {
@@ -284,7 +304,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         LocalOpenNewTab provides openNewTab,
         LocalTextActions provides textActions,
     ) {
-        Box(Modifier.fillMaxSize().edgeSwipeBack(sheet != null || router.canGoBack || atTabRoot, navigateBack)) {
+        Box(Modifier.fillMaxSize().edgeSwipeBack(true, navigateBack)) {
             AnimatedContent(
                 targetState = route, modifier = Modifier.fillMaxSize(), label = "route",
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
@@ -414,5 +434,28 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
 
             AppSheetHost(sheet, data, settings, vm, repo, import, Feature.visible.filter { it !in pinned }, onPage = closeSheet, onNavigate = open, onTabClosed = { id -> router.closeTabRoute(id) })
         }
+
+        if (confirmExit) AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("Leave MedOS?") },
+            text = { Text("You are on Home. Exit closes the app; nothing is lost.") },
+            confirmButton = {
+                TextButton(onClick = { confirmExit = false; exitApp() }) { Text("Exit") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmExit = false }) { Text("Stay") }
+            },
+        )
+        if (confirmLeaveQuiz) AlertDialog(
+            onDismissRequest = { confirmLeaveQuiz = false },
+            title = { Text("Leave this question block?") },
+            text = { Text("Answers are saved on this device. You can reopen the block from its tab later.") },
+            confirmButton = {
+                TextButton(onClick = { confirmLeaveQuiz = false; closeQuestionBlock() }) { Text("Leave block") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLeaveQuiz = false }) { Text("Keep answering") }
+            },
+        )
     }
 }

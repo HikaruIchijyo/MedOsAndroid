@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: use the on-screen back arrow / Esc handled in the shell */ }
 
+/** Desktop closes through the window's own title-bar control; no in-app exit needed. */
+actual fun exitApp() = Unit
+
 @Composable
 actual fun rememberAppVersion(): String = System.getProperty("medos.version") ?: "desktop build"
 

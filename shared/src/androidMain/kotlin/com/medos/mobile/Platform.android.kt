@@ -33,6 +33,9 @@ import com.medos.mobile.data.SettingsStorage
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
 
+/** Finish the Activity only after the in-app "Leave MedOS?" dialog was confirmed. */
+actual fun exitApp() { AndroidEnv.activity?.finish() }
+
 @Composable
 actual fun rememberAppVersion(): String {
     val ctx = LocalContext.current

@@ -10,6 +10,9 @@ import com.medos.mobile.data.LibraryFile
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
+/** Leave the app after the user confirms the exit prompt on Home. */
+expect fun exitApp()
+
 /** Light/dark status + navigation bar icons (Android). No-op on desktop. */
 @Composable
 expect fun SystemBarsEffect(darkTheme: Boolean)

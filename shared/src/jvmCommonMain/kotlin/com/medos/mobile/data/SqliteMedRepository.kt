@@ -496,9 +496,12 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         quizQuestionsCache[key] = value
     }
 
-    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?): List<QuizQuestion> {
-        val cacheKey = "$bankId|$subjectId|$systemId"
+    override fun quizQuestions(
+        bankId: Int, subjectId: Int?, systemId: Int?, limit: Int,
+    ): List<QuizQuestion> {
+        val cacheKey = "$bankId|$subjectId|$systemId|$limit"
         synchronized(quizQuestionsCache) { quizQuestionsCache[cacheKey]?.let { return it } }
+        if (limit <= 0) return emptyList()
         val bank = discoverQuizDbs().firstOrNull { it.id == bankId } ?: return emptyList()
         val conn = db(bank.pack, bank.rel) ?: return emptyList()
 
@@ -516,32 +519,6 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
         val filter = if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")
 
-        // rows() holds queryLock while its block runs. Read raw strings inside it, then decrypt
-        // outside it: PBKDF2 + AES + gzip over ~20k cells would otherwise block Search for seconds.
-        data class RawAnswer(val qid: Long, val answerId: Long, val text: String?, val pct: Long?)
-        val rawAnswers = ArrayList<RawAnswer>()
-        conn.rows(
-            "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage " +
-                "FROM Answers a JOIN Questions q ON q.id = a.qId$filter ORDER BY a.qId, a.answerId",
-            args,
-        ) { st ->
-            while (st.step()) rawAnswers += RawAnswer(
-                st.getLong(0), st.getLong(1), st.textOrNull(2), st.longOrNull(3),
-            )
-        }
-
-        data class RawRef(val qid: Long, val title: String, val link: String?)
-        val rawRefs = ArrayList<RawRef>()
-        conn.rows(
-            "SELECT r.qId, r.refTitle, r.refLink FROM Refs r JOIN Questions q ON q.id = r.qId$filter ORDER BY r.qId, r.id",
-            args,
-        ) { st ->
-            while (st.step()) {
-                val title = st.textOrNull(1) ?: continue
-                if (title.isNotBlank()) rawRefs += RawRef(st.getLong(0), title, st.textOrNull(2))
-            }
-        }
-
         // A hint may live in the pack's own `hint` column, or be derived from the real title and
         // answer statistics the vendor DB already has. Never invent one: with no data, no hint.
         val columns = conn.rows("PRAGMA table_info(Questions)") { st ->
@@ -556,10 +533,12 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             val corrAns: Long?, val title: String?, val subId: String?,
             val hint: String?, val ppl: Double?, val corr: Double?,
         )
+        // Read only the rows the block needs. A 40-question block touches 40 rows, not all 3,659 in
+        // the bank, so the first prompt is on screen in milliseconds instead of after a full decrypt.
         val rawQuestions = conn.rows(
             "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId, " +
-                "$hintExpr, $pplExpr, $corrExpr FROM Questions q$filter ORDER BY q.id",
-            args,
+                "$hintExpr, $pplExpr, $corrExpr FROM Questions q$filter ORDER BY q.id LIMIT ?",
+            args + limit,
         ) { st ->
             buildList {
                 while (st.step()) add(RawQuestion(
@@ -569,6 +548,57 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 ))
             }
         }.orEmpty()
+        if (rawQuestions.isEmpty()) return emptyList()
+
+        // rows() holds queryLock while its block runs. Read raw strings inside it, then decrypt
+        // outside it: PBKDF2 + AES + gzip over thousands of cells would block Search for seconds.
+        // Fetch answers/refs for exactly the selected ids instead of joining every question in the
+        // subject — that was the 3–5 second wait before the first question appeared.
+        val ids = rawQuestions.map { it.id }
+        data class QueryPlan(
+            val answerSql: String, val answerArgs: List<Any?>,
+            val refSql: String, val refArgs: List<Any?>,
+        )
+        val plan = if (ids.size <= 900) {
+            // A bounded IN list keeps us well under SQLite's variable limit.
+            val marks = ids.joinToString(",") { "?" }
+            val idArgs = ids.map { it as Any? }
+            QueryPlan(
+                answerSql = "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage FROM Answers a " +
+                    "WHERE a.qId IN ($marks) ORDER BY a.qId, a.answerId",
+                answerArgs = idArgs,
+                refSql = "SELECT r.qId, r.refTitle, r.refLink FROM Refs r " +
+                    "WHERE r.qId IN ($marks) ORDER BY r.qId, r.id",
+                refArgs = idArgs,
+            )
+        } else {
+            // "All questions" can exceed the variable limit; fall back to the filtered join.
+            QueryPlan(
+                answerSql = "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage " +
+                    "FROM Answers a JOIN Questions q ON q.id = a.qId$filter ORDER BY a.qId, a.answerId",
+                answerArgs = args,
+                refSql = "SELECT r.qId, r.refTitle, r.refLink FROM Refs r " +
+                    "JOIN Questions q ON q.id = r.qId$filter ORDER BY r.qId, r.id",
+                refArgs = args,
+            )
+        }
+
+        data class RawAnswer(val qid: Long, val answerId: Long, val text: String?, val pct: Long?)
+        val rawAnswers = ArrayList<RawAnswer>()
+        conn.rows(plan.answerSql, plan.answerArgs) { st ->
+            while (st.step()) rawAnswers += RawAnswer(
+                st.getLong(0), st.getLong(1), st.textOrNull(2), st.longOrNull(3),
+            )
+        }
+
+        data class RawRef(val qid: Long, val title: String, val link: String?)
+        val rawRefs = ArrayList<RawRef>()
+        conn.rows(plan.refSql, plan.refArgs) { st ->
+            while (st.step()) {
+                val title = st.textOrNull(1) ?: continue
+                if (title.isNotBlank()) rawRefs += RawRef(st.getLong(0), title, st.textOrNull(2))
+            }
+        }
 
         val schemes = HashSet<QBankCrypto.Scheme>()
         val answers = HashMap<Long, MutableList<QuizAnswer>>()

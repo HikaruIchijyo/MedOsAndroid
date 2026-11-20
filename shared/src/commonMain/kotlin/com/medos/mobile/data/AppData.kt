@@ -86,8 +86,6 @@ class AppData(private val storage: SettingsStorage? = null) {
      */
     var openNextAsTab: Boolean = true
 
-    init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights() }
-
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
@@ -427,6 +425,15 @@ class AppData(private val storage: SettingsStorage? = null) {
             storage?.write(ActiveTabKey, activeTabId.orEmpty())
         }
     }
+
+    /**
+     * Restore runs here, at the END of the class body, not next to the properties: Kotlin executes
+     * property initialisers and init blocks in source order, so an init block placed above the
+     * declarations below would call `.clear()` on fields that are still null. That was the startup
+     * NPE on any device with saved book progress, highlights, bookmarks or notes — the app crashed
+     * before its first frame while a fresh install (nothing to restore) worked fine.
+     */
+    init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights() }
 
     private companion object {
         /** Enough for a session's reading; older tabs drop off the front. */

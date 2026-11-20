@@ -96,10 +96,14 @@ interface MedRepository {
     fun quizBanks(): List<QuizBank>
 
     /**
-     * Complete verbatim questions of one bank, narrowed to one subject and/or one system when
-     * given. Answers and explanations come with them.
+     * Verbatim questions of one bank, narrowed to one subject and/or one system when given, in the
+     * bank's own id order. Answers and explanations come with them. [limit] caps how many are read:
+     * a 40-question block must not decrypt a 3,659-question bank before it can show its first frame.
      */
-    fun quizQuestions(bankId: Int, subjectId: Int? = null, systemId: Int? = null): List<QuizQuestion>
+    fun quizQuestions(
+        bankId: Int, subjectId: Int? = null, systemId: Int? = null,
+        limit: Int = Int.MAX_VALUE,
+    ): List<QuizQuestion>
 
     /** What is installed: live counts, integrity checks, size and fingerprint. */
     fun dataStatus(): DataStatus
@@ -192,7 +196,7 @@ object EmptyMedRepository : MedRepository {
     override fun realDrugs(): List<RealDrug> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()
-    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?): List<QuizQuestion> = emptyList()
+    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?, limit: Int): List<QuizQuestion> = emptyList()
     override fun dataStatus(): DataStatus = DataStatus()
     override fun packTables(packId: String): List<PackTableRef> = emptyList()
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null

@@ -60,6 +60,10 @@ fun main(args: Array<String>) {
         println(HighlightSelfTest.run())
         return
     }
+    if (args.contains("--appdata-selftest")) {
+        println(com.medos.mobile.data.AppDataRestoreSelfTest.run())
+        return
+    }
     args.firstOrNull { it.startsWith("--glb-file=") }?.let {
         println(GlbSelfTest.runFile(it.removePrefix("--glb-file=")))
         return
