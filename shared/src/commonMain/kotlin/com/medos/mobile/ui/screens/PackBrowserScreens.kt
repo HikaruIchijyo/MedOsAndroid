@@ -4,7 +4,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -232,14 +231,13 @@ fun FileScreen(repo: MedRepository, packId: String, relPath: String, onBack: () 
                         Muted("Showing the first ${sizeText(TextPreviewLimit.toLong())} of ${sizeText(size)}.")
                         Spacer(Modifier.height(8.dp))
                     }
-                    SelectionContainer {
-                        Text(
-                            text!!,
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                    LongPressText(
+                        text!!,
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        source = "Data: ${relPath.substringAfterLast('/')}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        locator = "file:$packId|$relPath",
+                    )
                 }
                 failed -> Muted("This file is not text, or it could not be read from the pack.")
                 else -> {
@@ -328,14 +326,17 @@ fun TableScreen(
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    val tableLocator = "table:$packId|$relPath|$table"
                     p.rows.forEachIndexed { i, row ->
                         Row(Modifier.padding(vertical = 6.dp)) {
                             row.forEach { cell ->
-                                Text(
+                                LongPressText(
                                     cell ?: "∅", Modifier.width(CellWidth).padding(horizontal = 8.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (cell == null) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 6, overflow = TextOverflow.Ellipsis,
+                                    source = "Data: $table",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = if (cell == null) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    locator = tableLocator,
                                 )
                             }
                         }

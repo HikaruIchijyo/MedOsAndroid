@@ -27,6 +27,7 @@ import com.medos.mobile.ui.screens.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.saveTextHighlight
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
@@ -151,10 +152,10 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { drawer = SheetPage.OpenTabs }) }
     val visibleTabHost = if (settings.browserTabs) tabHost else null
     // Long-press any text to copy it, search it globally, highlight it or add a note.
-    val textActions = remember(data, go) {
+    val textActions = remember(data, go, current) {
         TextActions(
             onSearch = { text -> go("search:$text") },
-            onHighlight = { term -> data.reader.highlightTerm = term; data.reader.highlighting = true },
+            onHighlight = { text, source, locator -> saveTextHighlight(data, current, text, source, locator) },
             onNote = { source, note -> data.addNote(source, note) },
         )
     }
@@ -209,10 +210,11 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "book" -> Centered { BookScreen(data = data, onBack = { go("library") }, onOpen = go) }
                         "pdf" -> Centered {
                             val b = data.activeBook
-                            if (b != null) PdfReaderScreen(b) { go("book") }
+                            if (b != null) PdfReaderScreen(data, b) { go("book") }
                             else BookScreen(data = data, onBack = { go("library") }, onOpen = go)
                         }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
+                        "highlights" -> Centered { HighlightsScreen(data, go) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
                         // Content tabs: the same screens the phone shows, so a tab reopens exactly
                         // the topic, drug, calculator or question block it was opened from.

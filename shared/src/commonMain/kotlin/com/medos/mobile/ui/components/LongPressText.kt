@@ -29,7 +29,7 @@ import androidx.compose.ui.text.TextStyle
  */
 data class TextActions(
     val onSearch: (String) -> Unit,
-    val onHighlight: (String) -> Unit,
+    val onHighlight: (text: String, source: String, locator: String) -> Unit,
     val onNote: (source: String, note: String) -> Unit,
 )
 
@@ -47,6 +47,7 @@ fun LongPressText(
     modifier: Modifier = Modifier,
     source: String = "Text",
     style: TextStyle = LocalTextStyle.current,
+    locator: String? = null,
 ) {
     val plain = text.text
     val clipboard = LocalClipboardManager.current
@@ -78,7 +79,7 @@ fun LongPressText(
                 )
                 DropdownMenuItem(
                     text = { Text("Highlight") },
-                    onClick = { actions.onHighlight(plain.take(60)); menu = false },
+                    onClick = { actions.onHighlight(plain.take(120), source, locator ?: source); menu = false },
                 )
                 DropdownMenuItem(
                     text = { Text("Add note") },
@@ -120,4 +121,5 @@ fun LongPressText(
     modifier: Modifier = Modifier,
     source: String = "Text",
     style: TextStyle = LocalTextStyle.current,
-) = LongPressText(AnnotatedString(text), modifier, source, style)
+    locator: String? = null,
+) = LongPressText(AnnotatedString(text), modifier, source, style, locator)

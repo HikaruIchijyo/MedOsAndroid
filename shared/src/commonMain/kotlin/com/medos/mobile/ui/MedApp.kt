@@ -244,10 +244,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val onSheet: (SheetPage) -> Unit = { sheet = it }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
     // add a note, without each screen having to know how those actions are wired.
-    val textActions = remember(data, open) {
+    val textActions = remember(data, open, route) {
         TextActions(
             onSearch = { text -> open("search:$text") },
-            onHighlight = { term -> data.reader.highlightTerm = term; data.reader.highlighting = true },
+            onHighlight = { text, source, locator -> saveTextHighlight(data, route, text, source, locator) },
             onNote = { source, note -> data.addNote(source, note) },
         )
     }
@@ -276,7 +276,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     }
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "book" -> BookScreen(data, back, open)
-                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(it, back) }
+                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(data, it, back) }
                         ?: run { BookScreen(data, back, open) }
                     // qbank:<bankId>[:<subjectId>] lands on that bank (and subject) directly.
                     r == "qbank" || r.startsWith("qbank:") -> {
@@ -358,6 +358,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
                     r == "notes" -> NotesScreen(data, back)
+                    r == "highlights" -> HighlightsScreen(data, open, back)
                     r == "help" -> HelpScreen(data, open, back)
                     // settings
                     r == "settings" -> SettingsHub(settings, back, router::push, onSheet)

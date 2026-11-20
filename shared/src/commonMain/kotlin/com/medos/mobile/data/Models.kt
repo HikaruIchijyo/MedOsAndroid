@@ -60,4 +60,22 @@ data class OpenTab(
 data class NoteEntry(val source: String, val text: String)
 @Serializable data class CalcHistory(val value: Int, val stage: String, val meta: String, val whenText: String)
 
+/**
+ * A highlight the user saved from any text. [locator] is a route that reopens the exact place;
+ * [anchor] is the passage itself so the target can mark it again on arrival. PDF highlights keep
+ * their normalised position in [coords] ("page:x:y:w:h") so they can be drawn and jumped to.
+ */
+@Serializable
+data class SavedHighlight(
+    val id: String,
+    val kind: String,
+    val source: String,
+    val anchor: String,
+    val note: String = "",
+    val color: Long = 0x55FFC107L,
+    val locator: String = "",
+    val coords: String = "",
+    val createdAt: String = "",
+)
+
 

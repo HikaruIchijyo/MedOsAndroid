@@ -20,18 +20,17 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.anchorsFor
+import com.medos.mobile.ui.highlightAnchors
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -207,7 +206,16 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         }
                     }
                 } else {
-                    item { MedCard { LongPressText(q.prompt, Modifier.padding(16.dp), "Question", MaterialTheme.typography.bodyLarge) } }
+                    val qlocator = "question:$bankId:$subjectId:${q.id}"
+                    item {
+                        MedCard {
+                            LongPressText(
+                                highlightAnchors(q.prompt, anchorsFor(data, qlocator), tone.fg),
+                                Modifier.padding(16.dp), "Question", MaterialTheme.typography.bodyLarge,
+                                locator = qlocator,
+                            )
+                        }
+                    }
                     itemsIndexed(q.answers) { i, a ->
                         // Timed mode reveals the answer only in the block review; showing the
                         // correct option right after submitting gives the feedback it promises not to.
@@ -234,10 +242,14 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                             style = MaterialTheme.typography.titleMedium,
                                             color = if (sel == correct) x.green.fg else x.rose.fg)
                                         LongPressText(
-                                            if (q.explanation.isNotBlank()) q.explanation
-                                            else "This question has no explanation in the installed pack.",
+                                            highlightAnchors(
+                                                if (q.explanation.isNotBlank()) q.explanation
+                                                else "This question has no explanation in the installed pack.",
+                                                anchorsFor(data, qlocator), tone.fg,
+                                            ),
                                             source = "Explanation",
                                             style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                                            locator = qlocator,
                                         )
                                     }
                                 }
@@ -331,22 +343,6 @@ fun readerSectionItemIndex(k: Int): Int = 4 + 2 * k
 private fun readerPreview(doc: ReaderDocument): String =
     doc.sections.asSequence().map { it.body }.firstOrNull { it.isNotBlank() }.orEmpty()
         .replace(Regex("\\s+"), " ").trim().take(220)
-
-private fun highlightAll(text: String, term: String, enabled: Boolean, color: Color): AnnotatedString {
-    if (!enabled || term.length < 2) return AnnotatedString(text)
-    val background = color.copy(alpha = 0.35f)
-    return buildAnnotatedString {
-        var from = 0
-        while (true) {
-            val at = text.indexOf(term, from, ignoreCase = true)
-            if (at < 0) break
-            append(text, from, at)
-            withStyle(SpanStyle(background = background)) { append(text, at, at + term.length) }
-            from = at + term.length
-        }
-        append(text, from, text.length)
-    }
-}
 
 @Composable
 fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
@@ -456,13 +452,17 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                     }
                 }
                 item { SearchField(reader.highlightTerm, { reader.highlightTerm = it }, "Highlight a word or phrase") }
+                // Re-mark every highlight saved from this document as well as the live search term.
+                val savedAnchors = data.highlights.filter { it.source == "Reader: ${d.title}" && it.anchor.length >= 2 }.map { it.anchor }
+                val activeAnchors = if (reader.highlighting && reader.highlightTerm.length >= 2) savedAnchors + reader.highlightTerm else savedAnchors
                 d.sections.forEachIndexed { k, section ->
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     item {
                         // Long-press any passage to copy it, search globally, highlight or note it.
                         LongPressText(
-                            text = highlightAll(section.body, reader.highlightTerm, reader.highlighting, amber),
+                            text = highlightAnchors(section.body, activeAnchors, amber),
                             source = "Reader: ${d.title}",
+                            locator = "reader:${data.activeDocumentId.orEmpty()}",
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = body, lineHeight = line, fontFamily = family,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -917,7 +917,12 @@ fun GlossaryScreen(repo: MedRepository, data: AppData, onBack: () -> Unit, initi
                     group.forEachIndexed { i, entry ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(entry.term, Modifier.width(64.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                            LongPressText(entry.definition, Modifier.weight(1f), "Glossary: ${entry.term}", MaterialTheme.typography.bodyMedium)
+                            val glocator = "glossary:${entry.term}"
+                            LongPressText(
+                                highlightAnchors(entry.definition, anchorsFor(data, glocator), Med.extras.green.fg),
+                                Modifier.weight(1f), "Glossary: ${entry.term}", MaterialTheme.typography.bodyMedium,
+                                locator = glocator,
+                            )
                         }
                         if (i < group.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }

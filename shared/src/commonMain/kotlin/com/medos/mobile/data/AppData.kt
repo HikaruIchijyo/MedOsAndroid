@@ -86,7 +86,7 @@ class AppData(private val storage: SettingsStorage? = null) {
      */
     var openNextAsTab: Boolean = true
 
-    init { restoreTabs(); restoreActiveBook(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary() }
+    init { restoreTabs(); restoreActiveBook(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights() }
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -105,6 +105,16 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeBook by mutableStateOf<LibraryFile?>(null)
         private set
 
+    /** Page a saved PDF highlight wants to jump to; consumed by the PDF reader on entry. */
+    var pendingPdfPage by mutableStateOf<Int?>(null)
+
+    /** Open a saved PDF highlight's exact page by remembering its book and the page to show. */
+    fun jumpToPdfHighlight(path: String, page: Int) {
+        activeBook = LibraryFile(path, path.substringAfterLast('/'), 0L, packEntryKind(path), "On this device")
+        pendingPdfPage = page
+        runCatching { storage?.write(ActiveBookKey, path) }
+    }
+
     /** Remember the selected book by path so a restored "book" tab still shows the real file. */
     fun selectBook(book: LibraryFile?) {
         activeBook = book
@@ -119,6 +129,8 @@ class AppData(private val storage: SettingsStorage? = null) {
     // Saved content, restored from the last session
     val bookmarks = mutableStateListOf<ContentItem>()
     val notes = mutableStateListOf<NoteEntry>()
+    /** Saved highlights from every screen, newest first. Each one remembers where it came from. */
+    val highlights = mutableStateListOf<SavedHighlight>()
     fun isBookmarked(title: String) = bookmarks.any { it.title == title }
     fun toggleBookmark(item: ContentItem) {
         val i = bookmarks.indexOfFirst { it.title == item.title }
@@ -136,6 +148,38 @@ class AppData(private val storage: SettingsStorage? = null) {
     }
     fun removeNote(note: NoteEntry) {
         if (notes.remove(note)) { saveNotes(); log(LogLevel.Info, "Notes", "Note deleted") }
+    }
+
+    /** Save a highlight from any screen; [locator] reopens the exact place it came from. */
+    fun addHighlight(h: SavedHighlight) {
+        if (h.anchor.isBlank()) return
+        highlights.removeAll { it.id == h.id }
+        highlights.add(0, h)
+        while (highlights.size > MaxHighlights) highlights.removeAt(highlights.lastIndex)
+        saveHighlights()
+        log(LogLevel.Info, "Highlights", "Saved from ${h.source}")
+    }
+
+    fun removeHighlight(h: SavedHighlight) {
+        if (highlights.remove(h)) { saveHighlights(); log(LogLevel.Info, "Highlights", "Removed a highlight") }
+    }
+
+    fun setHighlightNote(h: SavedHighlight, note: String) {
+        val i = highlights.indexOfFirst { it.id == h.id }
+        if (i < 0) return
+        highlights[i] = h.copy(note = note.trim())
+        saveHighlights()
+    }
+
+    private fun restoreHighlights() {
+        val raw = storage?.read(HighlightsKey) ?: return
+        val restored = runCatching { TabsJson.decodeFromString<List<SavedHighlight>>(raw) }.getOrNull() ?: return
+        highlights.clear()
+        highlights.addAll(restored.take(MaxHighlights))
+    }
+
+    private fun saveHighlights() {
+        runCatching { storage?.write(HighlightsKey, TabsJson.encodeToString(highlights.toList())) }
     }
 
     /** Newest first. */
@@ -368,6 +412,8 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val BookmarksKey = "bookmarks"
         const val MaxNotes = 200
         const val NotesKey = "notes"
+        const val MaxHighlights = 300
+        const val HighlightsKey = "saved_highlights"
         val TabsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

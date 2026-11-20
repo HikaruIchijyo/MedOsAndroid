@@ -49,9 +49,12 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.PdfPageCanvas
 import com.medos.mobile.loadPdfHighlights
 import com.medos.mobile.savePdfHighlights
+import com.medos.mobile.data.AppData
 import com.medos.mobile.data.LibraryFile
 import com.medos.mobile.data.PdfHighlight
+import com.medos.mobile.data.SavedHighlight
 import com.medos.mobile.data.pdfNotesKey
+import com.medos.mobile.ui.highlightStamp
 import com.medos.mobile.ui.theme.Med
 
 private val HighlightColors = listOf(
@@ -66,7 +69,7 @@ private val HighlightColors = listOf(
  * remove it. On desktop the platform surface shows a clear fallback instead of a blank page.
  */
 @Composable
-fun PdfReaderScreen(book: LibraryFile, onBack: () -> Unit) {
+fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
     val key = remember(book.path) { pdfNotesKey(book.path) }
     var highlights by remember(book.path) { mutableStateOf(loadPdfHighlights(key)) }
     var page by rememberSaveable(book.path) { mutableIntStateOf(0) }
@@ -80,7 +83,13 @@ fun PdfReaderScreen(book: LibraryFile, onBack: () -> Unit) {
     var draftNote by remember { mutableStateOf("") }
 
     LaunchedEffect(highlights) { savePdfHighlights(key, highlights) }
-    LaunchedEffect(pageCount) { if (page >= pageCount && pageCount > 0) page = pageCount - 1 }
+    LaunchedEffect(pageCount) {
+        if (page >= pageCount && pageCount > 0) page = pageCount - 1
+        // A highlight opened from the Highlights screen lands on its exact page.
+        data.pendingPdfPage?.let { target ->
+            if (pageCount > 0) { page = target.coerceIn(0, pageCount - 1); data.pendingPdfPage = null }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Toolbar
@@ -137,9 +146,20 @@ fun PdfReaderScreen(book: LibraryFile, onBack: () -> Unit) {
                 highlightColor = color,
                 onPageCount = { pageCount = it },
                 onZoom = { zoom = it.coerceIn(0.5f, 6f) },
-                onAddHighlight = { h -> highlights = highlights + h },
+                onAddHighlight = { h ->
+                    highlights = highlights + h
+                    data.addHighlight(
+                        SavedHighlight(
+                            id = h.id, kind = "Library", source = book.name,
+                            anchor = "Page ${h.page + 1} highlight", color = h.color,
+                            locator = "pdf:${book.path}", createdAt = highlightStamp(),
+                            coords = "${h.page}:${h.x}:${h.y}:${h.w}:${h.h}",
+                        ),
+                    )
+                },
                 onRemoveHighlight = { id ->
                     highlights = highlights.filterNot { it.id == id }
+                    data.highlights.firstOrNull { it.id == id }?.let(data::removeHighlight)
                     editing = null
                 },
                 onError = { error = it },
@@ -192,7 +212,10 @@ fun PdfReaderScreen(book: LibraryFile, onBack: () -> Unit) {
                                 if (h.note.isNotBlank()) Text(h.note, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                 else Text("Tap to add a note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton({ highlights = highlights.filterNot { it.id == h.id } }) {
+                            IconButton({
+                                highlights = highlights.filterNot { it.id == h.id }
+                                data.highlights.firstOrNull { it.id == h.id }?.let(data::removeHighlight)
+                            }) {
                                 Icon(Icons.Rounded.Close, "Remove highlight")
                             }
                         }
@@ -215,7 +238,9 @@ fun PdfReaderScreen(book: LibraryFile, onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton({
-                    highlights = highlights.map { if (it.id == h.id) it.copy(note = draftNote.trim()) else it }
+                    val note = draftNote.trim()
+                    highlights = highlights.map { if (it.id == h.id) it.copy(note = note) else it }
+                    data.highlights.firstOrNull { it.id == h.id }?.let { data.setHighlightNote(it, note) }
                     editing = null
                 }) { Text("Save") }
             },

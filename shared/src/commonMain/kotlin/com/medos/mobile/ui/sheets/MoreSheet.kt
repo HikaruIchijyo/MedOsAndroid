@@ -32,7 +32,8 @@ fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onO
         }
         Section("Your content") {
             ItemCard(Icons.Rounded.Bookmarks, x.amber, "Bookmarks", "Saved topics and pages", { onNavigate("bookmarks") })
-            ItemCard(Icons.Rounded.StickyNote2, x.green, "Notes", "Highlights and notes", { onNavigate("notes") })
+            ItemCard(Icons.Rounded.Highlight, x.amber, "Highlights", "Saved passages from every screen", { onNavigate("highlights") })
+            ItemCard(Icons.Rounded.StickyNote2, x.green, "Notes", "Your own notes", { onNavigate("notes") })
         }
         Section("Data") {
             ItemCard(
