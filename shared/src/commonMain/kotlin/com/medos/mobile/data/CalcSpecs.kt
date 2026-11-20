@@ -35,6 +35,17 @@ private fun num(key: String, label: String, example: String, default: Double? = 
 private fun sel(key: String, label: String, vararg options: Pair<Double, String>) =
     CalcField(key, label, "", options = options.map { CalcOption(it.first, it.second) })
 
+/** Milligrams of each systemic steroid equal to 5 mg prednisone. Shared by the two-way converter. */
+private val steroidOptions = listOf(
+    20.0 to "Hydrocortisone", 25.0 to "Cortisone",
+    5.0 to "Prednisone / prednisolone", 4.0 to "Methylprednisolone / triamcinolone",
+    0.75 to "Dexamethasone", 0.6 to "Betamethasone",
+)
+
+private fun steroidName(equivalent: Double): String =
+    steroidOptions.firstOrNull { it.first == equivalent }?.second?.substringBefore(" /")?.lowercase()
+        ?: "target steroid"
+
 /**
  * A runnable formula calculator. `subtitle` and `category` are the display metadata
  * used by the catalog, so the list and the working calculator are the same object —
@@ -436,14 +447,23 @@ class CalcSpec(
             },
 
             // ── Pharmacology ───────────────────────────────────────────────────────────────────
-            CalcSpec("Steroid Conversion", "Prednisone-equivalent systemic corticosteroid dose", CalcCategory.Pharmacology,
-                listOf(num("dose", "Current steroid dose (mg)", "10"),
-                    sel("equivalent", "Steroid", 20.0 to "Hydrocortisone", 25.0 to "Cortisone",
-                        5.0 to "Prednisone / prednisolone", 4.0 to "Methylprednisolone / triamcinolone",
-                        0.75 to "Dexamethasone", 0.6 to "Betamethasone"))) { v, _ ->
-                val equiv = v["equivalent"]!!
-                if (equiv <= 0) null else CalcOutput((v["dose"]!! * (5 / equiv)).fmt(2),
-                    "mg prednisone equivalent", "Oral prednisone-equivalent dose")
+            CalcSpec("Steroid Conversion", "Convert between systemic corticosteroids · prednisone-equivalent", CalcCategory.Pharmacology,
+                listOf(
+                    num("dose", "Dose to convert (mg)", "10"),
+                    sel("from", "Convert from", *steroidOptions.toTypedArray()),
+                    sel("to", "Convert to", 5.0 to "Prednisone / prednisolone", *steroidOptions.filter { it.first != 5.0 }.toTypedArray()),
+                )) { v, _ ->
+                val from = v["from"]!!
+                val to = v["to"]!!
+                if (from <= 0 || to <= 0) null else {
+                    val dose = v["dose"]!!
+                    // Each option is the mg equal to 5 mg prednisone, so the prednisone-equivalent
+                    // is dose × 5 / from, and the target dose multiplies that by to / 5.
+                    val target = dose * to / from
+                    val prednisone = dose * 5 / from
+                    CalcOutput(target.fmt(2), "mg ${steroidName(to)}",
+                        "≈ ${prednisone.fmt(2)} mg prednisone equivalent")
+                }
             },
         )
         fun find(title: String) = (all + scoreSpecs()).firstOrNull { it.title == title }
