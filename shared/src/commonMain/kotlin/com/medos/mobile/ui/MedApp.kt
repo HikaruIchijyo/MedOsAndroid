@@ -275,7 +275,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         SearchScreen(repo, data, open, onSheet, backIfDetail(r), seed)
                     }
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
-                    r == "book" -> BookScreen(data, back)
+                    r == "book" -> BookScreen(data, back, open)
+                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(it, back) }
+                        ?: run { BookScreen(data, back, open) }
                     // qbank:<bankId>[:<subjectId>] lands on that bank (and subject) directly.
                     r == "qbank" || r.startsWith("qbank:") -> {
                         if (r.startsWith("qbank:")) {

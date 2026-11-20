@@ -2,6 +2,7 @@ package com.medos.mobile
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import com.medos.mobile.data.LibraryFile
 
@@ -52,6 +53,30 @@ expect fun loadPackImage(path: String): ImageBitmap?
 
 /** Read a small text file by absolute path (e.g. a pack's anatomy_defs.json), or null if unreadable. */
 expect fun readTextFile(path: String): String?
+
+/** Where a PDF document's highlights are persisted. Only user annotations — never the PDF itself. */
+expect fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight>
+expect fun savePdfHighlights(key: String, highlights: List<com.medos.mobile.data.PdfHighlight>)
+
+/**
+ * The platform PDF page surface. Android renders the real page with PdfRenderer and lets the user
+ * drag to highlight; the desktop target shows a clear fallback (there is no in-app renderer there).
+ */
+@Composable
+expect fun PdfPageCanvas(
+    path: String,
+    page: Int,
+    zoom: Float,
+    highlights: List<com.medos.mobile.data.PdfHighlight>,
+    highlightMode: Boolean,
+    highlightColor: Long,
+    onPageCount: (Int) -> Unit,
+    onZoom: (Float) -> Unit,
+    onAddHighlight: (com.medos.mobile.data.PdfHighlight) -> Unit,
+    onRemoveHighlight: (String) -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier,
+)
 
 /** Native device unlock: biometrics with a device-credential (PIN/pattern) fallback. */
 interface AppLock {

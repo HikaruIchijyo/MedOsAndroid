@@ -482,7 +482,7 @@ fun LibraryScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
 
 /** One book from the Library: real file details and a hand-off to the device's PDF/EPUB reader. */
 @Composable
-fun BookScreen(data: AppData, onBack: () -> Unit) {
+fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val book = data.activeBook
     val opener = rememberFileOpener()
     var openFailed by remember(book) { mutableStateOf(false) }
@@ -513,8 +513,19 @@ fun BookScreen(data: AppData, onBack: () -> Unit) {
                 }
             }
         }
+        if (book.kind == PackEntryKind.Pdf) {
+            item {
+                Button(onClick = { onOpen("pdf") }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Highlight, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open in MedOS reader")
+                }
+                Spacer(Modifier.height(8.dp))
+                Muted("Page navigation, zoom and drag-to-highlight with notes. Highlights are saved on this device; the PDF is never changed.")
+            }
+        }
         item {
-            Button(onClick = { openFailed = !opener(book.path) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { openFailed = !opener(book.path) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Open with another app")
@@ -524,7 +535,7 @@ fun BookScreen(data: AppData, onBack: () -> Unit) {
                 Muted("No app on this device offered to open it. The file is at ${book.path}.")
             }
         }
-        item { Muted("The app does not convert or modify book files. It hands them to a reader you already have, with temporary access to just this file.") }
+        item { Muted("The app does not convert or modify book files. Only your highlights and notes are stored, separately from the file.") }
     }
 }
 

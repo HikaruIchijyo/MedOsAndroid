@@ -1,8 +1,16 @@
 package com.medos.mobile
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,6 +60,43 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 }.getOrNull()
 
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
+
+actual fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight> {
+    val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes")
+    val raw = runCatching { java.io.File(dir, "$key.json").readText() }.getOrNull() ?: return emptyList()
+    return com.medos.mobile.data.decodePdfHighlights(raw)
+}
+
+actual fun savePdfHighlights(key: String, highlights: List<com.medos.mobile.data.PdfHighlight>) {
+    runCatching {
+        val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes").apply { mkdirs() }
+        java.io.File(dir, "$key.json").writeText(com.medos.mobile.data.encodePdfHighlights(highlights))
+    }
+}
+
+@Composable
+actual fun PdfPageCanvas(
+    path: String,
+    page: Int,
+    zoom: Float,
+    highlights: List<com.medos.mobile.data.PdfHighlight>,
+    highlightMode: Boolean,
+    highlightColor: Long,
+    onPageCount: (Int) -> Unit,
+    onZoom: (Float) -> Unit,
+    onAddHighlight: (com.medos.mobile.data.PdfHighlight) -> Unit,
+    onRemoveHighlight: (String) -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier,
+) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            "The highlighting reader is available in the MedOS phone app. On desktop, open the PDF with another app from the Library.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(24.dp),
+        )
+    }
+}
 
 @Composable
 actual fun rememberAppLock(): AppLock = object : AppLock {

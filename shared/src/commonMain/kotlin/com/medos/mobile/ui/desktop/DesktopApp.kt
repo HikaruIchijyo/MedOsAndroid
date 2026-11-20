@@ -64,6 +64,7 @@ private fun sectionTab(id: String): TabView = when (id) {
     "settings" -> TabView(id, "Settings", Icons.Rounded.Settings)
     "bookmarks" -> TabView(id, "Bookmarks", Icons.Rounded.Bookmarks)
     "book" -> TabView(id, "Book", Icons.Rounded.MenuBook)
+    "pdf" -> TabView(id, "PDF reader", Icons.Rounded.Highlight)
     else -> when {
         id.startsWith("data:") -> TabView(id, "Pack", Icons.Rounded.Inventory2)
         id.startsWith("table:") -> TabView(id, id.substringAfterLast('|'), Icons.Rounded.TableChart)
@@ -205,7 +206,12 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "diseases" -> Centered { DiseasesScreen(repo, data, go) { go("home") } }
                         "anatomy" -> Centered { AnatomyScreen(data) { go("library") } }
                         "bookmarks" -> Centered { BookmarksScreen(data, go) { go("home") } }
-                        "book" -> Centered { BookScreen(data) { go("library") } }
+                        "book" -> Centered { BookScreen(data = data, onBack = { go("library") }) }
+                        "pdf" -> Centered {
+                            val b = data.activeBook
+                            if (b != null) PdfReaderScreen(b) { go("book") }
+                            else BookScreen(data = data, onBack = { go("library") })
+                        }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
                         "help" -> Centered { HelpScreen(data, go) { go("home") } }
                         // Content tabs: the same screens the phone shows, so a tab reopens exactly
@@ -284,7 +290,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
 /** Routes that show content in a tab rather than a section of the shell. */
 private fun isContentRoute(r: String): Boolean =
     r == "reader" || r.startsWith("reader:") || r == "drug" || r.startsWith("drug:") ||
-        r == "egfr" || r.startsWith("calc:") || r == "question" || r.startsWith("question:") || r == "book"
+        r == "egfr" || r.startsWith("calc:") || r == "question" || r.startsWith("question:") || r == "book" || r == "pdf"
 
 // ───────────── Sidebar ─────────────
 /** Phone screens reused on desktop: centred, max 760dp wide. */
