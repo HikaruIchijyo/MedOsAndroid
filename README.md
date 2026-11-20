@@ -34,6 +34,10 @@
 | 📝 | **Q-Bank** | UWorld / AMBOSS / NBME questions decrypted **on device** with source answers and explanations. |
 | 📚 | **Glossary** | 33k real terms with FTS5 search. |
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
+| 📄 | **PDF reader** | Read PDFs in-app with page navigation, pinch zoom, drag-to-highlight and notes saved on the device. |
+| ✍️ | **Long-press any text** | Copy, search, highlight or note a passage right where you're reading. |
+| 🧬 | **3D anatomy** | Searchable anatomy atlas and GLB models from the installed Anatomy pack. |
+| 🔐 | **Profile & app lock** | First-run name setup and Android native biometric/device-credential lock. |
 | 💾 | **Backup & restore** | One readable JSON file in `/sdcard/MedOs` — restore by tapping it in the app. |
 | 🎨 | **Material You** | 8 accents in Light, Dark and AMOLED; system back and swipe-from-edge back. |
 | 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw PC-data zips import directly**, installing every readable database inside. |
@@ -45,6 +49,11 @@
 - **Reader** loads a topic's title, outline, disclosure and full body on demand from the pack's SQLite file. Library books open from real files; the selected book is remembered.
 - **Drugs** lists every drug of `drug-core` with its verbatim dosing rules; unreviewed source doses are marked `UNCONFIRMED`.
 - **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts UWorld (legacy PBKDF2 + AES-CBC), AMBOSS and NBME (AES-GCM) cells in the app.
+- **PDF books** open in the in-app reader: navigate pages, pinch or use the toolbar to zoom, drag to highlight in four colours, and tap a highlight to add a note or remove it. Notes are kept in `/sdcard/MedOs/pdf-notes`; the PDF file is never modified.
+- **Long-press text** in a topic, question or glossary entry to copy it, search it globally, highlight a term or add a note.
+- **Anatomy** opens the installed GLB models in a 3D viewer and shows the searchable `anatomy_defs.json` atlas in-app.
+- **Profile & lock**: the first launch asks for an optional local name; App lock uses the phone's own fingerprint, face or screen lock and re-locks when you return from the background.
+- **Settings** are grouped into Profile, Personalise, Navigation, Your data and About, with a dedicated Reader toolkit page.
 - **Backup** writes `MedOS-backup-YYYYMMDD-HHMM.json` to `/sdcard/MedOs`; restore lists those files and replaces user state after confirmation.
 - Navigation uses the shared `Router`, Android system back and swipe-from-left-edge back, so every screen has a way out.
 

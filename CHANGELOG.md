@@ -9,6 +9,18 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ### ✨ Added
 
+- 📄 **In-app PDF reader** with page navigation, pinch/toolbar zoom, drag-to-highlight in four colours
+  and per-highlight notes. Highlights are stored as normalised coordinates in `/sdcard/MedOs/pdf-notes`;
+  the PDF file itself is never modified. The Library's PDF books offer "Open in MedOS reader".
+- 🔐 **Native app lock** using Android's BiometricPrompt with a device-credential (PIN/pattern) fallback,
+  re-locking when the app returns from the background. No password is stored in the app.
+- 👤 **First-run onboarding** asks for an optional local name, with a Profile & security settings page.
+- ✍️ **Long-press any text** in the reader, Q-Bank and glossary to copy, search, highlight or note it.
+- 🧬 **3D anatomy** screen showing the installed atlas definitions and GLB models from the Anatomy pack.
+- ⚙️ **Reader toolkit settings** and a categorised Settings hub; browser tabs and per-screen resume are
+  independent toggles.
+- 📚 **Library source files**: loose databases/archives (including unreadable FTS3/FTS4 SQLite files)
+  are listed on demand instead of being silently skipped.
 - 🧮 **59 real calculators** ported from the desktop runtime — BMI, IBW, BSA, eGFR, Cockcroft-Gault,
   anion gap, Winter's, A-a gradient, QTc, Framingham, GBS, MELD/MELD-Na, FIB-4, acetaminophen,
   opioid MME, Calvert, 4-2-1 fluids, corrected calcium/sodium, osmolality, FENa, MDRD, Schwartz,
@@ -33,6 +45,11 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ### 🐛 Fixed
 
+- Steroid Conversion now converts between any two corticosteroids (Convert from / Convert to), not
+  just to prednisone-equivalent.
+- The Library no longer opens a Modules sheet over itself on launch, and finds books dropped anywhere
+  under `/sdcard/MedOs`, not only in `books/`.
+- Reader tools open part-way up with drag-to-expand, so the page stays visible.
 - Q-Bank text is decrypted outside the SQLite lock and decoded blocks are cached, so scrolling is
   smooth on large banks.
 - Backups are real timestamped files in the MedOs folder rather than clipboard-only text.
