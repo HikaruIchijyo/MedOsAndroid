@@ -40,6 +40,10 @@ fun main(args: Array<String>) {
         println(DeviceConverterSelfTest.runRawZipFts())
         return
     }
+    if (args.contains("--spellfix-selftest")) {
+        println(DeviceConverterSelfTest.runSpellfixStrip())
+        return
+    }
     if (args.contains("--calc-selftest")) {
         println(CalcSelfTest.run())
         return

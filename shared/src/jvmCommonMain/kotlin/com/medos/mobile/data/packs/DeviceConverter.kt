@@ -15,8 +15,9 @@ import java.io.File
  * by the desktop CLI, or an ordinary SQLite file the user owns). The small, public qbank content
  * constants used by the reader are unrelated: they only decode question cells after a pack is
  * installed. The bundled SQLite understands FTS3, FTS4 and FTS5 (verified by the FTS probe), so old
- * PC-data databases that use FTS3/FTS4 import directly with no re-download or desktop step. Only the
- * rare spellfix1 module is unavailable; such a file is reported honestly rather than half-imported.
+ * PC-data databases that use FTS3/FTS4 import directly with no re-download or desktop step. The one
+ * missing module, spellfix1, is only a spelling index; its virtual table is stripped on device
+ * while every real row (and the search index) is kept. No desktop converter is needed.
  */
 class DeviceConverter(private val store: JvmPackStore) {
 
@@ -83,9 +84,9 @@ class DeviceConverter(private val store: JvmPackStore) {
     }
 
     /**
-     * True only when a `CREATE VIRTUAL TABLE` uses a module the bundled SQLite cannot read. The
-     * bundled 3.46 build has FTS3/FTS4/FTS5, so old PC-data archives import as-is; spellfix1 is the
-     * one module still missing and is the only reason to send a file back to the desktop CLI.
+     * True when a `CREATE VIRTUAL TABLE` uses spellfix1, the one virtual-table module the bundled
+     * SQLite does not ship. Such a table is only a spelling index: it is stripped automatically
+     * during conversion (see [stripSpellfix]), while FTS3/FTS4/FTS5 and every real row survive.
      */
     fun needsDesktopConversion(sql: String): Boolean = "using spellfix1" in sql.lowercase()
 
@@ -214,12 +215,31 @@ class DeviceConverter(private val store: JvmPackStore) {
             // Read sqlite_master before any write: a virtual table we cannot open must be reported,
             // not copied half-converted. This is a plain table read and works on any SQLite build.
             val schema = readSchema(source)
-            if (schema.any(::needsDesktopConversion)) {
-                return Outcome(
-                    source.absolutePath, false,
-                    "$displayName uses spellfix1, which the on-device SQLite does not have. Convert it with the desktop CLI first; FTS3/FTS4/FTS5 databases import directly.",
-                )
-            }
+            val hasSpellfix = schema.any(::needsDesktopConversion)
+
+            // A spellfix1 schema can stop SQLite from opening the file at all, so strip it from a
+            // byte-for-byte staging copy first. The source is never modified; VACUUM INTO then
+            // compacts the cleaned copy into the pack file.
+            val staging = if (hasSpellfix) {
+                step("removing spellfix1 index", 0)
+                val copy = File(tmp, "staging/$displayName")
+                copy.parentFile?.mkdirs()
+                copyFile(source, copy)
+                // Keep the WAL with its database so VACUUM INTO still folds in uncommitted rows.
+                for (suffix in listOf("-wal", "-shm")) {
+                    val side = File(source.parentFile, source.name + suffix)
+                    if (side.isFile) copyFile(side, File(copy.parentFile, copy.name + suffix))
+                }
+                check()
+                val removed = stripSpellfix(copy)
+                if (removed == 0) {
+                    return Outcome(
+                        source.absolutePath, false,
+                        "$displayName declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
+                    )
+                }
+                copy
+            } else source
 
             step("compacting", source.length() / 2)
             check()
@@ -227,7 +247,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             // it from a raw archive — otherwise the manifest points at a file no user recognises.
             val converted = File(tmp, "data/$displayName")
             converted.parentFile?.mkdirs()
-            vacuumInto(source, converted)
+            vacuumInto(staging, converted)
             check()
 
             // journal_mode=DELETE leaves no -wal/-shm sidecars to trip over on the next open.
@@ -250,7 +270,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = id,
                 title = installer.titleFor(displayName.substringBeforeLast('.')),
-                summary = "Compacted on device from $displayName",
+                summary = if (hasSpellfix) "Compacted on device from $displayName · spellfix1 index removed"
+                          else "Compacted on device from $displayName",
                 source = displayName,
                 licence = "imported by the user",
                 version = installer.databaseVersion(source),
@@ -276,6 +297,61 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
     }
 
+    /**
+     * Remove spellfix1 virtual tables from an already-copied database. spellfix1 is only a spelling
+     * helper around an FTS table; the bundled SQLite cannot load the module, so the virtual table
+     * would make every read of sqlite_master fail. Deleting its schema rows with `writable_schema`
+     * (instead of `DROP TABLE`, which needs the module) keeps the real content and the FTS index,
+     * and a final VACUUM reclaims the spelling tables' pages. Returns the number of rows removed.
+     */
+    private fun stripSpellfix(db: File): Int {
+        val connection = BundledSQLiteDriver().open(db.absolutePath)
+        try {
+            // Triple(type, name, sql)
+            val rows = ArrayList<Triple<String, String, String?>>()
+            connection.prepare("SELECT type, name, sql FROM sqlite_master").use { st ->
+                while (st.step()) {
+                    rows += Triple(st.getText(0), st.getText(1), if (st.isNull(2)) null else st.getText(2))
+                }
+            }
+            val spell = rows.filter { it.first == "table" && it.third?.let(::needsDesktopConversion) == true }
+            if (spell.isEmpty()) return 0
+            val names = LinkedHashSet<String>()
+            spell.forEach { vtab ->
+                names += vtab.second
+                // spellfix1's own shadow tables. Exact suffixes avoid touching unrelated user tables.
+                listOf("_data", "_idx", "_dict", "_doc", "_config", "_terms").forEach { names += vtab.second + it }
+            }
+            val doomed = rows.filter { row ->
+                (row.first == "table" && row.second in names) ||
+                    (row.first in setOf("index", "trigger") && row.third?.let { sql ->
+                        names.any { n -> sql.contains(n, true) }
+                    } == true)
+            }
+            if (doomed.isEmpty()) return 0
+
+            var version = 0L
+            connection.prepare("PRAGMA schema_version").use { st -> if (st.step()) version = st.getLong(0) }
+            connection.prepare("PRAGMA writable_schema=ON").use { it.step() }
+            try {
+                doomed.forEach { row ->
+                    connection.prepare("DELETE FROM sqlite_master WHERE type=? AND name=?").use { st ->
+                        st.bindText(1, row.first)
+                        st.bindText(2, row.second)
+                        st.step()
+                    }
+                }
+                connection.prepare("PRAGMA schema_version=${version + 1}").use { it.step() }
+            } finally {
+                connection.prepare("PRAGMA writable_schema=OFF").use { it.step() }
+            }
+            connection.prepare("VACUUM").use { it.step() }
+            return doomed.size
+        } finally {
+            runCatching { connection.close() }
+        }
+    }
+
     /** The CREATE SQL of every table, enough to decide whether the file needs desktop conversion. */
     private fun readSchema(db: File): List<String> {
         val connection = BundledSQLiteDriver().open(db.absolutePath)
@@ -289,6 +365,20 @@ class DeviceConverter(private val store: JvmPackStore) {
             return out
         } finally {
             runCatching { connection.close() }
+        }
+    }
+
+    /** Byte-for-byte staging copy. Used only for databases whose schema needs spellfix1 removal. */
+    private fun copyFile(source: File, out: File) {
+        source.inputStream().use { input ->
+            java.io.BufferedOutputStream(out.outputStream()).use { output ->
+                val buf = ByteArray(1 shl 20)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    output.write(buf, 0, n)
+                }
+            }
         }
     }
 

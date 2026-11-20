@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -20,6 +24,7 @@ import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Highlight
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -40,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,12 +56,14 @@ import com.medos.mobile.PdfPageCanvas
 import com.medos.mobile.loadPdfHighlights
 import com.medos.mobile.savePdfHighlights
 import com.medos.mobile.data.AppData
+import com.medos.mobile.data.AppSettings
 import com.medos.mobile.data.LibraryFile
 import com.medos.mobile.data.PdfHighlight
 import com.medos.mobile.data.SavedHighlight
 import com.medos.mobile.data.pdfNotesKey
 import com.medos.mobile.ui.highlightStamp
 import com.medos.mobile.ui.theme.Med
+import kotlinx.coroutines.flow.collect
 
 private val HighlightColors = listOf(
     0x55FFC107L to "Yellow", 0x554CAF50L to "Green",
@@ -69,7 +77,7 @@ private val HighlightColors = listOf(
  * remove it. On desktop the platform surface shows a clear fallback instead of a blank page.
  */
 @Composable
-fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
+fun PdfReaderScreen(data: AppData, settings: AppSettings, book: LibraryFile, onBack: () -> Unit) {
     val key = remember(book.path) { pdfNotesKey(book.path) }
     var highlights by remember(book.path) { mutableStateOf(loadPdfHighlights(key)) }
     var page by rememberSaveable(book.path) { mutableIntStateOf(0) }
@@ -79,8 +87,11 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
     var color by remember { mutableStateOf(HighlightColors[0].first) }
     var error by remember { mutableStateOf<String?>(null) }
     var notesOpen by remember { mutableStateOf(false) }
+    var indexOpen by remember { mutableStateOf(false) }
+    var jumpPage by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<PdfHighlight?>(null) }
     var draftNote by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(highlights) { savePdfHighlights(key, highlights) }
     // Remember the real page the user reached so the Library's Continue card stays truthful.
@@ -90,6 +101,17 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
         // A highlight opened from the Highlights screen lands on its exact page.
         data.pendingPdfPage?.let { target ->
             if (pageCount > 0) { page = target.coerceIn(0, pageCount - 1); data.pendingPdfPage = null }
+        }
+    }
+    // In continuous mode the toolbar's page is the first visible page; scroll to a requested page.
+    if (settings.continuousReading) {
+        LaunchedEffect(page, pageCount) {
+            if (page in 0 until pageCount) listState.animateScrollToItem(page)
+        }
+        LaunchedEffect(Unit) {
+            snapshotFlow { listState.firstVisibleItemIndex }.collect { visible ->
+                if (visible in 0 until pageCount && visible != page) page = visible
+            }
         }
     }
 
@@ -116,6 +138,9 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
             FilledTonalIconButton({ notesOpen = true }) {
                 Icon(Icons.Rounded.Notes, "Notes", tint = if (highlights.isNotEmpty()) Med.extras.amber.fg else MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            FilledTonalIconButton({ indexOpen = true }) {
+                Icon(Icons.Rounded.List, "Page index")
+            }
         }
         // Colour strip while highlighting.
         if (highlighting) {
@@ -137,36 +162,75 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
         error?.let { msg ->
             Text(msg, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), color = Med.extras.rose.fg, style = MaterialTheme.typography.bodySmall)
         }
-        // Page surface
+        // Page surface: one continuous strip, or a single page when the reader setting is off.
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            PdfPageCanvas(
-                path = book.path,
-                page = page,
-                zoom = zoom,
-                highlights = highlights,
-                highlightMode = highlighting,
-                highlightColor = color,
-                onPageCount = { pageCount = it },
-                onZoom = { zoom = it.coerceIn(0.5f, 6f) },
-                onAddHighlight = { h ->
-                    highlights = highlights + h
-                    data.addHighlight(
-                        SavedHighlight(
-                            id = h.id, kind = "Library", source = book.name,
-                            anchor = "Page ${h.page + 1} highlight", color = h.color,
-                            locator = "pdf:${book.path}", createdAt = highlightStamp(),
-                            coords = "${h.page}:${h.x}:${h.y}:${h.w}:${h.h}",
-                        ),
-                    )
-                },
-                onRemoveHighlight = { id ->
-                    highlights = highlights.filterNot { it.id == id }
-                    data.highlights.firstOrNull { it.id == id }?.let(data::removeHighlight)
-                    editing = null
-                },
-                onError = { error = it },
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (pageCount > 0 && settings.continuousReading) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(pageCount) { index ->
+                        Box(Modifier.fillMaxWidth().height(560.dp)) {
+                            PdfPage(
+                                index = index,
+                                book = book,
+                                zoom = zoom,
+                                highlights = highlights,
+                                highlighting = highlighting,
+                                color = color,
+                                onPageCount = { pageCount = it },
+                                onZoom = { zoom = it.coerceIn(0.5f, 6f) },
+                                onAdd = { h ->
+                                    highlights = highlights + h
+                                    data.addHighlight(
+                                        SavedHighlight(
+                                            id = h.id, kind = "Library", source = book.name,
+                                            anchor = "Page ${h.page + 1} highlight", color = h.color,
+                                            locator = "pdf:${book.path}", createdAt = highlightStamp(),
+                                            coords = "${h.page}:${h.x}:${h.y}:${h.w}:${h.h}",
+                                        ),
+                                    )
+                                },
+                                onRemove = { id ->
+                                    highlights = highlights.filterNot { it.id == id }
+                                    data.highlights.firstOrNull { it.id == id }?.let(data::removeHighlight)
+                                    editing = null
+                                },
+                                onError = { error = it },
+                            )
+                        }
+                    }
+                }
+            } else {
+                PdfPage(
+                    index = page,
+                    book = book,
+                    zoom = zoom,
+                    highlights = highlights,
+                    highlighting = highlighting,
+                    color = color,
+                    onPageCount = { pageCount = it },
+                    onZoom = { zoom = it.coerceIn(0.5f, 6f) },
+                    onAdd = { h ->
+                        highlights = highlights + h
+                        data.addHighlight(
+                            SavedHighlight(
+                                id = h.id, kind = "Library", source = book.name,
+                                anchor = "Page ${h.page + 1} highlight", color = h.color,
+                                locator = "pdf:${book.path}", createdAt = highlightStamp(),
+                                coords = "${h.page}:${h.x}:${h.y}:${h.w}:${h.h}",
+                            ),
+                        )
+                    },
+                    onRemove = { id ->
+                        highlights = highlights.filterNot { it.id == id }
+                        data.highlights.firstOrNull { it.id == id }?.let(data::removeHighlight)
+                        editing = null
+                    },
+                    onError = { error = it },
+                )
+            }
         }
         // Bottom navigation / zoom bar
         Row(
@@ -189,6 +253,50 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
                 FilledTonalIconButton({ zoom = (zoom + 0.25f).coerceIn(0.5f, 6f) }) { Icon(Icons.Rounded.ZoomIn, "Zoom in") }
             }
         }
+    }
+
+    if (indexOpen) {
+        AlertDialog(
+            onDismissRequest = { indexOpen = false },
+            title = { Text("Go to page") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        jumpPage, { jumpPage = it.filter(Char::isDigit) },
+                        label = { Text("Page number (1–$pageCount)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Pages with highlights", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val marked = highlights.map { it.page }.distinct().sorted()
+                    if (marked.isEmpty()) {
+                        Text("No pages highlighted yet.", style = MaterialTheme.typography.bodySmall)
+                    } else LazyColumn(Modifier.fillMaxWidth()) {
+                        items(marked) { p ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .clickable { page = p; indexOpen = false; jumpPage = "" }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Med.extras.amber.fg))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Page ${p + 1}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    jumpPage.toIntOrNull()?.let { n ->
+                        if (n in 1..pageCount) page = n - 1
+                    }
+                    indexOpen = false
+                }) { Text("Go") }
+            },
+            dismissButton = { TextButton({ indexOpen = false }) { Text("Cancel") } },
+        )
     }
 
     if (notesOpen) {
@@ -249,4 +357,35 @@ fun PdfReaderScreen(data: AppData, book: LibraryFile, onBack: () -> Unit) {
             dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** One real PDF page. Shared so continuous and single-page modes use identical rendering. */
+@Composable
+private fun PdfPage(
+    index: Int,
+    book: LibraryFile,
+    zoom: Float,
+    highlights: List<PdfHighlight>,
+    highlighting: Boolean,
+    color: Long,
+    onPageCount: (Int) -> Unit,
+    onZoom: (Float) -> Unit,
+    onAdd: (PdfHighlight) -> Unit,
+    onRemove: (String) -> Unit,
+    onError: (String) -> Unit,
+) {
+    PdfPageCanvas(
+        path = book.path,
+        page = index,
+        zoom = zoom,
+        highlights = highlights,
+        highlightMode = highlighting,
+        highlightColor = color,
+        onPageCount = onPageCount,
+        onZoom = onZoom,
+        onAddHighlight = onAdd,
+        onRemoveHighlight = onRemove,
+        onError = onError,
+        modifier = Modifier.fillMaxSize(),
+    )
 }

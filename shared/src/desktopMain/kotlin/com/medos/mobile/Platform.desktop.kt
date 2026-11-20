@@ -65,6 +65,9 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
 actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(path).readBytes() }.getOrNull()
 
+actual fun loadEpubBook(path: String): com.medos.mobile.data.EpubBook? =
+    com.medos.mobile.data.packs.JvmEpubLoader.load(path)
+
 actual fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight> {
     val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes")
     val raw = runCatching { java.io.File(dir, "$key.json").readText() }.getOrNull() ?: return emptyList()

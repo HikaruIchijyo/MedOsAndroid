@@ -188,7 +188,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     var confirmExit by remember { mutableStateOf(false) }
     var confirmLeaveQuiz by remember { mutableStateOf(false) }
     val route = router.route
-    val pinned = settings.pinnedFeatures()
+    val available = availableFeatures()
+    val availableRoutes = available.map { it.route }.toSet()
+    val pinned = settings.pinnedFeatures().filter { it.route in availableRoutes }
     val pinnedRoutes = pinned.map { it.route }
     val parent = parentTab(route)
     val focus = route == "reader" && data.reader.focusMode
@@ -243,7 +245,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // A top-level destination is a tab: switching to it resets history instead of stacking
     // it, so back (button or edge swipe) never walks through the tabs you visited.
     val open: (String) -> Unit = { r ->
-        if (Feature.fromRoute(r) != null) router.tab(r)
+        if (r in availableRoutes) router.tab(r)
         else {
             // Focusing an already-open tab is always tab behaviour; a brand-new open follows the
             // setting. Like a browser, switching to an open tab starts that tab at its own root
@@ -258,7 +260,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val openNewTab: (String) -> Unit = { r ->
         // With browser tabs off, a long-press still just opens the item in place.
         data.openNextAsTab = settings.browserTabs
-        if (settings.browserTabs && Feature.fromRoute(r) != null) router.tab(r) else router.push(r)
+        if (settings.browserTabs && r in availableRoutes) router.tab(r) else router.push(r)
     }
     // Detail screens used to get a bare router.back(), which did nothing when the browser route was
     // the only entry on the stack — the screen looked frozen and the only way out was to kill the
@@ -318,7 +320,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     }
                     r == "library" -> LibraryScreen(repo, data, open, onSheet, backIfDetail(r))
                     r == "book" -> BookScreen(data, back, open)
-                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(data, it, back) }
+                    r == "pdf" -> data.activeBook?.let { PdfReaderScreen(data, settings, it, back) }
+                        ?: run { BookScreen(data, back, open) }
+                    r == "epub" -> data.activeBook?.let { EpubReaderScreen(data, settings, vm, it, back) }
                         ?: run { BookScreen(data, back, open) }
                     // qbank:<bankId>[:<subjectId>] lands on that bank (and subject) directly.
                     r == "qbank" || r.startsWith("qbank:") -> {
@@ -404,11 +408,6 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         val spec = CalcSpec.find(r.removePrefix("calc:"))
                         if (spec != null) GenericCalcScreen(spec, data, back) else CalculatorsScreen(open, back)
                     }
-                    r == "converter" -> ConverterScreen(
-                        packsRoot = import.packsRoot,
-                        importFolder = import.importFolder,
-                        onBack = backIfDetail(r),
-                    )
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
                     r == "notes" -> NotesScreen(data, back)
@@ -432,7 +431,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, repo, import, Feature.visible.filter { it !in pinned }, onPage = closeSheet, onNavigate = open, onTabClosed = { id -> router.closeTabRoute(id) })
+            AppSheetHost(sheet, data, settings, vm, repo, import, available.filter { it !in pinned }, onPage = closeSheet, onNavigate = open, onTabClosed = { id -> router.closeTabRoute(id) })
         }
 
         if (confirmExit) AlertDialog(

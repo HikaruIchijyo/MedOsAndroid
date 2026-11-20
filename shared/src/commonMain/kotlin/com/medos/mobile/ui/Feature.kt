@@ -3,6 +3,7 @@ package com.medos.mobile.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.AppFlags
 import com.medos.mobile.data.AppSettings
@@ -37,3 +38,32 @@ enum class Feature(
 }
 
 fun AppSettings.pinnedFeatures(): List<Feature> = pinnedRoutes.mapNotNull(Feature::fromRoute)
+
+/**
+ * Destinations that have something to show on this device. A screen whose database or pack is not
+ * installed is hidden rather than offered as an empty shell. While the first content scan is still
+ * running we keep the full list for one frame, so the bar does not flash empty and then refill.
+ */
+@Composable
+fun availableFeatures(): List<Feature> {
+    val installed = LocalPacks.current?.store?.installed().orEmpty().map { it.id.lowercase() }.toSet()
+    val rd = LocalRepoData.current
+    val loaded = rd.loaded
+    if (!loaded) return Feature.visible
+    val hasDocuments = rd.documents.isNotEmpty()
+    val hasDrugs = rd.drugs.isNotEmpty()
+    val hasBanks = rd.quizBanks.isNotEmpty()
+    val hasGlossary = rd.glossaryCount > 0
+    return Feature.visible.filter { f ->
+        when (f) {
+            Feature.Home, Feature.Search, Feature.Library, Feature.Calculators -> true
+            Feature.QBank -> hasBanks
+            Feature.Clinical, Feature.Diseases -> hasDocuments || hasDrugs || hasBanks
+            Feature.Drugs -> hasDrugs || installed.any { it == "drug-core" || it.startsWith("drug") }
+            Feature.Glossary -> hasGlossary || installed.any { it == "indexes" || it.contains("glossary") }
+            Feature.Acls -> installed.any { it == "acls" || it.contains("acls") }
+            Feature.Anatomy3D -> installed.any { it.contains("anatomy") }
+            Feature.Dose -> AppFlags.doseCalculatorVisible
+        }
+    }
+}

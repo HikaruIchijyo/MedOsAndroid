@@ -346,8 +346,6 @@ private fun SubjectPicker(
 ) {
     val x = Med.extras
     val tone = x.amber
-    // The primary action follows the chosen accent, not a fixed yellow that clashes with it.
-    val accent = Tone(MaterialTheme.colorScheme.primary)
     val needle = query.trim()
     val systems = remember(bank) { bank.systems.filter { it.questionCount > 0 } }
     val subjects = remember(bank, needle) {
@@ -418,29 +416,23 @@ private fun SubjectPicker(
                 data.activeQuizQuestionId = null
             }
         }
-        item { SectionLabel("Block") }
-        item {
-            QBankStartBar(
-                tutor = tutor, onTutor = { data.activeQuizTutor = true },
-                onTimed = { data.activeQuizTutor = false },
-                count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
-                canMinus = block > 10, canPlus = true,
-                selected = selected,
-                startCount = startCount,
-                onStart = { selected?.let { onStart(it, systemId) } },
-            )
-        }
     } // close LazyColumn
-    // A floating primary action stays reachable while the long subject list scrolls.
-    BottomActions(Modifier.align(Alignment.BottomCenter)) {
-        val label = when {
-            selected == null -> "Choose a subject"
-            startCount == 0 -> "No questions in this selection"
-            else -> "Start $startCount questions"
-        }
-        SolidButton(label, Icons.Rounded.PlayArrow, accent, Modifier.fillMaxWidth(), enabled = (startCount ?: 0) > 0) {
-            selected?.let { onStart(it, systemId) }
-        }
+    // One floating dock holds the whole block setup: tutor/timed, −/+ 10, summary and Start.
+    // It stays reachable while the long subject list scrolls; there is no second bar in the list.
+    Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .imePadding().navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        QBankStartBar(
+            tutor = tutor, onTutor = { data.activeQuizTutor = true },
+            onTimed = { data.activeQuizTutor = false },
+            count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
+            canMinus = block > 10, canPlus = true,
+            selected = selected,
+            startCount = startCount,
+            onStart = { selected?.let { onStart(it, systemId) } },
+        )
     }
 } // close Box
 } // close SubjectPicker

@@ -138,13 +138,25 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val file = File(path)
         if (!file.isFile) return PackImportResult("", false, "File not found: ${file.name}")
         return when (kindOf(file.name)) {
-            PackFileKind.Zip -> importZip(file, progress)
-            PackFileKind.Database -> importDatabase(file, progress)
+            // A zip with a MedOS manifest is already a finished pack. A raw PC-data zip and a
+            // bare .db go through the on-device converter: it compacts them, keeps FTS3/FTS4/FTS5,
+            // strips the one unsupported spellfix1 index, hashes the result and installs it.
+            PackFileKind.Zip -> if (readManifest(path) == null) convertOnDevice(file, progress) else importZip(file, progress)
+            PackFileKind.Database -> convertOnDevice(file, progress)
             null -> PackImportResult(
                 "", false,
                 "${file.name} is not a pack: import a .zip pack or a SQLite .db file",
             )
         }
+    }
+
+    /** Route raw user data through the converter so no desktop step is ever required. */
+    private fun convertOnDevice(file: File, progress: (ImportProgress) -> Unit): PackImportResult {
+        val outcome = DeviceConverter(store).convert(file.absolutePath, { p ->
+            progress(ImportProgress(p.file, p.stage, p.index, p.count, p.bytes, p.totalBytes))
+        }, { false })
+        val id = if (kindOf(file.name) == PackFileKind.Database) databaseId(file.name) else ""
+        return PackImportResult(id, outcome.ok, outcome.message)
     }
 
     override fun appendLog(line: String) {

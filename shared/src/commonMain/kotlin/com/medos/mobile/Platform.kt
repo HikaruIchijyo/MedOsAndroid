@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import com.medos.mobile.data.EpubBook
 import com.medos.mobile.data.LibraryFile
 
 /** System back (Android). No-op on desktop. */
@@ -59,6 +60,13 @@ expect fun readTextFile(path: String): String?
 
 /** Read a binary file by absolute path (e.g. an anatomy GLB model), or null if unreadable. */
 expect fun readBytesFile(path: String): ByteArray?
+
+/**
+ * Parse an EPUB's table of contents and spine into plain-text chapters. Returns null when the file
+ * is missing, encrypted, or has no readable documents; the caller shows that honestly instead of
+ * handing out an empty reader.
+ */
+expect fun loadEpubBook(path: String): EpubBook?
 
 /** Where a PDF document's highlights are persisted. Only user annotations — never the PDF itself. */
 expect fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight>

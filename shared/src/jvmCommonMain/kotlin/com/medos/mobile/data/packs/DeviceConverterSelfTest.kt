@@ -106,6 +106,54 @@ object DeviceConverterSelfTest {
     }
 
     /**
+     * A PC database that declares spellfix1 (the one module the bundled SQLite lacks) installs
+     * without a desktop step: the spelling index is stripped and every real row survives. The
+     * virtual table is simulated through sqlite_master because the bundled driver cannot create it.
+     */
+    fun runSpellfixStrip(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-spellfix-selftest").toFile()
+        try {
+            val inbox = File(scratch, "inbox").apply { mkdirs() }
+            val packs = File(scratch, "packs")
+            val source = File(inbox, "old-spellfix.db")
+            BundledSQLiteDriver().open(source.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL)").use { it.step() }
+                conn.prepare("INSERT INTO notes(body) VALUES('alpha')").use { it.step() }
+                conn.prepare("INSERT INTO notes(body) VALUES('beta')").use { it.step() }
+                conn.prepare("CREATE TABLE spell(word TEXT)").use { it.step() }
+                conn.prepare("CREATE TABLE spell_data(id INTEGER, word TEXT)").use { it.step() }
+                conn.prepare("PRAGMA writable_schema=ON").use { it.step() }
+                conn.prepare(
+                    "UPDATE sqlite_master SET sql='CREATE VIRTUAL TABLE spell USING spellfix1' WHERE type='table' AND name='spell'",
+                ).use { it.step() }
+                conn.prepare("PRAGMA schema_version=99").use { it.step() }
+                conn.prepare("PRAGMA writable_schema=OFF").use { it.step() }
+            }
+
+            val store = JvmPackStore(packs.absolutePath)
+            val converter = DeviceConverter(store)
+            check(converter.needsDesktopConversion("CREATE VIRTUAL TABLE spell USING spellfix1")) { "spellfix1 not detected" }
+            val outcome = converter.convert(source.absolutePath, {}, { false })
+            check(outcome.ok) { "spellfix1 database import failed: ${outcome.message}" }
+            val installed = store.find("old-spellfix-db") ?: error("spellfix pack not installed")
+            check("spellfix1 index removed" in installed.manifest.summary) { "manifest does not record the stripped index: ${installed.manifest.summary}" }
+            val path = store.file("old-spellfix-db", "data/old-spellfix.db") ?: error("converted DB missing")
+            BundledSQLiteDriver().open(path).use { conn ->
+                val schema = ArrayList<String>()
+                conn.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL").use { st ->
+                    while (st.step()) schema += st.getText(0)
+                }
+                check(schema.none { it.contains("spellfix1", true) }) { "spellfix1 schema survived: $schema" }
+                val count = conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
+                check(count == 2L) { "expected 2 notes after stripping, got $count" }
+            }
+            return "spellfix1 auto-conversion self-test OK · spelling index removed, 2 rows kept"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
      * Does the bundled SQLite that ships in the app actually understand the old FTS3/FTS4 modules?
      * The raw source DBs in PC-data archives use them; the answer decides whether the converter can
      * import them directly or must keep the honest "convert on a computer" message.

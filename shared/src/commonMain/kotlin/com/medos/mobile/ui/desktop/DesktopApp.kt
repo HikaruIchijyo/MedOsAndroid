@@ -27,6 +27,7 @@ import com.medos.mobile.ui.screens.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment as Al
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.availableFeatures
 import com.medos.mobile.ui.saveTextHighlight
 import com.medos.mobile.ui.removeTextHighlight
 import com.medos.mobile.ui.ImportController
@@ -200,7 +201,6 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "calculators" -> DesktopCalculators(calc)
                         "search" -> DesktopSearch(repo, data, go, searchSeed) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, repo)
-                        "converter" -> Centered { ConverterScreen(import.packsRoot, import.importFolder, null) }
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
                         "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
                         "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
@@ -214,7 +214,12 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "book" -> Centered { BookScreen(data = data, onBack = { go("library") }, onOpen = go) }
                         "pdf" -> Centered {
                             val b = data.activeBook
-                            if (b != null) PdfReaderScreen(data, b) { go("book") }
+                            if (b != null) PdfReaderScreen(data, settings, b) { go("book") }
+                            else BookScreen(data = data, onBack = { go("library") }, onOpen = go)
+                        }
+                        "epub" -> Centered {
+                            val b = data.activeBook
+                            if (b != null) EpubReaderScreen(data, settings, vm, b) { go("book") }
                             else BookScreen(data = data, onBack = { go("library") }, onOpen = go)
                         }
                         "notes" -> Centered { NotesScreen(data) { go("home") } }
@@ -318,7 +323,7 @@ private fun Centered(content: @Composable () -> Unit) {
 
 @Composable
 private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (String) -> Unit, openDrawer: (SheetPage) -> Unit) {
-    val x = Med.extras
+    val availableRoutes = availableFeatures().map { it.route }.toSet()
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.width(if (labels) 168.dp else 56.dp).fillMaxHeight().clip(shape)
@@ -330,16 +335,19 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
             MedLogo(32.dp)
             if (labels) Text("MedOS", style = MaterialTheme.typography.titleMedium)
         }
-        listOf(Feature.Home, Feature.Clinical, Feature.QBank, Feature.Library, Feature.Diseases, Feature.Glossary).forEach { f ->
-            RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
-        }
+        listOf(Feature.Home, Feature.Clinical, Feature.QBank, Feature.Library, Feature.Diseases, Feature.Glossary)
+            .filter { it.route in availableRoutes }
+            .forEach { f ->
+                RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
+            }
         HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        listOf(Feature.Calculators, Feature.Drugs, Feature.Acls).forEach { f ->
-            RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
-        }
+        listOf(Feature.Calculators, Feature.Drugs, Feature.Acls)
+            .filter { it.route in availableRoutes }
+            .forEach { f ->
+                RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
+            }
         Spacer(Modifier.weight(1f))
         RailItem(Icons.Rounded.Folder, "Modules", drawer is SheetPage.Modules, labels) { openDrawer(SheetPage.Modules(false)) }
-        RailItem(Icons.Rounded.Build, "Convert", current == "converter" && drawer == null, labels) { go("converter") }
         RailItem(Icons.Rounded.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
         RailItem(Icons.Rounded.Bookmarks, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
         RailItem(Icons.Rounded.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }

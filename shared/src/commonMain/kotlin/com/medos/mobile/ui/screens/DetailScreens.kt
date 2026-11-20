@@ -536,39 +536,129 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 }
 
 // ───────── Clinical ─────────
-/** Clinical topics are the verbatim documents of the imported packs; tapping one opens it. */
+
+/** The four clinical stores the desktop app exposes, plus an All view. */
+private enum class ClinicalStore(val label: String) {
+    All("All"), UWorld("UWorld"), UpToDate("UpToDate"),
+    DrugReference("Drug Reference"), Amboss("AMBOSS"),
+}
+
+/** One real item from an installed pack, tagged with the store it came from. */
+private data class ClinicalEntry(
+    val key: String,
+    val store: ClinicalStore,
+    val title: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val tone: Tone,
+    val open: () -> Unit,
+)
+
+/**
+ * Clinical content from the installed packs, grouped into UWorld / UpToDate / Drug Reference /
+ * AMBOSS. Every row is a real document, drug or question bank on this device — nothing is invented.
+ */
 @Composable
 fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
+    var store by rememberSaveable { mutableStateOf(ClinicalStore.All) }
     val rd = LocalRepoData.current
+    val x = Med.extras
     val docs = rd.documents
-    LaunchedEffect(rd.loaded) {
-        if (!rd.loaded) return@LaunchedEffect
-        if (docs.isEmpty()) {
-            data.log(LogLevel.Warn, "Clinical", "Opened · no reader documents · import a content pack in Settings › Modules")
-        } else {
-            data.log(LogLevel.Info, "Clinical", "Opened · ${docs.size} topics")
-        }
-    }
-    val topics = remember(query, docs) {
-        docs.filter { it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true) }
-    }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Clinical", "Topics from your packs", onBack) { TabBadge() } }
-        if (!rd.loaded) {
-            item { SkeletonList(3) }
-        } else {
-            item { Muted("Verbatim documents from the imported packs", Modifier.padding(horizontal = 4.dp)) }
-            item { SearchField(query, { query = it }, "Search clinical topics") }
-            items(topics) { d ->
-                ItemCard(Icons.Rounded.Folder, Med.extras.teal, d.title, d.subtitle, {
+    val drugs = rd.drugs
+    val banks = rd.quizBanks
+
+    val entries = remember(docs, drugs, banks, data, onOpen, x) {
+        buildList<ClinicalEntry> {
+            docs.forEach { d ->
+                add(ClinicalEntry(
+                    "utd:${d.id}", ClinicalStore.UpToDate, d.title,
+                    d.subtitle.ifBlank { "UpToDate topic" },
+                    Icons.Rounded.Description, x.blue,
+                ) {
                     data.activeDocumentId = d.id
                     onOpen("reader")
                 })
             }
-            if (topics.isEmpty()) item { Muted("No topics match “${query.trim()}”.", Modifier.padding(16.dp)) }
+            drugs.forEach { drug ->
+                add(ClinicalEntry(
+                    "drug:${drug.drugId}", ClinicalStore.DrugReference, drug.name,
+                    drug.drugClass.ifBlank { drug.source.ifBlank { "Drug monograph" } },
+                    Icons.Rounded.Medication, x.violet,
+                ) { onOpen("drug:${drug.drugId}") })
+            }
+            banks.forEach { bank ->
+                val source = (bank.family + " " + bank.packId).lowercase()
+                val tag = when {
+                    "uworld" in source -> ClinicalStore.UWorld
+                    "amboss" in source -> ClinicalStore.Amboss
+                    else -> ClinicalStore.All
+                }
+                add(ClinicalEntry(
+                    "bank:${bank.id}", tag, bank.name,
+                    "${bank.questionCount} questions · ${bank.usableSubjects.size} subjects",
+                    Icons.Rounded.Quiz, x.amber,
+                ) {
+                    data.activeQuizBankId = bank.id
+                    data.activeQuizSubjectId = null
+                    data.activeQuizSystemId = null
+                    data.activeQuizQuestionId = null
+                    onOpen("qbank")
+                })
+            }
         }
     }
+
+    LaunchedEffect(rd.loaded, entries.size) {
+        if (!rd.loaded) return@LaunchedEffect
+        if (entries.isEmpty()) {
+            data.log(LogLevel.Warn, "Clinical", "Opened · no clinical packs installed · import a content pack in Settings › Modules")
+        } else {
+            data.log(LogLevel.Info, "Clinical", "Opened · ${entries.size} clinical items")
+        }
+    }
+
+    val needle = query.trim()
+    val visible = remember(entries, store, needle) {
+        entries.filter { e ->
+            (store == ClinicalStore.All || e.store == store) &&
+                (needle.isBlank() || e.title.contains(needle, true) || e.subtitle.contains(needle, true))
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = onBack == null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { ScreenHeader("Clinical", "Verbatim content from your packs", onBack) { TabBadge() } }
+        if (!rd.loaded) {
+            item { SkeletonList(3) }
+        } else {
+            item { SearchField(query, { query = it }, "Search UWorld, UpToDate, drugs and AMBOSS") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ClinicalStore.entries) { s ->
+                        FilterChip(store == s, { store = s }, { Text(s.label) })
+                    }
+                }
+            }
+            if (visible.isEmpty()) {
+                item { Muted("No clinical content matches “$needle”.", Modifier.padding(16.dp)) }
+            } else if (store == ClinicalStore.All) {
+                ClinicalStore.entries.filter { it != ClinicalStore.All }.forEach { group ->
+                    val rows = visible.filter { it.store == group }
+                    if (rows.isNotEmpty()) {
+                        item { SectionLabel(group.label) }
+                        items(rows, key = { it.key }) { entry -> ClinicalEntryCard(entry) }
+                    }
+                }
+            } else {
+                items(visible, key = { it.key }) { entry -> ClinicalEntryCard(entry) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClinicalEntryCard(entry: ClinicalEntry) {
+    ItemCard(entry.icon, entry.tone, entry.title, entry.subtitle, entry.open)
 }
 
 // ───────── Calculators ─────────

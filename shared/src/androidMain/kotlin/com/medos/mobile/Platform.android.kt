@@ -147,6 +147,9 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
 actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(path).readBytes() }.getOrNull()
 
+actual fun loadEpubBook(path: String): com.medos.mobile.data.EpubBook? =
+    com.medos.mobile.data.packs.JvmEpubLoader.load(path)
+
 /**
  * Native lock: the platform BiometricPrompt with device credentials allowed, so a phone with no
  * enrolled biometrics still unlocks with the user's PIN/pattern/password. API 26–27 fall back to

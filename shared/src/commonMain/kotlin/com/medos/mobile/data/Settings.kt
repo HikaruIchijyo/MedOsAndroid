@@ -33,6 +33,8 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     val readerScale: Float = 1.0f,
     val readerFont: ReaderFont = ReaderFont.Sans,
+    /** PDF pages flow into one scrollable strip; turn off for one-page-at-a-time reading. */
+    val continuousReading: Boolean = true,
     val appIcon: AppIcon = AppIcon.Shield,
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
@@ -69,6 +71,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         dynamicColor = storage.read("dynamic_color")?.toBooleanStrictOrNull() ?: false,
         readerScale = storage.read("reader_scale")?.toFloatOrNull() ?: 1f,
         readerFont = storage.read("reader_font")?.let { runCatching { ReaderFont.valueOf(it) }.getOrNull() } ?: ReaderFont.Sans,
+        continuousReading = storage.read("continuous_reading")?.toBooleanStrictOrNull() ?: true,
         appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Shield,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
@@ -93,6 +96,7 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun cycleTheme() = setTheme(ThemeMode.entries[(settings.themeMode.ordinal + 1) % ThemeMode.entries.size])
     fun setScale(v: Float) { val c = v.coerceIn(0.8f, 1.4f); save("reader_scale", c.toString()) { copy(readerScale = c) } }
     fun setFont(f: ReaderFont) = save("reader_font", f.name) { copy(readerFont = f) }
+    fun setContinuousReading(v: Boolean) = save("continuous_reading", v.toString()) { copy(continuousReading = v) }
     fun setAppIcon(i: AppIcon) = save("app_icon", i.id) { copy(appIcon = i) }
     fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }

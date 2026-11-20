@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.availableFeatures
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.sheets.SheetPage
@@ -67,8 +68,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         item {
             Section("Your data") {
                 ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
-                ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
-                ItemCard(Icons.Rounded.Build, x.blue, "Convert to pack", "Build packs from databases on this device", { onOpen("converter") })
+                ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
             }
         }
@@ -148,8 +148,17 @@ fun ReaderToolkitSettings(settings: AppSettings, vm: AppViewModel, onBack: () ->
             }
         }
         item {
+            Section("PDF reading") {
+                SwitchCard(
+                    Icons.Rounded.AutoStories, Med.extras.blue, "Continuous reading",
+                    "Flow pages into one scrollable strip instead of turning them one at a time",
+                    settings.continuousReading, vm::setContinuousReading,
+                )
+            }
+        }
+        item {
             Section("Working with text") {
-                Text("Long-press any passage in a topic, question or glossary entry to copy it, search it globally, highlight a term or add a note. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Long-press any passage in a topic, question, EPUB chapter or glossary entry to copy it, search it globally, highlight a term or add a note. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
@@ -309,7 +318,7 @@ private fun Swatch(bg: Color, card: Color, modifier: Modifier) {
 @Composable
 fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     val pinned = settings.pinnedFeatures()
-    val available = Feature.visible.filter { it !in pinned }
+    val available = availableFeatures().filter { it !in pinned }
     val full = pinned.size >= MaxPinned
     SubScreen("Navigation", "Tabs and the bottom bar", onBack) {
         item {
@@ -431,8 +440,17 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
             }
         }
         item {
+            Section("PDF reading") {
+                SwitchCard(
+                    Icons.Rounded.AutoStories, Med.extras.blue, "Continuous reading",
+                    "Flow pages into one scrollable strip instead of turning them one at a time",
+                    settings.continuousReading, vm::setContinuousReading,
+                )
+            }
+        }
+        item {
             Section("Working with text") {
-                Text("Long-press any passage in a topic, question or glossary entry to copy it, search it globally, highlight a term or add a note. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Long-press any passage in a topic, question, EPUB chapter or glossary entry to copy it, search it globally, highlight a term or add a note. The reader's menu also has the outline, copy/share and focus mode.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
