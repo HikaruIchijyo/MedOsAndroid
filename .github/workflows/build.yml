@@ -116,6 +116,9 @@ jobs:
           if [ -n "$APKANALYZER" ]; then
             "$APKANALYZER" apk summary "$OUT" || true
           fi
+          # Ship the R8 mapping with every pre-release: obfuscated crash logs from a device
+          # are useless without it, and retrace -verbose mapping.txt <crash.txt pinpoints the line.
+          find androidApp/build/outputs/mapping -name mapping.txt -exec cp {} dist/mapping.txt \; || true
           ( cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
       - name: Publish pre-release
@@ -141,4 +144,5 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
               --title "MedOS ${BASE_VERSION} (build ${B})" --notes-file /tmp/notes.md
           fi
-          gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/mapping.txt --repo "$GITHUB_REPOSITORY" --clobber || \
+            gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
