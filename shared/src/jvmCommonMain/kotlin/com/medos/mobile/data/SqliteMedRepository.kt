@@ -1,6 +1,7 @@
 package com.medos.mobile.data
 
 import androidx.sqlite.SQLiteConnection
+
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.InstalledPack
@@ -8,6 +9,7 @@ import com.medos.mobile.data.packs.PackStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.security.MessageDigest
+import kotlin.math.roundToInt
 
 /**
  * The real repository: reads the packs the user installed, one SQLite file at a time.
@@ -540,18 +542,30 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             }
         }
 
+        // A hint may live in the pack's own `hint` column, or be derived from the real title and
+        // answer statistics the vendor DB already has. Never invent one: with no data, no hint.
+        val columns = conn.rows("PRAGMA table_info(Questions)") { st ->
+            buildSet { while (st.step()) add(st.textOrNull(1) ?: "") }
+        }.orEmpty()
+        val hintExpr = if ("hint" in columns) "q.hint" else "NULL"
+        val pplExpr = if ("pplTaken" in columns) "q.pplTaken" else "NULL"
+        val corrExpr = if ("corrTaken" in columns) "q.corrTaken" else "NULL"
+
         data class RawQuestion(
             val id: Long, val question: String?, val explanation: String?,
             val corrAns: Long?, val title: String?, val subId: String?,
+            val hint: String?, val ppl: Double?, val corr: Double?,
         )
         val rawQuestions = conn.rows(
-            "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId FROM Questions q$filter ORDER BY q.id",
+            "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId, " +
+                "$hintExpr, $pplExpr, $corrExpr FROM Questions q$filter ORDER BY q.id",
             args,
         ) { st ->
             buildList {
                 while (st.step()) add(RawQuestion(
                     st.getLong(0), st.textOrNull(1), st.textOrNull(2),
                     st.longOrNull(3), st.textOrNull(4), st.textOrNull(5),
+                    st.textOrNull(6), st.doubleOrNull(7), st.doubleOrNull(8),
                 ))
             }
         }.orEmpty()
@@ -586,6 +600,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 correctAnswerId = r.corrAns?.toInt() ?: -1,
                 answers = answers[r.id].orEmpty(),
                 refs = refs[r.id].orEmpty(),
+                hint = hintFrom(r.hint, r.title, r.ppl, r.corr),
                 scheme = when {
                     QBankCrypto.Scheme.Failed in schemes -> "failed"
                     QBankCrypto.Scheme.V2 in schemes -> "v2"
@@ -765,4 +780,22 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             }.joinToString(" AND ")
         }
     }
+}
+
+/**
+ * A hint is a nudge, never the answer. Prefer the pack's own hint cell; otherwise use only fields
+ * the pack really has — the topic title and how many people got it right. With neither, there is
+ * no hint rather than a made-up one. Shared with [QBankCryptoSelfTest] so the derivation is tested.
+ */
+internal fun hintFrom(rawHint: String?, title: String?, ppl: Double?, corr: Double?): String? {
+    val stored = rawHint?.let { quizDisplayText(it) }?.trim()?.takeIf { it.isNotBlank() }
+    if (stored != null) return stored
+    val parts = ArrayList<String>()
+    val topic = title?.let { quizDisplayText(it) }?.trim()?.takeIf { it.isNotBlank() }
+    if (topic != null) parts += "Topic: $topic"
+    if (ppl != null && corr != null && ppl > 0) {
+        val pct = (corr / ppl * 100).roundToInt().coerceIn(0, 100)
+        parts += "In this bank, $pct% of people answer this question correctly."
+    }
+    return parts.joinToString(" ").takeIf { it.isNotBlank() }
 }

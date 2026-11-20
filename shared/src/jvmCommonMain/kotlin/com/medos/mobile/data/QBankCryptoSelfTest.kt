@@ -57,7 +57,37 @@ object QBankCryptoSelfTest {
             }
             check(cells > 0) { "no encrypted cells found" }
             check(failed == 0) { "$failed of $cells cells failed to decrypt" }
-            return "qbank self-test OK · ${db.name} · $total questions · $cells cells · schemes=${schemes.joinToString("/")}"
+
+            // Hints: from the pack's own column when present, else derived from real title/stats.
+            // Never fabricated — a bank with none of these fields simply has no hints.
+            val columns = HashSet<String>()
+            conn.prepare("PRAGMA table_info(Questions)").use { st ->
+                while (st.step()) columns += if (st.isNull(1)) "" else st.getText(1)
+            }
+            fun pick(cols: Set<String>, name: String): String = if (name in cols) "q.$name" else "NULL"
+            var hinted = 0
+            conn.prepare(
+                "SELECT ${pick(columns, "hint")}, ${pick(columns, "title")}, " +
+                    "${pick(columns, "pplTaken")}, ${pick(columns, "corrTaken")} FROM Questions q LIMIT 25",
+            ).use { st ->
+                while (st.step()) {
+                    val rawHint = if (st.isNull(0)) null else st.getText(0)
+                    val title = if (st.isNull(1)) null else st.getText(1)
+                    val ppl = if (st.isNull(2)) null else st.getDouble(2)
+                    val corr = if (st.isNull(3)) null else st.getDouble(3)
+                    val hint = hintFrom(rawHint, title, ppl, corr)
+                    if (rawHint?.isNotBlank() == true || !title.isNullOrBlank() || (ppl != null && corr != null)) {
+                        check(!hint.isNullOrBlank()) { "expected a derived hint but got none" }
+                        check(!hint!!.startsWith("medos-")) { "hint leaked a raw cell marker" }
+                        check('<' !in hint) { "hint leaked raw HTML" }
+                        hinted++
+                    } else {
+                        check(hint == null) { "fabricated a hint with no source data" }
+                    }
+                }
+            }
+
+            return "qbank self-test OK · ${db.name} · $total questions · $cells cells · $hinted hints · schemes=${schemes.joinToString("/")}"
         }
     }
 }

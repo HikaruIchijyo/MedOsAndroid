@@ -97,6 +97,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     val submitted = remember(questions) { mutableStateMapOf<Int, Boolean>() }
     var finished by remember(questions) { mutableStateOf(false) }
     val flagged = remember(questions) { mutableStateMapOf<Int, Boolean>() }
+    val showHint = remember(questions) { mutableStateMapOf<Int, Boolean>() }
 
     val q = questions.getOrNull(idx)
     // The block is a tab, named after its bank and subject, with the first prompt as its preview.
@@ -216,6 +217,24 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                             )
                         }
                     }
+                    // A hint nudges toward the topic; it is opt-in so it never gives the answer away.
+                    if (!q.hint.isNullOrBlank() && showHint[q.id] == true) {
+                        item {
+                            MedCard {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Rounded.Lightbulb, null, Modifier.size(18.dp), tint = x.amber.fg)
+                                        Text("Hint", style = MaterialTheme.typography.titleMedium, color = x.amber.fg)
+                                    }
+                                    LongPressText(
+                                        highlightAnchors(q.hint.orEmpty(), anchorsFor(data, qlocator), x.amber.fg),
+                                        source = "Hint", style = MaterialTheme.typography.bodyMedium,
+                                        locator = qlocator,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     itemsIndexed(q.answers) { i, a ->
                         // Timed mode reveals the answer only in the block review; showing the
                         // correct option right after submitting gives the feedback it promises not to.
@@ -285,6 +304,13 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                 MedButton("Back to subjects", onBack, Modifier.weight(1f), primary = true)
             } else {
                 MedButton("Previous", { if (idx > 0) idx-- }, Modifier.weight(1f), enabled = idx > 0)
+                if (q?.hint?.isNotBlank() == true) {
+                    MedButton(
+                        if (showHint[q.id] == true) "Hide hint" else "Hint",
+                        { showHint[q.id] = showHint[q.id] != true },
+                        Modifier.weight(1f), icon = Icons.Rounded.Lightbulb,
+                    )
+                }
                 if (!isSubmitted) {
                     MedButton("Submit answer", {
                         if (q != null && sel != null) {

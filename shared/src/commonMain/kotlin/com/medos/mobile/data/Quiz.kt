@@ -58,6 +58,9 @@ data class QuizQuestion(
     val correctAnswerId: Int,
     val answers: List<QuizAnswer>,
     val refs: List<QuizRef>,
+    /** A nudge toward the topic, never the answer. From the pack's hint column when it has one,
+     * otherwise derived from the real title/difficulty fields. Null when the pack offers nothing. */
+    val hint: String? = null,
     /** How the source cells were decoded: plain, legacy, v2, or failed. */
     val scheme: String = "plain",
 )
