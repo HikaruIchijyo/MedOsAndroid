@@ -43,8 +43,26 @@ private val steroidOptions = listOf(
 )
 
 private fun steroidName(equivalent: Double): String =
-    steroidOptions.firstOrNull { it.first == equivalent }?.second?.substringBefore(" /")?.lowercase()
+    steroidOptions.firstOrNull { it.first == equivalent }?.second?.lowercase()
         ?: "target steroid"
+
+/** Oral morphine-equivalent factor for each opioid; the same list drives both ends of the converter. */
+private val opioidOptions = listOf(
+    1.0 to "Morphine PO / hydrocodone PO",
+    1.5 to "Oxycodone PO",
+    4.0 to "Hydromorphone PO",
+    3.0 to "Oxymorphone PO",
+    0.15 to "Codeine PO",
+    0.1 to "Tramadol PO",
+    0.4 to "Tapentadol PO",
+    2.4 to "Fentanyl transdermal (mcg/hr)",
+)
+
+private fun opioidName(factor: Double): String =
+    opioidOptions.firstOrNull { it.first == factor }?.second?.lowercase() ?: "target opioid"
+
+private fun opioidUnit(factor: Double): String =
+    if (opioidOptions.firstOrNull { it.first == factor }?.second?.contains("mcg/hr") == true) "mcg/hr" else "mg/day"
 
 /**
  * A runnable formula calculator. `subtitle` and `category` are the display metadata
@@ -132,11 +150,16 @@ class CalcSpec(
             // ── Acid-base ─────────────────────────────────────────────────────────────────────
             CalcSpec("Anion Gap", "Na⁺ − (Cl⁻ + HCO₃⁻), albumin-corrected", CalcCategory.AcidBase,
                 listOf(num("na", "Sodium (mEq/L)", "140"), num("cl", "Chloride (mEq/L)", "104"),
-                    num("hco3", "HCO₃ (mEq/L)", "24"), num("albumin", "Albumin (g/dL)", "4.0", default = 4.0))) { v, _ ->
+                    num("hco3", "HCO₃ (mEq/L)", "24"),
+                    // A patient's albumin is never prefilled; leaving it out gives the raw gap only.
+                    num("albumin", "Albumin (g/dL)", "4.0", optional = true))) { v, _ ->
                 val raw = v["na"]!! - (v["cl"]!! + v["hco3"]!!)
-                val corrected = raw + 2.5 * (4.0 - (v["albumin"] ?: 4.0))
+                val alb = v["albumin"]
+                val corrected = if (alb != null) raw + 2.5 * (4.0 - alb) else raw
+                val status = if (corrected >= 12) "elevated — consider unmeasured anions" else "normal"
                 CalcOutput(corrected.fmt(1), "mEq/L",
-                    "Raw AG ${raw.fmt(1)} · ${if (corrected >= 12) "elevated — consider unmeasured anions" else "normal"}")
+                    if (alb != null) "Raw AG ${raw.fmt(1)} · albumin-corrected · $status"
+                    else "Raw AG ${raw.fmt(1)} · enter albumin for a corrected gap · $status")
             },
             CalcSpec("Winter's Formula", "Expected PaCO₂ range in metabolic acidosis", CalcCategory.AcidBase,
                 listOf(num("hco3", "Serum HCO₃ (mEq/L)", "12"))) { v, _ ->
@@ -323,13 +346,22 @@ class CalcSpec(
                 CalcOutput(if (treat) "Treat / toxic risk" else "Below treatment line", "",
                     "Nomogram threshold at ${hours.fmt(0)} h: ${threshold.fmt(0)} mcg/mL")
             },
-            CalcSpec("Morphine Milligram Equivalents", "Total daily oral morphine equivalent dose", CalcCategory.Toxicology,
-                listOf(num("dailyDose", "Total daily dose (mg/day or mcg/hr patch)", "60"),
-                    sel("factor", "Opioid", 1.0 to "Morphine PO / hydrocodone PO", 1.5 to "Oxycodone PO",
-                        4.0 to "Hydromorphone PO", 3.0 to "Oxymorphone PO", 0.15 to "Codeine PO",
-                        0.1 to "Tramadol PO", 0.4 to "Tapentadol PO", 2.4 to "Fentanyl transdermal mcg/hr"))) { v, _ ->
-                CalcOutput((v["dailyDose"]!! * v["factor"]!!).fmt(1), "MME/day",
-                    "Safety screen only — conversion tables vary by opioid and route")
+            CalcSpec("Morphine Milligram Equivalents", "Convert between opioids by oral morphine equivalents", CalcCategory.Toxicology,
+                listOf(
+                    num("dailyDose", "Total daily dose (mg/day or mcg/hr patch)", "60"),
+                    sel("from", "Convert from", *opioidOptions.toTypedArray()),
+                    sel("to", "Convert to", *opioidOptions.toTypedArray()),
+                )) { v, _ ->
+                val from = v["from"]!!
+                val to = v["to"]!!
+                if (from <= 0 || to <= 0) null else {
+                    val mme = v["dailyDose"]!! * from
+                    val target = mme / to
+                    CalcOutput(
+                        target.fmt(1), "${opioidUnit(to)} ${opioidName(to)}",
+                        "≈ ${mme.fmt(1)} MME/day · safety screen only — tables vary by opioid and route",
+                    )
+                }
             },
 
             // ── Fluids & electrolytes ──────────────────────────────────────────────────────────

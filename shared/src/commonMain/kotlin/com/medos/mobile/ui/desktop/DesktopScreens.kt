@@ -196,7 +196,12 @@ fun DesktopCalculators(calc: CalcState) {
                 if (picked.title.startsWith("eGFR")) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                         OutlinedTextField(calc.age, { calc.age = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Age (years)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f), label = { Text("Creatinine (mg/dL)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f), label = { Text(if (calc.si) "Creatinine (µmol/L)" else "Creatinine (mg/dL)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
+                    TextButton({ calc.toggleUnits() }) {
+                        Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (calc.si) "Use mg/dL" else "Use µmol/L")
                     }
                     Muted("Sex is required by the CKD-EPI equation")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

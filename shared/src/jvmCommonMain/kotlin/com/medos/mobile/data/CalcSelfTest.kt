@@ -2,9 +2,8 @@ package com.medos.mobile.data
 
 /**
  * Sanity harness for the shared calculator catalog. Feeds every spec its own example/reference
- * values and checks that it produces a usable result without throwing. Also checks that every
- * catalog entry (except the dedicated eGFR screen) resolves back to a runnable spec and that no
- * two calculators share a route title. Run with `--calc-selftest` on the desktop target.
+ * values, checks known numeric answers, verifies both two-way converters round-trip, and makes
+ * sure no patient measurement is ever prefilled. Run with `--calc-selftest` on the desktop target.
  */
 object CalcSelfTest {
     fun run(): String {
@@ -12,6 +11,8 @@ object CalcSelfTest {
         require(specs.isNotEmpty()) { "calculator catalog is empty" }
 
         val failures = mutableListOf<String>()
+        fun check(ok: Boolean, message: String) { if (!ok) failures.add(message) }
+
         specs.forEach { spec ->
             try {
                 val values = spec.fields.associate { f ->
@@ -31,14 +32,73 @@ object CalcSelfTest {
             }
         }
 
+        // Only environmental constants and therapeutic targets may be prefilled. A patient's own
+        // lab value (albumin, creatinine, sodium, …) must never appear as a default.
+        val allowedDefaults = setOf("fio2", "target", "bands", "ethanol", "measured")
+        specs.forEach { spec ->
+            spec.fields.filter { it.default != null && !it.isSelect }.forEach { f ->
+                check(f.key in allowedDefaults, "${spec.title}: prefilled patient-style default '${f.key}'")
+            }
+        }
+
+        // Catalog and runnable list must agree in both directions (eGFR is the only hand-written one).
         val catalog = calculatorCatalog()
         val titles = catalog.map { it.title }
         titles.groupingBy { it }.eachCount().filter { it.value > 1 }.forEach { (title, count) ->
             failures.add("duplicate catalog title '$title' ($count entries)")
         }
         catalog.filterNot { it.title.startsWith("eGFR") }.forEach { c ->
-            if (CalcSpec.find(c.title) == null) failures.add("catalog entry '${c.title}' does not resolve to a spec")
+            check(CalcSpec.find(c.title) != null, "catalog entry '${c.title}' does not resolve to a spec")
         }
+        specs.forEach { s ->
+            check(titles.contains(s.title), "runnable spec '${s.title}' is missing from the catalog")
+        }
+
+        // Known numeric answers catch a wrong formula that still returns a non-blank string.
+        fun result(title: String, values: Map<String, Double>): String? =
+            CalcSpec.find(title)?.run(values, false)?.value
+        check(result("BMI", mapOf("weight" to 70.0, "height" to 170.0)) == "24.2", "BMI numeric answer")
+        check(
+            result("Anion Gap", mapOf("na" to 140.0, "cl" to 104.0, "hco3" to 24.0, "albumin" to 4.0)) == "12.0",
+            "albumin-corrected anion gap numeric answer",
+        )
+        // Without albumin the gap must stay raw — no invented 4.0 patient value.
+        check(
+            result("Anion Gap", mapOf("na" to 140.0, "cl" to 104.0, "hco3" to 24.0)) == "12.0",
+            "anion gap without albumin must not invent one",
+        )
+
+        // Two-way converters: same-to-same is identity and A→B→A returns the original dose.
+        fun converter(title: String): CalcSpec = CalcSpec.find(title)
+            ?: error("missing converter '$title'")
+        fun twoWay(title: String, doseKey: String, dose: Double) {
+            val spec = converter(title)
+            val fromField = spec.fields.first { it.key == "from" }
+            val toField = spec.fields.first { it.key == "to" }
+            check(fromField.options.map { it.value }.toSet() == toField.options.map { it.value }.toSet()) {
+                "$title: 'from' and 'to' must offer the same options"
+            }
+            fromField.options.forEach { opt ->
+                val same = spec.run(mapOf(doseKey to dose, "from" to opt.value, "to" to opt.value), false)
+                check(same?.value?.toDoubleOrNull()?.let { kotlin.math.abs(it - dose) < 0.05 } == true) {
+                    "$title: ${opt.value}→${opt.value} should be the original dose, got ${same?.value}"
+                }
+            }
+            val a = fromField.options.first().value
+            val b = toField.options.last().value
+            val ab = spec.run(mapOf(doseKey to dose, "from" to a, "to" to b), false)?.value?.toDoubleOrNull()
+            val back = ab?.let { spec.run(mapOf(doseKey to it, "from" to b, "to" to a), false)?.value?.toDoubleOrNull() }
+            check(back != null && kotlin.math.abs(back - dose) < 0.1) {
+                "$title: $a→$b→$a should round-trip to $dose, got $back"
+            }
+        }
+        twoWay("Steroid Conversion", "dose", 10.0)
+        twoWay("Morphine Milligram Equivalents", "dailyDose", 60.0)
+        check(result("Steroid Conversion", mapOf("dose" to 10.0, "from" to 5.0, "to" to 0.75)) == "1.50", "prednisone→dexamethasone")
+        check(
+            result("Morphine Milligram Equivalents", mapOf("dailyDose" to 60.0, "from" to 1.5, "to" to 4.0)) == "22.5",
+            "oxycodone→hydromorphone MME conversion",
+        )
 
         return if (failures.isEmpty())
             "calc self-test OK · ${specs.size} runnable specs · ${catalog.size} catalog entries · " +
