@@ -176,6 +176,12 @@ private class PdfPageView(context: Context) : View(context) {
         newPath: String, newPage: Int, newZoom: Float, newHighlights: List<PdfHighlight>,
         newMode: Boolean, newColor: Long, scrollsParent: Boolean,
     ) {
+        // Compose calls update on every recomposition (including each page change in continuous
+        // mode). Re-binding an unchanged page invalidated it and repainted a full-screen bitmap
+        // for no reason; that was a large part of the scroll stutter.
+        if (newPath == path && newPage == page && newZoom == zoom &&
+            newHighlights == highlights && newMode == highlightMode &&
+            newColor == color && scrollsParent == parentScrolls) return
         highlights = newHighlights
         highlightMode = newMode
         color = newColor

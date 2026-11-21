@@ -335,7 +335,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         }
                         QBankScreen(repo, data, open, backIfDetail(r))
                     }
-                    r == "clinical" -> ClinicalScreen(repo, data, open, backIfDetail(r))
+                    r == "clinical" -> ClinicalScreen(repo, data, settings, vm, { sheet = it }, open, backIfDetail(r))
                     r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
                     // tools and browse
                     r == "dose" -> DoseScreen(repo, back) { router.push("drug") }

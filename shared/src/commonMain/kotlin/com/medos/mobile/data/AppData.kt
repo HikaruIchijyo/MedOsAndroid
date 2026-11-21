@@ -48,6 +48,16 @@ class CalcState {
     fun inputsText() = "${when (female) { true -> "F"; false -> "M"; null -> "?" }}, $age, Cr $creat ${if (si) "µmol/L" else "mg/dL"}"
 }
 
+/** Where the Q-Bank was left, so the provider list can offer one-tap resume. */
+data class QuizResume(
+    val bankId: Int,
+    val subjectId: Int?,
+    val questionId: Int?,
+    val tutor: Boolean,
+    val blockSize: Int,
+    val savedAt: Long,
+)
+
 /** Reader state shared by the reader screen, its dock and the Reader tools sheet. */
 class ReaderState {
     var highlighting by mutableStateOf(true)
@@ -96,8 +106,39 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeQuizBlockSize by mutableStateOf(40)
     /** Tutor shows the answer and explanation right after submitting; timed hides them. */
     var activeQuizTutor by mutableStateOf(true)
+
+    /** Remember the block and question so the provider list can resume it on the next visit. */
+    fun rememberQuizSession(bankId: Int, subjectId: Int?, questionId: Int? = null) {
+        quizResume = QuizResume(bankId, subjectId, questionId, activeQuizTutor, activeQuizBlockSize, Clock.System.now().toEpochMilliseconds())
+        runCatching {
+            storage?.write(
+                QuizResumeKey,
+                listOf(bankId, subjectId ?: -1, questionId ?: -1, if (activeQuizTutor) 1 else 0, activeQuizBlockSize, quizResume!!.savedAt)
+                    .joinToString("|"),
+            )
+        }
+    }
+
+    private fun restoreQuizSession() {
+        val parts = storage?.read(QuizResumeKey)?.split('|') ?: return
+        if (parts.size < 6) return
+        quizResume = QuizResume(
+            bankId = parts[0].toIntOrNull() ?: return,
+            subjectId = parts[1].toIntOrNull()?.takeIf { it >= 0 },
+            questionId = parts[2].toIntOrNull()?.takeIf { it >= 0 },
+            tutor = parts[3] == "1",
+            blockSize = parts[4].toIntOrNull() ?: 40,
+            savedAt = parts[5].toLongOrNull() ?: 0L,
+        )
+        activeQuizTutor = quizResume!!.tutor
+        activeQuizBlockSize = quizResume!!.blockSize
+    }
+
     /** Results survive app restarts; see [QuizProgress]. */
     val quizProgress = QuizProgress(storage)
+    /** Last block the user started, restored on launch for the Resume card. */
+    var quizResume by mutableStateOf<QuizResume?>(null)
+        private set
     var activeDocumentId by mutableStateOf<String?>(null)
     /** Book file the Library's detail screen is showing (kept here so the route is just "book"). */
     var activeBook by mutableStateOf<LibraryFile?>(null)
@@ -433,7 +474,7 @@ class AppData(private val storage: SettingsStorage? = null) {
      * NPE on any device with saved book progress, highlights, bookmarks or notes — the app crashed
      * before its first frame while a fresh install (nothing to restore) worked fine.
      */
-    init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights() }
+    init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights(); restoreQuizSession() }
 
     private companion object {
         /** Enough for a session's reading; older tabs drop off the front. */
@@ -455,6 +496,7 @@ class AppData(private val storage: SettingsStorage? = null) {
         const val NotesKey = "notes"
         const val MaxHighlights = 300
         const val HighlightsKey = "saved_highlights"
+        const val QuizResumeKey = "qbank_resume"
         val TabsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

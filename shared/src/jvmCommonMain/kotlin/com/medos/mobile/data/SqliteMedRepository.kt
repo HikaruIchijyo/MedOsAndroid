@@ -45,9 +45,50 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     private fun utd() = db("uptodate", "data/uptodate/topics.sqlite")
+    private fun utdToc() = db("uptodate", "data/uptodate/utdtoc.db")
     private fun indexes() = db("indexes", "data/global_search.sqlite")
     private fun glossaryDb() = db("indexes", "data/glossary.db")
     private fun drugsDb() = db("drug-core", "data/drug_reference.sqlite")
+
+    /** A pack database with the vendor's `TOC` + `Docs` pair: readable library text, not a qbank. */
+    private data class LibraryDb(
+        val key: String, val pack: String, val rel: String,
+        val source: ClinicalSource, val title: String,
+    )
+
+    private var libraryDbs: List<LibraryDb>? = null
+
+    /**
+     * Library databases are discovered from the installed packs' own manifests. A qbank also has
+     * `Questions`; a library does not, so AMBOSS/UWorld reading text can never be confused with
+     * their question banks. The key is stable for a pack id and is the middle segment of `lib:` ids.
+     */
+    private fun discoverLibraryDbs(): List<LibraryDb> {
+        libraryDbs?.let { return it }
+        val used = HashSet<String>()
+        val out = ArrayList<LibraryDb>()
+        for (pack in store.installed()) {
+            for ((rel, tables) in pack.manifest.tables) {
+                val names = tables.map { it.name }.toSet()
+                if ("TOC" !in names || "Docs" !in names || "Questions" in names) continue
+                val text = "${pack.title} ${pack.manifest.source} $rel".lowercase()
+                val source = when {
+                    "amboss" in text -> ClinicalSource.Amboss
+                    "uworld" in text -> ClinicalSource.UWorld
+                    else -> continue // no invented provider label for an unknown pack
+                }
+                var key = pack.id.lowercase().map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '-' }.joinToString("")
+                if (key.isBlank()) key = source.name.lowercase()
+                while (!used.add(key)) key += "-2"
+                out += LibraryDb(key, pack.id, rel, source, pack.title)
+            }
+        }
+        val sorted = out.sortedWith(compareBy({ it.source.name }, { it.title }))
+        libraryDbs = sorted
+        return sorted
+    }
+
+    private fun libraryDb(key: String): LibraryDb? = discoverLibraryDbs().firstOrNull { it.key == key }
 
     private inline fun <T> SQLiteConnection.rows(sql: String, args: List<Any?> = emptyList(), block: (SQLiteStatement) -> T): T? =
         synchronized(queryLock) {
@@ -78,6 +119,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     // ───────────── reader documents ─────────────
 
     private var docsCache: List<ReaderDocument>? = null
+    private var clinicalCache: List<ClinicalArticle>? = null
 
     override fun allDocuments(): List<ReaderDocument> {
         docsCache?.let { return it }
@@ -87,18 +129,58 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 out += ReaderDocument("utd:${st.getLong(0)}", st.getText(1), "UpToDate", emptyList())
             }
         }
+        for (lib in discoverLibraryDbs()) {
+            db(lib.pack, lib.rel)?.rows("SELECT id, title FROM Docs ORDER BY title COLLATE NOCASE") { st ->
+                while (st.step()) {
+                    val docId = st.getLong(0)
+                    out += ReaderDocument(
+                        "lib:${lib.key}:$docId", st.getText(1),
+                        "${lib.source.label} library", emptyList(),
+                    )
+                }
+            }
+        }
         docsCache = out
         return out
     }
 
+    /** Clinical articles, filed by the source's own top-level TOC folder. */
+    override fun clinicalArticles(): List<ClinicalArticle> {
+        clinicalCache?.let { return it }
+        val out = ArrayList<ClinicalArticle>()
+        out += utdClinicalArticles()
+        out += libraryClinicalArticles()
+        out += drugClinicalArticles()
+        out.sortWith(compareBy({ it.source.name }, { it.system.lowercase() }, { it.title.lowercase() }))
+        clinicalCache = out
+        return out
+    }
+
     override fun document(id: String): ReaderDocument? {
-        val parts = id.split(':', limit = 2)
-        if (parts.size != 2) return null
-        return when (parts[0]) {
-            "utd" -> utdTopic(parts[1].toLongOrNull() ?: return null)
+        val parts = id.split(':')
+        return when {
+            parts.size == 2 && parts[0] == "utd" -> utdTopic(parts[1].toLongOrNull() ?: return null)
+            parts.size == 3 && parts[0] == "lib" -> {
+                val lib = libraryDb(parts[1]) ?: return null
+                libraryDocument(lib, parts[2].toLongOrNull() ?: return null)
+            }
             else -> null
         }
     }
+
+    private fun libraryDocument(lib: LibraryDb, docId: Long): ReaderDocument? =
+        db(lib.pack, lib.rel)?.rows("SELECT title, doc FROM Docs WHERE id = ?", listOf(docId)) { st ->
+            if (!st.step()) return@rows null
+            val title = st.textOrNull(0)?.takeIf { it.isNotBlank() } ?: "Document $docId"
+            // The cell is the vendor's own encrypted HTML. QBankCrypto is only a decoder: every
+            // word shown in the reader comes from that cell, never from a generated summary.
+            val decoded = QBankCrypto.decrypt(docId.toInt(), st.textOrNull(1))
+            val sections = ArrayList<ReaderSection>()
+            if (decoded.scheme != QBankCrypto.Scheme.Failed) {
+                htmlToSections(decoded.text).forEach { sections += it }
+            }
+            ReaderDocument("lib:${lib.key}:$docId", title, "${lib.source.label} library", sections)
+        }
 
     private fun utdTopic(topicId: Long): ReaderDocument? = utd()?.rows(
         """
@@ -122,6 +204,108 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             if (text.isNotBlank()) sections += ReaderSection("Disclosure", text)
         }
         ReaderDocument("utd:$topicId", title, "UpToDate", sections)
+    }
+
+    /**
+     * UpToDate ships its hierarchy in `utdtoc.db`: TOC rows form a tree and TOCMap links a leaf to
+     * the real topic id. Walking the tree to its root gives the source's own system (Cardiology,
+     * Endocrinology and Diabetes, …) without guessing a subject from the title.
+     */
+    private fun utdClinicalArticles(): List<ClinicalArticle> {
+        val conn = utdToc() ?: return emptyList()
+        val topics = HashMap<Long, String>()
+        utd()?.rows("SELECT id, title FROM topics") { st ->
+            while (st.step()) topics[st.getLong(0)] = st.getText(1)
+        }
+        val out = ArrayList<ClinicalArticle>()
+        val seen = HashSet<Pair<String, Long>>()
+        conn.rows(
+            """
+            WITH RECURSIVE ancestors(id, rootId) AS (
+              SELECT id, id FROM TOC WHERE parentId = 0
+              UNION ALL
+              SELECT t.id, a.rootId FROM TOC t JOIN ancestors a ON t.parentId = a.id
+            )
+            SELECT r.title, m.topicId
+              FROM TOC t
+              JOIN ancestors a ON a.id = t.id
+              JOIN TOC r ON r.id = a.rootId
+              JOIN TOCMap m ON m.tocId = t.id
+             WHERE t.leaf = 1
+             ORDER BY r.title COLLATE NOCASE
+            """.trimIndent(),
+        ) { st ->
+            while (st.step()) {
+                val system = st.getText(0)
+                val topicId = st.getLong(1)
+                if (system.isBlank()) continue
+                val title = topics[topicId] ?: continue
+                if (!seen.add(system to topicId)) continue
+                val id = "utd:$topicId"
+                out += ClinicalArticle(
+                    id = id, source = ClinicalSource.UpToDate, system = system,
+                    title = title, subtitle = "UpToDate topic", route = "reader:$id",
+                )
+            }
+        }
+        return out
+    }
+
+    /**
+     * UWorld and AMBOSS library databases carry their own TOC tree. A TOC row whose parent is a
+     * folder (`parent.docId = 0`) is the article entry; deeper rows are its sections and would
+     * duplicate the same document. The parent's name is the source's own system/discipline.
+     */
+    private fun libraryClinicalArticles(): List<ClinicalArticle> {
+        val out = ArrayList<ClinicalArticle>()
+        for (lib in discoverLibraryDbs()) {
+            val conn = db(lib.pack, lib.rel) ?: continue
+            val seen = HashSet<Pair<String, Long>>()
+            conn.rows(
+                """
+                WITH RECURSIVE ancestors(id, rootId) AS (
+                  SELECT id, id FROM TOC WHERE parentId = 0
+                  UNION ALL
+                  SELECT t.id, a.rootId FROM TOC t JOIN ancestors a ON t.parentId = a.id
+                )
+                SELECT p.name, r.name, d.id, d.title, t.name
+                  FROM TOC t
+                  JOIN ancestors a ON a.id = t.id
+                  JOIN TOC r ON r.id = a.rootId
+                  JOIN TOC p ON p.id = t.parentId
+                  JOIN Docs d ON d.id = t.docId
+                 WHERE t.docId > 0 AND p.docId = 0
+                 ORDER BY p.name COLLATE NOCASE, d.title COLLATE NOCASE
+                """.trimIndent(),
+            ) { st ->
+                while (st.step()) {
+                    val system = st.getText(0)
+                    val root = st.getText(1)
+                    val docId = st.getLong(2)
+                    if (system.isBlank()) continue
+                    val title = st.textOrNull(3)?.takeIf { it.isNotBlank() } ?: st.getText(4)
+                    if (!seen.add(system to docId)) continue
+                    val id = "lib:${lib.key}:$docId"
+                    val subtitle = if (root.equals(system, true) || root.isBlank()) "${lib.source.label} library"
+                    else "${lib.source.label} · $root"
+                    out += ClinicalArticle(
+                        id = id, source = lib.source, system = system,
+                        title = title, subtitle = subtitle, route = "reader:$id",
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    /** Drug Reference has no TOC; the source's own class column is its folder. */
+    private fun drugClinicalArticles(): List<ClinicalArticle> = realDrugs().map { drug ->
+        val system = drug.drugClass.ifBlank { "Other" }
+        val id = "drug:${drug.drugId}"
+        ClinicalArticle(
+            id = id, source = ClinicalSource.Drugs, system = system,
+            title = drug.name, subtitle = system, route = "drug:${drug.drugId}",
+        )
     }
 
     // ───────────── glossary ─────────────
@@ -152,6 +336,30 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             listOf("%" + q.lowercase() + "%"),
         ) { st -> buildList { while (st.step()) add(GlossaryEntry(st.getText(0), st.getText(1))) } } ?: emptyList()
     }
+
+    /** The first line of a verbatim glossary definition, for the Q-Bank's peek action. */
+    override fun glossaryDefinition(term: String): String? {
+        val q = term.trim()
+        if (q.isEmpty()) return null
+        val db = glossaryDb() ?: return null
+        val exact = db.rows(
+            "SELECT definition FROM glossary WHERE lower(term) = lower(?) LIMIT 1", listOf(q),
+        ) { st -> if (st.step()) st.textOrNull(0) else null }
+        shortDefinition(exact)?.let { return it }
+        val match = ftsQuery(q) ?: return null
+        val hit = db.rows(
+            """
+            SELECT g.definition
+              FROM glossary_fts f JOIN glossary g ON g.rowid = f.rowid
+             WHERE glossary_fts MATCH ?
+             ORDER BY rank LIMIT 1
+            """.trimIndent(), listOf(match),
+        ) { st -> if (st.step()) st.textOrNull(0) else null }
+        return shortDefinition(hit)
+    }
+
+    private fun shortDefinition(raw: String?): String? = raw.orEmpty().lineSequence()
+        .map { it.trim() }.firstOrNull { it.isNotBlank() }?.take(260)
 
     // ───────────── cross-content search ─────────────
 
@@ -649,6 +857,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         synchronized(quizQuestionsCache) { quizQuestionsCache.clear() }
         drugsCache = null
         docsCache = null
+        clinicalCache = null
+        libraryDbs = null
         synchronized(queryLock) {
             synchronized(connections) {
                 connections.values.forEach { runCatching { it.close() } }

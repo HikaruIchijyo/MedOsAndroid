@@ -108,6 +108,15 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     val showHint = remember(questions) { mutableStateMapOf<Int, Boolean>() }
 
     val q = questions.getOrNull(idx)
+    // Peek is a real glossary definition for the question's own topic, never a generated guess.
+    val peekDefinition by produceState<String?>(null, repo, q?.sourceId) {
+        value = withContext(Dispatchers.IO) {
+            q?.sourceId?.takeIf { it.isNotBlank() }?.let(repo::glossaryDefinition)
+        }
+    }
+    LaunchedEffect(bankId, subjectId, q?.id) {
+        if (bankId != null && q != null) data.rememberQuizSession(bankId, subjectId, q.id)
+    }
     // The block is a tab, named after its bank and subject, with the first prompt as its preview.
     val tabRoute = if (bankId == null) null else "question:$bankId:${subjectId ?: -1}"
     LaunchedEffect(tabRoute, total, bank?.name, subjectName) {
@@ -225,10 +234,10 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                             )
                         }
                     }
-                    // Only questions that really carry a hint get this button, placed at the end of
-                    // the question before the options. It is opt-in so it never gives the answer away.
-                    val hasHint = q.hint?.isNotBlank() == true
-                    if (hasHint) {
+                    // Peek shows one short definition from the installed glossary for this topic.
+                    // With no glossary hit there is no button: nothing is invented for a peek.
+                    val hasPeek = !peekDefinition.isNullOrBlank()
+                    if (hasPeek) {
                         item {
                             TextButton(
                                 onClick = { showHint[q.id] = showHint[q.id] != true },
@@ -237,23 +246,23 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                 Icon(Icons.Rounded.Lightbulb, null, Modifier.size(16.dp), tint = x.amber.fg)
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    if (showHint[q.id] == true) "Hide hint" else "Show hint",
+                                    if (showHint[q.id] == true) "Hide definition" else "Peek definition",
                                     color = x.amber.fg,
                                 )
                             }
                         }
                     }
-                    if (hasHint && showHint[q.id] == true) {
+                    if (hasPeek && showHint[q.id] == true) {
                         item {
                             MedCard {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Rounded.Lightbulb, null, Modifier.size(18.dp), tint = x.amber.fg)
-                                        Text("Hint", style = MaterialTheme.typography.titleMedium, color = x.amber.fg)
+                                        Text("Definition", style = MaterialTheme.typography.titleMedium, color = x.amber.fg)
                                     }
                                     LongPressText(
-                                        highlightSaved(q.hint.orEmpty(), savedHighlights(data, qlocator), x.amber.fg),
-                                        source = "Hint", style = MaterialTheme.typography.bodyMedium,
+                                        highlightSaved(peekDefinition.orEmpty(), savedHighlights(data, qlocator), x.amber.fg),
+                                        source = "Definition", style = MaterialTheme.typography.bodyMedium,
                                         locator = qlocator,
                                     )
                                 }
@@ -538,282 +547,315 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 
 // ───────── Clinical ─────────
 
-/** The four clinical stores, laid out like the mockup's top tabs. */
-private enum class ClinicalTab(val short: String, val title: String, val blurb: String) {
-    UpToDate("UTD", "UpToDate Library", "Evidence-based clinical topics"),
-    Amboss("AB", "AMBOSS", "Library-linked clinical knowledge"),
-    UWorld("UW", "UWorld Library", "Step 1, 2 CK and 3"),
-    Drugs("Drugs", "Drug Reference", "Monographs grouped by class"),
-}
-
-/** One real item from an installed pack, filed under a subject/class folder. */
-private data class ClinicalEntry(
-    val key: String,
-    val tab: ClinicalTab,
-    val folder: String,
-    val title: String,
-    val subtitle: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val open: () -> Unit,
+/** Short labels for the four clinical shelves; a shelf is shown only when its pack is installed. */
+private val clinicalTabLabel = mapOf(
+    ClinicalSource.UpToDate to "UTD",
+    ClinicalSource.Amboss to "AMBOSS",
+    ClinicalSource.UWorld to "UWORLD",
+    ClinicalSource.Drugs to "DRUGS",
 )
 
-/** A subject folder on the provider's shelf. */
-private data class ClinicalFolder(val name: String, val entries: List<ClinicalEntry>)
-
-/** A short, stable alphabetical bucket ("A–C") for UpToDate, which ships no subject column. */
-private fun alphaBucket(title: String): String {
-    val c = title.firstOrNull { it.isLetter() }?.uppercaseChar() ?: '#'
-    return when (c) {
-        in 'A'..'C' -> "A–C"
-        in 'D'..'F' -> "D–F"
-        in 'G'..'I' -> "G–I"
-        in 'J'..'L' -> "J–L"
-        in 'M'..'O' -> "M–O"
-        in 'P'..'R' -> "P–R"
-        in 'S'..'U' -> "S–U"
-        in 'V'..'X' -> "V–X"
-        in 'Y'..'Z' -> "Y–Z"
-        else -> "#"
-    }
-}
-
-private fun quizFamily(bank: QuizBank): String = bank.family.ifBlank { bank.packId }
-
-private fun isFamily(bank: QuizBank, needle: String): Boolean {
-    val source = (bank.family + " " + bank.packId).lowercase()
-    return needle in source
+@Composable
+private fun clinicalTone(source: ClinicalSource) = when (source) {
+    ClinicalSource.UpToDate -> Med.extras.green
+    ClinicalSource.Amboss -> Med.extras.teal
+    ClinicalSource.UWorld -> Med.extras.blue
+    ClinicalSource.Drugs -> Med.extras.violet
 }
 
 /**
- * Clinical content from the installed packs, split into UWorld / AMBOSS / UpToDate / Drug
- * Reference and then by subject, exactly like the provider shelves in the mockup. Every folder
- * and row is real content on this device: UpToDate topics, Q-Bank subjects, or drug monographs.
+ * Clinical content from the installed packs in the mockup's two-pane shape: a system/topic list
+ * on the left and the real article on the right. Every system and every row comes from the source's
+ * own TOC (or, for drugs, its own class column). A pack that is not installed has no shelf here.
  */
 @Composable
-fun ClinicalScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
+fun ClinicalScreen(
+    repo: MedRepository, data: AppData, settings: AppSettings,
+    vm: AppViewModel, onSheet: (SheetPage) -> Unit,
+    onOpen: (String) -> Unit, onBack: (() -> Unit)?,
+) {
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf(ClinicalTab.UpToDate) }
-    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(ClinicalSource.UpToDate) }
+    var system by rememberSaveable { mutableStateOf<String?>(null) }
+    var articleId by rememberSaveable { mutableStateOf<String?>(null) }
+    // On a narrow screen the list and the article take turns; on a wide screen both are visible.
+    var narrowOpen by rememberSaveable { mutableStateOf(false) }
+
     val rd = LocalRepoData.current
-    val x = Med.extras
-    val docs = rd.documents
-    val drugs = rd.drugs
-    val banks = rd.quizBanks
-
-    fun openBankSubject(bank: QuizBank, subject: QuizSubject) = {
-        data.activeQuizBankId = bank.id
-        data.activeQuizSubjectId = subject.id
-        data.activeQuizSystemId = null
-        data.activeQuizQuestionId = null
-        onOpen("qbank")
+    val all = rd.clinicalArticles
+    val bySource = remember(all) { all.groupBy { it.source } }
+    val available = remember(bySource) { ClinicalSource.entries.filter { !bySource[it].isNullOrEmpty() } }
+    LaunchedEffect(available, tab) {
+        if (tab !in available) available.firstOrNull()?.let { tab = it }
     }
 
-    // Build the whole shelf once per data change; folder membership is just the source's own
-    // subject/class name, never a guessed heading.
-    val entries = remember(docs, drugs, banks, data, onOpen, x) {
-        buildList<ClinicalEntry> {
-            docs.forEach { d ->
-                add(
-                    ClinicalEntry(
-                        key = "utd:${d.id}",
-                        tab = ClinicalTab.UpToDate,
-                        folder = alphaBucket(d.title),
-                        title = d.title,
-                        subtitle = d.subtitle.ifBlank { "UpToDate topic" },
-                        icon = Icons.Rounded.Description,
-                        open = { data.activeDocumentId = d.id; onOpen("reader") },
-                    ),
-                )
-            }
-            drugs.forEach { drug ->
-                add(
-                    ClinicalEntry(
-                        key = "drug:${drug.drugId}",
-                        tab = ClinicalTab.Drugs,
-                        folder = drug.drugClass.ifBlank { "Other" },
-                        title = drug.name,
-                        subtitle = drug.drugClass.ifBlank { drug.source.ifBlank { "Drug monograph" } },
-                        icon = Icons.Rounded.Medication,
-                        open = { onOpen("drug:${drug.drugId}") },
-                    ),
-                )
-            }
-            banks.forEach { bank ->
-                val family = quizFamily(bank)
-                val tag = when {
-                    isFamily(bank, "uworld") -> ClinicalTab.UWorld
-                    isFamily(bank, "amboss") -> ClinicalTab.Amboss
-                    else -> null
-                } ?: return@forEach
-                bank.usableSubjects.forEach { subject ->
-                    add(
-                        ClinicalEntry(
-                            key = "bank:${bank.id}:${subject.id}",
-                            tab = tag,
-                            folder = subject.name,
-                            title = subject.name,
-                            subtitle = "$family · ${thousands(subject.questionCount)} questions",
-                            icon = Icons.Rounded.Quiz,
-                            open = openBankSubject(bank, subject),
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(rd.loaded, entries.size) {
-        if (!rd.loaded) return@LaunchedEffect
-        if (entries.isEmpty()) {
-            data.log(LogLevel.Warn, "Clinical", "Opened · no clinical packs installed · import a content pack in Settings › Modules")
-        } else {
-            data.log(LogLevel.Info, "Clinical", "Opened · ${entries.size} clinical items")
-        }
-    }
-
-    // A tab with no imported family falls back to its empty state instead of inventing content.
-    val tabEntries = remember(entries, tab) {
-        entries.filter { it.tab == tab }
+    val articles = bySource[tab].orEmpty()
+    val systems = remember(articles) {
+        articles.asSequence().map { it.system }.distinct().sortedBy { it.lowercase() }.toList()
     }
     val needle = query.trim()
-    val matching = remember(tabEntries, needle) {
-        if (needle.isBlank()) emptyList()
-        else tabEntries.filter { it.title.contains(needle, true) || it.subtitle.contains(needle, true) || it.folder.contains(needle, true) }
+    val shown = remember(articles, system, needle) {
+        when {
+            needle.isNotBlank() -> articles.filter {
+                it.title.contains(needle, true) || it.system.contains(needle, true) ||
+                    it.subtitle.contains(needle, true)
+            }
+            system != null -> articles.filter { it.system == system }
+            else -> articles
+        }
     }
-    val folders = remember(tabEntries) {
-        tabEntries.groupBy { it.folder }.map { (name, rows) -> ClinicalFolder(name, rows) }
-            .sortedBy { it.name.lowercase() }
-    }
-    val tone = when (tab) {
-        ClinicalTab.UpToDate -> x.green
-        ClinicalTab.Amboss -> x.teal
-        ClinicalTab.UWorld -> x.blue
-        ClinicalTab.Drugs -> x.violet
-    }
-    // Back inside a folder returns to the shelf before leaving Clinical entirely.
-    PlatformBackHandler(enabled = folder != null) { folder = null }
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        val twoPane = maxWidth >= 600.dp
+        val selected = when {
+            twoPane -> shown.firstOrNull { it.id == articleId } ?: shown.firstOrNull()
+            narrowOpen -> shown.firstOrNull { it.id == articleId } ?: shown.firstOrNull()
+            else -> null
+        }
+        val tone = clinicalTone(tab)
 
-    LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = listPadding(main = onBack == null),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item { ScreenHeader("Clinical", "Verbatim content from your packs", onBack) { TabBadge() } }
-        item {
+        PlatformBackHandler(enabled = system != null || narrowOpen) {
+            when {
+                narrowOpen -> narrowOpen = false
+                system != null -> { system = null; articleId = null }
+                else -> onBack?.invoke()
+            }
+        }
+        LaunchedEffect(selected?.id) {
+            val id = selected?.id ?: return@LaunchedEffect
+            if (id.startsWith("lib:") || id.startsWith("utd:")) data.activeDocumentId = id
+        }
+        LaunchedEffect(rd.loaded, available.size) {
+            if (!rd.loaded) return@LaunchedEffect
+            if (available.isEmpty()) {
+                data.log(LogLevel.Warn, "Clinical", "Opened · no clinical packs installed · import a content pack in Settings › Modules")
+            } else {
+                data.log(LogLevel.Info, "Clinical", "Opened · ${available.size} stores · ${all.size} articles")
+            }
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("Clinical", "Verbatim content from your packs", onBack) { TabBadge() }
+            if (!rd.loaded && available.isEmpty()) {
+                SkeletonList(3)
+                return@Column
+            }
+            if (available.isEmpty()) {
+                MedCard(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("No clinical content installed", style = MaterialTheme.typography.titleMedium)
+                        Muted("Import UpToDate, AMBOSS, UWorld or the drug reference in Settings › Modules. Each store appears here with its own systems.")
+                    }
+                }
+                return@Column
+            }
+
+            // Only installed stores get a tab: a shelf with nothing behind it is hidden.
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                ClinicalTab.entries.forEach { t ->
-                    val on = t == tab
-                    val tabTone = when (t) {
-                        ClinicalTab.UpToDate -> x.green
-                        ClinicalTab.Amboss -> x.teal
-                        ClinicalTab.UWorld -> x.blue
-                        ClinicalTab.Drugs -> x.violet
-                    }
+                available.forEach { source ->
+                    val on = source == tab
+                    val tabTone = clinicalTone(source)
                     Box(
-                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(11.dp))
+                        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(11.dp))
                             .background(if (on) tabTone.bg else Color.Transparent)
                             .border(if (on) 1.5.dp else 0.dp, if (on) tabTone.fg else Color.Transparent, RoundedCornerShape(11.dp))
-                            .clickable { tab = t; folder = null; query = "" },
+                            .clickable {
+                                if (source != tab) {
+                                    tab = source; system = null; articleId = null
+                                    narrowOpen = false; query = ""
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            t.short, style = MaterialTheme.typography.labelLarge,
+                            clinicalTabLabel[source].orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
                             color = if (on) tabTone.fg else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
                         )
                     }
                 }
             }
+
+            if (twoPane) {
+                Row(Modifier.fillMaxSize().weight(1f)) {
+                    ClinicalArticleList(
+                        modifier = Modifier.widthIn(min = 230.dp, max = 300.dp).fillMaxHeight(),
+                        source = tab, articles = articles, systems = systems,
+                        selectedSystem = system, query = query, onQuery = { query = it },
+                        selectedId = selected?.id,
+                        onSystem = { system = it; articleId = null },
+                        onPick = { articleId = it.id },
+                    )
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(topStart = 16.dp)),
+                    ) {
+                        ClinicalArticlePane(
+                            modifier = Modifier.fillMaxSize(), repo = repo, data = data,
+                            settings = settings, vm = vm, onSheet = onSheet, onOpen = onOpen,
+                            article = selected, tone = tone,
+                            onBack = { system = null; articleId = null; onBack?.invoke() },
+                        )
+                    }
+                }
+            } else if (narrowOpen && selected != null) {
+                ClinicalArticlePane(
+                    modifier = Modifier.fillMaxSize(), repo = repo, data = data,
+                    settings = settings, vm = vm, onSheet = onSheet, onOpen = onOpen,
+                    article = selected, tone = tone,
+                    onBack = { narrowOpen = false },
+                )
+            } else {
+                ClinicalArticleList(
+                    modifier = Modifier.fillMaxSize(), source = tab, articles = articles,
+                    systems = systems, selectedSystem = system, query = query,
+                    onQuery = { query = it }, selectedId = null,
+                    onSystem = { system = it; articleId = null },
+                    onPick = { articleId = it.id; narrowOpen = true },
+                )
+            }
         }
-        if (!rd.loaded) {
-            item { SkeletonList(3) }
+    }
+}
+
+@Composable
+private fun ClinicalArticleList(
+    modifier: Modifier,
+    source: ClinicalSource,
+    articles: List<ClinicalArticle>,
+    systems: List<String>,
+    selectedSystem: String?,
+    query: String,
+    onQuery: (String) -> Unit,
+    selectedId: String?,
+    onSystem: (String) -> Unit,
+    onPick: (ClinicalArticle) -> Unit,
+) {
+    val tone = clinicalTone(source)
+    val needle = query.trim()
+    LazyColumn(
+        modifier,
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + LocalBarLift.current),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { SearchField(query, onQuery, "Search ${source.label}") }
+        if (needle.isNotBlank()) {
+            val hits = articles.filter {
+                it.title.contains(needle, true) || it.system.contains(needle, true) ||
+                    it.subtitle.contains(needle, true)
+            }
+            item {
+                Text("${hits.size} matches for “$needle”", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(hits, key = { it.id }) { a ->
+                ClinicalRow(a, tone, selected = a.id == selectedId) { onPick(a) }
+            }
+        } else if (selectedSystem == null) {
+            item { SectionLabel("Systems") }
+            items(systems, key = { it }) { name ->
+                val count = articles.count { it.system == name }
+                MedCard(onClick = { onSystem(name) }) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Folder, null, Modifier.size(20.dp), tint = tone.fg)
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("$count", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         } else {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(tab.title, style = MaterialTheme.typography.headlineSmall, color = tone.fg, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (tabEntries.isEmpty()) tab.blurb
-                        else "$tab.blurb · ${thousands(tabEntries.size)} items",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.ArrowBack, null, Modifier.size(18.dp))
+                    Text(selectedSystem, style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            item { SearchField(query, { query = it }, "Search ${tab.title} articles…") }
-
-            if (tabEntries.isEmpty()) {
-                item {
-                    MedCard {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("No content in this store yet", style = MaterialTheme.typography.titleMedium)
-                            Muted(
-                                when (tab) {
-                                    ClinicalTab.UWorld, ClinicalTab.Amboss ->
-                                        "Import a ${tab.title} pack in Settings › Modules and its subjects appear here, ready to start."
-                                    ClinicalTab.Drugs -> "Import a drug pack in Settings › Modules to browse monographs by class."
-                                    ClinicalTab.UpToDate -> "Import an UpToDate pack in Settings › Modules to read its topics here."
-                                },
-                            )
-                        }
-                    }
-                }
-            } else if (needle.isNotBlank()) {
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(tab.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text("${matching.size} for “$needle”", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (matching.isEmpty()) {
-                    item { Muted("Nothing in ${tab.title} matches “$needle”.", Modifier.padding(16.dp)) }
-                } else {
-                    items(matching, key = { it.key }) { entry ->
-                        ItemCard(entry.icon, tone, entry.title, entry.subtitle, entry.open)
-                    }
-                }
-            } else {
-                val openFolder = folder?.let { name -> folders.firstOrNull { it.name == name } }
-                if (openFolder == null) {
-                    item {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp), tint = tone.fg)
-                            Spacer(Modifier.width(8.dp))
-                            SectionLabel("Subjects")
-                            Spacer(Modifier.weight(1f))
-                            Text("${folders.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    items(folders, key = { it.name }) { f ->
-                        ItemCard(
-                            Icons.Rounded.Folder, tone, f.name,
-                            "${thousands(f.entries.size)} ${if (f.entries.size == 1) "item" else "items"}",
-                            onClick = { folder = f.name },
-                        )
-                    }
-                } else {
-                    item {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { folder = null }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.ArrowBack, "Back to subjects", Modifier.size(20.dp))
-                            }
-                            Text(openFolder.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "${openFolder.entries.size} ${if (openFolder.entries.size == 1) "item" else "items"}",
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    items(openFolder.entries, key = { it.key }) { entry ->
-                        ItemCard(entry.icon, tone, entry.title, entry.subtitle, entry.open)
-                    }
-                }
+            items(articles.filter { it.system == selectedSystem }, key = { it.id }) { a ->
+                ClinicalRow(a, tone, selected = a.id == selectedId) { onPick(a) }
             }
         }
+    }
+}
+
+@Composable
+private fun ClinicalRow(article: ClinicalArticle, tone: Tone? = null, selected: Boolean, onClick: () -> Unit) {
+    val accent = tone?.fg ?: clinicalTone(article.source).fg
+    val shape = MaterialTheme.shapes.large
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            if (article.source == ClinicalSource.Drugs) Icons.Rounded.Medication else Icons.Rounded.Description,
+            null, Modifier.size(18.dp), tint = accent,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(article.title, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Muted(article.subtitle)
+        }
+    }
+}
+
+@Composable
+private fun ClinicalArticlePane(
+    modifier: Modifier,
+    repo: MedRepository, data: AppData, settings: AppSettings, vm: AppViewModel,
+    onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit,
+    article: ClinicalArticle?, tone: Tone, onBack: () -> Unit,
+) {
+    if (article == null) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Muted("Choose an article from the list")
+        }
+        return
+    }
+    if (article.source == ClinicalSource.Drugs) {
+        val rd = LocalRepoData.current
+        val drug = remember(rd.drugs, article.id) {
+            val id = article.id.removePrefix("drug:").toIntOrNull()
+            rd.drugs.firstOrNull { it.drugId == id }
+        }
+        Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("DRUG REFERENCE", style = MaterialTheme.typography.labelSmall, color = tone.fg)
+            Text(article.title, style = MaterialTheme.typography.headlineSmall)
+            Muted(article.system)
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${drug?.rules?.size ?: 0} dosing rules", style = MaterialTheme.typography.titleMedium)
+                    if (drug != null) {
+                        Muted("${drug.interactions.size} interactions · ${drug.renal.size} renal adjustments")
+                        Muted("Source: ${drug.source}")
+                    } else {
+                        Muted("The drug pack is no longer installed.")
+                    }
+                }
+            }
+            MedButton("Open full monograph", { onOpen(article.route) }, Modifier.fillMaxWidth(), primary = true)
+        }
+        return
+    }
+    Box(modifier) {
+        ReaderScreen(
+            data = data, settings = settings, vm = vm, repo = repo,
+            onSheet = onSheet, onOpen = onOpen, onBack = onBack,
+        )
     }
 }
 

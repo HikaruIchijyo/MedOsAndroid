@@ -77,6 +77,7 @@ import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.sheets.ReaderToolsSheet
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -130,8 +131,13 @@ fun EpubReaderScreen(
             restored = true
         }
     }
-    LaunchedEffect(book.path, count) {
-        if (count > 0) data.rememberBookPosition(book.path, chapter, count)
+    LaunchedEffect(book.path, chapter, count) {
+        if (count > 0) {
+            // A scroll crosses many chapter boundaries; writing the reading position on each one
+            // used to hit storage in the middle of the gesture. Wait until the scroll settles.
+            delay(350)
+            data.rememberBookPosition(book.path, chapter, count)
+        }
     }
     // One scroll position for the whole book: the chapter under the top edge is the progress.
     LaunchedEffect(count) {
@@ -139,7 +145,6 @@ fun EpubReaderScreen(
         snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
             val visible = (index / 2).coerceIn(0, count - 1)
             if (visible != chapter) chapter = visible
-            data.rememberBookPosition(book.path, visible, count)
         }
     }
 

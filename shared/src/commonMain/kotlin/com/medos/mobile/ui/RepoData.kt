@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.medos.mobile.data.ClinicalArticle
 import com.medos.mobile.data.DataStatus
 import com.medos.mobile.data.EmptyMedRepository
 import com.medos.mobile.data.MedRepository
@@ -38,6 +39,8 @@ import kotlinx.coroutines.withContext
 class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotCache? = null) {
 
     var documents by mutableStateOf<List<ReaderDocument>>(emptyList())
+        private set
+    var clinicalArticles by mutableStateOf<List<ClinicalArticle>>(emptyList())
         private set
     var quizBanks by mutableStateOf<List<QuizBank>>(emptyList())
         private set
@@ -97,6 +100,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
         // Lists first: these are what Home, Library, Clinical and Q-Bank show.
         withContext(Dispatchers.IO) {
             documents = repo.allDocuments()
+            clinicalArticles = repo.clinicalArticles()
             quizBanks = repo.quizBanks()
             drugs = repo.realDrugs()
             glossaryCount = repo.glossaryCount()

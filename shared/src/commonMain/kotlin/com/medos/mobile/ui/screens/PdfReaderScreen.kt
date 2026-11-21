@@ -77,6 +77,7 @@ import com.medos.mobile.ui.sheets.ReaderToolsSheet
 import com.medos.mobile.ui.highlightStamp
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -145,11 +146,20 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
 
     LaunchedEffect(highlights) { savePdfHighlights(key, highlights) }
     // Remember the real page the user reached so the Library's Continue card stays truthful.
-    LaunchedEffect(book.path, page, pageCount) { data.rememberBookPosition(book.path, page, pageCount) }
-    // Warm the next pages off the UI thread: the list can then fly through pages without waiting
-    // for PdfRenderer and a large bitmap allocation at the moment a page comes into view.
+    // Debounced: page changes during a continuous scroll are not disk writes.
     LaunchedEffect(book.path, page, pageCount) {
-        if (pageCount > 0) withContext(Dispatchers.IO) { preloadPdfPages(book.path, page, 2) }
+        if (pageCount > 0) {
+            delay(350)
+            data.rememberBookPosition(book.path, page, pageCount)
+        }
+    }
+    // Warm the next pages off the UI thread only after the scroll settles. Preloading on every
+    // visible page made the renderer compete with the page being drawn under the finger.
+    LaunchedEffect(book.path, page, pageCount) {
+        if (pageCount > 0) {
+            delay(400)
+            withContext(Dispatchers.IO) { preloadPdfPages(book.path, page, 2) }
+        }
     }
     LaunchedEffect(pageCount) {
         if (page >= pageCount && pageCount > 0) page = pageCount - 1

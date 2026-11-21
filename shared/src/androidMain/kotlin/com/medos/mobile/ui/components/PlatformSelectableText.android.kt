@@ -75,6 +75,9 @@ actual fun PlatformSelectableText(
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
+            // A fresh native view has no spans yet, even if this handler already saw the same text
+            // in an earlier composition. Force the first update to populate it.
+            handler.lastText = null
             val tv = SelectionAwareTextView(ctx).apply {
                 setTextIsSelectable(true)
                 // Isolate our ActionMode from the host Activity's own callback (if any) by keeping
@@ -126,30 +129,52 @@ actual fun PlatformSelectableText(
             tv
         },
         update = { tv ->
-            tv.text = text.toSpanned()
-            if (style.fontSize.isSpecified) tv.textSize = style.fontSize.value
-            if (style.color != Color.Unspecified) tv.setTextColor(style.color.toArgb())
+            // Reassigning a multi-page chapter's text on every recomposition resets selection and
+            // re-lays out thousands of spans. Only touch the view when the content actually changes.
+            if (handler.lastText != text) {
+                tv.text = text.toSpanned()
+                handler.lastText = text
+            }
+            if (style.fontSize.isSpecified && handler.lastTextSize != style.fontSize.value) {
+                tv.textSize = style.fontSize.value
+                handler.lastTextSize = style.fontSize.value
+            }
+            if (style.color != Color.Unspecified && handler.lastColor != style.color) {
+                tv.setTextColor(style.color.toArgb())
+                handler.lastColor = style.color
+            }
             val bold = (style.fontWeight?.weight ?: FontWeight.Normal.weight) >= FontWeight.Bold.weight
             val italic = style.fontStyle == FontStyle.Italic
-            val face = when (style.fontFamily) {
-                FontFamily.Monospace -> Typeface.MONOSPACE
-                FontFamily.Serif -> Typeface.SERIF
-                FontFamily.SansSerif -> Typeface.SANS_SERIF
-                else -> Typeface.DEFAULT
-            }
-            val faceStyle = when {
+            val face = when {
                 bold && italic -> Typeface.BOLD_ITALIC
                 bold -> Typeface.BOLD
                 italic -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
-            tv.setTypeface(face, faceStyle)
-            tv.gravity = when (style.textAlign) {
+            val family = when (style.fontFamily) {
+                FontFamily.Monospace -> Typeface.MONOSPACE
+                FontFamily.Serif -> Typeface.SERIF
+                FontFamily.SansSerif -> Typeface.SANS_SERIF
+                else -> Typeface.DEFAULT
+            }
+            if (handler.lastFace != family || handler.lastFaceStyle != face) {
+                tv.setTypeface(family, face)
+                handler.lastFace = family
+                handler.lastFaceStyle = face
+            }
+            val gravity = when (style.textAlign) {
                 TextAlign.Center -> Gravity.CENTER
                 TextAlign.End, TextAlign.Right -> Gravity.END
                 else -> Gravity.START
             }
-            tv.setLineSpacing(0f, 1.15f)
+            if (handler.lastGravity != gravity) {
+                tv.gravity = gravity
+                handler.lastGravity = gravity
+            }
+            if (handler.lastLineSpacing != 1.15f) {
+                tv.setLineSpacing(0f, 1.15f)
+                handler.lastLineSpacing = 1.15f
+            }
         },
     )
 }
@@ -158,6 +183,13 @@ actual fun PlatformSelectableText(
 private class SelectionHandler {
     var onSelection: (TextSelection) -> Unit = {}
     var actionMode: ActionMode? = null
+    var lastText: AnnotatedString? = null
+    var lastTextSize = -1f
+    var lastColor: Color? = null
+    var lastFace: Typeface? = null
+    var lastFaceStyle = -1
+    var lastGravity = -1
+    var lastLineSpacing = -1f
 }
 
 /** TextView that reports selection moves so the toolbar can hide "Remove highlight" again. */

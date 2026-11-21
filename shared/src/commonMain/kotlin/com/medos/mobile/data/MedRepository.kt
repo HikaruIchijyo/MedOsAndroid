@@ -17,6 +17,23 @@ data class ReaderSection(val heading: String, val body: String)
 
 data class ReaderDocument(val id: String, val title: String, val subtitle: String, val sections: List<ReaderSection>)
 
+/** One article on a Clinical shelf, from an installed pack. */
+data class ClinicalArticle(
+    /** Reader id: `utd:<id>`, `lib:<pack>:<doc>` or `drug:<id>`. */
+    val id: String,
+    val source: ClinicalSource,
+    /** The system/subject folder the source's own TOC puts this article in. */
+    val system: String,
+    val title: String,
+    val subtitle: String,
+    /** Route passed to the app shell when the row is tapped. */
+    val route: String,
+)
+
+enum class ClinicalSource(val label: String) {
+    UpToDate("UpToDate"), Amboss("AMBOSS"), UWorld("UWorld"), Drugs("Drug Reference"),
+}
+
 /**
  * A dose rule extracted verbatim from the drug reference. [reviewStatus] and [rxReady] carry the
  * source's own review flags so the UI can mark unreviewed doses as unconfirmed (safety gate).
@@ -82,6 +99,12 @@ interface MedRepository {
 
     /** Every reader document available from the installed packs. */
     fun allDocuments(): List<ReaderDocument>
+
+    /** Articles for the Clinical shelves, with the source's own system folders. */
+    fun clinicalArticles(): List<ClinicalArticle>
+
+    /** A short, verbatim definition from the installed glossary, or null when there is none. */
+    fun glossaryDefinition(term: String): String?
 
     /** Drugs with verbatim dosing rules from the installed drug pack. */
     fun realDrugs(): List<RealDrug>
@@ -193,6 +216,8 @@ object EmptyMedRepository : MedRepository {
     override fun searchGlossary(query: String): List<GlossaryEntry> = emptyList()
     override fun document(id: String): ReaderDocument? = null
     override fun allDocuments(): List<ReaderDocument> = emptyList()
+    override fun clinicalArticles(): List<ClinicalArticle> = emptyList()
+    override fun glossaryDefinition(term: String): String? = null
     override fun realDrugs(): List<RealDrug> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()

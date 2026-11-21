@@ -81,7 +81,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "A PC-data zip is imported directly: each readable SQLite database inside becomes its own verified pack. Old FTS3/FTS4/FTS5 databases work as-is; only the rare spellfix1 file is reported and skipped. The app ships no archive/download keys.",
+                        "A PC-data zip is imported directly: each readable SQLite database inside becomes its own verified pack, and nested pack .zips are unpacked one at a time. Old FTS3/FTS4/FTS5 databases work as-is; only the rare spellfix1 file is reported and skipped. An encrypted archive cannot be read: use an unencrypted copy. The app ships no archive/download keys.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

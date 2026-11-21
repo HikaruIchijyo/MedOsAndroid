@@ -124,8 +124,9 @@ class DeviceConverter(private val store: JvmPackStore) {
     /**
      * Import a PC-data zip directly: each SQLite database inside becomes a verified pack, one at a
      * time, so a 40 GB archive never needs to be extracted all at once and a cancelled run leaves
-     * no half-built pack. FTS3/FTS4 databases import directly; only the rare spellfix1 file is
-     * reported honestly, and non-database files are ignored rather than copied.
+     * no half-built pack. A nested `.zip` (a pack archive inside the big PC archive) is extracted
+     * one at a time and imported the same way. FTS3/FTS4 databases import directly; only the rare
+     * spellfix1 file is reported honestly, and unrelated files are ignored rather than copied.
      */
     private fun convertRawZip(
         source: File, total: Long, onProgress: (Progress) -> Unit, check: () -> Unit,
@@ -135,12 +136,12 @@ class DeviceConverter(private val store: JvmPackStore) {
         try {
             val zip = java.util.zip.ZipFile(source)
             val entries = zip.entries().toList().filter { e ->
-                !e.isDirectory && isDatabaseName(e.name)
+                !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name))
             }
             if (entries.isEmpty()) {
                 zip.close()
                 return Outcome(source.absolutePath, false,
-                    "No SQLite databases found in ${source.name}. A PC-data zip should contain .db or .sqlite files.")
+                    "No SQLite databases or pack zips found in ${source.name}. A PC-data zip should contain .db, .sqlite or .zip files.")
             }
 
             var installed = 0
@@ -149,35 +150,30 @@ class DeviceConverter(private val store: JvmPackStore) {
             entries.forEachIndexed { index, entry ->
                 check()
                 val short = File(entry.name).name
-                val extracted = File(work, "data-${index}-${short}")
                 onProgress(Progress(source.name, "extracting $short", index, entries.size, 0, total))
                 try {
-                    zip.getInputStream(entry).use { input ->
-                        java.io.BufferedOutputStream(extracted.outputStream()).use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            var bytes = 0L
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                output.write(buffer, 0, n)
-                                bytes += n
-                                if (bytes % (4 * 1024 * 1024) < buffer.size)
-                                    onProgress(Progress(source.name, "extracting $short", index, entries.size, bytes, total))
-                            }
-                        }
+                    if (isNestedPackZip(entry.name)) {
+                        val nested = File(work, "nested-$index-${short}")
+                        copyZipEntry(zip, entry, nested)
+                        check()
+                        val nestedOutcome = convertZip(nested, nested.length(), onProgress, check)
+                        if (nestedOutcome.ok) installed++ else skipped += "$short: ${nestedOutcome.message}"
+                        nested.delete()
+                        return@forEachIndexed
                     }
+                    val extracted = File(work, "data-${index}-${short}")
+                    copyZipEntry(zip, entry, extracted)
                     check()
                     val id = installer.databaseId(short)
                     val outcome = convertDatabaseFile(extracted, id, total, onProgress, check,
                         { stage, bytes -> onProgress(Progress(source.name, stage, index, entries.size, bytes, total)) },
                         displayName = short)
                     if (outcome.ok) installed++ else skipped += "$short: ${outcome.message}"
+                    extracted.delete()
                 } catch (e: Cancelled) {
                     throw e
                 } catch (e: Exception) {
                     failed += "$short: ${e.message ?: "could not read this entry"}"
-                } finally {
-                    extracted.delete()
                 }
             }
             zip.close()
@@ -194,6 +190,22 @@ class DeviceConverter(private val store: JvmPackStore) {
             work.deleteRecursively()
         }
     }
+
+    private fun copyZipEntry(zip: java.util.zip.ZipFile, entry: java.util.zip.ZipEntry, out: File) {
+        out.parentFile?.mkdirs()
+        zip.getInputStream(entry).use { input ->
+            java.io.BufferedOutputStream(out.outputStream()).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    output.write(buffer, 0, n)
+                }
+            }
+        }
+    }
+
+    private fun isNestedPackZip(name: String) = name.endsWith(".zip", true)
 
     private fun isDatabaseName(name: String) =
         name.endsWith(".db", true) || name.endsWith(".sqlite", true) || name.endsWith(".sqlite3", true)

@@ -110,7 +110,16 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
             FamilyPicker(
                 families = families, banks = banks, loading = !rd.loaded,
                 query = query, onQuery = { query = it },
-                progress = data.quizProgress, onBack = onBack,
+                progress = data.quizProgress, resume = data.quizResume, onBack = onBack,
+                onResume = { saved ->
+                    data.activeQuizBankId = saved.bankId
+                    data.activeQuizSubjectId = saved.subjectId
+                    data.activeQuizQuestionId = saved.questionId
+                    data.activeQuizSystemId = null
+                    data.activeQuizTutor = saved.tutor
+                    data.activeQuizBlockSize = saved.blockSize
+                    onOpen("question")
+                },
                 onPick = { picked -> family = picked; query = "" },
             )
         } else {
@@ -136,6 +145,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 data.activeQuizSubjectId = subject.id
                 data.activeQuizSystemId = systemId
                 data.activeQuizQuestionId = null
+                data.rememberQuizSession(bank.id, subject.id)
                 // With a system chosen the block is that system's questions, not the whole subject's.
                 val system = systemId?.let { id -> bank.systems.firstOrNull { it.id == id } }
                 val available = system?.questionCount ?: subject.questionCount
@@ -162,6 +172,35 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
 }
 
+/** The one-tap way back into the block the user was answering, above the provider list. */
+@Composable
+private fun ResumeCard(
+    bank: QuizBank, subject: QuizSubject, resume: QuizResume, answered: Int, onClick: () -> Unit,
+) {
+    val tone = Med.extras.amber
+    MedCard(onClick = onClick) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.PlayCircle, null, Modifier.size(24.dp), tint = tone.fg)
+                Text("Resume session", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                listOfNotNull(bank.name, subject.name).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Muted(
+                buildString {
+                    append("${resume.blockSize.takeIf { it > 0 } ?: "All"} questions")
+                    append(" · ${if (resume.tutor) "tutor" else "timed"}")
+                    if (answered > 0) append(" · $answered answered in this bank")
+                },
+            )
+        }
+    }
+}
+
 // ───────── Step 0: sources / families ─────────
 
 /**
@@ -172,7 +211,8 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
 private fun FamilyPicker(
     families: List<String>, banks: List<QuizBank>, loading: Boolean,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
-    onBack: (() -> Unit)?, onPick: (String) -> Unit,
+    resume: QuizResume?, onBack: (() -> Unit)?,
+    onResume: (QuizResume) -> Unit, onPick: (String) -> Unit,
 ) {
     val x = Med.extras
     val tone = x.amber
@@ -185,6 +225,8 @@ private fun FamilyPicker(
     }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
+    val resumeBank = resume?.let { saved -> banks.firstOrNull { it.id == saved.bankId } }
+    val resumeSubject = resumeBank?.usableSubjects?.firstOrNull { it.id == resume?.subjectId }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -200,6 +242,14 @@ private fun FamilyPicker(
             ) {
                 TabBadge()
                 if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
+            }
+        }
+        if (resume != null && resumeBank != null && resumeSubject != null) {
+            item {
+                ResumeCard(
+                    bank = resumeBank, subject = resumeSubject, resume = resume,
+                    answered = progress.answered(resumeBank.id),
+                ) { onResume(resume) }
             }
         }
         if (loading && families.isEmpty()) {
@@ -461,7 +511,7 @@ fun QBankStartBar(
         else -> "${selected.name} · ${thousands(startCount)} questions · ${if (tutor) "tutor" else "timed"}"
     }
     val enabled = selected != null && startCount > 0
-    val startLabel = if (selected == null) "Choose a subject" else "Start · $startCount questions"
+    val startLabel = if (selected == null) "Choose a subject" else "Start reading"
 
     Column(
         Modifier.fillMaxWidth()
