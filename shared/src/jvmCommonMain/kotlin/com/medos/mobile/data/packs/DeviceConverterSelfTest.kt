@@ -92,7 +92,8 @@ object DeviceConverterSelfTest {
             val store = JvmPackStore(packs.absolutePath)
             val outcome = DeviceConverter(store).convert(source.absolutePath, {}, { false })
             check(outcome.ok) { "old FTS4 zip import failed: ${outcome.message}" }
-            val path = store.file("old-fts4-db", "data/old-fts4.db") ?: error("FTS4 DB pack missing")
+            // Raw ZIP databases are grouped by family; an unknown vendor lands in "Medical Databases".
+            val path = store.file(ModuleFamily.OTHER.id, "data/old-fts4.db") ?: error("FTS4 DB pack missing")
             driver.open(path).use { conn ->
                 val hits = conn.prepare("SELECT count(*) FROM topics_fts WHERE topics_fts MATCH 'bleeding'").use { st ->
                     if (st.step()) st.getLong(0) else -1
@@ -227,9 +228,11 @@ object DeviceConverterSelfTest {
 
             val outcome = converter.convert(source.absolutePath, {}, { false })
             check(outcome.ok) { "raw zip import failed: ${outcome.message}" }
-            check("1 pack installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
-            check(store.find("reference-db") != null) { "pack from zip was not installed" }
-            val path = store.file("reference-db", "data/reference.db") ?: error("converted DB missing")
+            check("1 database installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            // "reference.db" is classified into Library & Indexes by its name.
+            val installed = store.find(ModuleFamily.LIBRARY.id) ?: error("grouped pack from zip was not installed")
+            check(installed.manifest.entries.size == 1) { "unexpected manifest: ${installed.manifest.entries}" }
+            val path = store.file(ModuleFamily.LIBRARY.id, "data/reference.db") ?: error("converted DB missing")
             val count = BundledSQLiteDriver().open(path).use { conn ->
                 conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
             }
@@ -238,6 +241,58 @@ object DeviceConverterSelfTest {
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after raw zip import" }
 
             return "raw PC-data zip self-test OK · 1 database installed, non-database file ignored · ${outcome.message}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * One family = one module. Two AMBOSS databases plus one UWorld database in the same raw archive
+     * must install as two packs (AMBOSS with both files in one manifest, UWorld with one), and an
+     * Anki collection — which this app cannot read — must be skipped rather than installed.
+     */
+    fun runRawZipGrouping(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-rawzip-grouping-selftest").toFile()
+        try {
+            val inbox = File(scratch, "inbox").apply { mkdirs() }
+            val packs = File(scratch, "packs")
+            val source = File(inbox, "family-data.zip")
+            val driver = BundledSQLiteDriver()
+
+            fun makeDb(file: File, table: String) {
+                driver.open(file.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE $table(id INTEGER PRIMARY KEY, body TEXT)").use { it.step() }
+                    conn.prepare("INSERT INTO $table(body) VALUES('row')").use { it.step() }
+                }
+            }
+            val ambossBank = File(scratch, "ambossqb-step1.db").also { makeDb(it, "questions") }
+            val ambossBook = File(scratch, "amboss-2025.db").also { makeDb(it, "docs") }
+            val uworldBank = File(scratch, "uworldSTEP1.db").also { makeDb(it, "questions") }
+            val anki = File(scratch, "collection.anki2").also { it.writeBytes(byteArrayOf(1, 2, 3)) }
+
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(source.outputStream())).use { zip ->
+                listOf(
+                    "data/amboss/${ambossBank.name}" to ambossBank,
+                    "data/amboss/${ambossBook.name}" to ambossBook,
+                    "data/uworld/${uworldBank.name}" to uworldBank,
+                    "data/anki/${anki.name}" to anki,
+                ).forEach { (path, file) ->
+                    zip.putNextEntry(java.util.zip.ZipEntry(path))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+
+            val store = JvmPackStore(packs.absolutePath)
+            val outcome = DeviceConverter(store).convert(source.absolutePath, {}, { false })
+            check(outcome.ok) { "grouped zip import failed: ${outcome.message}" }
+            val amboss = store.find(ModuleFamily.AMBOSS.id) ?: error("AMBOSS module not installed")
+            check(amboss.manifest.entries.size == 2) { "AMBOSS should hold 2 databases, got ${amboss.manifest.entries.size}" }
+            val uworld = store.find(ModuleFamily.UWORLD.id) ?: error("UWorld module not installed")
+            check(uworld.manifest.entries.size == 1) { "UWorld should hold 1 database, got ${uworld.manifest.entries.size}" }
+            check("unsupported file" in outcome.message) { "Anki skip not reported: ${outcome.message}" }
+            check(store.find("collection-anki2") == null) { "Anki collection was installed as a pack" }
+            return "grouped raw zip self-test OK · AMBOSS=2 databases, UWorld=1, Anki skipped · ${outcome.message}"
         } finally {
             scratch.deleteRecursively()
         }

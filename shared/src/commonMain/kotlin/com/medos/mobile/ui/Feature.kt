@@ -51,19 +51,21 @@ fun availableFeatures(): List<Feature> {
     val loaded = rd.loaded
     if (!loaded) return Feature.visible
     val hasDocuments = rd.documents.isNotEmpty()
+    val hasClinical = rd.clinicalArticles.isNotEmpty()
     val hasDrugs = rd.drugs.isNotEmpty()
     val hasBanks = rd.quizBanks.isNotEmpty()
     val hasGlossary = rd.glossaryCount > 0
     return Feature.visible.filter { f ->
         when (f) {
-            Feature.Home, Feature.Search, Feature.Library, Feature.Calculators -> true
+            // A bare-bone install still has a calculator: it needs no data pack.
+            Feature.Home, Feature.Search, Feature.Calculators, Feature.Dose -> true
+            Feature.Library -> hasDocuments
             Feature.QBank -> hasBanks
-            Feature.Clinical, Feature.Diseases -> hasDocuments || hasDrugs || hasBanks
-            Feature.Drugs -> hasDrugs || installed.any { it == "drug-core" || it.startsWith("drug") }
-            Feature.Glossary -> hasGlossary || installed.any { it == "indexes" || it.contains("glossary") }
+            Feature.Clinical, Feature.Diseases -> hasClinical
+            Feature.Drugs -> hasDrugs
+            Feature.Glossary -> hasGlossary
             Feature.Acls -> installed.any { it == "acls" || it.contains("acls") }
             Feature.Anatomy3D -> installed.any { it.contains("anatomy") }
-            Feature.Dose -> AppFlags.doseCalculatorVisible
         }
     }
 }

@@ -161,6 +161,14 @@ expect fun cancelConverterWork()
 @Composable
 expect fun rememberFolderPicker(onPicked: (String) -> Unit): () -> Unit
 
+/**
+ * A single-file chooser for one pack/DB zip. [onPicked] receives a plain path the importer can open
+ * directly; when the platform can only hand back a content URI it is copied to a local cache file
+ * first so the rest of the import pipeline stays the same on every target.
+ */
+@Composable
+expect fun rememberFilePicker(onPicked: (String) -> Unit): () -> Unit
+
 /** Ask for notification permission where it is needed (Android 13+); a no-op elsewhere. */
 @Composable
 expect fun rememberNotificationPermissionRequest(): () -> Unit

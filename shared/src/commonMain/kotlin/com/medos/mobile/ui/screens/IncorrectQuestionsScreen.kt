@@ -43,7 +43,8 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
     val x = Med.extras
     val cs = MaterialTheme.colorScheme
     val progress = data.quizProgress
-    val banks = LocalRepoData.current.quizBanks
+    val rd = LocalRepoData.current
+    val banks = rd.quizBanks
     var filterBank by rememberSaveable { mutableIntStateOf(-1) } // -1 = all banks
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -57,8 +58,20 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
             .toMap()
     }
     val orphaned = wrongPairs.count { (bankId, _) -> banks.none { it.id == bankId } }
-    val entries by produceState(emptyList<WrongEntry>(), repo, wrongByBank) {
-        value = withContext(Dispatchers.IO) {
+    // Wait for the bank list before reading questions. With an empty bank snapshot this screen used
+    // to show "No incorrect answers saved" for a second, then quietly fill in once packs finished
+    // loading — the async mismatch the user saw against the live Q-Bank counter.
+    val ready = rd.loaded || banks.isNotEmpty()
+    var entries by remember { mutableStateOf<List<WrongEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(repo, wrongByBank, ready) {
+        if (!ready) {
+            entries = emptyList()
+            loading = true
+            return@LaunchedEffect
+        }
+        loading = true
+        val loaded = withContext(Dispatchers.IO) {
             val out = mutableListOf<WrongEntry>()
             for ((bank, ids) in wrongByBank) {
                 val wanted = ids.toSet()
@@ -68,6 +81,8 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
             }
             out
         }
+        entries = loaded
+        loading = false
     }
     LaunchedEffect(wrongByBank) {
         if (filterBank != -1 && wrongByBank.none { it.key.id == filterBank }) filterBank = -1
@@ -83,7 +98,11 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
             item {
                 ScreenHeader(
                     "Incorrect answers",
-                    if (entries.isEmpty()) "Nothing to review yet" else "${shown.size} question${if (shown.size == 1) "" else "s"} to review",
+                    when {
+                        loading -> "Reading saved answers…"
+                        entries.isEmpty() -> "Nothing to review yet"
+                        else -> "${shown.size} question${if (shown.size == 1) "" else "s"} to review"
+                    },
                     onBack,
                 ) {
                     TabBadge()
@@ -96,8 +115,15 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                 item {
                     MedCard {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("No incorrect answers saved", style = MaterialTheme.typography.titleMedium)
-                            Muted("Questions you answer incorrectly in any Q-Bank pack collect here with your answer, the correct one and the source explanation.")
+                            Text(
+                                if (loading) "Loading incorrect answers" else "No incorrect answers saved",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            if (loading) {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            } else {
+                                Muted("Questions you answer incorrectly in any Q-Bank pack collect here with your answer, the correct one and the source explanation.")
+                            }
                         }
                     }
                 }

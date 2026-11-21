@@ -18,6 +18,11 @@ import java.io.File
  * PC-data databases that use FTS3/FTS4 import directly with no re-download or desktop step. The one
  * missing module, spellfix1, is only a spelling index; its virtual table is stripped on device
  * while every real row (and the search index) is kept. No desktop converter is needed.
+ *
+ * A raw PC-data archive is imported as one module per [ModuleFamily]: every SQLite file of a
+ * family (e.g. all four AMBOSS question banks plus the AMBOSS library) is compacted into a single
+ * pack with several manifest entries, instead of littering the Modules screen with one pack per
+ * file. Formats the app has no reader for (Anki collections) are skipped, not installed.
  */
 class DeviceConverter(private val store: JvmPackStore) {
 
@@ -64,6 +69,17 @@ class DeviceConverter(private val store: JvmPackStore) {
 
     /** Thrown when the user cancels; the caller cleans up its temp tree and stops the service. */
     class Cancelled : Exception("Conversion cancelled")
+
+    /** One database compacted into a family pack, with everything needed for its manifest entry. */
+    private data class PreparedDb(
+        val short: String,
+        val rel: String,
+        val rawBytes: Long,
+        val bytes: Long,
+        val sha: String,
+        val tables: List<PackTableInfo>,
+        val spellfix: Boolean,
+    )
 
     private fun kindOf(name: String): PackFileKind? = when {
         name.endsWith(".db", true) || name.endsWith(".sqlite", true) || name.endsWith(".sqlite3", true) -> PackFileKind.Database
@@ -138,17 +154,21 @@ class DeviceConverter(private val store: JvmPackStore) {
     }
 
     /**
-     * Import a PC-data zip directly: each SQLite database inside becomes a verified pack, one at a
-     * time, so a 40 GB archive never needs to be extracted all at once and a cancelled run leaves
-     * no half-built pack. A nested `.zip` (a pack archive inside the big PC archive) is extracted
-     * one at a time and imported the same way. FTS3/FTS4 databases import directly; only the rare
-     * spellfix1 file is reported honestly, and unrelated files are ignored rather than copied.
+     * Import a PC-data zip directly. Every SQLite database is grouped with its family and installed
+     * as ONE module (AMBOSS, UWorld, UpToDate, Drugs, Library & Indexes, Question Banks, other data),
+     * so a 40 GB archive produces a handful of meaningful packs instead of hundreds of loose ones.
+     * Databases are compacted one at a time into a family's temp folder, so the archive is never
+     * extracted all at once and a cancelled run leaves no half-built pack. A nested `.zip` (a pack
+     * archive inside the big PC archive) is imported the same way. Formats the app cannot read —
+     * Anki collections — are skipped with an honest message, and 0-byte stubs are never installed.
      */
     private fun convertRawZip(
         source: File, total: Long, secret: String?, onProgress: (Progress) -> Unit, check: () -> Unit,
     ): Outcome {
         val root = File(store.root).apply { mkdirs() }
-        val work = File(root, ".convert-zip-${System.nanoTime()}").apply { mkdirs() }
+        // commitPack's atomic swap expects the temp folder to be a DIRECT child of the packs root:
+        // it renames <root>/.convert-* to <root>/<id>. A deeper temp tree cannot be swapped in.
+        val temps = ArrayList<File>()
         val zip = runCatching { openRawZip(source, secret) }.getOrElse { e ->
             return Outcome(
                 source.absolutePath, false,
@@ -159,45 +179,139 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
         try {
             val entries = zip.entries
-            if (entries.isEmpty()) {
-                return Outcome(source.absolutePath, false,
-                    "No SQLite databases or pack zips found in ${source.name}. A PC-data zip should contain .db, .sqlite or .zip files.")
+            val groups = LinkedHashMap<ModuleFamily, MutableList<RawEntry>>()
+            val nested = ArrayList<Pair<Int, RawEntry>>()
+            val unsupported = ArrayList<String>()
+            val empty = ArrayList<String>()
+            entries.forEachIndexed { index, entry ->
+                val short = File(entry.name).name
+                when {
+                    ModuleFamily.unsupported(entry.name) -> unsupported += short
+                    isNestedPackZip(entry.name) -> nested += (index to entry)
+                    isDatabaseName(entry.name) -> {
+                        if (entry.size <= 0) empty += short
+                        else groups.getOrPut(ModuleFamily.ofPath(entry.name)) { ArrayList() } += entry
+                    }
+                }
+            }
+            val dbCount = groups.values.sumOf { it.size }
+            if (dbCount == 0 && nested.isEmpty()) {
+                val detail = buildString {
+                    if (unsupported.isNotEmpty()) append(" Found ${unsupported.size} Anki file(s), which this app cannot read.")
+                    if (empty.isNotEmpty()) append(" Found ${empty.size} empty database stub(s).")
+                }
+                return Outcome(
+                    source.absolutePath, false,
+                    "No supported SQLite databases or pack zips found in ${source.name}.$detail",
+                )
             }
 
-            var installed = 0
-            var upToDate = 0
+            val totalUnits = dbCount + nested.size
+            var doneUnits = 0
+            var doneBytes = 0L
+            var installedDbs = 0
+            val upToDate = ArrayList<String>()
             val skipped = ArrayList<String>()
             val failed = ArrayList<String>()
-            entries.forEachIndexed { index, entry ->
+            val processedSources = HashSet<String>()
+
+            // ── one installed module per family ──
+            for ((family, dbs) in groups) {
+                check()
+                processedSources += dbs.map { File(it.name).name.lowercase() }
+                if (familyUpToDate(family, dbs)) {
+                    upToDate += "${family.title} (${dbs.size})"
+                    doneUnits += dbs.size
+                    doneBytes += dbs.sumOf { it.size }
+                    onProgress(Progress(source.name, "already installed · ${family.title}", doneUnits, totalUnits, doneBytes, total))
+                    continue
+                }
+
+                val famTmp = File(root, ".convert-${family.id}-${System.nanoTime()}").apply { mkdirs() }
+                temps += famTmp
+                val files = ArrayList<PackEntryInfo>()
+                val tables = LinkedHashMap<String, List<PackTableInfo>>()
+                val provenance = ArrayList<PackProvenance>()
+                var installedBytes = 0L
+                var okHere = 0
+
+                for (db in dbs) {
+                    check()
+                    val short = File(db.name).name
+                    val rel = relativePath(db.name)
+                    onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                    try {
+                        val extracted = File(famTmp, "_raw-$short")
+                        copyZipEntry(db, extracted)
+                        check()
+                        val prepared = prepareDatabase(extracted, File(famTmp, rel), rel, onProgress, check,
+                            { stage, bytes ->
+                                onProgress(Progress(source.name, "$short · $stage", doneUnits, totalUnits,
+                                    (doneBytes + bytes.coerceAtMost(db.size)).coerceAtMost(total), total))
+                            }, short)
+                        files += PackEntryInfo(rel, prepared.bytes, prepared.sha, "stored")
+                        tables[rel] = prepared.tables
+                        provenance += PackProvenance(short, 1, prepared.rawBytes)
+                        installedBytes += prepared.bytes
+                        okHere++
+                        extracted.delete()
+                    } catch (e: Cancelled) {
+                        throw e
+                    } catch (e: BadArchiveSecret) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed += "$short: ${e.message ?: "could not read this entry"}"
+                    }
+                    doneBytes += db.size
+                    doneUnits++
+                    onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                }
+
+                if (okHere > 0) {
+                    val today = java.time.LocalDate.now().toString()
+                    val manifest = PackManifest(
+                        schemaVersion = PackJson.SCHEMA_VERSION,
+                        id = family.id,
+                        title = family.title,
+                        summary = "Installed from ${source.name} · $okHere database${if (okHere == 1) "" else "s"}",
+                        source = source.name,
+                        licence = "imported by the user",
+                        version = "${dbs.sumOf { it.size }}-$today",
+                        generated = today,
+                        installBytes = installedBytes,
+                        entries = files,
+                        tables = tables,
+                        provenance = provenance,
+                    )
+                    File(famTmp, PackJson.MANIFEST).writeText(
+                        PackJson.format.encodeToString(PackManifest.serializer(), manifest),
+                    )
+                    check()
+                    onProgress(Progress(source.name, "installing ${family.title}", doneUnits, totalUnits, doneBytes, total))
+                    val result = installer.commitPack(famTmp, family.id, installedBytes, okHere, family.title)
+                    if (result.ok) installedDbs += okHere else failed += "${family.title}: ${result.message}"
+                }
+                famTmp.deleteRecursively()
+            }
+
+            // ── nested already-built packs import on their own ──
+            nested.forEach { (index, entry) ->
                 check()
                 val short = File(entry.name).name
-                // A database we already converted from this same file stays installed. Re-importing
-                // it would only rewrite a byte-identical pack, and on a large archive that repeated
-                // VACUUM is what exhausts native memory. Match on source name + exact byte size.
-                if (isDatabaseName(entry.name) && alreadyInstalled(short, entry.size)) {
-                    upToDate++
-                    return@forEachIndexed
-                }
-                onProgress(Progress(source.name, "extracting $short", index, entries.size, 0, total))
+                onProgress(Progress(source.name, "extracting $short", doneUnits, totalUnits, doneBytes, total))
                 try {
-                    if (isNestedPackZip(entry.name)) {
-                        val nested = File(work, "nested-$index-${short}")
-                        copyZipEntry(entry, nested)
-                        check()
-                        val nestedOutcome = convertZip(nested, nested.length(), null, onProgress, check)
-                        if (nestedOutcome.ok) installed++ else skipped += "$short: ${nestedOutcome.message}"
-                        nested.delete()
-                        return@forEachIndexed
-                    }
-                    val extracted = File(work, "data-${index}-${short}")
-                    copyZipEntry(entry, extracted)
+                    val packed = File(root, ".convert-nested-$index-${System.nanoTime()}-$short")
+                    temps += packed
+                    copyZipEntry(entry, packed)
                     check()
-                    val id = installer.databaseId(short)
-                    val outcome = convertDatabaseFile(extracted, id, total, onProgress, check,
-                        { stage, bytes -> onProgress(Progress(source.name, stage, index, entries.size, bytes, total)) },
-                        displayName = short)
-                    if (outcome.ok) installed++ else skipped += "$short: ${outcome.message}"
-                    extracted.delete()
+                    val scale = entry.size.toFloat() / packed.length().coerceAtLeast(1)
+                    val outcome = convertZip(packed, packed.length(), null, { p ->
+                        val inside = (p.bytes.toFloat() * scale).toLong().coerceIn(0, entry.size)
+                        onProgress(Progress(source.name, p.stage, doneUnits, totalUnits,
+                            (doneBytes + inside).coerceAtMost(total), total))
+                    }, check)
+                    if (outcome.ok) installedDbs++ else skipped += "$short: ${outcome.message}"
+                    packed.delete()
                 } catch (e: Cancelled) {
                     throw e
                 } catch (e: BadArchiveSecret) {
@@ -205,13 +319,21 @@ class DeviceConverter(private val store: JvmPackStore) {
                 } catch (e: Exception) {
                     failed += "$short: ${e.message ?: "could not read this entry"}"
                 }
+                doneBytes += entry.size
+                doneUnits++
+                onProgress(Progress(source.name, "done $short", doneUnits, totalUnits, doneBytes, total))
             }
 
-            val parts = mutableListOf("$installed pack${if (installed == 1) "" else "s"} installed from ${source.name}")
-            if (upToDate > 0) parts += "$upToDate already installed"
-            if (skipped.isNotEmpty()) parts += "${skipped.size} database${if (skipped.size == 1) "" else "s"} skipped (${skipped.take(3).joinToString("; ")})"
+            // Old per-file converter packs are superseded by the new grouped modules.
+            removeSuperseded(processedSources)
+
+            val parts = mutableListOf("$installedDbs database${if (installedDbs == 1) "" else "s"} installed from ${source.name}")
+            if (upToDate.isNotEmpty()) parts += "${upToDate.size} module${if (upToDate.size == 1) "" else "s"} already installed (${upToDate.joinToString(", ")})"
+            if (unsupported.isNotEmpty()) parts += "skipped ${unsupported.size} unsupported file${if (unsupported.size == 1) "" else "s"} (Anki / thumbnails)"
+            if (empty.isNotEmpty()) parts += "skipped ${empty.size} empty database${if (empty.size == 1) "" else "s"}"
+            if (skipped.isNotEmpty()) parts += "${skipped.size} skipped (${skipped.take(2).joinToString("; ")})"
             if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
-            val ok = installed > 0 || upToDate > 0
+            val ok = installedDbs > 0 || upToDate.isNotEmpty()
             return Outcome(source.absolutePath, ok, parts.joinToString(". "))
         } catch (e: Cancelled) {
             throw e
@@ -225,8 +347,49 @@ class DeviceConverter(private val store: JvmPackStore) {
             return Outcome(source.absolutePath, false, "Could not read ${source.name}: ${e.message ?: "invalid zip"}")
         } finally {
             zip.close()
-            work.deleteRecursively()
+            temps.forEach { it.deleteRecursively() }
         }
+    }
+
+    /** True when the family module is installed and already holds every database at the same raw size. */
+    private fun familyUpToDate(family: ModuleFamily, dbs: List<RawEntry>): Boolean {
+        val pack = store.find(family.id) ?: return false
+        val want = HashMap<String, Long>()
+        for (db in dbs) {
+            val name = File(db.name).name.lowercase()
+            if (want.put(name, db.size) != null) return false // duplicate names: rebuild to be safe
+        }
+        val have = HashMap<String, Long>()
+        pack.manifest.provenance.forEach { have[it.source.lowercase()] = it.bytes }
+        if (pack.manifest.entries.size < want.size) return false
+        return want.all { (name, size) -> have[name] == size }
+    }
+
+    /**
+     * Remove a legacy one-file-per-database converter pack once its database has been folded into
+     * a grouped module. Only packs that were themselves compacted on device (our own converter)
+     * and whose single source file is one we just processed are touched — official packs and
+     * manually imported databases are left alone.
+     */
+    private fun removeSuperseded(processed: Set<String>) {
+        if (processed.isEmpty()) return
+        val familyIds = ModuleFamily.entries.map { it.id }.toSet()
+        store.installed().toList().forEach { pack ->
+            val m = pack.manifest
+            if (m.id in familyIds || m.entries.size != 1) return@forEach
+            if (!m.summary.startsWith("Compacted on device")) return@forEach
+            if (m.source.substringAfterLast('/').lowercase() in processed) store.remove(pack.id)
+        }
+    }
+
+    /** Manifest-relative path: keep enough of the archive directory to avoid name collisions. */
+    private fun relativePath(entryName: String): String {
+        var p = entryName.replace('\\', '/').trimStart('/')
+        if (p.startsWith("MedOS/", ignoreCase = true)) p = p.substring(6)
+        if (p.startsWith("data/", ignoreCase = true)) p = p.substring(5)
+        val parts = p.split('/').filter { it.isNotBlank() }
+            .map { it.replace(Regex("[^A-Za-z0-9._() -]"), "_") }
+        return "data/" + parts.joinToString("/")
     }
 
     /** One database/nested-pack entry, with an opener that decrypts it on demand. */
@@ -248,15 +411,30 @@ class DeviceConverter(private val store: JvmPackStore) {
         if (encrypted) {
             val keys = ZipCrypto.parseSecret(secret!!)
             val list = ZipCrypto.entries(source.absolutePath) { name ->
-                (isDatabaseName(name) || isNestedPackZip(name)) && !name.endsWith("/")
+                (isDatabaseName(name) || isNestedPackZip(name) || ModuleFamily.unsupported(name)) && !name.endsWith("/")
             }
             return RawZip(list.map { e ->
                 RawEntry(e.name, e.uncompressedSize) { ZipCrypto.open(source.absolutePath, e, keys) }
             }) {}
         }
+        // The phone and PC data archives are ZIP64 with tens of thousands of entries. Android's
+        // ZipFile reports an "Invalid offset" and a handful of entries for those, while our own
+        // central-directory reader handles both classic and ZIP64. Use it first, keep ZipFile as a
+        // fallback for an unusual archive the reader cannot parse.
+        val parsed = runCatching {
+            ZipCrypto.entries(source.absolutePath) { name ->
+                (isDatabaseName(name) || isNestedPackZip(name) || ModuleFamily.unsupported(name)) && !name.endsWith("/")
+            }
+        }.getOrNull()
+        if (parsed != null) {
+            val none = ZipCrypto.Keys(0, 0, 0)
+            return RawZip(parsed.map { e ->
+                RawEntry(e.name, e.uncompressedSize) { ZipCrypto.open(source.absolutePath, e, none) }
+            }) {}
+        }
         val zip = java.util.zip.ZipFile(source)
         val list = zip.entries().toList().filter { e ->
-            !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name))
+            !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name) || ModuleFamily.unsupported(e.name))
         }
         return RawZip(list.map { e -> RawEntry(e.name, e.size) { zip.getInputStream(e) } }) { zip.close() }
     }
@@ -280,129 +458,122 @@ class DeviceConverter(private val store: JvmPackStore) {
     private fun isDatabaseName(name: String) =
         name.endsWith(".db", true) || name.endsWith(".sqlite", true) || name.endsWith(".sqlite3", true)
 
-    /**
-     * A pack already installed from a database with this exact name and raw byte size. The converter
-     * records the source length as the version prefix, so name + size identify the same input without
-     * hashing (and without touching a multi-GB file). Used to skip work that has already been done.
-     */
-    private fun alreadyInstalled(name: String, rawSize: Long): Boolean {
-        if (rawSize <= 0) return false
-        return store.installed().any { pack ->
-            val m = pack.manifest
-            m.source.equals(name, ignoreCase = true) &&
-                m.version.substringBefore('-').toLongOrNull() == rawSize &&
-                m.entries.any { it.path.substringAfterLast('/').equals(name, ignoreCase = true) }
-        }
-    }
-
+    /** A single loose database dropped in the import folder: still installed as its own pack. */
     private fun convertDatabase(
         source: File, total: Long, onProgress: (Progress) -> Unit,
         check: () -> Unit, step: (String, Long) -> Unit,
-    ): Outcome = convertDatabaseFile(source, installer.databaseId(source.name), total, onProgress, check, step)
-
-    private fun convertDatabaseFile(
-        source: File, id: String, total: Long, onProgress: (Progress) -> Unit,
-        check: () -> Unit, step: (String, Long) -> Unit, displayName: String = source.name,
     ): Outcome {
+        val id = installer.databaseId(source.name)
         val root = File(store.root).apply { mkdirs() }
         val tmp = File(root, ".convert-$id-${System.nanoTime()}")
         try {
-            step("reading schema", 0)
-            check()
-            // Read sqlite_master before any write: a virtual table we cannot open must be reported,
-            // not copied half-converted. This is a plain table read and works on any SQLite build.
-            val schema = readSchema(source)
-            val hasSpellfix = schema.any(::needsDesktopConversion)
-
-            // A spellfix1 schema can stop SQLite from opening the file at all, so strip it from a
-            // byte-for-byte staging copy first. The source is never modified; VACUUM INTO then
-            // compacts the cleaned copy into the pack file.
-            val staging = if (hasSpellfix) {
-                step("removing spellfix1 index", 0)
-                val copy = File(tmp, "staging/$displayName")
-                copy.parentFile?.mkdirs()
-                copyFile(source, copy)
-                // Keep the WAL with its database so VACUUM INTO still folds in uncommitted rows.
-                for (suffix in listOf("-wal", "-shm")) {
-                    val side = File(source.parentFile, source.name + suffix)
-                    if (side.isFile) copyFile(side, File(copy.parentFile, copy.name + suffix))
-                }
-                check()
-                val removed = stripSpellfix(copy)
-                if (removed == 0) {
-                    return Outcome(
-                        source.absolutePath, false,
-                        "$displayName declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
-                    )
-                }
-                copy
-            } else source
-
-            step("compacting", source.length() / 2)
-            check()
-            // The pack file keeps the database's real name, not the temp name used while extracting
-            // it from a raw archive — otherwise the manifest points at a file no user recognises.
-            val converted = File(tmp, "data/$displayName")
-            converted.parentFile?.mkdirs()
-            if (source.length() > LARGE_DB) {
-                // A multi-GB FTS database needs more native memory to VACUUM than Android grants one
-                // app; the allocator aborts the whole process (no catchable exception). [staging] is
-                // already a complete SQLite database (a verbatim copy, or spellfix1 removed in place
-                // via writable_schema), so copy it byte-for-byte. Every real row is preserved.
-                copyFile(staging, converted)
-            } else {
-                vacuumInto(staging, converted)
-            }
-            check()
-
-            // journal_mode=DELETE leaves no -wal/-shm sidecars to trip over on the next open.
-            setDeleteJournal(converted)
-            check()
-
-            step("hashing", source.length())
-            val sha = installer.sha256(converted)
-            val bytes = converted.length()
-            val rel = "data/$displayName"
-            check()
-
-            step("reading tables", source.length())
-            // count(*) on a huge FTS table is itself an unbounded native allocation. For a large
-            // database report the table names without row counts rather than risk an abort.
-            val tables = if (converted.length() > LARGE_DB) installer.tableNames(converted)
-                         else installer.tableCounts(converted)
-            if (tables.isEmpty()) {
-                return Outcome(source.absolutePath, false, "$displayName has no tables; it is not a SQLite database")
-            }
-
+            val rel = relativePath(source.name)
+            val p = prepareDatabase(source, File(tmp, rel), rel, onProgress, check, step, source.name)
             val manifest = PackManifest(
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = id,
-                title = installer.titleFor(displayName.substringBeforeLast('.')),
-                summary = if (hasSpellfix) "Compacted on device from $displayName · spellfix1 index removed"
-                          else "Compacted on device from $displayName",
-                source = displayName,
+                title = installer.titleFor(source.name.substringBeforeLast('.')),
+                summary = if (p.spellfix) "Compacted on device from ${source.name} · spellfix1 index removed"
+                          else "Compacted on device from ${source.name}",
+                source = source.name,
                 licence = "imported by the user",
                 version = installer.databaseVersion(source),
                 generated = java.time.LocalDate.now().toString(),
-                installBytes = bytes,
-                entries = listOf(PackEntryInfo(rel, bytes, sha, "stored")),
-                tables = mapOf(rel to tables),
-                provenance = listOf(PackProvenance(displayName, 1, bytes)),
+                installBytes = p.bytes,
+                entries = listOf(PackEntryInfo(rel, p.bytes, p.sha, "stored")),
+                tables = mapOf(rel to p.tables),
+                provenance = listOf(PackProvenance(source.name, 1, p.rawBytes)),
             )
             File(tmp, PackJson.MANIFEST).writeText(
                 PackJson.format.encodeToString(PackManifest.serializer(), manifest),
             )
             check()
-
             step("installing", source.length())
-            val result = installer.commitPack(tmp, id, bytes, 1, manifest.title)
+            val result = installer.commitPack(tmp, id, p.bytes, 1, manifest.title)
             return Outcome(source.absolutePath, result.ok, result.message)
         } catch (e: Cancelled) {
             tmp.deleteRecursively()
             throw e
+        } catch (e: Exception) {
+            return Outcome(source.absolutePath, false, e.message ?: "Could not convert ${source.name}")
         } finally {
             if (tmp.exists()) tmp.deleteRecursively()
         }
+    }
+
+    /**
+     * Compact [source] into [out] (a pack-relative SQLite file), hash it and read its table list.
+     * This is the shared building block for both a single loose database and a family module; it
+     * never commits anything, so a family can collect several of these into one manifest.
+     */
+    private fun prepareDatabase(
+        source: File, out: File, rel: String, onProgress: (Progress) -> Unit,
+        check: () -> Unit, step: (String, Long) -> Unit, displayName: String,
+    ): PreparedDb {
+        step("reading schema", 0)
+        check()
+        // Read sqlite_master before any write: a virtual table we cannot open must be reported,
+        // not copied half-converted. This is a plain table read and works on any SQLite build.
+        val schema = readSchema(source)
+        val hasSpellfix = schema.any(::needsDesktopConversion)
+
+        // A spellfix1 schema can stop SQLite from opening the file at all, so strip it from a
+        // byte-for-byte staging copy first. The source is never modified; VACUUM INTO then
+        // compacts the cleaned copy into the pack file.
+        val staging = if (hasSpellfix) {
+            step("removing spellfix1 index", 0)
+            // Keep every staging file inside our temp folder, never in the user's import folder.
+            val stagingDir = File(out.parentFile?.parentFile ?: source.parentFile, "staging")
+            val copy = File(stagingDir, displayName)
+            copy.parentFile?.mkdirs()
+            copyFile(source, copy)
+            // Keep the WAL with its database so VACUUM INTO still folds in uncommitted rows.
+            for (suffix in listOf("-wal", "-shm")) {
+                val side = File(source.parentFile, source.name + suffix)
+                if (side.isFile) copyFile(side, File(copy.parentFile, copy.name + suffix))
+            }
+            check()
+            val removed = stripSpellfix(copy)
+            if (removed == 0) {
+                throw IllegalStateException(
+                    "$displayName declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
+                )
+            }
+            copy
+        } else source
+
+        step("compacting", source.length() / 2)
+        check()
+        // The pack file keeps the database's real name, not the temp name used while extracting
+        // it from a raw archive — otherwise the manifest points at a file no user recognises.
+        out.parentFile?.mkdirs()
+        if (source.length() > LARGE_DB) {
+            // A multi-GB FTS database needs more native memory to VACUUM than Android grants one
+            // app; the allocator aborts the whole process (no catchable exception). [staging] is
+            // already a complete SQLite database (a verbatim copy, or spellfix1 removed in place
+            // via writable_schema), so copy it byte-for-byte. Every real row is preserved.
+            copyFile(staging, out)
+        } else {
+            vacuumInto(staging, out)
+        }
+        check()
+
+        // journal_mode=DELETE leaves no -wal/-shm sidecars to trip over on the next open.
+        setDeleteJournal(out)
+        check()
+
+        step("hashing", source.length())
+        val sha = installer.sha256(out)
+        val bytes = out.length()
+        check()
+
+        step("reading tables", source.length())
+        // count(*) on a huge FTS table is itself an unbounded native allocation. For a large
+        // database report the table names without row counts rather than risk an abort.
+        val tables = if (bytes > LARGE_DB) installer.tableNames(out) else installer.tableCounts(out)
+        if (tables.isEmpty()) throw IllegalStateException("$displayName has no tables; it is not a SQLite database")
+
+        return PreparedDb(displayName, rel, source.length(), bytes, sha, tables, hasSpellfix)
     }
 
     /**

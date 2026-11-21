@@ -335,6 +335,46 @@ private fun resolveTreePath(uri: Uri): String? {
     return null
 }
 
+/** SAF single-file picker: primary storage resolves to a path; other providers are cached locally. */
+@Composable
+actual fun rememberFilePicker(onPicked: (String) -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val path = resolveDocumentPath(uri) ?: copyUriToCache(ctx, uri)
+        if (path != null) onPicked(path)
+    }
+    return {
+        launcher.launch(
+            arrayOf(
+                "application/zip", "application/x-zip-compressed", "application/octet-stream",
+                "application/x-sqlite3", "application/vnd.sqlite3", "*/*",
+            ),
+        )
+    }
+}
+
+private fun resolveDocumentPath(uri: Uri): String? {
+    val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+    val parts = id.split(":", limit = 2)
+    if (parts.size == 2 && parts[0].equals("primary", true)) {
+        return java.io.File(Environment.getExternalStorageDirectory(), parts[1]).absolutePath
+    }
+    return null
+}
+
+private fun copyUriToCache(ctx: Context, uri: Uri): String? = runCatching {
+    val name = runCatching {
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()?.ifBlank { "picked-data" } ?: "picked-data"
+    val out = java.io.File(ctx.cacheDir, "picked-${System.currentTimeMillis()}-${name.substringAfterLast('/')}")
+    ctx.contentResolver.openInputStream(uri)?.use { input ->
+        java.io.BufferedOutputStream(out.outputStream()).use { output -> input.copyTo(output, 1 shl 16) }
+    } ?: return null
+    out.absolutePath
+}.getOrNull()
+
 @Composable
 actual fun rememberNotificationPermissionRequest(): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

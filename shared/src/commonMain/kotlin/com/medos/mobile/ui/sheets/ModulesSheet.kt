@@ -1,19 +1,24 @@
 package com.medos.mobile.ui.sheets
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackFileKind
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalRepoData
@@ -28,7 +33,8 @@ private fun Muted(t: String, m: Modifier = Modifier) =
 /**
  * Modules: everything about the content on this device in one place — what is installed, what is
  * waiting to be imported, and the checks over it. The app ships no data, so this is the only way
- * content gets in.
+ * content gets in. Installed packs are presented as one card per [ModuleFamily], so ten NBME forms
+ * read as a single "Question Banks" module instead of a wall of near-identical rows.
  *
  * It reads from [ImportController] and the shared snapshot; nothing here touches the disk during
  * composition.
@@ -42,13 +48,14 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
     val total = status.tests.size
     val allGood = total > 0 && failed == 0
     val bytes = installed.sumOf { it.bytesOnDisk }
+    val grouped = installed.groupBy { ModuleFamily.ofPack(it.id, it.title, it.manifest.source) }
 
     SheetColumn {
         SheetHeader(
             "Modules",
             when {
                 installed.isEmpty() -> "No content installed"
-                else -> "${installed.size} pack${if (installed.size == 1) "" else "s"} · ${sizeLabel(bytes)}"
+                else -> "${grouped.size} module${if (grouped.size == 1) "" else "s"} · ${sizeLabel(bytes)}"
             },
             onBack.takeIf { back },
         ) {
@@ -59,8 +66,8 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
         }
 
         MedCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     IconChip(
                         when {
                             installed.isEmpty() -> Icons.Rounded.FolderOff
@@ -72,13 +79,13 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
                             allGood -> x.green
                             else -> x.amber
                         },
-                        size = 42.dp,
+                        size = 44.dp,
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
                                 installed.isEmpty() -> "No content installed"
-                                allGood -> "${installed.size} pack${if (installed.size == 1) "" else "s"} ready"
+                                allGood -> "${grouped.size} module${if (grouped.size == 1) "" else "s"} ready"
                                 else -> "$failed of $total checks failed"
                             },
                             style = MaterialTheme.typography.titleMedium,
@@ -152,11 +159,15 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
             }
         }
 
-        // ── Installed ──
-        if (installed.isNotEmpty()) {
-            SectionLabel("Installed")
-            installed.forEach { pack ->
-                InstalledRow(pack, onOpen = { onOpenPack(pack.id) }, onRemove = { import.removing = pack })
+        // ── Installed, one card per family ──
+        if (grouped.isNotEmpty()) {
+            SectionLabel("Installed modules")
+            grouped.forEach { (family, packs) ->
+                ModuleGroupCard(
+                    family, packs,
+                    onOpen = { onOpenPack(it.id) },
+                    onRemove = { import.removing = it },
+                )
             }
         }
 
@@ -212,31 +223,70 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
 }
 
 @Composable
-private fun InstalledRow(pack: InstalledPack, onOpen: () -> Unit, onRemove: () -> Unit) {
-    val x = Med.extras
-    MedCard(onClick = onOpen) {
+private fun ModuleGroupCard(
+    family: ModuleFamily?,
+    packs: List<InstalledPack>,
+    onOpen: (InstalledPack) -> Unit,
+    onRemove: (InstalledPack) -> Unit,
+) {
+    val bytes = packs.sumOf { it.bytesOnDisk }
+    val databases = packs.sumOf { p ->
+        p.manifest.entries.count { e ->
+            e.path.endsWith(".db", true) || e.path.endsWith(".sqlite", true) || e.path.endsWith(".sqlite3", true)
+        }
+    }
+    val title = family?.title ?: packs.firstOrNull()?.title ?: "Module"
+    val single = packs.size == 1
+    var expanded by remember { mutableStateOf(false) }
+
+    MedCard {
         Row(
-            Modifier.fillMaxWidth().padding(14.dp),
+            Modifier.fillMaxWidth().clickable { if (single) onOpen(packs.first()) else expanded = !expanded }
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconChip(Icons.Rounded.Inventory2, x.blue, size = 38.dp)
+            FamilyIcon(family, size = 44.dp)
             Column(Modifier.weight(1f)) {
-                Text(pack.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Muted(
                     buildString {
-                        append(pack.manifest.version)
-                        append(" · ")
-                        append(sizeLabel(pack.bytesOnDisk))
-                        if (pack.manifest.entries.isNotEmpty()) {
-                            append(" · ")
-                            append(pack.manifest.entries.size)
-                            append(" files")
-                        }
+                        if (databases > 0) { append(databases); append(if (databases == 1) " database" else " databases") }
+                        if (databases > 0 && packs.size > 1) append(" · ")
+                        if (packs.size > 1) { append(packs.size); append(" packs") }
+                        if ((databases > 0 || packs.size > 1)) append(" · ")
+                        append(sizeLabel(bytes))
                     },
                 )
             }
-            TextButton(onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            if (single) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AnimatedVisibility(expanded && !single) {
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                packs.forEach { pack ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(pack) }
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pack.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted("${sizeLabel(pack.bytesOnDisk)} · ${pack.manifest.entries.size} files")
+                        }
+                        TextButton({ onRemove(pack) }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
         }
     }
 }

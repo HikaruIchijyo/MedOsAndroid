@@ -201,6 +201,18 @@ actual fun rememberFolderPicker(onPicked: (String) -> Unit): () -> Unit = rememb
 }
 
 @Composable
+actual fun rememberFilePicker(onPicked: (String) -> Unit): () -> Unit = remember(onPicked) {
+    {
+        runCatching {
+            val chooser = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.FILES_ONLY }
+            if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                onPicked(chooser.selectedFile.absolutePath)
+            }
+        }
+    }
+}
+
+@Composable
 actual fun rememberNotificationPermissionRequest(): () -> Unit = {}
 
 @Composable

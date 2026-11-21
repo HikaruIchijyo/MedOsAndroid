@@ -127,10 +127,18 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     /** The manifest inside [zipPath] without unpacking anything, or null when it is not a pack. */
     fun readManifest(zipPath: String): PackManifest? = runCatching {
         java.util.zip.ZipFile(File(zipPath)).use { zip ->
-            val entry = zip.getEntry(PackJson.MANIFEST) ?: return null
+            val entry = zip.getEntry(PackJson.MANIFEST) ?: return@runCatching null
             PackJson.format.decodeFromString<PackManifest>(
                 zip.getInputStream(entry).readBytes().decodeToString(),
             )
+        }
+    }.getOrNull() ?: readManifestViaCentralDirectory(zipPath)
+
+    /** ZIP64 archives can defeat ZipFile; read just the manifest entry through our own reader. */
+    private fun readManifestViaCentralDirectory(zipPath: String): PackManifest? = runCatching {
+        val entry = ZipCrypto.entries(zipPath) { it == PackJson.MANIFEST }.firstOrNull() ?: return@runCatching null
+        ZipCrypto.open(zipPath, entry, ZipCrypto.Keys(0, 0, 0)).use { input ->
+            PackJson.format.decodeFromString<PackManifest>(input.readBytes().decodeToString())
         }
     }.getOrNull()
 

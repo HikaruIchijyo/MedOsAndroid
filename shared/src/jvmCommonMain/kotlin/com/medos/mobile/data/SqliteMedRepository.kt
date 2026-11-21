@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,11 +45,40 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         connection
     }
 
-    private fun utd() = db("uptodate", "data/uptodate/topics.sqlite")
-    private fun utdToc() = db("uptodate", "data/uptodate/utdtoc.db")
-    private fun indexes() = db("indexes", "data/global_search.sqlite")
-    private fun glossaryDb() = db("indexes", "data/glossary.db")
-    private fun drugsDb() = db("drug-core", "data/drug_reference.sqlite")
+    /**
+     * Find a database by the tables it actually contains, not by a hard-coded pack id. A raw
+     * PC-data ZIP installs each SQLite file under its own name (`drug_reference.sqlite` becomes a
+     * `drug-reference-sqlite` pack), while a built pack uses `drug-core` and a different path. Both
+     * expose the same tables, so both are found here. The old exact id/path is kept as a fast path.
+     */
+    private fun dbWithTables(vararg required: String, hint: String? = null): SQLiteConnection? {
+        val wanted = required.map { it.lowercase() }.toSet()
+        fun match(pack: String, rel: String): Boolean {
+            val names = store.find(pack)?.manifest?.tables?.get(rel)
+                .orEmpty().map { it.name.lowercase() }.toSet()
+            return wanted.all { it in names }
+        }
+        if (hint != null) {
+            for (pack in store.installed()) {
+                for (rel in pack.manifest.tables.keys) {
+                    if (hint in rel.lowercase() && match(pack.id, rel)) return db(pack.id, rel)
+                }
+            }
+        }
+        for (pack in store.installed()) {
+            for (rel in pack.manifest.tables.keys) {
+                if (match(pack.id, rel)) return db(pack.id, rel)
+            }
+        }
+        return null
+    }
+
+    private fun utd() = dbWithTables("topics", hint = "utd") ?: dbWithTables("topics")
+    private fun utdToc() = dbWithTables("toc", "tocmap", hint = "utdtoc")
+    private fun indexes() = dbWithTables("entries", "entries_fts", hint = "global_search")
+        ?: dbWithTables("entries", hint = "global_search")
+    private fun glossaryDb() = dbWithTables("glossary", hint = "glossary")
+    private fun drugsDb() = dbWithTables("drugs", "drug_dosing_rules", hint = "drug")
 
     /** A pack database with the vendor's `TOC` + `Docs` pair: readable library text, not a qbank. */
     private data class LibraryDb(
@@ -61,7 +91,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     /**
      * Library databases are discovered from the installed packs' own manifests. A qbank also has
      * `Questions`; a library does not, so AMBOSS/UWorld reading text can never be confused with
-     * their question banks. The key is stable for a pack id and is the middle segment of `lib:` ids.
+     * their question banks. The source label comes from the pack's own title, so an unknown vendor
+     * gets its own shelf instead of being silently dropped.
      */
     private fun discoverLibraryDbs(): List<LibraryDb> {
         libraryDbs?.let { return it }
@@ -75,15 +106,18 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 val source = when {
                     "amboss" in text -> ClinicalSource.Amboss
                     "uworld" in text -> ClinicalSource.UWorld
-                    else -> continue // no invented provider label for an unknown pack
+                    else -> {
+                        val label = pack.title.ifBlank { pack.manifest.source }.ifBlank { pack.id }
+                        ClinicalSource("pack-${pack.id}", label)
+                    }
                 }
                 var key = pack.id.lowercase().map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '-' }.joinToString("")
-                if (key.isBlank()) key = source.name.lowercase()
+                if (key.isBlank()) key = source.key
                 while (!used.add(key)) key += "-2"
                 out += LibraryDb(key, pack.id, rel, source, pack.title)
             }
         }
-        val sorted = out.sortedWith(compareBy({ it.source.name }, { it.title }))
+        val sorted = out.sortedWith(compareBy({ it.source.label.lowercase() }, { it.title }))
         libraryDbs = sorted
         return sorted
     }
@@ -151,7 +185,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         out += utdClinicalArticles()
         out += libraryClinicalArticles()
         out += drugClinicalArticles()
-        out.sortWith(compareBy({ it.source.name }, { it.system.lowercase() }, { it.title.lowercase() }))
+        out.sortWith(compareBy({ it.source.label.lowercase() }, { it.system.lowercase() }, { it.title.lowercase() }))
         clinicalCache = out
         return out
     }
@@ -622,7 +656,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 "Questions" in names && "Answers" in names
             }
             if (rels.isEmpty()) continue
-            val family = bankFamily(pack.title, pack.manifest.source)
+            // A grouped family module already carries the label the user expects ("AMBOSS",
+            // "Question Banks", …); only loose/official packs need the first-word fallback.
+            val family = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)?.title
+                ?: bankFamily(pack.title, pack.manifest.source)
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
@@ -886,12 +923,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
         val tests = ArrayList<DataSelfTest>()
         val topics = utdTopicsCount()
-        if (packs.any { it.id == "uptodate" }) {
+        if (utd() != null) {
             tests += DataSelfTest("UpToDate topics", topics > 0, "$topics topics readable")
         }
         val glossary = glossaryCount()
-        if (packs.any { it.id == "indexes" }) {
+        if (glossaryDb() != null) {
             tests += DataSelfTest("Glossary", glossary > 0, "$glossary terms readable")
+        }
+        if (drugsDb() != null) {
+            val n = realDrugs().size
+            tests += DataSelfTest("Drug reference", n > 0, "$n drugs readable")
+        }
+        if (indexes() != null) {
+            tests += DataSelfTest("Global search", true, "Cross-source index readable")
         }
         for (pack in packs) {
             tests += DataSelfTest(pack.title, pack.bytesOnDisk > 0, "${pack.manifest.entries.size} files, ${gb(pack.bytesOnDisk)}")

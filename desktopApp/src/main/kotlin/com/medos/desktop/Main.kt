@@ -41,6 +41,10 @@ fun main(args: Array<String>) {
         println(DeviceConverterSelfTest.runRawZipFts())
         return
     }
+    if (args.contains("--rawzip-grouping-selftest")) {
+        println(DeviceConverterSelfTest.runRawZipGrouping())
+        return
+    }
     if (args.contains("--spellfix-selftest")) {
         println(DeviceConverterSelfTest.runSpellfixStrip())
         return

@@ -12,6 +12,7 @@ import com.medos.mobile.data.packs.ImportProgress
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.PackImportFailure
 import com.medos.mobile.data.packs.PackFile
+import com.medos.mobile.data.packs.PackFileKind
 import com.medos.mobile.data.packs.PackImportResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,9 @@ class ImportController(
     /** The rest of the current batch, kept so a password prompt can pause and resume it. */
     private var pendingQueue: List<PackFile> = emptyList()
 
+    /** A file the user picked explicitly: a periodic rescan must not replace it in [found]. */
+    private var oneShot = false
+
     val importFolder: String get() = packs?.importFolder.orEmpty()
     val packsRoot: String get() = packs?.store?.root.orEmpty()
     val canImport: Boolean get() = packs != null
@@ -110,7 +114,7 @@ class ImportController(
         val p = packs ?: return
         scope.launch {
             val list = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-            found = list
+            if (!oneShot && pendingQueue.isEmpty()) found = list
             scanned = true
             if (!importNow) return@launch
             if (list.isEmpty()) {
@@ -142,7 +146,7 @@ class ImportController(
                 val pending = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
                 val after = now.map { "${it.id}:${it.manifest.version}" }.toSet()
                 installed = now
-                found = pending
+                if (!oneShot && pendingQueue.isEmpty()) found = pending
                 scanned = true
                 if (after != before) {
                     repo.invalidate()
@@ -166,6 +170,7 @@ class ImportController(
         val p = packs ?: return
         val queue = found
         if (queue.isEmpty() || busy != null) return
+        oneShot = false
         pendingQueue = queue
         if (showSheet) sheetOpen = true
         scope.launch { drain(p, clearResults = true) }
@@ -175,10 +180,31 @@ class ImportController(
     fun importOne(file: PackFile) {
         val p = packs ?: return
         if (busy != null) return
+        oneShot = true
         pendingQueue = listOf(file)
         sheetOpen = true
         passwordError = null
         scope.launch { drain(p, clearResults = false) }
+    }
+
+    /** Import a single file chosen in the system picker, independent of the folder scan. */
+    fun importPath(path: String) {
+        val file = java.io.File(path)
+        if (!file.isFile) {
+            line("FAILED · ${file.name} is not a file")
+            return
+        }
+        val kind = when {
+            file.name.endsWith(".zip", true) -> PackFileKind.Zip
+            file.name.endsWith(".db", true) || file.name.endsWith(".sqlite", true) ||
+                file.name.endsWith(".sqlite3", true) -> PackFileKind.Database
+            else -> null
+        }
+        if (kind == null) {
+            line("FAILED · ${file.name} is not a pack .zip or SQLite database")
+            return
+        }
+        importOne(PackFile(file.absolutePath, file.name, file.length(), kind))
     }
 
     /**
@@ -199,7 +225,8 @@ class ImportController(
             if (passwordRequest == null) pendingQueue = pendingQueue.drop(1)
         }
         if (passwordRequest != null) return
-        found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+        if (!oneShot) found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+        oneShot = false
         line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
         // Once per batch: dropping the repository caches reloads every heavy list, so doing it
         // per file would make a 20-pack import reload them 20 times.
@@ -230,6 +257,7 @@ class ImportController(
         archiveSecret = null
         pendingQueue = pendingQueue.drop(1)
         line("Skipped $name — no password supplied")
+        if (pendingQueue.isEmpty()) oneShot = false
         val p = packs ?: return
         scope.launch { drain(p, clearResults = false) }
     }

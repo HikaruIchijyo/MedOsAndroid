@@ -560,20 +560,14 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
 
 // ───────── Clinical ─────────
 
-/** Short labels for the four clinical shelves; a shelf is shown only when its pack is installed. */
-private val clinicalTabLabel = mapOf(
-    ClinicalSource.UpToDate to "UTD",
-    ClinicalSource.Amboss to "AMBOSS",
-    ClinicalSource.UWorld to "UWORLD",
-    ClinicalSource.Drugs to "DRUGS",
-)
-
+/** Shelf colours are keyed by the source id so an unknown pack still gets a stable tone. */
 @Composable
-private fun clinicalTone(source: ClinicalSource) = when (source) {
-    ClinicalSource.UpToDate -> Med.extras.green
-    ClinicalSource.Amboss -> Med.extras.teal
-    ClinicalSource.UWorld -> Med.extras.blue
-    ClinicalSource.Drugs -> Med.extras.violet
+private fun clinicalTone(source: ClinicalSource?) = when (source?.key) {
+    "utd" -> Med.extras.green
+    "amboss" -> Med.extras.teal
+    "uworld" -> Med.extras.blue
+    "drugs" -> Med.extras.violet
+    else -> Med.extras.teal
 }
 
 /**
@@ -588,7 +582,7 @@ fun ClinicalScreen(
     onOpen: (String) -> Unit, onBack: (() -> Unit)?,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf(ClinicalSource.UpToDate) }
+    var tabKey by rememberSaveable { mutableStateOf<String?>(null) }
     var system by rememberSaveable { mutableStateOf<String?>(null) }
     var articleId by rememberSaveable { mutableStateOf<String?>(null) }
     // On a narrow screen the list and the article take turns; on a wide screen both are visible.
@@ -597,12 +591,14 @@ fun ClinicalScreen(
     val rd = LocalRepoData.current
     val all = rd.clinicalArticles
     val bySource = remember(all) { all.groupBy { it.source } }
-    val available = remember(bySource) { ClinicalSource.entries.filter { !bySource[it].isNullOrEmpty() } }
-    LaunchedEffect(available, tab) {
-        if (tab !in available) available.firstOrNull()?.let { tab = it }
+    // Every shelf comes from an installed pack; no fixed vendor list decides what exists.
+    val available = remember(bySource) { bySource.keys.sortedBy { it.label.lowercase() } }
+    val tab = available.firstOrNull { it.key == tabKey } ?: available.firstOrNull()
+    LaunchedEffect(available, tabKey) {
+        if (tab == null || tab.key != tabKey) tabKey = tab?.key
     }
 
-    val articles = bySource[tab].orEmpty()
+    val articles = tab?.let { bySource[it] }.orEmpty()
     val systems = remember(articles) {
         articles.asSequence().map { it.system }.distinct().sortedBy { it.lowercase() }.toList()
     }
@@ -680,14 +676,14 @@ fun ClinicalScreen(
                             .border(if (on) 1.5.dp else 0.dp, if (on) tabTone.fg else Color.Transparent, RoundedCornerShape(11.dp))
                             .clickable {
                                 if (source != tab) {
-                                    tab = source; system = null; articleId = null
+                                    tabKey = source.key; system = null; articleId = null
                                     narrowOpen = false; query = ""
                                 }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            clinicalTabLabel[source].orEmpty(),
+                            source.shortLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (on) tabTone.fg else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
@@ -742,7 +738,7 @@ fun ClinicalScreen(
 @Composable
 private fun ClinicalArticleList(
     modifier: Modifier,
-    source: ClinicalSource,
+    source: ClinicalSource?,
     articles: List<ClinicalArticle>,
     systems: List<String>,
     selectedSystem: String?,
@@ -759,7 +755,7 @@ private fun ClinicalArticleList(
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + LocalBarLift.current),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { SearchField(query, onQuery, "Search ${source.label}") }
+        item { SearchField(query, onQuery, "Search ${source?.label ?: "content"}") }
         if (needle.isNotBlank()) {
             val hits = articles.filter {
                 it.title.contains(needle, true) || it.system.contains(needle, true) ||

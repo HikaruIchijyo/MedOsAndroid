@@ -30,8 +30,23 @@ data class ClinicalArticle(
     val route: String,
 )
 
-enum class ClinicalSource(val label: String) {
-    UpToDate("UpToDate"), Amboss("AMBOSS"), UWorld("UWorld"), Drugs("Drug Reference"),
+/**
+ * A clinical shelf. Sources come from the installed packs, so this is a value (not a fixed enum):
+ * an unknown vendor pack gets its own shelf with the pack's own title instead of being dropped.
+ */
+data class ClinicalSource(
+    /** Stable id for tabs and selection, derived from the pack that supplied the articles. */
+    val key: String,
+    val label: String,
+    /** Short label for the narrow shelf row. */
+    val shortLabel: String = label.take(12),
+) {
+    companion object {
+        val UpToDate = ClinicalSource("utd", "UpToDate", "UTD")
+        val Amboss = ClinicalSource("amboss", "AMBOSS", "AMBOSS")
+        val UWorld = ClinicalSource("uworld", "UWorld", "UWORLD")
+        val Drugs = ClinicalSource("drugs", "Drug Reference", "DRUGS")
+    }
 }
 
 /**

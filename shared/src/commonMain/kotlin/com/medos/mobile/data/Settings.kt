@@ -58,7 +58,19 @@ data class AppSettings(
 )
 
 const val MaxPinned = 4
-val DefaultPinned = listOf("home", "search", "library", "qbank")
+val DefaultPinned = listOf("home", "search", "calculators", "library")
+
+/** Keep Calculator in the bottom bar even for installs saved before it was added there. */
+private fun withCalculatorPinned(routes: List<String>): List<String> {
+    if ("calculators" in routes) return routes
+    val out = routes.toMutableList()
+    if (out.size >= MaxPinned) {
+        val removable = out.indexOfLast { it != "home" }
+        if (removable >= 0) out.removeAt(removable)
+    }
+    out.add(if (out.isEmpty()) 0 else 1.coerceAtMost(out.size), "calculators")
+    return out
+}
 
 /** Plain state holder (no Android ViewModel, so it works on desktop too). */
 class AppViewModel(private val storage: SettingsStorage) {
@@ -79,7 +91,8 @@ class AppViewModel(private val storage: SettingsStorage) {
         continueOnLaunch = storage.read("continue_on_launch")?.toBooleanStrictOrNull() ?: true,
         browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: true,
         resumeScreens = storage.read("resume_screens")?.toBooleanStrictOrNull() ?: true,
-        pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() } ?: DefaultPinned,
+        pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() }
+            ?.let(::withCalculatorPinned) ?: DefaultPinned,
         profileName = storage.read("profile_name").orEmpty(),
         onboardingDone = storage.read("onboarding_done")?.toBooleanStrictOrNull() ?: false,
         appLock = storage.read("app_lock")?.toBooleanStrictOrNull() ?: false,
