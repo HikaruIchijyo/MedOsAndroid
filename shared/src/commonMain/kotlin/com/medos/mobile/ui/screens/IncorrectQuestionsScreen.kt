@@ -102,14 +102,18 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item {
                                 val on = filterBank == -1
-                                FilterChip(on, { filterBank = -1 }) { Text("All banks · ${entries.size}") }
+                                FilterChip(
+                                    selected = on, onClick = { filterBank = -1 },
+                                    label = { Text("All banks · ${entries.size}") },
+                                )
                             }
                             wrongByBank.keys.sortedBy { it.name }.forEach { bank ->
                                 item {
                                     val on = filterBank == bank.id
-                                    FilterChip(on, { filterBank = bank.id }) {
-                                        Text(bank.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                                    FilterChip(
+                                        selected = on, onClick = { filterBank = bank.id },
+                                        label = { Text(bank.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
                                 }
                             }
                         }
