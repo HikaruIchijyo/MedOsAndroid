@@ -232,7 +232,9 @@ private fun FamilyPicker(
     }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
-    val wrong = banks.sumOf { progress.wrongCount(it.id) }
+    // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
+    // the review list never disagree.
+    val wrong = progress.allWrongIds().count { (bankId, _) -> banks.any { it.id == bankId } }
     val resumeBank = resume?.let { saved -> banks.firstOrNull { it.id == saved.bankId } }
     val resumeSubject = resumeBank?.usableSubjects?.firstOrNull { it.id == resume?.subjectId }
 
@@ -444,31 +446,16 @@ private fun SubjectPicker(
     var showCount by remember { mutableStateOf(false) }
     var countInput by remember { mutableStateOf("") }
 
-    LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = listPadding(main = false),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding(),
+            // Reserve room for the floating dock so the last subject is never hidden under it.
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp,
+                bottom = 300.dp + LocalBarLift.current),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
         item {
             ScreenHeader(bank.name, "${bank.usableSubjects.size} subjects · ${bank.questionCount} questions", onBack) { TabBadge() }
-        }
-        // The block setup is a normal item in the list, not a floating dock: it can no longer
-        // cover the last subjects, and it scrolls away when the list is long. Tapping the count
-        // opens a dialog so an exact number (or "All") can be typed instead of only ±10 steps.
-        item {
-            QBankStartBar(
-                tutor = tutor, onTutor = { data.activeQuizTutor = true },
-                onTimed = { data.activeQuizTutor = false },
-                count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
-                onTypeCount = {
-                    countInput = if (block == -1) "" else block.toString()
-                    showCount = true
-                },
-                canMinus = block > 10, canPlus = true,
-                selected = selected,
-                startCount = startCount,
-                onStart = { selected?.let { onStart(it, systemId) } },
-            )
         }
         item {
             MedCard {
@@ -512,6 +499,28 @@ private fun SubjectPicker(
                 data.activeQuizSubjectId = s.id
                 data.activeQuizQuestionId = null
             }
+        }
+        }
+        // A floating dock keeps the block setup in reach while the subject list scrolls.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .imePadding().navigationBarsPadding()
+                .padding(bottom = LocalBarLift.current)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            QBankStartBar(
+                tutor = tutor, onTutor = { data.activeQuizTutor = true },
+                onTimed = { data.activeQuizTutor = false },
+                count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
+                onTypeCount = {
+                    countInput = if (block == -1) "" else block.toString()
+                    showCount = true
+                },
+                canMinus = block > 10, canPlus = true,
+                selected = selected,
+                startCount = startCount,
+                onStart = { selected?.let { onStart(it, systemId) } },
+            )
         }
     }
     if (showCount) AlertDialog(
@@ -574,6 +583,16 @@ fun QBankStartBar(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(summary, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 2)
+        // Manual block presets: pick a size directly instead of only stepping ±10 or typing one.
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf(10, 20, 40, -1)) { n ->
+                FilterChip(
+                    selected = count == n,
+                    onClick = { onCount(n) },
+                    label = { Text(if (n == -1) "All questions" else "$n questions") },
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Tutor / timed toggle, two chips in one rounded box.
             Row(modifier = Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(3.dp)) {

@@ -72,15 +72,9 @@ data class QuizQuestion(
 fun quizDisplayText(raw: String?): String {
     if (raw == null) return ""
     if (raw.startsWith("medos-undecipherable:")) return "This question's text could not be decrypted from the installed pack."
-    var s = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
-    s = s.replace(Regex("(?i)</?(p|div|tr|table|ul|ol|li|h[1-6]|br|thead|tbody|td|th)\\b[^>]*>"), "\n")
-    s = s.replace(Regex("<[^>]*>"), "")
-    s = s.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
-        .replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
-        .replace("&#39;", "'").replace("&#x27;", "'")
-    s = s.replace(Regex("&#x([0-9a-fA-F]+);")) { m -> m.groupValues[1].toInt(16).toChar().toString() }
-    s = s.replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toInt().toChar().toString() }
-    return s.replace(Regex("[ \t]+"), " ")
-        .replace(Regex("\\n[ \\t]*\\n(?:[ \\t]*\\n)+"), "\n\n")
-        .trim()
+    val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
+    // One sanitiser for every HTML surface: it removes <script>/<style>/comments (so raw CSS never
+    // leaks), decodes entities before stripping tags (so encoded <i> never shows literally) and
+    // keeps block boundaries as newlines.
+    return htmlToText(markup)
 }

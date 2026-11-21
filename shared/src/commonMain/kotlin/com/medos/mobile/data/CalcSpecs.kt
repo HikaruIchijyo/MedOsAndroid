@@ -19,8 +19,9 @@ data class CalcOption(val value: Double, val label: String, val key: Double = va
 /**
  * One input. A field with [options] renders as a dropdown; others as a decimal field.
  *
- * [default] prefills only reference constants/standard assumptions (e.g. FiO₂ 21%, target Na 140)
- * — never a patient measurement. [optional] fields may be left blank and are treated as absent.
+ * No field carries a default: an untouched calculator must never show an invented patient value
+ * or produce a result nobody entered. [example] is only a hint inside the empty field.
+ * [optional] fields may be left blank and are treated as absent.
  */
 data class CalcField(
     val key: String, val label: String, val example: String,
@@ -188,7 +189,7 @@ class CalcSpec(
                     else "Raw AG ${raw.fmt(1)} · enter albumin for a corrected gap · $status")
             },
             CalcSpec("A-a Gradient", "Alveolar–arterial oxygen gradient", CalcCategory.AcidBaseElectrolytes,
-                listOf(num("fio2", "FiO₂ (%)", "21", default = 21.0), num("paco2", "PaCO₂ (mmHg)", "40"),
+                listOf(num("fio2", "FiO₂ (%)", "21"), num("paco2", "PaCO₂ (mmHg)", "40"),
                     num("pao2", "PaO₂ (mmHg)", "95")),
                 id = "5277099", status = "exact-native-form", nativeId = "aa_gradient", nativeName = "A-a Gradient") { v, _ ->
                 val g = (v["fio2"]!! / 100) * (760 - 47) - (v["paco2"]!! / 0.8) - v["pao2"]!!
@@ -197,7 +198,7 @@ class CalcSpec(
             },
             CalcSpec("Bicarbonate Deficit", "Estimated bicarbonate replacement deficit", CalcCategory.AcidBaseElectrolytes,
                 listOf(num("weight", "Weight (kg)", "70"), num("current", "Current bicarbonate (mEq/L)", "18"),
-                    num("target", "Target bicarbonate (mEq/L)", "24", default = 24.0, optional = true),
+                    num("target", "Target bicarbonate (mEq/L)", "24", optional = true),
                     sel("volume", "Distribution volume", 0.5 to "0.5 × weight", 0.4 to "0.4 × weight", 0.6 to "0.6 × weight")),
                 id = "5277112", status = "exact-generated-formula", nativeId = "lexi_5277112", nativeName = "exact-bicarbonate-deficit") { v, _ ->
                 val deficit = maxOf(0.0, v["volume"]!! * v["weight"]!! * ((v["target"] ?: 24.0) - v["current"]!!))
@@ -251,7 +252,7 @@ class CalcSpec(
             },
             CalcSpec("Absolute Neutrophil Count", "ANC from WBC and neutrophil percentages", CalcCategory.HematologyCoagulation,
                 listOf(num("wbc", "WBC count (10³/µL)", "7.5"), num("neutrophils", "Segmented neutrophils (%)", "60"),
-                    num("bands", "Bands (%)", "0", default = 0.0, optional = true)),
+                    num("bands", "Bands (%)", "0", optional = true)),
                 id = "5277100", status = "exact-native-form", nativeId = "anc", nativeName = "Absolute Neutrophil Count") { v, _ ->
                 val anc = v["wbc"]!! * 1000 * (((v["neutrophils"] ?: 0.0) + (v["bands"] ?: 0.0)) / 100)
                 CalcOutput(anc.fmt(0), "cells/µL", when {
@@ -306,7 +307,7 @@ class CalcSpec(
             CalcSpec("Serum Osmolality", "Calculated serum osmolality and osmolar gap", CalcCategory.AcidBaseElectrolytes,
                 listOf(num("sodium", "Sodium (mEq/L)", "140"), num("glucose", "Glucose (mg/dL)", "100"),
                     num("bun", "BUN (mg/dL)", "14"),
-                    num("ethanol", "Ethanol (mg/dL)", "0", default = 0.0, optional = true),
+                    num("ethanol", "Ethanol (mg/dL)", "0", optional = true),
                     num("measured", "Measured osmolality (mOsm/kg)", "", optional = true)),
                 id = "5277209", status = "exact-native-form", nativeId = "lexi_5277209", nativeName = "Serum Osmolality") { v, _ ->
                 val calculated = 2 * v["sodium"]!! + v["glucose"]!! / 18 + v["bun"]!! / 2.8 + (v["ethanol"] ?: 0.0) / 4.6
@@ -318,7 +319,7 @@ class CalcSpec(
             },
             CalcSpec("Free Water Deficit", "Estimated free water deficit in hypernatremia", CalcCategory.AcidBaseElectrolytes,
                 listOf(num("weight", "Weight (kg)", "70"), num("sodium", "Current sodium (mEq/L)", "150"),
-                    num("target", "Target sodium (mEq/L)", "140", default = 140.0, optional = true),
+                    num("target", "Target sodium (mEq/L)", "140", optional = true),
                     sel("tbw", "TBW fraction", 0.6 to "0.6 — adult male / child",
                         0.5 to "0.5 — adult female / older male", 0.45 to "0.45 — older female")),
                 id = "5277162", status = "generated-executable-template", nativeId = "lexi_5277162", nativeName = "generated-executable-worksheet") { v, _ ->
@@ -330,7 +331,7 @@ class CalcSpec(
             },
             CalcSpec("Sodium Deficit", "Estimated sodium deficit in hyponatremia", CalcCategory.AcidBaseElectrolytes,
                 listOf(num("weight", "Weight (kg)", "70"), num("current", "Current sodium (mEq/L)", "125"),
-                    num("target", "Target sodium (mEq/L)", "135", default = 135.0, optional = true),
+                    num("target", "Target sodium (mEq/L)", "135", optional = true),
                     sel("tbw", "TBW fraction", 0.6 to "0.6 — adult male / child",
                         0.5 to "0.5 — adult female / older male", 0.45 to "0.45 — older female")),
                 id = "5277213", status = "exact-generated-formula", nativeId = "lexi_5277213", nativeName = "exact-sodium-deficit") { v, _ ->
@@ -594,7 +595,7 @@ class CalcSpec(
                     num("height", "Height (cm)", "170"),
                     num("actual", "Actual body weight (kg)", "90"),
                     sel("sex", "Sex", 0.0 to "Female", 1.0 to "Male"),
-                    num("factor", "Adjustment factor", "0.4", default = 0.4, optional = true),
+                    num("factor", "Adjustment factor", "0.4", optional = true),
                 ),
                 id = "70073", status = "exact-generated-formula", nativeId = "lexi_70073", nativeName = "exact-adjusted-body-weight") { v, _ ->
                 val inches = v["height"]!! / 2.54
@@ -632,7 +633,7 @@ class CalcSpec(
             },
             CalcSpec("Water Deficit in Hypernatremia", "Estimated free water deficit in hypernatremia", CalcCategory.AcidBaseElectrolytes,
                 listOf(num("weight", "Weight (kg)", "70"), num("sodium", "Current sodium (mEq/L)", "150"),
-                    num("target", "Target sodium (mEq/L)", "140", default = 140.0, optional = true),
+                    num("target", "Target sodium (mEq/L)", "140", optional = true),
                     sel("tbw", "TBW fraction", 0.6 to "0.6 — adult male / child",
                         0.5 to "0.5 — adult female / older male", 0.45 to "0.45 — older female")),
                 id = "5277221", status = "exact-generated-formula", nativeId = "lexi_5277221", nativeName = "exact-water-deficit") { v, _ ->
@@ -779,7 +780,7 @@ private val specialSpecs: List<CalcSpec> by lazy {
         },
         CalcSpec("Osmolal Gap", "Calculated serum osmolality and osmolar gap", CalcCategory.AcidBaseElectrolytes,
             listOf(num("sodium", "Sodium (mEq/L)", "140"), num("glucose", "Glucose (mg/dL)", "100"),
-                num("bun", "BUN (mg/dL)", "14"), num("ethanol", "Ethanol (mg/dL)", "0", default = 0.0, optional = true),
+                num("bun", "BUN (mg/dL)", "14"), num("ethanol", "Ethanol (mg/dL)", "0", optional = true),
                 num("measured", "Measured osmolality (mOsm/kg)", "", optional = true)),
             id = "5355802", status = "exact-generated-formula", nativeId = "lexi_5355802", nativeName = "exact-osmolality-gap") { v, _ ->
             val calculated = 2 * v["sodium"]!! + v["glucose"]!! / 18 + v["bun"]!! / 2.8 + (v["ethanol"] ?: 0.0) / 4.6
@@ -789,7 +790,7 @@ private val specialSpecs: List<CalcSpec> by lazy {
         },
         CalcSpec("Osmolal Gap (SI Units)", "Calculated serum osmolality and osmolar gap (SI inputs)", CalcCategory.AcidBaseElectrolytes,
             listOf(num("sodium", "Sodium (mmol/L)", "140"), num("glucose", "Glucose (mmol/L)", "5.5"),
-                num("urea", "Urea (mmol/L)", "5.0"), num("ethanol", "Ethanol (mmol/L)", "0", default = 0.0, optional = true),
+                num("urea", "Urea (mmol/L)", "5.0"), num("ethanol", "Ethanol (mmol/L)", "0", optional = true),
                 num("measured", "Measured osmolality (mOsm/kg)", "", optional = true)),
             id = "5355803", status = "exact-generated-formula", nativeId = "lexi_5355803", nativeName = "exact-osmolality-gap") { v, _ ->
             val calculated = 2 * v["sodium"]!! + v["glucose"]!! + v["urea"]!! + (v["ethanol"] ?: 0.0)
@@ -799,7 +800,7 @@ private val specialSpecs: List<CalcSpec> by lazy {
         },
         CalcSpec("Osmolality Estimator (serum)", "Calculated serum osmolality with optional osmolar gap", CalcCategory.Toxicology,
             listOf(num("sodium", "Sodium (mEq/L)", "140"), num("glucose", "Glucose (mg/dL)", "100"),
-                num("bun", "BUN (mg/dL)", "14"), num("ethanol", "Ethanol (mg/dL)", "0", default = 0.0, optional = true),
+                num("bun", "BUN (mg/dL)", "14"), num("ethanol", "Ethanol (mg/dL)", "0", optional = true),
                 num("measured", "Measured osmolality (mOsm/kg)", "", optional = true)),
             id = "5277194", status = "exact-generated-formula", nativeId = "lexi_5277194", nativeName = "exact-osmolality-gap") { v, _ ->
             val calculated = 2 * v["sodium"]!! + v["glucose"]!! / 18 + v["bun"]!! / 2.8 + (v["ethanol"] ?: 0.0) / 4.6
@@ -821,7 +822,7 @@ private val specialSpecs: List<CalcSpec> by lazy {
             listOf(
                 num("serumNa", "Serum sodium (mEq/L)", "120"),
                 num("infusateNa", "Infusate sodium (mEq/L)", "154"),
-                num("infusateK", "Infusate potassium (mEq/L)", "0", default = 0.0, optional = true),
+                num("infusateK", "Infusate potassium (mEq/L)", "0", optional = true),
                 num("weight", "Total body water weight basis (kg)", "70"),
                 sel("tbw", "TBW fraction", 0.6 to "0.6 — adult male / child", 0.5 to "0.5 — adult female / older male", 0.45 to "0.45 — older female"),
             ),
@@ -875,11 +876,11 @@ private fun genericSpecFor(c: Calculator): CalcSpec {
     return when {
         isDose -> CalcSpec(c.title, c.subtitle, cat,
             listOf(
-                num("weight", "Weight (kg)", "70", default = 70.0),
-                num("dose", "Dose (mg/kg or units/kg)", "1", default = 1.0),
-                num("conc", "Concentration (mg/mL or units/mL)", "1", default = 1.0),
-                num("rate", "Target rate or interval input", "1", default = 1.0, optional = true),
-                num("time", "Infusion time (hours, optional)", "1", default = 1.0, optional = true),
+                num("weight", "Weight (kg)", "70"),
+                num("dose", "Dose (mg/kg or units/kg)", "1"),
+                num("conc", "Concentration (mg/mL or units/mL)", "1"),
+                num("rate", "Target rate or interval input", "1", optional = true),
+                num("time", "Infusion time (hours, optional)", "1", optional = true),
             ),
             id = c.id, status = c.status, nativeId = c.nativeId, nativeName = c.nativeName) { v, _ ->
             val total = v["weight"]!! * v["dose"]!!
@@ -891,10 +892,10 @@ private fun genericSpecFor(c: Calculator): CalcSpec {
         isPk -> CalcSpec(c.title, c.subtitle, cat,
             listOf(
                 num("dose", "Dose (mg)", "1000", optional = true),
-                num("interval", "Dosing interval (hours)", "8", default = 8.0),
+                num("interval", "Dosing interval (hours)", "8"),
                 num("level1", "Level 1 (mcg/mL)", "20", optional = true),
                 num("level2", "Level 2 (mcg/mL)", "10", optional = true),
-                num("dt", "Time between levels (hours)", "6", default = 6.0),
+                num("dt", "Time between levels (hours)", "6"),
                 num("weight", "Weight (kg, if applicable)", "70", optional = true),
             ),
             id = c.id, status = c.status, nativeId = c.nativeId, nativeName = c.nativeName) { v, _ ->
@@ -934,7 +935,7 @@ private fun genericSpecFor(c: Calculator): CalcSpec {
             CalcOutput("Worksheet", "", details)
         }
         isConversion -> CalcSpec(c.title, c.subtitle, cat,
-            listOf(num("value", "Value", "1", default = 1.0), num("fromFactor", "From-unit factor", "1", default = 1.0), num("toFactor", "To-unit factor", "1", default = 1.0)),
+            listOf(num("value", "Value", "1"), num("fromFactor", "From-unit factor", "1"), num("toFactor", "To-unit factor", "1")),
             id = c.id, status = c.status, nativeId = c.nativeId, nativeName = c.nativeName) { v, _ ->
             val to = v["toFactor"] ?: 1.0
             val res = if (to != 0.0) v["value"]!! * (v["fromFactor"] ?: 1.0) / to else 0.0

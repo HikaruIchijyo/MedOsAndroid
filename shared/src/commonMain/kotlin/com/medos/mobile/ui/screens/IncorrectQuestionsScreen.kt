@@ -44,14 +44,19 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
     val cs = MaterialTheme.colorScheme
     val progress = data.quizProgress
     val banks = LocalRepoData.current.quizBanks
-    var revision by remember { mutableIntStateOf(0) }
     var filterBank by rememberSaveable { mutableIntStateOf(-1) } // -1 = all banks
     var confirmClear by remember { mutableStateOf(false) }
 
-    val wrongByBank = remember(banks, revision) {
-        banks.associateWith { bank -> progress.wrongIds(bank.id) }
-            .filterValues { it.isNotEmpty() }
+    // Read the live progress map on every composition. A `remember(banks, revision)` snapshot froze
+    // the wrong-id list at first composition, so a newly marked answer never appeared here while
+    // the Q-Bank counter (which reads the live map) showed it — the mismatch the user reported.
+    val wrongPairs = progress.allWrongIds()
+    val wrongByBank = remember(wrongPairs, banks) {
+        wrongPairs.groupBy({ it.first }, { it.second })
+            .mapNotNull { (bankId, ids) -> banks.firstOrNull { it.id == bankId }?.let { it to ids } }
+            .toMap()
     }
+    val orphaned = wrongPairs.count { (bankId, _) -> banks.none { it.id == bankId } }
     val entries by produceState(emptyList<WrongEntry>(), repo, wrongByBank) {
         value = withContext(Dispatchers.IO) {
             val out = mutableListOf<WrongEntry>()
@@ -96,6 +101,9 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                         }
                     }
                 }
+                if (orphaned > 0) item {
+                    Muted("$orphaned saved answer${if (orphaned == 1) "" else "s"} belong to a Q-bank pack that is no longer installed, so the question text cannot be shown.")
+                }
             } else {
                 if (wrongByBank.size > 1) {
                     item {
@@ -120,6 +128,9 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                     }
                 }
                 items(shown.size) { i -> WrongCard(shown[i], progress) }
+            }
+            if (orphaned > 0 && entries.isNotEmpty()) item {
+                Muted("$orphaned saved answer${if (orphaned == 1) "" else "s"} belong to a Q-bank pack that is no longer installed and cannot be shown here.")
             }
             item { Muted("Answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
         }
@@ -156,7 +167,6 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
         confirmButton = {
             TextButton(onClick = {
                 progress.clearWrong()
-                revision++
                 filterBank = -1
                 confirmClear = false
             }) { Text("Clear", color = x.rose.fg) }
@@ -181,12 +191,16 @@ private fun WrongCard(entry: WrongEntry, progress: QuizProgress) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 StatusBadge("Incorrect", x.rose.fg, x.rose.bg)
             }
-            Text(q.prompt, style = MaterialTheme.typography.bodyLarge)
+            val locator = "incorrect:${entry.bank.id}:${q.id}"
+            LongPressText(q.prompt, style = MaterialTheme.typography.bodyLarge,
+                source = "Question", locator = locator)
             AnswerLine("Your answer", picked ?: "Not recorded", x.rose, cs)
             AnswerLine("Correct answer", correct, x.green, cs)
             if (q.explanation.isNotBlank()) {
                 Text("Explanation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(q.explanation, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                LongPressText(q.explanation,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
+                    source = "Explanation", locator = locator)
             }
             if (q.refs.isNotEmpty()) {
                 Text("References: " + q.refs.joinToString { it.title }, style = MaterialTheme.typography.labelSmall,

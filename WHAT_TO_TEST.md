@@ -1,12 +1,14 @@
 # What to test
 
 This build carries the full fix batch: calculators/rendering (from the previous pass) plus the
-Q-Bank review flow, inline stepper, real Peek previews, PDF long-press highlighting, settings tidy-up
-and new ZIP-import entry points. Focus on the sections below.
+Q-Bank review flow with its floating start dock and presets, real Peek previews, PDF long-press
+highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sections below.
 
 ## Calculators
 1. Open **Calculators** — the title shows the full catalog count (191). Search works; category
-   chips filter (Dosing / Infusions, Toxicology, Pharmacokinetics, etc.).
+   chips filter (Dosing / Infusions, Toxicology, Pharmacokinetics, etc.). Open a calculator and
+   confirm every field starts **empty** — no invented weight, age or reference number is prefilled,
+   and the grey example text is only a hint. Leave the form untouched and confirm there is no result.
 2. Open **Fomepizole dosing** — enter weight, pick treatment phase and hemodialysis timing; verify a
    dose (mg and mg/kg), interval and the HD/protocol notes appear.
 3. Open **Lung blast injury** — set PaO2/FiO2, infiltrates, bronchopleural fistula and air embolism;
@@ -21,19 +23,25 @@ and new ZIP-import entry points. Focus on the sections below.
 6. Search for a name containing inline HTML (e.g. a title with `<i>…</i>`). Confirm the italic part
    renders italic even in a bold title, on both phone and desktop, and no literal `<i>` shows.
 7. Open a UWorld/UTD library item whose text contains `<script>`/`<style>`/HTML comments. Confirm no
-   raw JS/CSS/comment text appears — only the cleaned content.
+   raw JS/CSS/comment text appears — only the cleaned content. Encoded tags (`&lt;i&gt;`) and encoded
+   `<style>` blocks are decoded before stripping, so no literal `<i>` or `.nowrap { … }` rule leaks
+   into UpToDate or Q-Bank text either.
 
-## Q-Bank: inline stepper, resume and incorrect answers
-8. Open **Q-Bank → any bank → a subject**. The tutor/timed switch, −/+ stepper and Start button are
-   now a normal card in the list (not a floating bar): scroll to the last subject and confirm nothing
-   is hidden behind a dock. Tap the count number — a dialog opens; type an exact number (e.g. 25) and
-   confirm the summary updates. Leave it blank and confirm it shows "All".
+## Q-Bank: floating dock, presets, resume and incorrect answers
+8. Open **Q-Bank → any bank → a subject**. The tutor/timed switch, block presets, −/+ stepper and
+   Start button are a **floating dock pinned above the bottom**: scroll to the last subject and
+   confirm the list reserves space so nothing is hidden behind it. Tap the **10 / 20 / 40 / All**
+   presets to set the block size directly; also tap the count number to open a dialog and type an
+   exact number (e.g. 25) — leave it blank for "All". Confirm the summary tracks every change.
 9. Open Q-Bank again with a saved session: the **Resume session** card appears. Uninstall/hide the
    pack that session came from and reopen Q-Bank — the card still appears with a labelled fallback
    and tapping it does not crash.
 10. Answer several questions, deliberately missing some, and finish the block. Return to the Q-Bank
     home: an **Incorrect answers · N** card appears. Open it and confirm each entry shows your
     answer, the correct answer and the explanation, with a bank filter when more than one bank is involved.
+    The count is **live**: mark another answer wrong, go back, and the number/entry updates immediately
+    with no reload. Long-press a question or explanation on this screen to search/highlight it like
+    the readers. If a saved answer's pack was removed, a note explains it instead of looking empty.
 11. Tap **Redo only these** — the player opens with only the missed questions ("Incorrect answers ·
     redo" in the header). Answering them correctly removes them from the incorrect list next time.
 12. On the Incorrect screen, tap the clear icon and confirm in the dialog: the wrong records are
@@ -58,6 +66,12 @@ and new ZIP-import entry points. Focus on the sections below.
     onboarding, mounts the shell and opens the Import sheet. The same button appears at the top of
     Modules and opens the Import sheet there.
 
+## Filters and tab history
+19. On **Search**, pick a source filter, open a result, then come back — the same source filter is
+    still selected. Do the same with a **Calculators** category chip: it survives a detail round-trip.
+20. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
+    tab's own history rather than jumping to its root.
+
 ## Regression sanity
-19. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
+21. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
     notes, highlights and the Library still work; backups still export and restore.

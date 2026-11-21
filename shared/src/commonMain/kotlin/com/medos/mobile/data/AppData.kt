@@ -107,6 +107,11 @@ class AppData(private val storage: SettingsStorage? = null) {
     /** Tutor shows the answer and explanation right after submitting; timed hides them. */
     var activeQuizTutor by mutableStateOf(true)
 
+    // Pills/filters live here, not in a screen-local remember: opening a detail and coming back
+    // must land on the same filtered list, not silently reset to "All".
+    var calculatorCategory by mutableStateOf<CalcCategory?>(null)
+    var searchSourceFilter by mutableStateOf<Source?>(null)
+
     /** Remember the block and question so the provider list can resume it on the next visit. */
     fun rememberQuizSession(bankId: Int, subjectId: Int?, questionId: Int? = null) {
         quizResume = QuizResume(bankId, subjectId, questionId, activeQuizTutor, activeQuizBlockSize, Clock.System.now().toEpochMilliseconds())

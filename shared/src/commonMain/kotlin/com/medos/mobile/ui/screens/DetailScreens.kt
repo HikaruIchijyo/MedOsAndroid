@@ -354,7 +354,9 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         if (q != null && sel != null) {
                             submitted[q.id] = true
                             val right = sel == q.correctAnswerId
-                            data.quizProgress.record(bankId ?: 0, q.id, right, sel)
+                            // Never file an answer under bank 0: the Incorrect-answers screen only
+                            // scans real banks, so such a row would be invisible everywhere.
+                            if (bankId != null) data.quizProgress.record(bankId, q.id, right, sel)
                             data.log(LogLevel.Info, "Q-Bank", "Q${idx + 1} answered ${if (right) "correctly" else "incorrectly"}")
                         }
                     }, Modifier.weight(2f), primary = true, enabled = sel != null)
@@ -872,9 +874,9 @@ private fun ClinicalArticlePane(
 
 // ───────── Calculators ─────────
 @Composable
-fun CalculatorsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
+fun CalculatorsScreen(data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
     var query by rememberSaveable { mutableStateOf("") }
-    var category by remember { mutableStateOf<CalcCategory?>(null) }
+    val category = data.calculatorCategory
     val x = Med.extras
     val list = remember(query, category) {
         calculatorCatalog().filter { (category == null || it.category == category) && (it.title.contains(query.trim(), true) || it.subtitle.contains(query.trim(), true)) }
@@ -884,8 +886,12 @@ fun CalculatorsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)?) {
         item { SearchField(query, { query = it }, "Search calculators") }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(category == null, { category = null }, { Text("All") }) }
-                items(CalcCategory.entries) { c -> FilterChip(category == c, { category = if (category == c) null else c }, { Text(c.label) }) }
+                item { FilterChip(category == null, { data.calculatorCategory = null }, { Text("All") }) }
+                items(CalcCategory.entries) { c ->
+                    FilterChip(category == c,
+                        { data.calculatorCategory = if (category == c) null else c },
+                        { Text(c.label) })
+                }
             }
         }
         items(list) { c ->

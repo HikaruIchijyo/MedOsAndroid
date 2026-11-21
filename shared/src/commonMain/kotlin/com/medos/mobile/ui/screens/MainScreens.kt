@@ -169,7 +169,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     val x = Med.extras
     var q by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     val query = q.trim()
-    var filter by remember { mutableStateOf<Source?>(null) }
+    val filter = data.searchSourceFilter
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     val recent = data.recentSearches
@@ -230,7 +230,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { ScreenHeader("Search", null, onBack) { TabBadge() } }
-        item { SearchField(q, { q = it; filter = null }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
+        item { SearchField(q, { q = it; data.searchSourceFilter = null }, "Search anything…", modifier = Modifier.fillMaxWidth()) }
 
         if (query.isEmpty()) {
             item {
@@ -260,7 +260,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
-                            selected = filter == null, onClick = { filter = null },
+                            selected = filter == null, onClick = { data.searchSourceFilter = null },
                             label = { Text("All (${allHits.size})") },
                         )
                     }
@@ -269,7 +269,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                         item(key = "chip-${s.name}") {
                             FilterChip(
                                 selected = filter == s,
-                                onClick = { filter = if (filter == s) null else s },
+                                onClick = { data.searchSourceFilter = if (filter == s) null else s },
                                 label = { Text("${s.label} ${bySource[s]?.size ?: 0}") },
                                 leadingIcon = { Icon(s.icon(), null, Modifier.size(16.dp), tint = s.tone().fg) },
                             )
@@ -305,7 +305,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                                 "${sourceHits.size} ${if (sourceHits.size == 1) "result" else "results"}",
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton({ filter = source }) { Text("See all") }
+                            TextButton({ data.searchSourceFilter = source }) { Text("See all") }
                         }
                     }
                     item(key = "best-${source.name}") {

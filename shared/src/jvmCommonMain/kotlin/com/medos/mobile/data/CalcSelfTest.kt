@@ -20,8 +20,7 @@ object CalcSelfTest {
                         f.isSelect -> f.options.firstOrNull()?.value
                             ?: error("${spec.title}: select field '${f.key}' has no options")
                         else -> f.example.toDoubleOrNull()
-                            ?: f.default
-                            ?: if (f.optional) 0.0 else error("${spec.title}: field '${f.key}' has no example/default")
+                            ?: if (f.optional) 0.0 else error("${spec.title}: field '${f.key}' has no numeric example")
                     }
                 }
                 val out = spec.run(values, false)
@@ -32,12 +31,10 @@ object CalcSelfTest {
             }
         }
 
-        // Only environmental constants and therapeutic targets may be prefilled. A patient's own
-        // lab value (albumin, creatinine, sodium, …) must never appear as a default.
-        val allowedDefaults = setOf("fio2", "target", "bands", "ethanol", "measured")
+        // No calculator may prefill any field: an untouched form must show no patient values.
         specs.forEach { spec ->
-            spec.fields.filter { it.default != null && !it.isSelect }.forEach { f ->
-                check(f.key in allowedDefaults, "${spec.title}: prefilled patient-style default '${f.key}'")
+            spec.fields.filter { !it.isSelect && it.default != null }.forEach { f ->
+                failures.add("${spec.title}: field '${f.key}' still has a prefilled default")
             }
         }
 

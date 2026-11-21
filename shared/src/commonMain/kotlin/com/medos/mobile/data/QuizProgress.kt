@@ -1,5 +1,10 @@
 package com.medos.mobile.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * Per-question Q-Bank results, kept for the next launch as one compact string.
  *
@@ -15,12 +20,15 @@ package com.medos.mobile.data
  */
 class QuizProgress(private val storage: SettingsStorage?) {
 
-    private val results = LinkedHashMap<String, Boolean>()
+    // Snapshot-backed so the Q-Bank counters and the Incorrect-answers list recompose the moment
+    // an answer is recorded. A plain map left every count frozen until the screen was left and
+    // reopened — the "wrong answer did not get added / counter did not update" report.
+    private val results = mutableStateMapOf<String, Boolean>()
     /** bankId:questionId -> the option the user picked (only meaningful for a wrong answer). */
-    private val choices = HashMap<String, Int>()
+    private val choices = mutableStateMapOf<String, Int>()
 
     /** bankId -> [answered, correct]. Wrong is simply answered - correct. */
-    private val perBank = HashMap<Int, IntArray>()
+    private var perBank by mutableStateOf(emptyMap<Int, IntArray>())
 
     init { load() }
 
@@ -72,13 +80,15 @@ class QuizProgress(private val storage: SettingsStorage?) {
     }
 
     private fun recount() {
-        perBank.clear()
+        // Replace the whole map so Compose observes the change (mutating int arrays in place would not).
+        val next = HashMap<Int, IntArray>()
         for ((key, right) in results) {
             val bank = key.substringBefore(':').toIntOrNull() ?: continue
-            val counts = perBank.getOrPut(bank) { IntArray(2) }
+            val counts = next.getOrPut(bank) { IntArray(2) }
             counts[0] += 1
             if (right) counts[1] += 1
         }
+        perBank = next
     }
 
     private fun load() {

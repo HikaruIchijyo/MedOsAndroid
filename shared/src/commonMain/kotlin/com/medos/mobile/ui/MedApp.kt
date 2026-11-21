@@ -151,23 +151,49 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     }
 }
 
-/** Minimal back stack (no navigation library, so the same code runs on Android and Desktop). */
+/**
+ * Minimal back stack (no navigation library, so the same code runs on Android and Desktop).
+ *
+ * Each top-level destination owns its own stack: switching tabs no longer throws away where you
+ * were, so returning to a tab lands on the screen you left (and Back walks that tab's history)
+ * instead of jumping to its root. Home stays the floor of every stack.
+ */
 class Router(start: String) {
-    val stack = mutableStateListOf(start)
-    val route: String get() = stack.last()
-    val canGoBack: Boolean get() = stack.size > 1
-    /** Switch tab: Home is the root, every other tab sits directly above it. */
-    fun tab(r: String) { stack.clear(); if (r != "home") stack.add("home"); stack.add(r) }
-    fun push(r: String) { if (route != r) stack.add(r) }
-    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    private val stacks = LinkedHashMap<String, MutableList<String>>()
+    var currentTab by mutableStateOf(if (start == "home") "home" else start)
+        private set
+
+    init {
+        stacks["home"] = mutableStateListOf("home")
+        if (start != "home") stacks[start] = mutableStateListOf("home", start)
+    }
+
+    private val current: MutableList<String>
+        get() = stacks.getOrPut(currentTab) { mutableStateListOf("home") }
+
+    /** Read-only view of the current tab's stack, for the shell's back handling. */
+    val stack: List<String> get() = current
+    val route: String get() = current.lastOrNull() ?: "home"
+    val canGoBack: Boolean get() = current.size > 1
+
+    /** Switch tab at its preserved position; a first visit starts at that tab's root. */
+    fun tab(r: String) {
+        currentTab = if (r == "home") "home" else r
+        val s = current
+        if (currentTab != "home" && s.size == 1) s.add(currentTab)
+    }
+
+    fun push(r: String) { if (route != r) current.add(r) }
+    fun back() { val s = current; if (s.size > 1) s.removeAt(s.lastIndex) }
+
     /**
      * A closed tab must not be resurrected by swiping back: every screen re-registers its tab from
      * its route in a LaunchedEffect, so a stale route in the stack would open the tab again. Drop
-     * every occurrence of a closed tab's route, keeping Home as a floor.
+     * every occurrence of a closed tab's route from every tab, keeping Home as a floor.
      */
     fun closeTabRoute(r: String) {
-        stack.removeAll { it == r }
-        if (stack.isEmpty()) stack.add("home")
+        stacks.values.forEach { it.removeAll { route -> route == r } }
+        stacks.values.filter { it.isEmpty() }.forEach { it.add("home") }
     }
 }
 
@@ -342,7 +368,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         QBankScreen(repo, data, open, backIfDetail(r))
                     }
                     r == "clinical" -> ClinicalScreen(repo, data, settings, vm, { sheet = it }, open, backIfDetail(r))
-                    r == "calculators" -> CalculatorsScreen(open, backIfDetail(r))
+                    r == "calculators" -> CalculatorsScreen(data, open, backIfDetail(r))
                     // tools and browse
                     r == "dose" -> DoseScreen(repo, back) { router.push("drug") }
                     r == "drugs" -> DrugsScreen(repo, data, open, back)
@@ -413,7 +439,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     )
                     r.startsWith("calc:") -> {
                         val spec = CalcSpec.find(r.removePrefix("calc:"))
-                        if (spec != null) GenericCalcScreen(spec, data, back) else CalculatorsScreen(open, back)
+                        if (spec != null) GenericCalcScreen(spec, data, back) else CalculatorsScreen(data, open, back)
                     }
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)

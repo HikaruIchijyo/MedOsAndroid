@@ -212,16 +212,10 @@ private fun CalcSelectField(f: CalcField, selected: Double, onSelect: (Double) -
 
 @Composable
 fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
-    // Patient-measurement fields start empty: a prefilled weight, age or creatinine is invented
-    // patient data, and a result computed from it is one the user never asked for. Only standard
-    // reference constants (FiO₂ 21%, target sodium 140, …) carry a default; old values are hints.
-    val values = remember(spec) {
-        mutableStateMapOf<String, String>().also { m ->
-            spec.fields.forEach { f ->
-                f.default?.let { d -> m[f.key] = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString() }
-            }
-        }
-    }
+    // Every field starts empty. A prefilled weight, age or reference constant is invented patient
+    // data, and a result computed from it is one the user never asked for. The spec's example text
+    // is a placeholder hint only — it is never written into the field or used in a calculation.
+    val values = remember(spec) { mutableStateMapOf<String, String>() }
     val selected = remember(spec) {
         mutableStateMapOf<String, Double>().also { m ->
             spec.fields.forEach { f -> if (f.isSelect) f.options.firstOrNull()?.key?.let { m[f.key] = it } }
@@ -233,7 +227,7 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
             f.isSelect -> f.options.firstOrNull { it.key == selected[f.key] }?.value ?: f.options.firstOrNull()?.value
             else -> {
                 val raw = values[f.key]?.trim().orEmpty()
-                raw.toDoubleOrNull() ?: f.default ?: if (f.optional) 0.0 else null
+                raw.toDoubleOrNull() ?: if (f.optional) 0.0 else null
             }
         }
     }

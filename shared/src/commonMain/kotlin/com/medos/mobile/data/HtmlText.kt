@@ -10,7 +10,8 @@ package com.medos.mobile.data
  */
 private val SCRIPT = Regex("<(script|style)\\b[^>]*>.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
-private val TAG = Regex("<[^>]*>", RegexOption.IGNORE_CASE)
+/** A real tag only: a decoded "x < y" must never be mistaken for markup. */
+private val TAG = Regex("</?[A-Za-z][A-Za-z0-9:-]*(\\s[^<>]*?)?/?>", RegexOption.IGNORE_CASE)
 private val HEADING = Regex("<h([1-6])\\b[^>]*>(.*?)</h\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val BLOCK = Regex("</(p|div|li|tr|h[1-6]|section|table|ul|ol|blockquote|dt|dd)>", RegexOption.IGNORE_CASE)
 private val BREAK = Regex("<(br|hr)\\s*/?>", RegexOption.IGNORE_CASE)
@@ -62,12 +63,14 @@ fun stripHtmlJunk(markup: String): String =
 /** Tags stripped, block boundaries kept as newlines, entities decoded. */
 fun htmlToText(markup: String): String {
     if (markup.isBlank()) return ""
-    var s = stripHtmlJunk(markup)
+    // Decode entities BEFORE stripping tags: encoded `<i>` / `<style>` must be treated as markup,
+    // not shown as literal text. A second junk pass catches blocks that were encoded in the source.
+    var s = decodeEntities(stripHtmlJunk(markup))
+    s = stripHtmlJunk(s)
     s = HEADING.replace(s) { "\n" + TAG.replace(it.groupValues[2], " ") + "\n" }
     s = BREAK.replace(s, "\n")
     s = BLOCK.replace(s, "\n")
     s = TAG.replace(s, " ")
-    s = decodeEntities(s)
     s = SPACES.replace(s, " ")
     s = s.lines().joinToString("\n") { it.trim() }
     s = BLANKS.replace(s, "\n\n")

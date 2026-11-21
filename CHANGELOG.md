@@ -68,9 +68,20 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ### 🐛 Fixed
 
-- Q-Bank's block setup is an inline list item instead of a floating dock, so it no longer covers the
-  last subjects; a saved session's Resume card now always appears, with a labelled fallback when its
-  pack has been removed.
+- Q-Bank's block setup is a floating dock again, with direct 10 / 20 / 40 / All presets, the ±10
+  stepper and tap-to-type for an exact count; the list reserves space so the dock never covers the
+  last subject. A saved session's Resume card always appears, with a labelled fallback when its pack
+  has been removed.
+- Incorrect-answers counts and the review list now read the same live progress map, so a newly
+  marked answer appears immediately and the Q-Bank card's number never disagrees with the list.
+  Answers are no longer filed under a placeholder bank id, and saved answers whose pack was removed
+  are explained instead of looking like "nothing saved".
+- Encoded HTML tags and CSS (e.g. `&lt;i&gt;` or a `<style>` block) are decoded before tags are
+  stripped, so literal `<i>` and `.nowrap { … }` rules no longer appear in UpToDate or Q-Bank text.
+- Selected pills/filters (search source, calculator category) and each tab's screen history survive
+  navigating into a detail screen and back; switching tabs no longer throws away where you were.
+- No calculator field is prefilled any more — examples are placeholder hints only, never invented
+  patient values — and the review screen's text is long-press selectable like the readers.
 - Long-press Peek now shows real text from the installed content (topic body, glossary definition,
   drug class/dose note, calculator formula or bank size) instead of "No preview available" for the
   many search hits that carry no summary.
