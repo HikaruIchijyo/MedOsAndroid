@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.AppData
 import com.medos.mobile.data.SavedHighlight
+import com.medos.mobile.ui.components.LongPressText
 import com.medos.mobile.ui.components.MedCard
 import com.medos.mobile.ui.components.Section
 import com.medos.mobile.ui.components.SubScreen
@@ -81,10 +82,12 @@ fun HighlightsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit
                                 Text(h.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
                                 if (h.createdAt.isNotBlank()) Text(h.createdAt.take(16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text("“${h.anchor}”", style = MaterialTheme.typography.bodyMedium)
+                            LongPressText("“${h.anchor}”", source = "Highlight", locator = h.locator,
+                                style = MaterialTheme.typography.bodyMedium)
                             if (h.note.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Rounded.StickyNote2, null, Modifier.size(14.dp), tint = Med.extras.green.fg)
-                                Text(h.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                                LongPressText(h.note, source = "Highlight note", locator = h.locator, maxLines = 3,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton({ openHighlight(data, h, onOpen) }) {
@@ -107,7 +110,8 @@ fun HighlightsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit
             title = { Text("Note on highlight") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("“${h.anchor}”", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LongPressText("“${h.anchor}”", source = "Highlight", locator = h.locator,
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                     OutlinedTextField(draft, { draft = it }, label = { Text("Your note") }, minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth())
                 }
             },

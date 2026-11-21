@@ -55,23 +55,27 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
 ## PDF long-press highlighting
 14. Open a PDF book in the in-app reader, in **continuous** mode. Long-press a line: a highlight is
     created after the press; a small drag after the long press extends the selection. Ordinary
-    vertical swipes still scroll the page list and do not create highlights.
+    vertical swipes still scroll the page list and do not create highlights. The page is a rendered
+    bitmap, so long-pressing it is the highlight tool, not a text-selection menu.
 15. In single-page mode, long-press still highlights, pinch zoom still works, drag-to-pan still works,
     and tapping an existing highlight still removes it. Highlight mode's immediate drag still works.
+16. Long-press the **note text** in the reader's Highlights & notes dialog, the saved passage or note
+    on the **Highlights** screen, and a book highlight note in the **Library**: each opens the Copy /
+    Search / Highlight / Add-note menu. Long notes on cards still truncate to two or three lines.
 
 ## Settings, More and import entry points
-16. Settings › Your data has **Backup & restore**; the More sheet no longer shows a second copy.
-17. Settings › Tabs & startup lists the tab/pinning controls before the Startup toggles.
-18. On a fresh install, onboarding offers **Import full app data (.zip)**: tapping it finishes
+17. Settings › Your data has **Backup & restore**; the More sheet no longer shows a second copy.
+18. Settings › Tabs & startup lists the tab/pinning controls before the Startup toggles.
+19. On a fresh install, onboarding offers **Import full app data (.zip)**: tapping it finishes
     onboarding, mounts the shell and opens the Import sheet. The same button appears at the top of
     Modules and opens the Import sheet there.
 
 ## Filters and tab history
-19. On **Search**, pick a source filter, open a result, then come back — the same source filter is
+20. On **Search**, pick a source filter, open a result, then come back — the same source filter is
     still selected. Do the same with a **Calculators** category chip: it survives a detail round-trip.
-20. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
+21. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
     tab's own history rather than jumping to its root.
 
 ## Regression sanity
-21. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
+22. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
     notes, highlights and the Library still work; backups still export and restore.

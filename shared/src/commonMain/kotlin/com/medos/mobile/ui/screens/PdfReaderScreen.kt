@@ -72,6 +72,7 @@ import com.medos.mobile.data.SavedHighlight
 import com.medos.mobile.data.pdfNotesKey
 import com.medos.mobile.ui.components.BottomDock
 import com.medos.mobile.ui.components.DockButton
+import com.medos.mobile.ui.components.LongPressText
 import com.medos.mobile.ui.components.DockDivider
 import com.medos.mobile.ui.sheets.ReaderToolsSheet
 import com.medos.mobile.ui.highlightStamp
@@ -402,7 +403,9 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
                             Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Color(h.color.toInt())))
                             Column(Modifier.weight(1f)) {
                                 Text("Page ${h.page + 1}", style = MaterialTheme.typography.labelMedium)
-                                if (h.note.isNotBlank()) Text(h.note, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                if (h.note.isNotBlank()) LongPressText(h.note, source = "PDF highlight note",
+                                    locator = "pdf:${book.path}", maxLines = 2,
+                                    style = MaterialTheme.typography.bodySmall)
                                 else Text("Tap to add a note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton({

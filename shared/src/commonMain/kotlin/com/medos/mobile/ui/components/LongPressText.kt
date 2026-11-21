@@ -60,6 +60,7 @@ expect fun PlatformSelectableText(
     locator: String,
     style: TextStyle,
     onSelection: (TextSelection) -> Unit,
+    maxLines: Int = Int.MAX_VALUE,
 )
 
 /**
@@ -75,6 +76,7 @@ fun LongPressText(
     source: String = "Text",
     style: TextStyle = LocalTextStyle.current,
     locator: String? = null,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val actions = LocalTextActions.current
     var noteFor by remember { mutableStateOf<String?>(null) }
@@ -87,6 +89,7 @@ fun LongPressText(
         source = source,
         locator = place,
         style = style,
+        maxLines = maxLines,
         onSelection = { chosen ->
             when (chosen.action) {
                 SelectionAction.Copy -> Unit // handled natively by the platform's Copy item
@@ -131,4 +134,5 @@ fun LongPressText(
     source: String = "Text",
     style: TextStyle = LocalTextStyle.current,
     locator: String? = null,
-) = LongPressText(AnnotatedString(text), modifier, source, style, locator)
+    maxLines: Int = Int.MAX_VALUE,
+) = LongPressText(AnnotatedString(text), modifier, source, style, locator, maxLines)

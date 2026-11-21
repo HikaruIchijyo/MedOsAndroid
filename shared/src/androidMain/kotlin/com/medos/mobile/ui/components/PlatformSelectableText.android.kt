@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.view.ActionMode
@@ -66,6 +67,7 @@ actual fun PlatformSelectableText(
     locator: String,
     style: TextStyle,
     onSelection: (TextSelection) -> Unit,
+    maxLines: Int,
 ) {
     // The factory runs once; keep the callback in a stable holder so recompositions never leave
     // the platform view holding a stale lambda.
@@ -135,6 +137,13 @@ actual fun PlatformSelectableText(
                 tv.text = text.toSpanned()
                 handler.lastText = text
             }
+            // Card previews still truncate; a bounded native TextView ellipsises exactly like the
+            // Compose Text it replaces, so adding selection does not grow the card.
+            if (handler.lastMaxLines != maxLines) {
+                tv.maxLines = maxLines
+                tv.ellipsize = if (maxLines == Int.MAX_VALUE) null else TextUtils.TruncateAt.END
+                handler.lastMaxLines = maxLines
+            }
             if (style.fontSize.isSpecified && handler.lastTextSize != style.fontSize.value) {
                 tv.textSize = style.fontSize.value
                 handler.lastTextSize = style.fontSize.value
@@ -184,6 +193,7 @@ private class SelectionHandler {
     var onSelection: (TextSelection) -> Unit = {}
     var actionMode: ActionMode? = null
     var lastText: AnnotatedString? = null
+    var lastMaxLines = -1
     var lastTextSize = -1f
     var lastColor: Color? = null
     var lastFace: Typeface? = null

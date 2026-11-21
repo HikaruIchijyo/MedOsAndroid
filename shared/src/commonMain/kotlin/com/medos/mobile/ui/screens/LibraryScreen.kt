@@ -60,6 +60,7 @@ import com.medos.mobile.rememberFileOpener
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.components.LongPressText
 import com.medos.mobile.ui.components.MedCard
 import com.medos.mobile.ui.components.ScreenHeader
 import com.medos.mobile.ui.components.SearchField
@@ -476,7 +477,9 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
                         Column(Modifier.weight(1f)) {
-                            Text(h.note.ifBlank { "Highlighted passage" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (h.note.isBlank()) Text("Highlighted passage", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            else LongPressText(h.note, source = "Book highlight", locator = "pdf:${book.path}", maxLines = 2,
+                                style = MaterialTheme.typography.bodyMedium)
                         }
                         Text("p. ${h.page + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

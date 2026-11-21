@@ -82,6 +82,11 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   navigating into a detail screen and back; switching tabs no longer throws away where you were.
 - No calculator field is prefilled any more — examples are placeholder hints only, never invented
   patient values — and the review screen's text is long-press selectable like the readers.
+- Highlight/note text is long-press selectable too: the saved-passage and note text on the Highlights
+  screen, the note shown in the PDF reader's Highlights & notes dialog, and book highlight notes in
+  the Library now open the same Copy / Search / Highlight / Add-note menu. Card previews still
+  truncate; selectable text now honours the same line limit. (The PDF page itself is a rendered
+  bitmap, so long-pressing it remains the drag-to-highlight tool rather than a text-selection menu.)
 - Long-press Peek now shows real text from the installed content (topic body, glossary definition,
   drug class/dose note, calculator formula or bank size) instead of "No preview available" for the
   many search hits that carry no summary.

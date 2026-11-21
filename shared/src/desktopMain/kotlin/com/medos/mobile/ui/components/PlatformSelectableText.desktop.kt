@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +42,7 @@ actual fun PlatformSelectableText(
     locator: String,
     style: TextStyle,
     onSelection: (TextSelection) -> Unit,
+    maxLines: Int,
 ) {
     val clipboard: ClipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -87,7 +89,10 @@ actual fun PlatformSelectableText(
     BoxWithConstraints(modifier) {
         CompositionLocalProvider(LocalTextToolbar provides toolbar) {
             SelectionContainer {
-                Text(text, style = style, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text, style = style, maxLines = maxLines,
+                    color = if (style.color != Color.Unspecified) style.color else MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
         // Compose reports no selection offsets; capture the words once when the menu opens so
