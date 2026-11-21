@@ -202,6 +202,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         "search" -> DesktopSearch(repo, data, go, searchSeed) { drawer = SheetPage.Peek(it) }
                         "settings" -> DesktopSettings(settings, vm, repo)
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
+                        "incorrect" -> Centered { IncorrectQuestionsScreen(repo, data, go) { go("qbank") } }
                         "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
                         "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
                         "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }

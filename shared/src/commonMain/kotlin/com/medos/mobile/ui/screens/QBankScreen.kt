@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
@@ -118,8 +120,10 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                     data.activeQuizSystemId = null
                     data.activeQuizTutor = saved.tutor
                     data.activeQuizBlockSize = saved.blockSize
+                    data.quizRedoIds = null
                     onOpen("question")
                 },
+                onIncorrect = { onOpen("incorrect") },
                 onPick = { picked -> family = picked; query = "" },
             )
         } else {
@@ -145,6 +149,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 data.activeQuizSubjectId = subject.id
                 data.activeQuizSystemId = systemId
                 data.activeQuizQuestionId = null
+                data.quizRedoIds = null
                 data.rememberQuizSession(bank.id, subject.id)
                 // With a system chosen the block is that system's questions, not the whole subject's.
                 val system = systemId?.let { id -> bank.systems.firstOrNull { it.id == id } }
@@ -172,11 +177,13 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
 }
 
-/** The one-tap way back into the block the user was answering, above the provider list. */
+/**
+ * The one-tap way back into the block the user was answering, above the provider list.
+ * Bank/subject names are nullable on purpose: a saved session whose pack was uninstalled still
+ * gets a Resume card, labelled from the saved ids, instead of silently disappearing.
+ */
 @Composable
-private fun ResumeCard(
-    bank: QuizBank, subject: QuizSubject, resume: QuizResume, answered: Int, onClick: () -> Unit,
-) {
+private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResume, answered: Int, onClick: () -> Unit) {
     val tone = Med.extras.amber
     MedCard(onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -186,7 +193,7 @@ private fun ResumeCard(
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                listOfNotNull(bank.name, subject.name).joinToString(" · "),
+                listOfNotNull(bankName, subjectName).joinToString(" · ").ifBlank { "Your saved session" },
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
@@ -212,7 +219,7 @@ private fun FamilyPicker(
     families: List<String>, banks: List<QuizBank>, loading: Boolean,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
     resume: QuizResume?, onBack: (() -> Unit)?,
-    onResume: (QuizResume) -> Unit, onPick: (String) -> Unit,
+    onResume: (QuizResume) -> Unit, onIncorrect: () -> Unit, onPick: (String) -> Unit,
 ) {
     val x = Med.extras
     val tone = x.amber
@@ -225,6 +232,7 @@ private fun FamilyPicker(
     }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
+    val wrong = banks.sumOf { progress.wrongCount(it.id) }
     val resumeBank = resume?.let { saved -> banks.firstOrNull { it.id == saved.bankId } }
     val resumeSubject = resumeBank?.usableSubjects?.firstOrNull { it.id == resume?.subjectId }
 
@@ -244,12 +252,32 @@ private fun FamilyPicker(
                 if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
             }
         }
-        if (resume != null && resumeBank != null && resumeSubject != null) {
+        // A saved session always gets its Resume card, even if its pack was removed: the label
+        // then falls back to the saved ids so the user knows what they are reopening.
+        if (resume != null) {
             item {
                 ResumeCard(
-                    bank = resumeBank, subject = resumeSubject, resume = resume,
-                    answered = progress.answered(resumeBank.id),
+                    bankName = resumeBank?.name,
+                    subjectName = resumeSubject?.name,
+                    resume = resume,
+                    answered = resumeBank?.let { progress.answered(it.id) } ?: 0,
                 ) { onResume(resume) }
+            }
+        }
+        if (wrong > 0) {
+            item {
+                MedCard(onClick = onIncorrect) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            IconChip(Icons.Rounded.ErrorOutline, x.rose, size = 40.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text("Incorrect answers", style = MaterialTheme.typography.titleMedium)
+                                Muted("$wrong to review · see your answer and redo just these")
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
         if (loading && families.isEmpty()) {
@@ -413,17 +441,34 @@ private fun SubjectPicker(
         val available = systemId?.let { id -> systems.firstOrNull { it.id == id }?.questionCount } ?: s.questionCount
         if (block == -1) available else block.coerceAtMost(available)
     } ?: 0
+    var showCount by remember { mutableStateOf(false) }
+    var countInput by remember { mutableStateOf("") }
 
-    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
-        // The start bar is taller than a normal dock (mode switch + stepper + Start), so leave
-        // room for all of it plus the floating navigation bar.
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 196.dp + LocalBarLift.current),
+        contentPadding = listPadding(main = false),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             ScreenHeader(bank.name, "${bank.usableSubjects.size} subjects · ${bank.questionCount} questions", onBack) { TabBadge() }
+        }
+        // The block setup is a normal item in the list, not a floating dock: it can no longer
+        // cover the last subjects, and it scrolls away when the list is long. Tapping the count
+        // opens a dialog so an exact number (or "All") can be typed instead of only ±10 steps.
+        item {
+            QBankStartBar(
+                tutor = tutor, onTutor = { data.activeQuizTutor = true },
+                onTimed = { data.activeQuizTutor = false },
+                count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
+                onTypeCount = {
+                    countInput = if (block == -1) "" else block.toString()
+                    showCount = true
+                },
+                canMinus = block > 10, canPlus = true,
+                selected = selected,
+                startCount = startCount,
+                onStart = { selected?.let { onStart(it, systemId) } },
+            )
         }
         item {
             MedCard {
@@ -468,25 +513,32 @@ private fun SubjectPicker(
                 data.activeQuizQuestionId = null
             }
         }
-    } // close LazyColumn
-    // One floating dock holds the whole block setup: tutor/timed, −/+ 10, summary and Start.
-    // It stays reachable while the long subject list scrolls; there is no second bar in the list.
-    Box(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .imePadding().navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp + LocalBarLift.current),
-    ) {
-        QBankStartBar(
-            tutor = tutor, onTutor = { data.activeQuizTutor = true },
-            onTimed = { data.activeQuizTutor = false },
-            count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
-            canMinus = block > 10, canPlus = true,
-            selected = selected,
-            startCount = startCount,
-            onStart = { selected?.let { onStart(it, systemId) } },
-        )
     }
-} // close Box
+    if (showCount) AlertDialog(
+        onDismissRequest = { showCount = false },
+        title = { Text("Questions per block") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("Type an exact number, or leave blank for every question in the subject.")
+                OutlinedTextField(
+                    countInput, { countInput = it },
+                    label = { Text("Number of questions") },
+                    placeholder = { Text("All") },
+                    singleLine = true, maxLines = 1,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val n = countInput.trim().toIntOrNull()
+                data.activeQuizBlockSize = if (n == null || n <= 0) -1 else n
+                showCount = false
+            }) { Text("Set") }
+        },
+        dismissButton = { TextButton({ showCount = false }) { Text("Cancel") } },
+    )
 } // close SubjectPicker
 
 /** Formats an integer with thousands separators (1,677). */
@@ -496,13 +548,13 @@ fun thousands(n: Int): String {
 }
 
 /**
- * Floating start bar for Q-Bank block setup: tutor / timed switch, a question-count stepper
- * (−/+ 10), a one-line summary and the Start button — matches the PC Q-Bank screens.
+ * Inline start bar for Q-Bank block setup: tutor / timed switch, a question-count stepper
+ * (−/+ 10, or tap the number to type an exact count), a one-line summary and the Start button.
  */
 @Composable
 fun QBankStartBar(
     tutor: Boolean, onTutor: () -> Unit, onTimed: () -> Unit,
-    count: Int, onCount: (Int) -> Unit, canMinus: Boolean, canPlus: Boolean,
+    count: Int, onCount: (Int) -> Unit, onTypeCount: () -> Unit, canMinus: Boolean, canPlus: Boolean,
     selected: QuizSubject?, startCount: Int, onStart: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -539,12 +591,20 @@ fun QBankStartBar(
                     contentAlignment = Alignment.Center,
                 ) { Text("Timed", style = MaterialTheme.typography.labelLarge, color = if (!tutorOn) cs.onPrimaryContainer else cs.onSurfaceVariant, fontWeight = if (!tutorOn) FontWeight.Bold else FontWeight.Medium) }
             }
-            // Question-count stepper: − / "N Q" / +
+            // Question-count stepper: − / "N Q" (tap to type) / +
             Row(Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ onCount(count - 10) }, Modifier.size(40.dp), enabled = canMinus) {
                     Icon(Icons.Rounded.Remove, "Fewer questions", Modifier.size(18.dp))
                 }
-                Text(if (count == -1) "All" else "$count Q", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onTypeCount)
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(if (count == -1) "All" else "$count Q", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.Edit, "Type an exact count", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+                    }
+                }
                 IconButton({ onCount(count + 10) }, Modifier.size(40.dp), enabled = canPlus) {
                     Icon(Icons.Rounded.Add, "More questions", Modifier.size(18.dp))
                 }

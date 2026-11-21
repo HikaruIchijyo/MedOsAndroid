@@ -9,10 +9,14 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -21,6 +25,7 @@ import com.medos.mobile.data.decodePdfHighlights
 import com.medos.mobile.data.encodePdfHighlights
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -155,6 +160,15 @@ private class PdfPageView(context: Context) : View(context) {
     private var generation = 0
     private var destroyed = false
 
+    // Long-press-to-select: a press anywhere (continuous mode included) arms a real Android long
+    // press. Until it fires the view lets the parent list have the gesture, so ordinary scrolling
+    // is untouched. Once it fires we claim the gesture and a drag extends the selection.
+    private val handler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var longPressRunnable: Runnable? = null
+    private var selectionActive = false
+    private var longPressFired = false
+
     var onPageCount: (Int) -> Unit = {}
     var onZoom: (Float) -> Unit = {}
     var onAddHighlight: (PdfHighlight) -> Unit = {}
@@ -200,6 +214,8 @@ private class PdfPageView(context: Context) : View(context) {
         val expected = ++generation
         val wantedPath = path
         val wantedPage = page
+        cancelLongPress()
+        selectionActive = false
         bitmap = null
         panX = 0f
         panY = 0f
@@ -246,6 +262,44 @@ private class PdfPageView(context: Context) : View(context) {
         }
     }
 
+    private fun cancelLongPress() {
+        longPressRunnable?.let { handler.removeCallbacks(it) }
+        longPressRunnable = null
+    }
+
+    /** Store a highlight from a page-normalised rectangle, clamped inside the page. */
+    private fun addNormalizedHighlight(x: Float, y: Float, w: Float, h: Float) {
+        if (w <= 0.004f || h <= 0.002f) return
+        val nx = x.coerceIn(0f, (1f - w).coerceAtLeast(0f))
+        val ny = y.coerceIn(0f, (1f - h).coerceAtLeast(0f))
+        onAddHighlight(
+            PdfHighlight(
+                id = UUID.randomUUID().toString(), page = page,
+                x = nx, y = ny, w = w, h = h, color = color,
+            ),
+        )
+    }
+
+    /** A long press with no drag still selects a word-sized default region around the touch. */
+    private fun addDefaultHighlight(x: Float, y: Float) {
+        val r = pageRect()
+        if (r.width() <= 0 || r.height() <= 0) return
+        val nx = ((x - r.left) / r.width()).coerceIn(0f, 1f)
+        val ny = ((y - r.top) / r.height()).coerceIn(0f, 1f)
+        addNormalizedHighlight(nx - 0.06f, ny - 0.009f, 0.12f, 0.018f)
+    }
+
+    /** Convert the current drag rectangle (screen points) into a highlight. */
+    private fun commitSelection(start: PointF, end: PointF) {
+        val r = pageRect()
+        if (r.width() <= 0 || r.height() <= 0) return
+        val x0 = ((min(start.x, end.x) - r.left) / r.width()).coerceIn(0f, 1f)
+        val y0 = ((min(start.y, end.y) - r.top) / r.height()).coerceIn(0f, 1f)
+        val x1 = ((max(start.x, end.x) - r.left) / r.width()).coerceIn(0f, 1f)
+        val y1 = ((max(start.y, end.y) - r.top) / r.height()).coerceIn(0f, 1f)
+        addNormalizedHighlight(x0, y0, x1 - x0, y1 - y0)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = bitmap ?: return
@@ -270,19 +324,38 @@ private class PdfPageView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // In continuous mode the parent list owns vertical scroll. Highlight mode takes over this
-        // page so dragging can create/extend a selection without the list stealing the gesture.
-        if (parentScrolls && !highlightMode) return false
+        // Pinch zoom belongs to single-page mode. In continuous mode the parent owns vertical
+        // scrolling; we consume DOWN only so a long press can be detected, and let the parent win
+        // on an ordinary drag until the long press actually fires.
         if (!parentScrolls) scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelLongPress()
                 down.set(event.x, event.y)
                 last.set(event.x, event.y)
                 moved = false
-                if (parentScrolls && highlightMode) parent.requestDisallowInterceptTouchEvent(true)
+                longPressFired = false
+                selectionActive = false
+                selStart = null
+                selEnd = null
                 if (highlightMode) {
+                    // With the highlight tool explicitly on, a drag selects immediately.
+                    selectionActive = true
                     selStart = PointF(event.x, event.y)
                     selEnd = PointF(event.x, event.y)
+                    parent.requestDisallowInterceptTouchEvent(true)
+                } else {
+                    val runnable = Runnable {
+                        longPressFired = true
+                        selectionActive = true
+                        selStart = PointF(down.x, down.y)
+                        selEnd = PointF(down.x, down.y)
+                        parent.requestDisallowInterceptTouchEvent(true)
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        invalidate()
+                    }
+                    longPressRunnable = runnable
+                    handler.postDelayed(runnable, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 performClick()
                 invalidate()
@@ -291,9 +364,13 @@ private class PdfPageView(context: Context) : View(context) {
                 if (!parentScrolls && scaleDetector.isInProgress) return true
                 val dx = event.x - last.x
                 val dy = event.y - last.y
-                if (kotlin.math.abs(event.x - down.x) > 8 || kotlin.math.abs(event.y - down.y) > 8) moved = true
-                if (highlightMode && selStart != null) {
-                    if (moved && parentScrolls) parent.requestDisallowInterceptTouchEvent(true)
+                if (!moved && (abs(event.x - down.x) > touchSlop || abs(event.y - down.y) > touchSlop)) {
+                    moved = true
+                    // A scroll before the long press fires is not a selection: hand it back.
+                    if (!longPressFired) cancelLongPress()
+                }
+                if (selectionActive && selStart != null) {
+                    parent.requestDisallowInterceptTouchEvent(true)
                     selEnd = PointF(event.x, event.y)
                 } else if (!parentScrolls) {
                     panX += dx
@@ -303,37 +380,22 @@ private class PdfPageView(context: Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                cancelLongPress()
                 if (parentScrolls) parent.requestDisallowInterceptTouchEvent(false)
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    selStart = null; selEnd = null; invalidate(); return true
+                    selStart = null; selEnd = null; selectionActive = false
+                    invalidate(); return true
                 }
                 if (!parentScrolls && scaleDetector.isInProgress) return true
                 val s = selStart
                 val e = selEnd
-                if (highlightMode && s != null && e != null) {
-                    if (!moved) {
-                        hitHighlight(event.x, event.y)?.let { onRemoveHighlight(it.id) }
-                    } else {
-                        val r = pageRect()
-                        val x0 = ((min(s.x, e.x) - r.left) / r.width()).coerceIn(0f, 1f)
-                        val y0 = ((min(s.y, e.y) - r.top) / r.height()).coerceIn(0f, 1f)
-                        val x1 = ((max(s.x, e.x) - r.left) / r.width()).coerceIn(0f, 1f)
-                        val y1 = ((max(s.y, e.y) - r.top) / r.height()).coerceIn(0f, 1f)
-                        val w = x1 - x0
-                        val h = y1 - y0
-                        if (w > 0.004f && h > 0.002f) {
-                            onAddHighlight(
-                                PdfHighlight(
-                                    id = UUID.randomUUID().toString(), page = page,
-                                    x = x0, y = y0, w = w, h = h, color = color,
-                                ),
-                            )
-                        }
-                    }
-                    selStart = null; selEnd = null
-                } else if (!moved) {
-                    hitHighlight(event.x, event.y)?.let { onRemoveHighlight(it.id) }
+                when {
+                    selectionActive && s != null && e != null && longPressFired && !moved ->
+                        addDefaultHighlight(down.x, down.y)
+                    selectionActive && s != null && e != null && moved -> commitSelection(s, e)
+                    !moved -> hitHighlight(event.x, event.y)?.let { onRemoveHighlight(it.id) }
                 }
+                selStart = null; selEnd = null; selectionActive = false
                 invalidate()
             }
         }
@@ -346,6 +408,7 @@ private class PdfPageView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        cancelLongPress()
         destroyed = true
         generation++
         bitmap = null

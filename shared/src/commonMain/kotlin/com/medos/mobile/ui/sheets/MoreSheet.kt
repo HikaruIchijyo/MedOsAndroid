@@ -46,7 +46,8 @@ fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onO
                 { onOpenPage(SheetPage.Modules()) },
             )
             ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "$logCount events · filter, copy and clear", { onNavigate("logs") })
-            ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Export or import your progress, notes and settings", { onOpenPage(SheetPage.UserData) })
+            // Backup & restore lives in Settings › Your data only. Keeping a second copy here made
+            // the same action look like two different features in two different places.
         }
         Section("App") {
             ItemCard(Icons.Rounded.Settings, x.violet, "Settings", "Appearance, navigation and app info", { onNavigate("settings") })

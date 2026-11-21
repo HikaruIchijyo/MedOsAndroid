@@ -70,19 +70,25 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
 
     // Read only this block, on IO. Decrypting the entire bank just to show 40 questions was the
     // 3–5 second wait before the first prompt: the repository now limits both the question rows
-    // and the answers/refs it decrypts, so the first frame is immediate.
+    // and the answers/refs it decrypts, so the first frame is immediate. A redo block is the one
+    // exception: it must scan the whole bank to pick out just the ids that were answered wrongly.
+    val redoIds = data.quizRedoIds
     val blockSize = data.activeQuizBlockSize
-    val questionsAll by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId, blockSize) {
+    val questions by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId, blockSize, redoIds) {
         value = withContext(Dispatchers.IO) {
             if (bankId == null) emptyList()
-            else repo.quizQuestions(
-                bankId, subjectId, systemId,
-                if (blockSize == -1) Int.MAX_VALUE else blockSize,
-            )
+            else {
+                val loaded = repo.quizQuestions(
+                    bankId, subjectId, systemId,
+                    if (redoIds != null || blockSize == -1) Int.MAX_VALUE else blockSize,
+                )
+                if (redoIds == null) loaded
+                else {
+                    val wanted = redoIds.toSet()
+                    loaded.filter { it.id in wanted }
+                }
+            }
         }
-    }
-    val questions = remember(questionsAll, blockSize) {
-        if (blockSize == -1) questionsAll else questionsAll.take(blockSize)
     }
     val total = questions.size
     LaunchedEffect(bankId, subjectId, systemId, questions) {
@@ -114,8 +120,9 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
             q?.sourceId?.takeIf { it.isNotBlank() }?.let(repo::glossaryDefinition)
         }
     }
-    LaunchedEffect(bankId, subjectId, q?.id) {
-        if (bankId != null && q != null) data.rememberQuizSession(bankId, subjectId, q.id)
+    LaunchedEffect(bankId, subjectId, q?.id, redoIds) {
+        // A redo pass is a temporary filter, not a new session to resume later.
+        if (bankId != null && q != null && redoIds == null) data.rememberQuizSession(bankId, subjectId, q.id)
     }
     // The block is a tab, named after its bank and subject, with the first prompt as its preview.
     val tabRoute = if (bankId == null) null else "question:$bankId:${subjectId ?: -1}"
@@ -149,6 +156,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                 ScreenHeader(
                     when {
                         finished -> "Block complete"
+                        redoIds != null -> "Incorrect answers · redo"
                         total == 0 -> "Question"
                         else -> "Question ${idx + 1} of $total"
                     },
@@ -335,7 +343,10 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                 MedButton("Start again", {
                     chosen.clear(); submitted.clear(); finished = false; idx = 0; secs = 0
                 }, Modifier.weight(1f))
-                MedButton("Back to subjects", onBack, Modifier.weight(1f), primary = true)
+                MedButton("Back to subjects", {
+                    data.quizRedoIds = null
+                    onBack()
+                }, Modifier.weight(1f), primary = true)
             } else {
                 MedButton("Previous", { if (idx > 0) idx-- }, Modifier.weight(1f), enabled = idx > 0)
                 if (!isSubmitted) {
@@ -343,7 +354,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         if (q != null && sel != null) {
                             submitted[q.id] = true
                             val right = sel == q.correctAnswerId
-                            data.quizProgress.record(bankId ?: 0, q.id, right)
+                            data.quizProgress.record(bankId ?: 0, q.id, right, sel)
                             data.log(LogLevel.Info, "Q-Bank", "Q${idx + 1} answered ${if (right) "correctly" else "incorrectly"}")
                         }
                     }, Modifier.weight(2f), primary = true, enabled = sel != null)

@@ -2,6 +2,7 @@ package com.medos.mobile.ui.sheets
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -98,6 +99,16 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
 
         // ── Import ──
         SectionLabel("Import")
+        OutlinedButton(
+            onClick = { import.sheetOpen = true; import.scan(importNow = true) },
+            Modifier.fillMaxWidth(),
+            enabled = !import.running,
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Icon(Icons.Rounded.FolderZip, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Import full app data (.zip)")
+        }
         MedCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!import.canImport) {

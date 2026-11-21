@@ -38,6 +38,42 @@ sealed interface SheetPage {
     data class Peek(val item: ContentItem, val route: String? = null) : SheetPage
 }
 
+/**
+ * A real, verbatim preview for the Peek sheet, resolved from the route when the search hit's own
+ * summary is blank (which it usually is). Runs on IO. Returns blank when the pack has no text, so
+ * the sheet falls back to the item's own summary rather than inventing anything.
+ */
+private fun peekPreview(repo: MedRepository, route: String?): String {
+    val r = route?.ifBlank { null } ?: return ""
+    return when {
+        r.startsWith("reader:") -> {
+            val id = r.removePrefix("reader:")
+            repo.document(id)?.sections?.asSequence()?.map { it.body }
+                ?.firstOrNull { it.isNotBlank() }.orEmpty()
+        }
+        r.startsWith("glossary:") -> repo.glossaryDefinition(r.removePrefix("glossary:")).orEmpty()
+        r.startsWith("drug:") -> {
+            val id = r.removePrefix("drug:").toIntOrNull()
+            repo.realDrugs().firstOrNull { it.drugId == id }?.let { d ->
+                listOfNotNull(
+                    d.drugClass.takeIf { it.isNotBlank() },
+                    d.rules.firstOrNull()?.notes?.takeIf { !it.isNullOrBlank() },
+                ).joinToString(" · ")
+            }.orEmpty()
+        }
+        r == "egfr" -> CalcSpec.find("eGFR (CKD-EPI)")?.subtitle
+            ?: "CKD-EPI 2021 · serum creatinine, age and sex"
+        r.startsWith("calc:") -> CalcSpec.find(r)?.subtitle.orEmpty()
+        r.startsWith("qbank:") -> {
+            val id = r.removePrefix("qbank:").split(':').firstOrNull()?.toIntOrNull()
+            repo.quizBanks().firstOrNull { it.id == id }?.let { b ->
+                "${b.questionCount} questions · ${b.usableSubjects.size} subjects"
+            }.orEmpty()
+        }
+        else -> ""
+    }
+}
+
 /** Everything a sheet page might need. [onNavigate] closes the sheet first, [onClose] just closes it. */
 class SheetEnv(
     val data: AppData, val settings: AppSettings, val vm: AppViewModel, val repo: MedRepository,
@@ -116,8 +152,13 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             // on the same topic, drug or calculator instead of a generic screen.
             val item = remember(p.item, p.route) { p.item.copy(route = p.route ?: p.item.route) }
             val saved = data.bookmarks.any { it.title == item.title && it.source == item.source }
+            // Search hits rarely carry a summary. Resolve the same route the Open button uses to
+            // its real source text, off the main thread, so the peek shows something substantive.
+            val preview by produceState("", p.route, item.route) {
+                value = withContext(Dispatchers.IO) { peekPreview(env.repo, p.route ?: item.route) }
+            }
             QuickPeekSheet(
-                item, emptyList(),
+                item, emptyList(), preview = preview,
                 onOpen = { env.onNavigate(item.route.ifBlank { if (item.source == Source.Drugs) "drug" else if (item.source == Source.Calculators) "egfr" else "reader" }) },
                 onOpenNewTab = { openNewTab(item.route.ifBlank { if (item.source == Source.Drugs) "drug" else if (item.source == Source.Calculators) "egfr" else "reader" }) },
                 onOpenRelated = { r -> env.onPage(SheetPage.Peek(r)) },

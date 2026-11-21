@@ -9,6 +9,15 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ### ✨ Added
 
+- ❌ **Incorrect answers review**: the Q-Bank home collects every question you got wrong into one
+  screen. Each entry shows the option you picked, the correct option and the source explanation;
+  a bank filter narrows large collections. "Redo only these" runs a temporary block over just the
+  misses, and clearing removes wrong records without touching correct progress.
+- 📥 **Full app-data ZIP import entry points**: onboarding offers "Import full app data (.zip)" so a
+  fresh install can load content immediately, and the same action sits at the top of Modules.
+- 🔢 **Tap-to-type Q-Bank block size**: tap the count instead of only stepping in tens to enter an
+  exact number (or leave it blank for every question).
+
 - 📄 **In-app PDF reader** with page navigation, pinch/toolbar zoom, drag-to-highlight in four colours
   and per-highlight notes. Highlights are stored as normalised coordinates in `/sdcard/MedOs/pdf-notes`;
   the PDF file itself is never modified. The Library's PDF books offer "Open in MedOS reader".
@@ -59,6 +68,17 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ### 🐛 Fixed
 
+- Q-Bank's block setup is an inline list item instead of a floating dock, so it no longer covers the
+  last subjects; a saved session's Resume card now always appears, with a labelled fallback when its
+  pack has been removed.
+- Long-press Peek now shows real text from the installed content (topic body, glossary definition,
+  drug class/dose note, calculator formula or bank size) instead of "No preview available" for the
+  many search hits that carry no summary.
+- PDF highlighting now works by long-pressing anywhere on a page — including continuous scroll
+  mode — with drag-to-extend and a default selection on a press with no drag. Ordinary scrolling and
+  tap-a-highlight-to-remove still work, and the parent list keeps vertical drags until the long press fires.
+- Settings and More no longer show two different "Backup & restore" entries; the Navigation screen
+  puts the tab/pinning controls above the less-frequent startup toggles.
 - Fixed a compile error that broke CI builds: the Carboplatin/Calvert calculator used a category
   (`Pharmacology`) that isn't in the shared category enum. It now uses `Dosing / Infusions`, the
   category the desktop/Lexi audit actually assigns to it.

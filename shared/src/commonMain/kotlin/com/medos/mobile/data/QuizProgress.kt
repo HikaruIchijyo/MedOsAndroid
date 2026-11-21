@@ -3,31 +3,69 @@ package com.medos.mobile.data
 /**
  * Per-question Q-Bank results, kept for the next launch as one compact string.
  *
- * A key is `bankId:questionId` and the value is whether the answer was right. The whole map is
- * small (one short entry per answered question, capped), so it lives in the same key/value storage
- * as the settings instead of another database. Counts per bank are kept alongside so the bank and
- * subject rows can show progress without walking the map on every composition.
+ * A key is `bankId:questionId`; the value is whether the answer was right, plus (for a wrong
+ * answer) the option the user actually picked. That choice is what lets the Incorrect-answers
+ * screen show "your answer" beside the correct one instead of only a red/green flag. The whole map
+ * is small (one short entry per answered question, capped), so it lives in the same key/value
+ * storage as the settings instead of another database. Counts per bank are kept alongside so the
+ * bank and subject rows can show progress without walking the map on every composition.
+ *
+ * Stored rows are `bank:question:right:choice` (`right` is 1/0, `choice` -1 when unknown). The old
+ * three-part `bank:question:right` rows still load, so an existing install upgrades in place.
  */
 class QuizProgress(private val storage: SettingsStorage?) {
 
     private val results = LinkedHashMap<String, Boolean>()
+    /** bankId:questionId -> the option the user picked (only meaningful for a wrong answer). */
+    private val choices = HashMap<String, Int>()
 
-    /** bankId -> [answered, correct]. */
+    /** bankId -> [answered, correct]. Wrong is simply answered - correct. */
     private val perBank = HashMap<Int, IntArray>()
 
     init { load() }
 
     fun result(bankId: Int, questionId: Int): Boolean? = results["$bankId:$questionId"]
 
+    /** The option the user picked for a question, or null when it was not recorded. */
+    fun choice(bankId: Int, questionId: Int): Int? = choices["$bankId:$questionId"]
+
     fun answered(bankId: Int): Int = perBank[bankId]?.get(0) ?: 0
 
     fun correct(bankId: Int): Int = perBank[bankId]?.get(1) ?: 0
 
-    fun record(bankId: Int, questionId: Int, correct: Boolean) {
-        results["$bankId:$questionId"] = correct
+    fun wrongCount(bankId: Int): Int = answered(bankId) - correct(bankId)
+
+    /** Question ids answered incorrectly in one bank, oldest first. */
+    fun wrongIds(bankId: Int): List<Int> = results.entries
+        .filter { !it.value && it.key.startsWith("$bankId:") }
+        .mapNotNull { it.key.substringAfter(':').toIntOrNull() }
+
+    /** Every wrong answer as (bankId, questionId), across all banks. */
+    fun allWrongIds(): List<Pair<Int, Int>> = results.entries.filter { !it.value }.mapNotNull { e ->
+        val bank = e.key.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+        val question = e.key.substringAfter(':').toIntOrNull() ?: return@mapNotNull null
+        bank to question
+    }
+
+    fun record(bankId: Int, questionId: Int, correct: Boolean, choiceId: Int? = null) {
+        val key = "$bankId:$questionId"
+        results[key] = correct
+        if (choiceId != null) choices[key] = choiceId else choices.remove(key)
         while (results.size > MaxEntries) {
             val oldest = results.keys.firstOrNull() ?: break
             results.remove(oldest)
+            choices.remove(oldest)
+        }
+        recount()
+        save()
+    }
+
+    /** Drop every wrong answer so the Incorrect-answers list can start fresh. Correct history stays. */
+    fun clearWrong() {
+        val it = results.entries.iterator()
+        while (it.hasNext()) {
+            val key = it.next().key
+            if (results[key] == false) { it.remove(); choices.remove(key) }
         }
         recount()
         save()
@@ -47,17 +85,19 @@ class QuizProgress(private val storage: SettingsStorage?) {
         val raw = storage?.read(Key) ?: return
         for (entry in raw.split(';')) {
             val parts = entry.split(':')
-            if (parts.size != 3) continue
+            if (parts.size < 3) continue
             val bank = parts[0].toIntOrNull() ?: continue
             val question = parts[1].toIntOrNull() ?: continue
-            results["$bank:$question"] = parts[2] == "1"
+            val key = "$bank:$question"
+            results[key] = parts[2] == "1"
+            if (parts.size >= 4) parts[3].toIntOrNull()?.takeIf { it >= 0 }?.let { choices[key] = it }
         }
         recount()
     }
 
     private fun save() {
         val text = results.entries.joinToString(";") { (key, right) ->
-            "$key:${if (right) 1 else 0}"
+            "$key:${if (right) 1 else 0}:${choices[key] ?: -1}"
         }
         runCatching { storage?.write(Key, text) }
     }

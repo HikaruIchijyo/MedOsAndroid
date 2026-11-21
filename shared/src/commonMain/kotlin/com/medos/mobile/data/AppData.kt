@@ -139,6 +139,11 @@ class AppData(private val storage: SettingsStorage? = null) {
     /** Last block the user started, restored on launch for the Resume card. */
     var quizResume by mutableStateOf<QuizResume?>(null)
         private set
+    /**
+     * When set, the question player is a redo block over just these question ids (in the active
+     * bank) — the ones answered incorrectly. Null is the normal, full block.
+     */
+    var quizRedoIds by mutableStateOf<List<Int>?>(null)
     var activeDocumentId by mutableStateOf<String?>(null)
     /** Book file the Library's detail screen is showing (kept here so the route is just "book"). */
     var activeBook by mutableStateOf<LibraryFile?>(null)

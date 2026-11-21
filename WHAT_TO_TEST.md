@@ -1,8 +1,10 @@
-# What to test (build after `ad3948c`)
+# What to test
 
-This build fixes the CI compile error and refreshes the calculator/docs work. Focus on these.
+This build carries the full fix batch: calculators/rendering (from the previous pass) plus the
+Q-Bank review flow, inline stepper, real Peek previews, PDF long-press highlighting, settings tidy-up
+and new ZIP-import entry points. Focus on the sections below.
 
-## Calculators (main change)
+## Calculators
 1. Open **Calculators** — the title shows the full catalog count (191). Search works; category
    chips filter (Dosing / Infusions, Toxicology, Pharmacokinetics, etc.).
 2. Open **Fomepizole dosing** — enter weight, pick treatment phase and hemodialysis timing; verify a
@@ -14,25 +16,48 @@ This build fixes the CI compile error and refreshes the calculator/docs work. Fo
 5. Open a **generated/worksheet** entry (e.g. an aminoglycoside level prediction) — confirm it opens
    a usable form and produces an output rather than a dead tap or crash. (These are template
    estimates, not validated source equations — review clinically before relying on them.)
-6. From a calculator result, check Reset/Copy/history and that opening as a tab shows a sensible
-   preview.
 
-## Rendering fixes
-7. Search for a name containing inline HTML (e.g. a title with `<i>…</i>`). Confirm the italic part
+## Rendering
+6. Search for a name containing inline HTML (e.g. a title with `<i>…</i>`). Confirm the italic part
    renders italic even in a bold title, on both phone and desktop, and no literal `<i>` shows.
-8. Open a UWorld/UTD library item whose text contains `<script>`/`<style>`/HTML comments. Confirm no
+7. Open a UWorld/UTD library item whose text contains `<script>`/`<style>`/HTML comments. Confirm no
    raw JS/CSS/comment text appears — only the cleaned content.
 
-## Regression sanity
-9. PDF reader still opens; drag-to-highlight in highlight mode still works and tap-to-remove still
-   removes a highlight. (Long-press-to-highlight is NOT part of this build — see open items.)
-10. Q-Bank opens a block from the subject screen; the stepper and Start button still work; an
-    in-progress session still offers Resume.
+## Q-Bank: inline stepper, resume and incorrect answers
+8. Open **Q-Bank → any bank → a subject**. The tutor/timed switch, −/+ stepper and Start button are
+   now a normal card in the list (not a floating bar): scroll to the last subject and confirm nothing
+   is hidden behind a dock. Tap the count number — a dialog opens; type an exact number (e.g. 25) and
+   confirm the summary updates. Leave it blank and confirm it shows "All".
+9. Open Q-Bank again with a saved session: the **Resume session** card appears. Uninstall/hide the
+   pack that session came from and reopen Q-Bank — the card still appears with a labelled fallback
+   and tapping it does not crash.
+10. Answer several questions, deliberately missing some, and finish the block. Return to the Q-Bank
+    home: an **Incorrect answers · N** card appears. Open it and confirm each entry shows your
+    answer, the correct answer and the explanation, with a bank filter when more than one bank is involved.
+11. Tap **Redo only these** — the player opens with only the missed questions ("Incorrect answers ·
+    redo" in the header). Answering them correctly removes them from the incorrect list next time.
+12. On the Incorrect screen, tap the clear icon and confirm in the dialog: the wrong records are
+    removed while correct progress in the same bank stays.
 
-## Known open items (NOT in this build)
-- Full "Incorrect questions" review screen (all wrong answers across banks).
-- Inline/always-visible stepper placement and unconditional Resume card on the Q-Bank main screen.
-- PDF long-press-to-select (currently highlight-mode drag only).
-- Peek card showing real repository preview text instead of a mostly blank summary.
-- Backup & restore de-duplicated out of More; Navigation settings reordered (tabs above toggles).
-- "Import full app data (.zip)" entry points on startup and Modules screens.
+## Peek preview
+13. Long-press a search result whose summary was blank (topic, drug, glossary term, calculator, bank).
+    The Peek sheet now shows real text from that item's source, not "No preview available". Items with
+    no source text still fall back to their own summary.
+
+## PDF long-press highlighting
+14. Open a PDF book in the in-app reader, in **continuous** mode. Long-press a line: a highlight is
+    created after the press; a small drag after the long press extends the selection. Ordinary
+    vertical swipes still scroll the page list and do not create highlights.
+15. In single-page mode, long-press still highlights, pinch zoom still works, drag-to-pan still works,
+    and tapping an existing highlight still removes it. Highlight mode's immediate drag still works.
+
+## Settings, More and import entry points
+16. Settings › Your data has **Backup & restore**; the More sheet no longer shows a second copy.
+17. Settings › Tabs & startup lists the tab/pinning controls before the Startup toggles.
+18. On a fresh install, onboarding offers **Import full app data (.zip)**: tapping it finishes
+    onboarding, mounts the shell and opens the Import sheet. The same button appears at the top of
+    Modules and opens the Import sheet there.
+
+## Regression sanity
+19. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
+    notes, highlights and the Library still work; backups still export and restore.

@@ -130,7 +130,13 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         ) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 when {
-                    showOnboarding -> OnboardingScreen(vm) { showOnboarding = false }
+                    showOnboarding -> OnboardingScreen(
+                        vm,
+                        onDone = { showOnboarding = false },
+                        // Finishing onboarding mounts the shell, whose import.sheetOpen effect then
+                        // opens the Import sheet on this same first frame.
+                        onImport = { showOnboarding = false; import.sheetOpen = true; import.scan(importNow = true) },
+                    )
                     settings.appLock && !unlocked -> AppLockScreen(appLock) { unlocked = true }
                     else -> {
                         StorageAccessBanner()
@@ -378,6 +384,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         data.activeDocumentId = r.removePrefix("reader:")
                         ReaderScreen(data, settings, vm, repo, onSheet, open, back)
                     }
+                    r == "incorrect" -> IncorrectQuestionsScreen(repo, data, open, back)
                     r == "question" -> QuestionScreen(repo, data, back)
                     r.startsWith("question:") -> {
                         // question:<bankId>:<subjectId>:<questionId>

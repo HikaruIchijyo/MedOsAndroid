@@ -322,22 +322,6 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
     val full = pinned.size >= MaxPinned
     SubScreen("Navigation", "Tabs and the bottom bar", onBack) {
         item {
-            Section("Startup") {
-                SwitchCard(
-                    Icons.Rounded.History, Med.extras.teal, "Continue where you left off",
-                    if (settings.continueOnLaunch) "Reopen the last screen when the app starts"
-                    else "Always start on Home",
-                    settings.continueOnLaunch, { vm.setContinueOnLaunch(it) },
-                )
-                SwitchCard(
-                    Icons.Rounded.PlayArrow, Med.extras.violet, "Resume each screen",
-                    if (settings.resumeScreens) "Topics, questions and lists reopen where you left them"
-                    else "Every screen starts fresh",
-                    settings.resumeScreens, { vm.setResumeScreens(it) },
-                )
-            }
-        }
-        item {
             Section("Browser-style tabs") {
                 SwitchCard(
                     Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
@@ -388,6 +372,24 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
             Section("Available to pin") {
                 available.forEach { f -> SwitchCard(f.icon, f.tone(), f.label, null, false, { vm.togglePin(f.route) }, enabled = !full) }
                 if (full) Text("The bar is full. Turn one off to pin another.", Modifier.padding(start = 4.dp, top = 2.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // Startup switches come last: the tab/pinning controls are the reason someone opens this
+        // screen, and the launch behaviour reads as a separate, less frequent choice below them.
+        item {
+            Section("Startup") {
+                SwitchCard(
+                    Icons.Rounded.History, Med.extras.teal, "Continue where you left off",
+                    if (settings.continueOnLaunch) "Reopen the last screen when the app starts"
+                    else "Always start on Home",
+                    settings.continueOnLaunch, { vm.setContinueOnLaunch(it) },
+                )
+                SwitchCard(
+                    Icons.Rounded.PlayArrow, Med.extras.violet, "Resume each screen",
+                    if (settings.resumeScreens) "Topics, questions and lists reopen where you left them"
+                    else "Every screen starts fresh",
+                    settings.resumeScreens, { vm.setResumeScreens(it) },
+                )
             }
         }
     }

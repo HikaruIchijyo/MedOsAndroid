@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material3.Icon
@@ -35,7 +36,7 @@ import com.medos.mobile.ui.theme.Med
 
 /** Shown once, the first time the app is installed and opened. The name stays local to the device. */
 @Composable
-fun OnboardingScreen(vm: AppViewModel, onDone: () -> Unit) {
+fun OnboardingScreen(vm: AppViewModel, onDone: () -> Unit, onImport: () -> Unit = {}) {
     var name by remember { mutableStateOf(vm.settings.profileName) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
@@ -74,6 +75,18 @@ fun OnboardingScreen(vm: AppViewModel, onDone: () -> Unit) {
                 onDone()
             },
             primary = true, icon = Icons.Rounded.MedicalServices,
+        )
+        Spacer(Modifier.height(10.dp))
+        // A fresh install ships with no medical data. Let the user bring in the full content ZIP
+        // straight away instead of hunting for Settings › Modules after onboarding.
+        MedButton(
+            "Import full app data (.zip)",
+            {
+                vm.setProfileName(name.trim())
+                vm.finishOnboarding()
+                onImport()
+            },
+            icon = Icons.Rounded.FolderZip,
         )
     }
 }

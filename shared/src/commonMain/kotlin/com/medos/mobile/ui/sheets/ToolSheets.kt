@@ -150,11 +150,12 @@ private fun NewTabCard(modifier: Modifier, onClick: () -> Unit) {
 
 // ───────────────────────── Quick peek ─────────────────────────
 @Composable
-fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> Unit, onOpenNewTab: () -> Unit, onOpenRelated: (ContentItem) -> Unit, onSave: () -> Unit, saved: Boolean, onClose: () -> Unit) {
+fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, preview: String = "", onOpen: () -> Unit, onOpenNewTab: () -> Unit, onOpenRelated: (ContentItem) -> Unit, onSave: () -> Unit, saved: Boolean, onClose: () -> Unit) {
     val share = rememberShareAction()
     val tone = item.source.tone()
     val cs = MaterialTheme.colorScheme
-    val preview = cleanPreview(item.summary).ifBlank { "No preview available" }
+    // Prefer the real source text loaded from the route; fall back to the hit's own summary.
+    val body = cleanPreview(preview).ifBlank { cleanPreview(item.summary) }.ifBlank { "No preview available" }
     SheetColumn {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             IconChip(item.source.icon(), tone, size = 52.dp)
@@ -164,7 +165,7 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> 
             }
             IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
         }
-        MedCard { Text(preview, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
+        MedCard { Text(body, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
         if (item.facts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item.facts.forEach { f ->
                 Text(
