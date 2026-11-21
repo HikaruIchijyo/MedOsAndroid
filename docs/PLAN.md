@@ -440,6 +440,37 @@ gone (the "can't close the database" loop is unreachable by design), and the
 single-file import/race fixes shipped with it. `:shared:compileKotlinDesktop`
 and `:shared:compileDebugKotlinAndroid` both build green; CI assembles the APK.
 
+### 10.1 Settings and first-run polish (done)
+- Browser tabs default to **off** (`AppSettings.browserTabs = false`, and the
+  load fallback when the key is absent is `false`); opening content still works,
+  it just no longer opens in a tab unless the user enables it.
+- Finishing onboarding clears `AppData.activeTabId`, so both "Get started" and
+  "Import full app data" land on **Home**. Previously a restored reader tab was
+  the first screen after onboarding.
+
+### 10.2 Why `medos-phone-data.zip` (10.87 GiB) imported as 4.63 GiB (investigated)
+Measured from the device's `/sdcard/MedOs/import.log`, manifests and archive
+bytes, not from an estimate:
+1. **1.81 GiB of the 4.63 GiB was duplicate junk.** `prepareDatabase()` put the
+   spellfix1 staging copy at `<pack-tmp>/data/staging`, and `commitPack()` moves
+   that whole tree into the installed pack — 8 unlisted copies of real DBs.
+   Fixed: staging now lives in the app's private cache and is deleted in a
+   `finally`. Only ~2.82 GiB was real database content.
+2. **`utdasset.sqlite` is a broken entry in the source ZIP**, not a password
+   problem: its central-directory record (STORED, 3,123,625,984 bytes) points to
+   a local offset containing random bytes (no `PK\x03\x04`), and the archive has
+   only 22 `SQLite format 3` local headers — the 22 DBs that imported. The 2.91
+   GiB UpToDate topics/graphics/pages DB cannot be recovered from this file.
+   Fix: re-copy the archive, or build the `uptodate` pack from the universal
+   desktop archive with `tools/prepare_packs.py`. Make the log message say
+   "corrupt entry — re-copy the archive" explicitly.
+3. **The importer reads only SQLite files and nested pack zips.** `openRawZip()`
+   filters to `.db`/`.sqlite`/`.sqlite3`/`.zip`; the archive's images, HTML,
+   PDF/EPUB, Anki and thumbnails are never read (no reader for loose media). To
+   make a raw ZIP import complete, either build family packs with `media.zip`
+   on the desktop, or extend the on-device converter to bundle loose media into
+   a per-family `media.zip` registered in the manifest.
+
 Next: start the cross-platform client, reusing the shared Kotlin code and the
 same pack format.
 The reusable surface, the exact `expect`/`actual` and data interfaces a new

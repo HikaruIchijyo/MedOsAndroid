@@ -132,10 +132,16 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
                 when {
                     showOnboarding -> OnboardingScreen(
                         vm,
-                        onDone = { showOnboarding = false },
-                        // Finishing onboarding opens the Import sheet, whose picker chooses exactly
-                        // one file. Scanning the folder here only lists what is waiting.
-                        onImport = { showOnboarding = false; import.sheetOpen = true; import.scan() },
+                        // A restored content tab would make the first thing after onboarding a
+                        // reader. Clear it so both exit paths land on Home; the reader is still
+                        // reachable from there (or from the content the user just imported).
+                        onDone = { data.clearActiveTab(); showOnboarding = false },
+                        // The import button overlays Home with the Import sheet. Its picker chooses
+                        // exactly one file; scanning the folder here only lists what is waiting.
+                        onImport = {
+                            data.clearActiveTab(); showOnboarding = false
+                            import.sheetOpen = true; import.scan()
+                        },
                     )
                     settings.appLock && !unlocked -> AppLockScreen(appLock) { unlocked = true }
                     else -> {

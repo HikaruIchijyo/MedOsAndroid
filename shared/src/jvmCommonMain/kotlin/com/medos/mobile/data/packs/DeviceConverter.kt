@@ -520,11 +520,15 @@ class DeviceConverter(private val store: JvmPackStore) {
         // A spellfix1 schema can stop SQLite from opening the file at all, so strip it from a
         // byte-for-byte staging copy first. The source is never modified; VACUUM INTO then
         // compacts the cleaned copy into the pack file.
+        //
+        // The staging copy must NOT sit under the pack's temp tree: commitPack() moves that whole
+        // tree into the installed pack, so a staging folder there is installed as unlisted duplicate
+        // databases. A real 10.87 GB import carried 1.8 GB of them. Keep it in the app's private
+        // cache instead and delete it as soon as this database is done.
+        val stagingRoot = File(System.getProperty("java.io.tmpdir", "."), "medos-staging-${System.nanoTime()}")
         val staging = if (hasSpellfix) {
             step("removing spellfix1 index", 0)
-            // Keep every staging file inside our temp folder, never in the user's import folder.
-            val stagingDir = File(out.parentFile?.parentFile ?: source.parentFile, "staging")
-            val copy = File(stagingDir, displayName)
+            val copy = File(stagingRoot, displayName)
             copy.parentFile?.mkdirs()
             copyFile(source, copy)
             // Keep the WAL with its database so VACUUM INTO still folds in uncommitted rows.
@@ -542,38 +546,42 @@ class DeviceConverter(private val store: JvmPackStore) {
             copy
         } else source
 
-        step("compacting", source.length() / 2)
-        check()
-        // The pack file keeps the database's real name, not the temp name used while extracting
-        // it from a raw archive — otherwise the manifest points at a file no user recognises.
-        out.parentFile?.mkdirs()
-        if (source.length() > LARGE_DB) {
-            // A multi-GB FTS database needs more native memory to VACUUM than Android grants one
-            // app; the allocator aborts the whole process (no catchable exception). [staging] is
-            // already a complete SQLite database (a verbatim copy, or spellfix1 removed in place
-            // via writable_schema), so copy it byte-for-byte. Every real row is preserved.
-            copyFile(staging, out)
-        } else {
-            vacuumInto(staging, out)
+        try {
+            step("compacting", source.length() / 2)
+            check()
+            // The pack file keeps the database's real name, not the temp name used while extracting
+            // it from a raw archive — otherwise the manifest points at a file no user recognises.
+            out.parentFile?.mkdirs()
+            if (source.length() > LARGE_DB) {
+                // A multi-GB FTS database needs more native memory to VACUUM than Android grants one
+                // app; the allocator aborts the whole process (no catchable exception). [staging] is
+                // already a complete SQLite database (a verbatim copy, or spellfix1 removed in place
+                // via writable_schema), so copy it byte-for-byte. Every real row is preserved.
+                copyFile(staging, out)
+            } else {
+                vacuumInto(staging, out)
+            }
+            check()
+
+            // journal_mode=DELETE leaves no -wal/-shm sidecars to trip over on the next open.
+            setDeleteJournal(out)
+            check()
+
+            step("hashing", source.length())
+            val sha = installer.sha256(out)
+            val bytes = out.length()
+            check()
+
+            step("reading tables", source.length())
+            // count(*) on a huge FTS table is itself an unbounded native allocation. For a large
+            // database report the table names without row counts rather than risk an abort.
+            val tables = if (bytes > LARGE_DB) installer.tableNames(out) else installer.tableCounts(out)
+            if (tables.isEmpty()) throw IllegalStateException("$displayName has no tables; it is not a SQLite database")
+
+            return PreparedDb(displayName, rel, source.length(), bytes, sha, tables, hasSpellfix)
+        } finally {
+            stagingRoot.deleteRecursively()
         }
-        check()
-
-        // journal_mode=DELETE leaves no -wal/-shm sidecars to trip over on the next open.
-        setDeleteJournal(out)
-        check()
-
-        step("hashing", source.length())
-        val sha = installer.sha256(out)
-        val bytes = out.length()
-        check()
-
-        step("reading tables", source.length())
-        // count(*) on a huge FTS table is itself an unbounded native allocation. For a large
-        // database report the table names without row counts rather than risk an abort.
-        val tables = if (bytes > LARGE_DB) installer.tableNames(out) else installer.tableCounts(out)
-        if (tables.isEmpty()) throw IllegalStateException("$displayName has no tables; it is not a SQLite database")
-
-        return PreparedDb(displayName, rel, source.length(), bytes, sha, tables, hasSpellfix)
     }
 
     /**

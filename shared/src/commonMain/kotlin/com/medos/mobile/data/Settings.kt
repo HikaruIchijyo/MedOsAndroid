@@ -42,7 +42,7 @@ data class AppSettings(
     /** Resume the last open tab on launch; when off, every launch starts at Home. */
     val continueOnLaunch: Boolean = true,
     /** Browser-style multi-tab content switching. Off = one screen opens in place. */
-    val browserTabs: Boolean = true,
+    val browserTabs: Boolean = false,
     /** Each screen resumes where it was left (reader scroll, last question, etc.). */
     val resumeScreens: Boolean = true,
     val pinnedRoutes: List<String> = DefaultPinned,
@@ -89,7 +89,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
         tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.Always,
         continueOnLaunch = storage.read("continue_on_launch")?.toBooleanStrictOrNull() ?: true,
-        browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: true,
+        browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: false,
         resumeScreens = storage.read("resume_screens")?.toBooleanStrictOrNull() ?: true,
         pinnedRoutes = storage.read("pinned")?.split(",")?.filter { it.isNotBlank() }
             ?.let(::withCalculatorPinned) ?: DefaultPinned,
