@@ -188,21 +188,34 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
 }
 
 // ───────────────────────── Generic calculator ─────────────────────────
-/** A dropdown for select-style calculator inputs. The first choice is selected by default. */
+/**
+ * A dropdown for select-style calculator inputs. The field's question is the floating label, exactly
+ * like the numeric fields beside it, so a Yes/No score never shows a bare "No" with no idea what it
+ * answers. Selection is tracked by [CalcOption.key] (the option's identity), never its [CalcOption.value]
+ * (the points it contributes): a 2-point "Yes" and a 1-point "Yes" must stay distinct or the score
+ * silently reads back as "No".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CalcSelectField(f: CalcField, selected: Double, onSelect: (Double) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
     val chosen = f.options.firstOrNull { it.key == selected }?.label ?: "Select…"
-    Box(modifier) {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
-            Text(chosen, Modifier.weight(1f), maxLines = 1)
-            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.fillMaxWidth()) {
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
+        OutlinedTextField(
+            value = chosen,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(f.label, maxLines = 2) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            shape = RoundedCornerShape(15.dp),
+            modifier = Modifier.fillMaxWidth().menuAnchor(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             f.options.forEach { o ->
                 DropdownMenuItem(
                     text = { Text(o.label) },
-                    onClick = { onSelect(o.value); expanded = false },
+                    onClick = { onSelect(o.key); expanded = false },
                     trailingIcon = { if (o.key == selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
                 )
             }

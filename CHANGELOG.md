@@ -80,6 +80,10 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   stripped, so literal `<i>` and `.nowrap { … }` rules no longer appear in UpToDate or Q-Bank text.
 - Selected pills/filters (search source, calculator category) and each tab's screen history survive
   navigating into a detail screen and back; switching tabs no longer throws away where you were.
+- Calculator dropdowns now show their question as a floating label, so a score's "No / Yes (+2)"
+  choices say what criterion they answer instead of appearing as bare options. Selection is also
+  tracked by option identity rather than its point value, so multi-point "Yes" answers actually add
+  their points instead of reading back as "No" (CHA₂DS₂-VASc and other weighted scores).
 - No calculator field is prefilled any more — examples are placeholder hints only, never invented
   patient values — and the review screen's text is long-press selectable like the readers.
 - Highlight/note text is long-press selectable too: the saved-passage and note text on the Highlights

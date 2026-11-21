@@ -15,6 +15,11 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
    verify the mild/moderate/severe grade and detail text update with the inputs.
 4. Spot-check formula-native ones with known answers: BMI, BSA, IBW, Cockcroft-Gault CrCl, anion gap
    (+ corrected/delta), eGFR (CKD-EPI 2021), MELD / MELD-Na, FENa, QTc, 4T, CHA₂DS₂-VASc, Parkland.
+   Every dropdown now shows its **question** as the field label (e.g. "CHF / LV dysfunction",
+   "Age ≥ 75") above the current choice — no bare Yes/No without context. On **CHA₂DS₂-VASc**,
+   choose "Yes (+2)" for both Age ≥ 75 and Prior stroke/TIA and confirm the score adds 2 for each;
+   previously those answers read back as "No" and scored 0. Check the same on other weighted scores
+   (HAS-BLED, Wells, CHA₂DS₂-VASc) and graded choices (Schwartz constant, formula pickers).
 5. Open a **generated/worksheet** entry (e.g. an aminoglycoside level prediction) — confirm it opens
    a usable form and produces an output rather than a dead tap or crash. (These are template
    estimates, not validated source equations — review clinically before relying on them.)
