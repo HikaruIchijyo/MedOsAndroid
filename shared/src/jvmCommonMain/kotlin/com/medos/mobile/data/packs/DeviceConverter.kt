@@ -344,11 +344,11 @@ class DeviceConverter(private val store: JvmPackStore) {
             // it from a raw archive — otherwise the manifest points at a file no user recognises.
             val converted = File(tmp, "data/$displayName")
             converted.parentFile?.mkdirs()
-            if (!hasSpellfix && source.length() > LARGE_DB) {
+            if (source.length() > LARGE_DB) {
                 // A multi-GB FTS database needs more native memory to VACUUM than Android grants one
-                // app; the allocator aborts the whole process (no catchable exception). The file in
-                // the archive is already a complete SQLite database with no WAL sidecar, so copy it
-                // verbatim instead. Every row is preserved and the pack stays byte-identical.
+                // app; the allocator aborts the whole process (no catchable exception). [staging] is
+                // already a complete SQLite database (a verbatim copy, or spellfix1 removed in place
+                // via writable_schema), so copy it byte-for-byte. Every real row is preserved.
                 copyFile(staging, converted)
             } else {
                 vacuumInto(staging, converted)
@@ -453,7 +453,9 @@ class DeviceConverter(private val store: JvmPackStore) {
             } finally {
                 connection.prepare("PRAGMA writable_schema=OFF").use { it.step() }
             }
-            connection.prepare("VACUUM").use { it.step() }
+            // The final VACUUM reclaims the removed spelling pages. On a large database that VACUUM
+            // can itself OOM; the schema rows are already gone, so the copy is valid without it.
+            if (db.length() <= LARGE_DB) connection.prepare("VACUUM").use { it.step() }
             return doomed.size
         } finally {
             runCatching { connection.close() }
