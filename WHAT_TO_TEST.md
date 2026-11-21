@@ -90,12 +90,20 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
     field clears as soon as the run starts. Ordinary, unencrypted databases and packs convert with
     the field left blank.
 
+## Large raw-data ZIP import (e.g. medos-phone-data.zip)
+24. Put an unencrypted PC-data ZIP containing several SQLite databases (one over 1 GB) in the inbox
+    and import it. It completes without the app abruptly dying: databases already installed from that
+    same file are reported as **already installed** and skipped — no redundant conversion.
+25. A database larger than 1 GB is copied verbatim into its pack (no `VACUUM INTO`) and its table list
+    is shown without row counts. Open the installed pack and confirm its large database still lists
+    tables and its rows are browsable. Re-importing the same ZIP is fast and does not crash.
+
 ## Filters and tab history
-24. On **Search**, pick a source filter, open a result, then come back — the same source filter is
+26. On **Search**, pick a source filter, open a result, then come back — the same source filter is
     still selected. Do the same with a **Calculators** category chip: it survives a detail round-trip.
-25. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
+27. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
     tab's own history rather than jumping to its root.
 
 ## Regression sanity
-26. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
+28. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
     notes, highlights and the Library still work; backups still export and restore.

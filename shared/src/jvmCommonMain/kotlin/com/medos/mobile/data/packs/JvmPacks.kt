@@ -387,10 +387,20 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         return PackImportResult(id, true, "Converted and installed $title", bytes, files)
     }
 
+    /**
+     * Bounded read connection: a small page cache and disk-backed temp storage. Left at SQLite's
+     * defaults, count(*) over a multi-billion-row FTS table can ask for more native memory than
+     * Android grants one app, and the allocator aborts the process instead of throwing.
+     */
+    private fun openReadDb(path: String) = BundledSQLiteDriver().open(path).apply {
+        runCatching { prepare("PRAGMA cache_size=-32768").use { it.step() } }
+        runCatching { prepare("PRAGMA temp_store=FILE").use { it.step() } }
+        runCatching { prepare("PRAGMA mmap_size=0").use { it.step() } }
+    }
+
     /** Table names and row counts read from the file itself. Empty when it is not a database. */
     internal fun tableCounts(db: File): List<PackTableInfo> = runCatching {
-        val driver = BundledSQLiteDriver()
-        val connection = driver.open(db.absolutePath)
+        val connection = openReadDb(db.absolutePath)
         try {
             val out = ArrayList<PackTableInfo>()
             connection.prepare(
@@ -407,6 +417,22 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     }.getOrNull()
                     out += PackTableInfo(name, rows)
                 }
+            }
+            out
+        } finally {
+            runCatching { connection.close() }
+        }
+    }.getOrDefault(emptyList())
+
+    /** Table names without row counts — the safe choice for a database too large to count. */
+    internal fun tableNames(db: File): List<PackTableInfo> = runCatching {
+        val connection = openReadDb(db.absolutePath)
+        try {
+            val out = ArrayList<PackTableInfo>()
+            connection.prepare(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            ).use { st ->
+                while (st.step()) out += PackTableInfo(st.getText(0), null)
             }
             out
         } finally {

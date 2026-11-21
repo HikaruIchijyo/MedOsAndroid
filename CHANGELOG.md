@@ -22,6 +22,11 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   in an Intent extra. A wrong password is reported with a retry, and Skip keeps the file pending.
 - 🔢 **Tap-to-type Q-Bank block size**: tap the count instead of only stepping in tens to enter an
   exact number (or leave it blank for every question).
+- 🛡️ **Crash-free large database import**: converting a raw PC-data ZIP no longer aborts the process
+  on a multi-GB SQLite file. Databases already installed from the same file are skipped by name and
+  byte size (a re-import does no redundant work), and a database over 1 GB is copied verbatim and
+  listed without row counts instead of `VACUUM INTO`/`count(*)`, with SQLite's cache and temp storage
+  bounded on every connection. All rows are preserved; the archive itself is never extracted whole.
 
 - 📄 **In-app PDF reader** with page navigation, pinch/toolbar zoom, drag-to-highlight in four colours
   and per-highlight notes. Highlights are stored as normalised coordinates in `/sdcard/MedOs/pdf-notes`;

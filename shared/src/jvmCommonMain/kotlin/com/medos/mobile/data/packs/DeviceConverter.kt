@@ -23,6 +23,16 @@ class DeviceConverter(private val store: JvmPackStore) {
 
     private val installer = JvmPackInstaller(store)
 
+    /**
+     * Above this size a `VACUUM INTO` (and a `count(*)` on every FTS table) can allocate more native
+     * memory than the phone's allocator will give a single app — Android aborts the process instead
+     * of throwing, which no try/catch can catch. Large databases are copied byte-for-byte and listed
+     * without row counts instead; the pack is still complete and readable.
+     */
+    companion object {
+        private const val LARGE_DB = 1024L * 1024 * 1024
+    }
+
     /** One file the converter found in the source folder, with a truthful estimate of its output. */
     data class Candidate(
         val path: String,
@@ -155,11 +165,19 @@ class DeviceConverter(private val store: JvmPackStore) {
             }
 
             var installed = 0
+            var upToDate = 0
             val skipped = ArrayList<String>()
             val failed = ArrayList<String>()
             entries.forEachIndexed { index, entry ->
                 check()
                 val short = File(entry.name).name
+                // A database we already converted from this same file stays installed. Re-importing
+                // it would only rewrite a byte-identical pack, and on a large archive that repeated
+                // VACUUM is what exhausts native memory. Match on source name + exact byte size.
+                if (isDatabaseName(entry.name) && alreadyInstalled(short, entry.size)) {
+                    upToDate++
+                    return@forEachIndexed
+                }
                 onProgress(Progress(source.name, "extracting $short", index, entries.size, 0, total))
                 try {
                     if (isNestedPackZip(entry.name)) {
@@ -190,9 +208,11 @@ class DeviceConverter(private val store: JvmPackStore) {
             }
 
             val parts = mutableListOf("$installed pack${if (installed == 1) "" else "s"} installed from ${source.name}")
+            if (upToDate > 0) parts += "$upToDate already installed"
             if (skipped.isNotEmpty()) parts += "${skipped.size} database${if (skipped.size == 1) "" else "s"} skipped (${skipped.take(3).joinToString("; ")})"
             if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
-            return Outcome(source.absolutePath, installed > 0, parts.joinToString(". "))
+            val ok = installed > 0 || upToDate > 0
+            return Outcome(source.absolutePath, ok, parts.joinToString(". "))
         } catch (e: Cancelled) {
             throw e
         } catch (e: BadArchiveSecret) {
@@ -210,7 +230,7 @@ class DeviceConverter(private val store: JvmPackStore) {
     }
 
     /** One database/nested-pack entry, with an opener that decrypts it on demand. */
-    private class RawEntry(val name: String, val open: () -> java.io.InputStream)
+    private class RawEntry(val name: String, val size: Long, val open: () -> java.io.InputStream)
 
     private class RawZip(val entries: List<RawEntry>, close: () -> Unit) : java.io.Closeable {
         private val action = close
@@ -230,13 +250,15 @@ class DeviceConverter(private val store: JvmPackStore) {
             val list = ZipCrypto.entries(source.absolutePath) { name ->
                 (isDatabaseName(name) || isNestedPackZip(name)) && !name.endsWith("/")
             }
-            return RawZip(list.map { e -> RawEntry(e.name) { ZipCrypto.open(source.absolutePath, e, keys) } }) {}
+            return RawZip(list.map { e ->
+                RawEntry(e.name, e.uncompressedSize) { ZipCrypto.open(source.absolutePath, e, keys) }
+            }) {}
         }
         val zip = java.util.zip.ZipFile(source)
         val list = zip.entries().toList().filter { e ->
             !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name))
         }
-        return RawZip(list.map { e -> RawEntry(e.name) { zip.getInputStream(e) } }) { zip.close() }
+        return RawZip(list.map { e -> RawEntry(e.name, e.size) { zip.getInputStream(e) } }) { zip.close() }
     }
 
     private fun copyZipEntry(entry: RawEntry, out: File) {
@@ -257,6 +279,21 @@ class DeviceConverter(private val store: JvmPackStore) {
 
     private fun isDatabaseName(name: String) =
         name.endsWith(".db", true) || name.endsWith(".sqlite", true) || name.endsWith(".sqlite3", true)
+
+    /**
+     * A pack already installed from a database with this exact name and raw byte size. The converter
+     * records the source length as the version prefix, so name + size identify the same input without
+     * hashing (and without touching a multi-GB file). Used to skip work that has already been done.
+     */
+    private fun alreadyInstalled(name: String, rawSize: Long): Boolean {
+        if (rawSize <= 0) return false
+        return store.installed().any { pack ->
+            val m = pack.manifest
+            m.source.equals(name, ignoreCase = true) &&
+                m.version.substringBefore('-').toLongOrNull() == rawSize &&
+                m.entries.any { it.path.substringAfterLast('/').equals(name, ignoreCase = true) }
+        }
+    }
 
     private fun convertDatabase(
         source: File, total: Long, onProgress: (Progress) -> Unit,
@@ -307,7 +344,15 @@ class DeviceConverter(private val store: JvmPackStore) {
             // it from a raw archive — otherwise the manifest points at a file no user recognises.
             val converted = File(tmp, "data/$displayName")
             converted.parentFile?.mkdirs()
-            vacuumInto(staging, converted)
+            if (!hasSpellfix && source.length() > LARGE_DB) {
+                // A multi-GB FTS database needs more native memory to VACUUM than Android grants one
+                // app; the allocator aborts the whole process (no catchable exception). The file in
+                // the archive is already a complete SQLite database with no WAL sidecar, so copy it
+                // verbatim instead. Every row is preserved and the pack stays byte-identical.
+                copyFile(staging, converted)
+            } else {
+                vacuumInto(staging, converted)
+            }
             check()
 
             // journal_mode=DELETE leaves no -wal/-shm sidecars to trip over on the next open.
@@ -321,7 +366,10 @@ class DeviceConverter(private val store: JvmPackStore) {
             check()
 
             step("reading tables", source.length())
-            val tables = installer.tableCounts(converted)
+            // count(*) on a huge FTS table is itself an unbounded native allocation. For a large
+            // database report the table names without row counts rather than risk an abort.
+            val tables = if (converted.length() > LARGE_DB) installer.tableNames(converted)
+                         else installer.tableCounts(converted)
             if (tables.isEmpty()) {
                 return Outcome(source.absolutePath, false, "$displayName has no tables; it is not a SQLite database")
             }
@@ -365,7 +413,7 @@ class DeviceConverter(private val store: JvmPackStore) {
      * and a final VACUUM reclaims the spelling tables' pages. Returns the number of rows removed.
      */
     private fun stripSpellfix(db: File): Int {
-        val connection = BundledSQLiteDriver().open(db.absolutePath)
+        val connection = openDb(db.absolutePath)
         try {
             // Triple(type, name, sql)
             val rows = ArrayList<Triple<String, String, String?>>()
@@ -414,7 +462,7 @@ class DeviceConverter(private val store: JvmPackStore) {
 
     /** The CREATE SQL of every table, enough to decide whether the file needs desktop conversion. */
     private fun readSchema(db: File): List<String> {
-        val connection = BundledSQLiteDriver().open(db.absolutePath)
+        val connection = openDb(db.absolutePath)
         try {
             val out = ArrayList<String>()
             connection.prepare(
@@ -442,9 +490,20 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
     }
 
+    /**
+     * Open a conversion connection with a small page cache and disk-backed temp storage. Left at
+     * SQLite's defaults, a big sort or FTS read can request more memory than Android's allocator
+     * will give one app, which aborts the process instead of throwing — no caller can catch that.
+     */
+    private fun openDb(path: String) = BundledSQLiteDriver().open(path).apply {
+        runCatching { prepare("PRAGMA cache_size=-32768").use { it.step() } }
+        runCatching { prepare("PRAGMA temp_store=FILE").use { it.step() } }
+        runCatching { prepare("PRAGMA mmap_size=0").use { it.step() } }
+    }
+
     /** A compact copy in [out], with any WAL already folded in. The source is never modified. */
     private fun vacuumInto(source: File, out: File) {
-        val connection = BundledSQLiteDriver().open(source.absolutePath)
+        val connection = openDb(source.absolutePath)
         try {
             val target = out.absolutePath.replace("'", "''")
             connection.prepare("VACUUM INTO '$target'").use { it.step() }
@@ -454,7 +513,7 @@ class DeviceConverter(private val store: JvmPackStore) {
     }
 
     private fun setDeleteJournal(db: File) {
-        val connection = BundledSQLiteDriver().open(db.absolutePath)
+        val connection = openDb(db.absolutePath)
         try {
             connection.prepare("PRAGMA journal_mode=DELETE").use { it.step() }
         } finally {
