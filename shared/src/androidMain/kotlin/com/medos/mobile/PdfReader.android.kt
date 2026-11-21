@@ -214,7 +214,7 @@ private class PdfPageView(context: Context) : View(context) {
         val expected = ++generation
         val wantedPath = path
         val wantedPage = page
-        cancelLongPress()
+        clearSelectionLongPress()
         selectionActive = false
         bitmap = null
         panX = 0f
@@ -262,7 +262,7 @@ private class PdfPageView(context: Context) : View(context) {
         }
     }
 
-    private fun cancelLongPress() {
+    private fun clearSelectionLongPress() {
         longPressRunnable?.let { handler.removeCallbacks(it) }
         longPressRunnable = null
     }
@@ -330,7 +330,7 @@ private class PdfPageView(context: Context) : View(context) {
         if (!parentScrolls) scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                cancelLongPress()
+                clearSelectionLongPress()
                 down.set(event.x, event.y)
                 last.set(event.x, event.y)
                 moved = false
@@ -367,7 +367,7 @@ private class PdfPageView(context: Context) : View(context) {
                 if (!moved && (abs(event.x - down.x) > touchSlop || abs(event.y - down.y) > touchSlop)) {
                     moved = true
                     // A scroll before the long press fires is not a selection: hand it back.
-                    if (!longPressFired) cancelLongPress()
+                    if (!longPressFired) clearSelectionLongPress()
                 }
                 if (selectionActive && selStart != null) {
                     parent.requestDisallowInterceptTouchEvent(true)
@@ -380,7 +380,7 @@ private class PdfPageView(context: Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                cancelLongPress()
+                clearSelectionLongPress()
                 if (parentScrolls) parent.requestDisallowInterceptTouchEvent(false)
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     selStart = null; selEnd = null; selectionActive = false
@@ -408,7 +408,7 @@ private class PdfPageView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        cancelLongPress()
+        clearSelectionLongPress()
         destroyed = true
         generation++
         bitmap = null
