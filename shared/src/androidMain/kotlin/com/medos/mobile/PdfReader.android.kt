@@ -237,6 +237,15 @@ private class PdfPageView(context: Context) : View(context) {
         return RectF(l, t, l + w, t + h)
     }
 
+    private fun hitHighlight(x: Float, y: Float): PdfHighlight? {
+        val r = pageRect()
+        return highlights.firstOrNull { h ->
+            h.page == page &&
+                x >= r.left + h.x * r.width() && x <= r.left + (h.x + h.w) * r.width() &&
+                y >= r.top + h.y * r.height() && y <= r.top + (h.y + h.h) * r.height()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = bitmap ?: return
@@ -255,13 +264,14 @@ private class PdfPageView(context: Context) : View(context) {
         val e = selEnd
         if (s != null && e != null) {
             val rect = RectF(min(s.x, e.x), min(s.y, e.y), max(s.x, e.x), max(s.y, e.y))
-            fillPaint.color = color.toInt()
+            fillPaint.color = (color.toInt() and 0x00FFFFFF) or 0x55000000
             canvas.drawRect(rect, fillPaint)
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Scrolling belongs to the reader list; only highlighting needs the page itself.
+        // In continuous mode the parent list owns vertical scroll. Highlight mode takes over this
+        // page so dragging can create/extend a selection without the list stealing the gesture.
         if (parentScrolls && !highlightMode) return false
         if (!parentScrolls) scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
@@ -269,19 +279,21 @@ private class PdfPageView(context: Context) : View(context) {
                 down.set(event.x, event.y)
                 last.set(event.x, event.y)
                 moved = false
+                if (parentScrolls && highlightMode) parent.requestDisallowInterceptTouchEvent(true)
                 if (highlightMode) {
                     selStart = PointF(event.x, event.y)
                     selEnd = PointF(event.x, event.y)
-                    invalidate()
                 }
                 performClick()
+                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!parentScrolls && scaleDetector.isInProgress) return true
                 val dx = event.x - last.x
                 val dy = event.y - last.y
-                if (kotlin.math.abs(event.x - down.x) > 6 || kotlin.math.abs(event.y - down.y) > 6) moved = true
+                if (kotlin.math.abs(event.x - down.x) > 8 || kotlin.math.abs(event.y - down.y) > 8) moved = true
                 if (highlightMode && selStart != null) {
+                    if (moved && parentScrolls) parent.requestDisallowInterceptTouchEvent(true)
                     selEnd = PointF(event.x, event.y)
                 } else if (!parentScrolls) {
                     panX += dx
@@ -291,6 +303,7 @@ private class PdfPageView(context: Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (parentScrolls) parent.requestDisallowInterceptTouchEvent(false)
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     selStart = null; selEnd = null; invalidate(); return true
                 }
@@ -298,30 +311,28 @@ private class PdfPageView(context: Context) : View(context) {
                 val s = selStart
                 val e = selEnd
                 if (highlightMode && s != null && e != null) {
-                    val r = pageRect()
-                    val x0 = ((min(s.x, e.x) - r.left) / r.width()).coerceIn(0f, 1f)
-                    val y0 = ((min(s.y, e.y) - r.top) / r.height()).coerceIn(0f, 1f)
-                    val x1 = ((max(s.x, e.x) - r.left) / r.width()).coerceIn(0f, 1f)
-                    val y1 = ((max(s.y, e.y) - r.top) / r.height()).coerceIn(0f, 1f)
-                    val w = x1 - x0
-                    val h = y1 - y0
-                    if (w > 0.004f && h > 0.002f) {
-                        onAddHighlight(
-                            PdfHighlight(
-                                id = UUID.randomUUID().toString(), page = page,
-                                x = x0, y = y0, w = w, h = h, color = color,
-                            ),
-                        )
+                    if (!moved) {
+                        hitHighlight(event.x, event.y)?.let { onRemoveHighlight(it.id) }
+                    } else {
+                        val r = pageRect()
+                        val x0 = ((min(s.x, e.x) - r.left) / r.width()).coerceIn(0f, 1f)
+                        val y0 = ((min(s.y, e.y) - r.top) / r.height()).coerceIn(0f, 1f)
+                        val x1 = ((max(s.x, e.x) - r.left) / r.width()).coerceIn(0f, 1f)
+                        val y1 = ((max(s.y, e.y) - r.top) / r.height()).coerceIn(0f, 1f)
+                        val w = x1 - x0
+                        val h = y1 - y0
+                        if (w > 0.004f && h > 0.002f) {
+                            onAddHighlight(
+                                PdfHighlight(
+                                    id = UUID.randomUUID().toString(), page = page,
+                                    x = x0, y = y0, w = w, h = h, color = color,
+                                ),
+                            )
+                        }
                     }
                     selStart = null; selEnd = null
                 } else if (!moved) {
-                    val r = pageRect()
-                    val hit = highlights.firstOrNull { h ->
-                        h.page == page &&
-                            event.x in r.left + h.x * r.width()..r.left + (h.x + h.w) * r.width() &&
-                            event.y in r.top + h.y * r.height()..r.top + (h.y + h.h) * r.height()
-                    }
-                    if (hit != null) onRemoveHighlight(hit.id)
+                    hitHighlight(event.x, event.y)?.let { onRemoveHighlight(it.id) }
                 }
                 invalidate()
             }

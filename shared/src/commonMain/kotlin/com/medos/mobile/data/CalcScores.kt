@@ -28,20 +28,20 @@ private fun score(title: String, subtitle: String, category: CalcCategory, field
 
 internal fun scoreSpecs(): List<CalcSpec> = listOf(
     // ── Cardiac ───────────────────────────────────────────────────────────────────────────────
-    score("CHA₂DS₂-VASc", "AF stroke risk", CalcCategory.Cardiac,
+    score("CHA₂DS₂-VASc", "AF stroke risk", CalcCategory.Cardiology,
         listOf(yesNo("chf", "CHF / LV dysfunction", 1.0), yesNo("htn", "Hypertension", 1.0),
             yesNo("age75", "Age ≥ 75", 2.0), yesNo("dm", "Diabetes mellitus", 1.0),
             yesNo("stroke", "Prior stroke / TIA", 2.0), yesNo("vasc", "Vascular disease", 1.0),
             yesNo("age65", "Age 65–74", 1.0), yesNo("female", "Female sex", 1.0))) { s ->
         when { s < 1 -> "Low — anticoagulation usually not recommended"; s < 2 -> "Intermediate — consider anticoagulation"; else -> "High — anticoagulation generally recommended" }
     },
-    score("CHADS2 Score", "AF stroke risk", CalcCategory.Cardiac,
+    score("CHADS2 Score", "AF stroke risk", CalcCategory.Cardiology,
         listOf(yesNo("chf", "Congestive heart failure", 1.0), yesNo("htn", "Hypertension", 1.0),
             yesNo("age", "Age ≥ 75", 1.0), yesNo("dm", "Diabetes mellitus", 1.0),
             yesNo("stroke", "Prior stroke / TIA", 2.0))) { s ->
         when { s < 1 -> "0 — low annual stroke risk"; s < 2 -> "1 — intermediate risk"; else -> "≥2 — higher risk" }
     },
-    score("HAS-BLED", "Major bleeding risk", CalcCategory.Cardiac,
+    score("HAS-BLED", "Major bleeding risk", CalcCategory.Cardiology,
         listOf(yesNo("htn", "Uncontrolled hypertension", 1.0), yesNo("renal", "Abnormal renal function", 1.0),
             yesNo("liver", "Abnormal liver function", 1.0), yesNo("stroke", "Prior stroke", 1.0),
             yesNo("bleeding", "Bleeding history or predisposition", 1.0), yesNo("inr", "Labile INR", 1.0),
@@ -49,7 +49,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             yesNo("alcohol", "Alcohol use", 1.0))) { s ->
         if (s < 3) "0–2 — lower bleeding risk" else "≥3 — high bleeding risk; review modifiable factors"
     },
-    score("HEART Score", "Major adverse cardiac event risk", CalcCategory.Cardiac,
+    score("HEART Score", "Major adverse cardiac event risk", CalcCategory.Cardiology,
         listOf(choices("history", "History", 0.0 to "Slightly suspicious", 1.0 to "Moderately suspicious", 2.0 to "Highly suspicious"),
             choices("ecg", "ECG", 0.0 to "Normal", 1.0 to "Nonspecific repolarization disturbance", 2.0 to "Significant ST depression"),
             choices("age", "Age", 0.0 to "<45", 1.0 to "45–64", 2.0 to "≥65"),
@@ -57,7 +57,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             choices("troponin", "Troponin", 0.0 to "Normal", 1.0 to "1–3× normal limit", 2.0 to ">3× normal limit"))) { s ->
         when { s < 4 -> "0–3 — low risk"; s < 7 -> "4–6 — moderate risk"; else -> "7–10 — high risk" }
     },
-    score("Revised Cardiac Risk Index", "Preoperative cardiac risk estimate", CalcCategory.Cardiac,
+    score("Revised Cardiac Risk Index", "Preoperative cardiac risk estimate", CalcCategory.Cardiology,
         listOf(yesNo("surgery", "High-risk surgery", 1.0), yesNo("ihd", "Ischemic heart disease", 1.0),
             yesNo("chf", "Congestive heart failure", 1.0), yesNo("stroke", "Cerebrovascular disease", 1.0),
             yesNo("insulin", "Diabetes on insulin", 1.0), yesNo("creatinine", "Creatinine > 2 mg/dL", 1.0))) { s ->
@@ -65,7 +65,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
     },
 
     // ── Critical care ─────────────────────────────────────────────────────────────────────────
-    score("Revised Geneva Score", "Objective PE pretest probability", CalcCategory.CriticalCare,
+    score("Revised Geneva Score", "Objective PE pretest probability", CalcCategory.CriticalCareEmergency,
         listOf(yesNo("age65", "Age > 65", 1.0), yesNo("prior", "Previous DVT or PE", 3.0),
             yesNo("surgery", "Surgery / fracture within 1 month", 2.0), yesNo("cancer", "Active malignancy", 2.0),
             yesNo("leg_pain", "Unilateral lower limb pain", 3.0), yesNo("hemoptysis", "Hemoptysis", 2.0),
@@ -73,38 +73,38 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             yesNo("edema", "Pain on palpation and unilateral edema", 4.0))) { s ->
         when { s < 4 -> "Low PE probability"; s < 11 -> "Intermediate PE probability"; else -> "High PE probability" }
     },
-    score("qSOFA", "Quick sepsis-associated organ dysfunction screen", CalcCategory.CriticalCare,
+    score("qSOFA", "Quick sepsis-associated organ dysfunction screen", CalcCategory.CriticalCareEmergency,
         listOf(yesNo("rr", "Respiratory rate ≥ 22/min", 1.0), yesNo("mental", "Altered mentation", 1.0),
             yesNo("sbp", "Systolic BP ≤ 100 mmHg", 1.0))) { s ->
         if (s < 2) "0–1 — lower qSOFA risk" else "≥2 — higher risk; evaluate for sepsis / organ dysfunction"
     },
-    score("SIRS Criteria", "Systemic inflammatory response screen", CalcCategory.CriticalCare,
+    score("SIRS Criteria", "Systemic inflammatory response screen", CalcCategory.CriticalCareEmergency,
         listOf(yesNo("temp", "Temp > 38 °C or < 36 °C", 1.0), yesNo("hr", "Heart rate > 90/min", 1.0),
             yesNo("resp", "RR > 20/min or PaCO₂ < 32", 1.0),
             yesNo("wbc", "WBC > 12k, <4k, or bands > 10%", 1.0))) { s ->
         if (s < 2) "0–1 — SIRS not met" else "≥2 — SIRS met"
     },
-    score("Centor / McIsaac Score", "Strep pharyngitis prediction score", CalcCategory.CriticalCare,
+    score("Centor / McIsaac Score", "Strep pharyngitis prediction score", CalcCategory.InfectiousDisease,
         listOf(yesNo("fever", "Fever history or temp > 38 °C", 1.0), yesNo("cough", "Absence of cough", 1.0),
             yesNo("nodes", "Tender anterior cervical adenopathy", 1.0),
             yesNo("exudate", "Tonsillar swelling or exudate", 1.0),
             choices("age", "Age adjustment", 1.0 to "3–14 years", 0.0 to "15–44 years", -1.0 to "≥45 years"))) { s ->
         when { s < 2 -> "Low probability"; s < 4 -> "Intermediate probability"; else -> "Higher probability" }
     },
-    score("STOP-BANG", "Obstructive sleep apnea screening score", CalcCategory.CriticalCare,
+    score("STOP-BANG", "Obstructive sleep apnea screening score", CalcCategory.Pulmonology,
         listOf(yesNo("snore", "Snoring", 1.0), yesNo("tired", "Tired / daytime sleepiness", 1.0),
             yesNo("observed", "Observed apnea", 1.0), yesNo("pressure", "Hypertension", 1.0),
             yesNo("bmi", "BMI > 35", 1.0), yesNo("age", "Age > 50", 1.0),
             yesNo("neck", "Neck circumference > 40 cm", 1.0), yesNo("sex", "Male sex", 1.0))) { s ->
         when { s < 3 -> "0–2 — low OSA risk"; s < 5 -> "3–4 — intermediate OSA risk"; else -> "5–8 — high OSA risk" }
     },
-    score("Glasgow Coma Scale", "Eye + Verbal + Motor", CalcCategory.CriticalCare,
+    score("Glasgow Coma Scale", "Eye + Verbal + Motor", CalcCategory.Neurology,
         listOf(choices("eye", "Eye opening", 4.0 to "Spontaneous", 3.0 to "To voice", 2.0 to "To pain", 1.0 to "None"),
             choices("verbal", "Verbal response", 5.0 to "Oriented", 4.0 to "Confused", 3.0 to "Words", 2.0 to "Sounds", 1.0 to "None"),
             choices("motor", "Motor response", 6.0 to "Obeys", 5.0 to "Localizes", 4.0 to "Withdraws", 3.0 to "Flexion", 2.0 to "Extension", 1.0 to "None"))) { s ->
         when { s >= 13 -> "Mild impairment"; s >= 9 -> "Moderate impairment"; else -> "Severe impairment — consider airway protection if ≤8" }
     },
-    score("NIH Stroke Scale", "Acute stroke severity", CalcCategory.CriticalCare,
+    score("NIH Stroke Scale", "Acute stroke severity", CalcCategory.Neurology,
         listOf(
             choices("loc", "1a. Level of consciousness", 0.0 to "Alert", 1.0 to "Not alert, arousable", 2.0 to "Repeated stimulation", 3.0 to "Coma / unresponsive"),
             choices("loc_questions", "1b. LOC questions", 0.0 to "Both correct", 1.0 to "One correct", 2.0 to "Neither correct"),
@@ -130,7 +130,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             else -> "21–42 — severe stroke"
         }
     },
-    score("Wells Score (DVT)", "DVT pre-test probability", CalcCategory.CriticalCare,
+    score("Wells Score (DVT)", "DVT pre-test probability", CalcCategory.CriticalCareEmergency,
         listOf(yesNo("cancer", "Active cancer", 1.0), yesNo("paralysis", "Paralysis / cast", 1.0),
             yesNo("bedridden", "Bedridden or surgery", 1.0), yesNo("tenderness", "Deep vein tenderness", 1.0),
             yesNo("swelling", "Entire leg swollen", 1.0), yesNo("calf", "Calf swelling > 3 cm", 1.0),
@@ -138,14 +138,14 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             yesNo("alt_dx", "Alternative diagnosis as likely", -2.0))) { s ->
         when { s < 1 -> "Low probability"; s < 3 -> "Moderate probability"; else -> "High probability" }
     },
-    score("Wells Score (PE)", "PE pre-test probability", CalcCategory.CriticalCare,
+    score("Wells Score (PE)", "PE pre-test probability", CalcCategory.CriticalCareEmergency,
         listOf(yesNo("dvt_sx", "Clinical signs of DVT", 3.0), yesNo("alt_dx", "PE more likely", 3.0),
             yesNo("hr100", "HR > 100", 1.5), yesNo("immob", "Immobilization / surgery", 1.5),
             yesNo("prev_dvt", "Previous DVT / PE", 1.5), yesNo("haemop", "Hemoptysis", 1.0),
             yesNo("cancer", "Active malignancy", 1.0))) { s ->
         when { s < 2 -> "Low probability"; s < 6 -> "Moderate probability"; else -> "High probability" }
     },
-    score("CURB-65", "Pneumonia severity", CalcCategory.CriticalCare,
+    score("CURB-65", "Pneumonia severity", CalcCategory.Pulmonology,
         listOf(yesNo("confusion", "Confusion", 1.0), yesNo("bun", "BUN > 19", 1.0),
             yesNo("rr", "RR ≥ 30", 1.0), yesNo("bp", "Low BP", 1.0), yesNo("age65", "Age ≥ 65", 1.0))) { s ->
         when {
@@ -154,7 +154,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             else -> "Severe pneumonia — consider ICU / urgent care"
         }
     },
-    score("SOFA Score", "Sequential organ failure", CalcCategory.CriticalCare,
+    score("SOFA Score", "Sequential organ failure", CalcCategory.CriticalCareEmergency,
         listOf(choices("pf", "PaO₂ / FiO₂", 0.0 to "≥400", 1.0 to "300–399", 2.0 to "200–299", 3.0 to "100–199", 4.0 to "<100"),
             choices("plt", "Platelets", 0.0 to "≥150", 1.0 to "100–149", 2.0 to "50–99", 3.0 to "20–49", 4.0 to "<20"),
             choices("bil", "Bilirubin", 0.0 to "<1.2", 1.0 to "1.2–1.9", 2.0 to "2–5.9", 3.0 to "6–11.9", 4.0 to "≥12"),
@@ -163,7 +163,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             choices("cr", "Creatinine", 0.0 to "<1.2", 1.0 to "1.2–1.9", 2.0 to "2–3.4", 3.0 to "3.5–4.9", 4.0 to ">5"))) { s ->
         when { s < 7 -> "Lower organ failure burden"; s < 11 -> "Moderate organ failure burden"; else -> "High organ failure burden / mortality risk" }
     },
-    score("APGAR Score", "Neonatal wellbeing", CalcCategory.CriticalCare,
+    score("APGAR Score", "Neonatal wellbeing", CalcCategory.ObstetricsNeonatology,
         listOf(choices("activity", "Activity", 0.0 to "Absent", 1.0 to "Some flexion", 2.0 to "Active"),
             choices("pulse", "Pulse", 0.0 to "Absent", 1.0 to "<100", 2.0 to "≥100"),
             choices("grimace", "Grimace", 0.0 to "None", 1.0 to "Grimace", 2.0 to "Cry"),
@@ -171,7 +171,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             choices("respiration", "Respiration", 0.0 to "Absent", 1.0 to "Weak", 2.0 to "Strong cry"))) { s ->
         when { s >= 7 -> "Normal transition"; s >= 4 -> "Moderate concern — stimulate / support"; else -> "Severely depressed — resuscitation likely needed" }
     },
-    CalcSpec("NEWS2 Score", "Clinical deterioration", CalcCategory.CriticalCare,
+    CalcSpec("NEWS2 Score", "Clinical deterioration", CalcCategory.CriticalCareEmergency,
         listOf(choices("rr", "Resp rate", 3.0 to "≤8", 1.0 to "9–11", 0.0 to "12–20", 2.0 to "21–24", 3.0 to "≥25"),
             choices("failure", "Hypercapnic respiratory failure", 0.0 to "No", 1.0 to "Yes"),
             choices("spo2", "SpO2 scale 1", 3.0 to "≤91", 2.0 to "92–93", 1.0 to "94–95", 0.0 to "≥96"),
@@ -193,7 +193,7 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             else -> "high risk — emergency response"
         })
     },
-    CalcSpec("APACHE II Score", "Critical illness severity score", CalcCategory.CriticalCare,
+    CalcSpec("APACHE II Score", "Critical illness severity score", CalcCategory.CriticalCareEmergency,
         listOf(
             choices("organ_insufficiency", "Severe organ failure or immunocompromise", 0.0 to "No", 1.0 to "Yes"),
             choices("surgery", "Type of surgery", 0.0 to "Emergency", 1.0 to "Elective", 2.0 to "Nonoperative"),
@@ -235,13 +235,13 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
     },
 
     // ── Hepatology ─────────────────────────────────────────────────────────────────────────────
-    score("BISAP Score", "Early pancreatitis mortality risk score", CalcCategory.Hepatology,
+    score("BISAP Score", "Early pancreatitis mortality risk score", CalcCategory.GastroHepatology,
         listOf(yesNo("bun", "BUN > 25 mg/dL", 1.0), yesNo("mental", "Impaired mental status", 1.0),
             yesNo("sirs", "SIRS present", 1.0), yesNo("age", "Age > 60", 1.0),
             yesNo("effusion", "Pleural effusion", 1.0))) { s ->
         if (s < 3) "0–2 — lower mortality risk" else "≥3 — higher mortality risk"
     },
-    score("Child-Pugh Score", "Liver disease severity", CalcCategory.Hepatology,
+    score("Child-Pugh Score", "Liver disease severity", CalcCategory.GastroHepatology,
         listOf(choices("bilirubin", "Bilirubin", 1.0 to "<2", 2.0 to "2–3", 3.0 to ">3"),
             choices("albumin", "Albumin", 1.0 to ">3.5", 2.0 to "2.8–3.5", 3.0 to "<2.8"),
             choices("pt_inr", "INR", 1.0 to "<1.7", 2.0 to "1.7–2.3", 3.0 to ">2.3"),
@@ -273,14 +273,14 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
     },
 
     // ── Hematology / Body metrics ──────────────────────────────────────────────────────────────
-    score("4T Score", "Pretest probability of heparin-induced thrombocytopenia", CalcCategory.Hematology,
+    score("4T Score", "Pretest probability of heparin-induced thrombocytopenia", CalcCategory.HematologyCoagulation,
         listOf(choices("thrombocytopenia", "Thrombocytopenia", 0.0 to "Platelet fall <30% or nadir <10", 1.0 to "Fall 30–50% or nadir 10–19", 2.0 to "Fall >50% and nadir ≥20"),
             choices("timing", "Timing of platelet fall", 0.0 to "<4 days without recent heparin", 1.0 to "Unclear or >10 days", 2.0 to "Days 5–10 or ≤1 day with recent exposure"),
             choices("thrombosis", "Thrombosis or sequelae", 0.0 to "None", 1.0 to "Progressive / recurrent thrombosis or skin lesions", 2.0 to "New thrombosis, skin necrosis, or acute systemic reaction"),
             choices("other", "Other causes of thrombocytopenia", 0.0 to "Definite other cause", 1.0 to "Possible other cause", 2.0 to "No apparent other cause"))) { s ->
         when { s < 4 -> "Low probability of HIT"; s < 6 -> "Intermediate probability of HIT"; else -> "High probability of HIT" }
     },
-    score("Fracture Index without known BMD", "Estimates fracture risk when BMD is unavailable", CalcCategory.BodyMetrics,
+    score("Fracture Index without known BMD", "Estimates fracture risk when BMD is unavailable", CalcCategory.OrthopedicsBone,
         listOf(choices("age", "Age", 0.0 to "<65", 1.0 to "65–69", 2.0 to "70–74", 3.0 to "75–79", 4.0 to "≥80"),
             yesNo("prior", "Prior fracture after age 50", 1.0), yesNo("mother", "Maternal hip fracture", 1.0),
             yesNo("weight", "Weight < 57 kg", 1.0), yesNo("smoker", "Current smoker", 1.0),

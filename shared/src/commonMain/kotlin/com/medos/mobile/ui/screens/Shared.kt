@@ -41,29 +41,39 @@ fun Source.icon(): ImageVector = when (this) {
 }
 @Composable fun CalcCategory.tone(): Tone = Med.extras.let {
     when (this) {
-        CalcCategory.BodyMetrics, CalcCategory.Fluids -> it.teal
-        CalcCategory.Renal, CalcCategory.Lipids -> it.blue
-        CalcCategory.AcidBase, CalcCategory.Oncology -> it.violet
-        CalcCategory.Cardiac, CalcCategory.Toxicology -> it.rose
-        CalcCategory.Hematology, CalcCategory.CriticalCare -> it.amber
-        CalcCategory.Hepatology, CalcCategory.Pharmacology -> it.green
+        CalcCategory.BodyMetricsNutrition, CalcCategory.Conversions -> it.teal
+        CalcCategory.Renal, CalcCategory.Pharmacokinetics -> it.blue
+        CalcCategory.AcidBaseElectrolytes, CalcCategory.EndocrineMetabolic -> it.violet
+        CalcCategory.Cardiology, CalcCategory.Neurology, CalcCategory.Toxicology -> it.rose
+        CalcCategory.HematologyCoagulation, CalcCategory.CriticalCareEmergency, CalcCategory.Pulmonology -> it.amber
+        CalcCategory.GastroHepatology, CalcCategory.InfectiousDisease, CalcCategory.ObstetricsNeonatology -> it.green
+        CalcCategory.DosingInfusions, CalcCategory.Dental, CalcCategory.OrthopedicsBone -> it.violet
+        CalcCategory.PediatricsGrowth, CalcCategory.GeneralOther -> it.blue
     }
 }
 
 /** A stable icon per calculator category, reused by the list cards and the category chips. */
 fun CalcCategory.icon(): ImageVector = when (this) {
-    CalcCategory.BodyMetrics -> Icons.Rounded.Accessibility
+    CalcCategory.BodyMetricsNutrition -> Icons.Rounded.Accessibility
     CalcCategory.Renal -> Icons.Rounded.WaterDrop
-    CalcCategory.AcidBase -> Icons.Rounded.Science
-    CalcCategory.Cardiac -> Icons.Rounded.MonitorHeart
-    CalcCategory.Hematology -> Icons.Rounded.FavoriteBorder
-    CalcCategory.Hepatology -> Icons.Rounded.HealthAndSafety
+    CalcCategory.AcidBaseElectrolytes -> Icons.Rounded.Science
+    CalcCategory.Cardiology -> Icons.Rounded.MonitorHeart
+    CalcCategory.HematologyCoagulation -> Icons.Rounded.FavoriteBorder
+    CalcCategory.GastroHepatology -> Icons.Rounded.HealthAndSafety
     CalcCategory.Toxicology -> Icons.Rounded.WarningAmber
-    CalcCategory.Fluids -> Icons.Rounded.Tune
-    CalcCategory.CriticalCare -> Icons.Rounded.Emergency
-    CalcCategory.Oncology -> Icons.Rounded.Vaccines
-    CalcCategory.Lipids -> Icons.Rounded.Insights
-    CalcCategory.Pharmacology -> Icons.Rounded.Medication
+    CalcCategory.CriticalCareEmergency -> Icons.Rounded.Emergency
+    CalcCategory.DosingInfusions -> Icons.Rounded.Vaccines
+    CalcCategory.Pharmacokinetics -> Icons.Rounded.Insights
+    CalcCategory.EndocrineMetabolic -> Icons.Rounded.Science
+    CalcCategory.PediatricsGrowth -> Icons.Rounded.Accessibility
+    CalcCategory.Pulmonology -> Icons.Rounded.MonitorHeart
+    CalcCategory.Neurology -> Icons.Rounded.MonitorHeart
+    CalcCategory.InfectiousDisease -> Icons.Rounded.HealthAndSafety
+    CalcCategory.ObstetricsNeonatology -> Icons.Rounded.FavoriteBorder
+    CalcCategory.Conversions -> Icons.Rounded.Tune
+    CalcCategory.Dental -> Icons.Rounded.HealthAndSafety
+    CalcCategory.OrthopedicsBone -> Icons.Rounded.Accessibility
+    CalcCategory.GeneralOther -> Icons.Rounded.Calculate
 }
 @Composable fun Feature.tone(): Tone = Med.extras.let {
     when (this) {

@@ -32,6 +32,7 @@ import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.components.inlineHtml
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.sheets.icon
 import com.medos.mobile.ui.theme.*
@@ -336,19 +337,22 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
 
 /** The exact query, marked with a soft highlight so the matched text is obvious at a glance. */
 private fun markedTitle(text: String, query: String): androidx.compose.ui.text.AnnotatedString {
+    val base = inlineHtml(text)
     val needle = query.trim()
-    if (needle.isEmpty()) return androidx.compose.ui.text.AnnotatedString(text)
-    val start = text.indexOf(needle, ignoreCase = true)
-    if (start < 0) return androidx.compose.ui.text.AnnotatedString(text)
+    if (needle.isEmpty()) return base
+    val plain = base.text
+    val start = plain.indexOf(needle, ignoreCase = true)
+    if (start < 0) return base
     return androidx.compose.ui.text.buildAnnotatedString {
-        append(text.substring(0, start))
-        withStyle(
+        append(base)
+        addStyle(
             androidx.compose.ui.text.SpanStyle(
                 background = Color(0xFFFFE066),
                 color = Color(0xFF1A1A1A),
             ),
-        ) { append(text.substring(start, start + needle.length)) }
-        append(text.substring(start + needle.length))
+            start,
+            start + needle.length,
+        )
     }
 }
 
@@ -368,9 +372,10 @@ private fun SearchResultCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(markedTitle(h.title, query), style = MaterialTheme.typography.titleMedium, maxLines = 2)
                 Text("${h.source.label} · ${h.kind}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (h.summary.isNotBlank()) {
+                val summary = cleanPreview(h.summary, 180)
+                if (summary.isNotBlank()) {
                     Text(
-                        h.summary, style = MaterialTheme.typography.bodySmall,
+                        summary, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -397,8 +402,9 @@ private fun TopHitCard(h: SearchHit, query: String, onOpen: (String) -> Unit, on
             }
             Text(markedTitle(h.title, query), style = MaterialTheme.typography.titleLarge)
             Text("${h.source.label} · ${h.kind}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (h.summary.isNotBlank()) {
-                Text(h.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
+            val summary = cleanPreview(h.summary, 400)
+            if (summary.isNotBlank()) {
+                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MedButton("Open", { onOpen(h.route) }, modifier = Modifier.weight(1f), icon = Icons.Rounded.OpenInNew)

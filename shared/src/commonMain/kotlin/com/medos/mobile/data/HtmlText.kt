@@ -8,7 +8,8 @@ package com.medos.mobile.data
  * pack stays authoritative. Anything this function cannot map to text is dropped from the reading
  * view, never invented.
  */
-private val SCRIPT = Regex("<(script|style)\\b[^>]*>.*?</\\1>", RegexOption.IGNORE_CASE)
+private val SCRIPT = Regex("<(script|style)\\b[^>]*>.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
 private val TAG = Regex("<[^>]*>", RegexOption.IGNORE_CASE)
 private val HEADING = Regex("<h([1-6])\\b[^>]*>(.*?)</h\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val BLOCK = Regex("</(p|div|li|tr|h[1-6]|section|table|ul|ol|blockquote|dt|dd)>", RegexOption.IGNORE_CASE)
@@ -54,10 +55,14 @@ fun decodeEntities(text: String): String {
 private fun codePoint(code: Int): String? =
     if (code in 1..0x10FFFF) code.toChar().toString() else null
 
+/** Strip script/style/comment blocks for safe display. */
+fun stripHtmlJunk(markup: String): String =
+    if (markup.isBlank()) "" else COMMENT.replace(SCRIPT.replace(markup, " "), " ")
+
 /** Tags stripped, block boundaries kept as newlines, entities decoded. */
 fun htmlToText(markup: String): String {
     if (markup.isBlank()) return ""
-    var s = SCRIPT.replace(markup, " ")
+    var s = stripHtmlJunk(markup)
     s = HEADING.replace(s) { "\n" + TAG.replace(it.groupValues[2], " ") + "\n" }
     s = BREAK.replace(s, "\n")
     s = BLOCK.replace(s, "\n")
@@ -67,6 +72,13 @@ fun htmlToText(markup: String): String {
     s = s.lines().joinToString("\n") { it.trim() }
     s = BLANKS.replace(s, "\n\n")
     return s.trim()
+}
+
+/** A cleaned, single-line preview for cards/peek surfaces. */
+fun cleanPreview(text: String?, maxChars: Int = 400): String {
+    val t = htmlToText(text.orEmpty()).replace(Regex("\\s+"), " ").trim()
+    if (t.isEmpty()) return ""
+    return if (t.length <= maxChars) t else t.take(maxChars).trimEnd() + "…"
 }
 
 /** Splits a document at its own headings; the text before the first heading gets [leadHeading]. */

@@ -35,6 +35,7 @@ import com.medos.mobile.ui.LocalDataRestored
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.LocalUserDataStore
 import com.medos.mobile.ui.components.*
+import com.medos.mobile.ui.components.inlineHtml
 import com.medos.mobile.ui.screens.readerSectionItemIndex
 import com.medos.mobile.ui.screens.tone
 import com.medos.mobile.ui.theme.Med
@@ -153,16 +154,17 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, onOpen: () -> 
     val share = rememberShareAction()
     val tone = item.source.tone()
     val cs = MaterialTheme.colorScheme
+    val preview = cleanPreview(item.summary).ifBlank { "No preview available" }
     SheetColumn {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             IconChip(item.source.icon(), tone, size = 52.dp)
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 30.sp))
+                Text(inlineHtml(item.title), style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 30.sp))
                 Text("${item.source.label} · ${item.kind}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
             IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
         }
-        MedCard { Text(item.summary.ifBlank { "No preview available for this item." }, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
+        MedCard { Text(preview, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
         if (item.facts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item.facts.forEach { f ->
                 Text(

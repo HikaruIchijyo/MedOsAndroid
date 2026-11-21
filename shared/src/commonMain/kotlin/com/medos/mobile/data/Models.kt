@@ -6,21 +6,43 @@ enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Cal
 @Serializable
 data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList(), /** Route that reopens this exact item; blank when the source has no detail screen. */ val route: String = "")
 
+/** Calculator categories matching the Lexicomp/Lexi-Calc audit taxonomy. */
 enum class CalcCategory(val label: String) {
-    BodyMetrics("Body metrics"),
+    AcidBaseElectrolytes("Acid-base / electrolytes"),
+    BodyMetricsNutrition("Body metrics / nutrition"),
+    Cardiology("Cardiology"),
+    Conversions("Conversions"),
+    CriticalCareEmergency("Critical care / emergency"),
+    Dental("Dental"),
+    DosingInfusions("Dosing / infusions"),
+    EndocrineMetabolic("Endocrine / metabolic"),
+    GastroHepatology("Gastroenterology / hepatology"),
+    GeneralOther("General / other"),
+    HematologyCoagulation("Hematology / coagulation"),
+    InfectiousDisease("Infectious disease"),
+    Neurology("Neurology"),
+    ObstetricsNeonatology("Obstetrics / neonatology"),
+    OrthopedicsBone("Orthopedics / bone"),
+    PediatricsGrowth("Pediatrics / growth"),
+    Pharmacokinetics("Pharmacokinetics"),
+    Pulmonology("Pulmonology"),
     Renal("Renal"),
-    AcidBase("Acid-base"),
-    Cardiac("Cardiac"),
-    Hematology("Hematology"),
-    Hepatology("Liver & GI"),
     Toxicology("Toxicology"),
-    Fluids("Fluids & electrolytes"),
-    CriticalCare("Critical care"),
-    Oncology("Oncology"),
-    Lipids("Lipids"),
-    Pharmacology("Pharmacology"),
 }
-data class Calculator(val title: String, val subtitle: String, val category: CalcCategory)
+
+/**
+ * One calculator in the catalog. [id]/[nativeId]/[nativeName] come from the source audit and are
+ * used for stable lookup and routing; [subtitle] is the short description shown in lists.
+ */
+data class Calculator(
+    val id: String,
+    val title: String,
+    val category: CalcCategory,
+    val subtitle: String,
+    val status: String = "",
+    val nativeId: String = "",
+    val nativeName: String = "",
+)
 
 enum class LogLevel(val label: String) { Info("Info"), Warn("Warn"), Error("Error") }
 data class LogEntry(val time: String, val level: LogLevel, val tag: String, val message: String)

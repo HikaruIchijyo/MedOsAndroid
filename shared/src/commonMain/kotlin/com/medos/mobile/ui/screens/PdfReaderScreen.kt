@@ -271,16 +271,13 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (continuous) {
-                    Text("Highlighting on · drag to mark", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text("Drag to highlight", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("Drag to highlight · tap highlight to remove", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HighlightColors.forEach { (argb, label) ->
+                    val selected = color == argb
                     Box(
                         Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
                             .background(Color(argb.toInt()))
-                            .border(if (color == argb) 2.dp else 1.dp, if (color == argb) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(6.dp))
+                            .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
                             .clickable { color = argb },
                     )
                 }
@@ -300,7 +297,7 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
                 DockButton(Icons.Rounded.ArrowForwardIos) { goToPage(page + 1) }
                 DockDivider()
                 DockButton(
-                    if (highlighting) Icons.Rounded.Highlight else Icons.Rounded.HighlightOff,
+                    Icons.Rounded.Highlight,
                     active = highlighting,
                 ) { highlighting = !highlighting }
                 DockButton(Icons.Rounded.Notes, active = highlights.isNotEmpty()) { notesOpen = true }

@@ -30,7 +30,7 @@
 | 🔎 | **Global search** | FTS5 across every installed pack, with a `LIKE` fallback — only results the app can actually open. |
 | 📖 | **Reader & library** | Full UpToDate topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
 | 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
-| 🧮 | **59 calculators** | The real desktop formulas: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II and more. |
+| 🧮 | **191 calculators** | The full PC/Lexi catalog: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II → Fomepizole dosing → Lung blast injury and more. |
 | 📝 | **Q-Bank** | UWorld / AMBOSS / NBME questions decrypted **on device** with source answers, explanations and real hints. |
 | 📚 | **Glossary** | 33k real terms with FTS5 search. |
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |

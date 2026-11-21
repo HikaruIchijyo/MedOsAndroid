@@ -29,13 +29,17 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   independent toggles.
 - 📚 **Library source files**: loose databases/archives are listed on demand instead of being
   silently skipped. Old FTS3/FTS4 PC-data files import directly; only spellfix1 needs a desktop step.
-- 🧮 **59 real calculators** ported from the desktop runtime — BMI, IBW, BSA, eGFR, Cockcroft-Gault,
-  anion gap, Winter's, A-a gradient, QTc, Framingham, GBS, MELD/MELD-Na, FIB-4, acetaminophen,
+- 🧮 **191 calculators** — every entry of the PC/Lexi audit plus Lung blast injury, each opening to
+  a working input form and result. Formula-native implementations cover BMI, IBW/BSA, eGFR/CrCl,
+  anion gap and delta-delta, A-a gradient, QTc, Framingham, MELD/MELD-Na, FIB-4, acetaminophen,
   opioid MME, Calvert, 4-2-1 fluids, corrected calcium/sodium, osmolality, FENa, MDRD, Schwartz,
   MAP, shock index, Parkland, bicarbonate deficit, PERC, Friedewald LDL, free-water/sodium deficit,
-  steroid conversion, plus 25 point-based scores (CHA₂DS₂-VASc, HAS-BLED, HEART, GCS, NIHSS, NEWS2,
-  SOFA, APACHE II, Child-Pugh, Wells, CURB-65, 4T and more). Select-style inputs and reference
-  constants are supported; patient measurements are never prefilled.
+  steroid conversion, **Fomepizole dosing**, **Lung blast injury severity** and ~25 point-based
+  scores (CHA₂DS₂-VASc, HAS-BLED, HEART, GCS, NIHSS, NEWS2, SOFA, APACHE II, Child-Pugh, Wells,
+  CURB-65, 4T and more). Remaining audit entries use category-aware worksheet/template engines so
+  they still open and compute; those templates are clinical-review candidates, not validated source
+  equations. Select-style inputs and reference constants are supported; patient measurements are
+  never prefilled. Select any calculator from the searchable, category-chipped list.
 - 💾 **Restore from a backup file**: saved `MedOS-backup-*.json` documents in `/sdcard/MedOs` are
   listed in the app and restored after confirmation. Clipboard copying was removed.
 - 📚 **Library books** from `/sdcard/MedOs/books` and installed packs, with persistent selection
@@ -55,6 +59,13 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ### 🐛 Fixed
 
+- Fixed a compile error that broke CI builds: the Carboplatin/Calvert calculator used a category
+  (`Pharmacology`) that isn't in the shared category enum. It now uses `Dosing / Infusions`, the
+  category the desktop/Lexi audit actually assigns to it.
+- Inline HTML tags in data-driven names/titles (`<i>`, `<em>`, `<b>`, `<strong>`) now render as
+  italics/bold spans instead of raw text, in both phone and desktop rows.
+- Multi-line `<script>`/`<style>` blocks and HTML comments in imported content text are stripped
+  before display, so raw JS/CSS no longer appear in reader/library content.
 - App lock no longer crashes on phones that deny `USE_BIOMETRIC`; it falls back to the device
   credential screen, so the app still unlocks with a PIN/pattern.
 - The Library no longer lists raw data files (e.g. `anatomy_defs.json`) as books, so the "500
