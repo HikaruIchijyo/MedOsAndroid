@@ -456,20 +456,77 @@ bytes, not from an estimate:
    that whole tree into the installed pack — 8 unlisted copies of real DBs.
    Fixed: staging now lives in the app's private cache and is deleted in a
    `finally`. Only ~2.82 GiB was real database content.
-2. **`utdasset.sqlite` is a broken entry in the source ZIP**, not a password
-   problem: its central-directory record (STORED, 3,123,625,984 bytes) points to
-   a local offset containing random bytes (no `PK\x03\x04`), and the archive has
-   only 22 `SQLite format 3` local headers — the 22 DBs that imported. The 2.91
-   GiB UpToDate topics/graphics/pages DB cannot be recovered from this file.
-   Fix: re-copy the archive, or build the `uptodate` pack from the universal
-   desktop archive with `tools/prepare_packs.py`. Make the log message say
-   "corrupt entry — re-copy the archive" explicitly.
+2. **`utdasset.sqlite` is a broken entry in the source ZIP** (details in §10.4).
 3. **The importer reads only SQLite files and nested pack zips.** `openRawZip()`
    filters to `.db`/`.sqlite`/`.sqlite3`/`.zip`; the archive's images, HTML,
-   PDF/EPUB, Anki and thumbnails are never read (no reader for loose media). To
-   make a raw ZIP import complete, either build family packs with `media.zip`
-   on the desktop, or extend the on-device converter to bundle loose media into
-   a per-family `media.zip` registered in the manifest.
+   PDF/EPUB, Anki and thumbnails are never read. The fix is §10.3/§10.5.
+
+### 10.3 How the desktop handles import — whole folders, not just DBs (confirmed)
+Read from `MedOS-desktop-1.1.5-cumulative-update.zip`
+(`MedOS Update/payload/app/backend/pack_paths.py` + `packs.py`, 2026-09-15 build):
+- A pack is declared as a list of **whole paths** in `PACK_TORRENT_PATHS`, e.g.
+  `data/amboss`, `data/mksap19part2db`, `data/uworld/step1`,
+  `data/INTERNAL-2026-march`, `data/anki`, `data/uptodate`. `iter_pack_files()`
+  walks each path with `rglob("*")` and yields **every file underneath it** —
+  the databases *and* their sibling media, images, HTML, PDFs, everything. The
+  user's reading is correct: "it handles everything of that specific folder."
+- Only a small exclusion list is skipped: cache dirs (`cache`, `__pycache__`,
+  `_fa_snippet_cache`, `.cache`, `.downloads`, `.git`, `node_modules`, WSA,
+  scratch, archive, phone), the 74k loose Anki `collection.media` directory
+  (shipped instead as `collection.media.7z`), a scratch RxNorm folder, and
+  suffix noise (`.journal`, `.log`, `.pid`, `.tmp`, `.err`). **Media inside a
+  pack's folder is deliberately kept** — that is how Q-bank pictures, UWorld
+  `Images/*.html`, AMBOSS `Images/big_*.jpg` and anatomy/GLB assets reach the
+  readers. The desktop's `_qbank_probe` and `bankIcon` resolution assume those
+  files sit at their original pack-relative paths.
+- Consequence: the phone's raw-ZIP converter is the odd one out. It must be
+  brought to the same model — import the **whole folder** (DB + media at their
+  original relative paths), not just the SQLite files — or pictures embedded in
+  question banks will never render. Plan in §10.5.
+
+### 10.4 UpToDate — rechecked: encrypted content, but the phone ZIP entry is dangling
+Two separate things were checked; the earlier "unrecoverable" conclusion was
+half right and is now corrected:
+- **The file is NOT ZIP/password encrypted.** The central-directory record for
+  `data/uptodate/utdasset.sqlite` has general-purpose flags `00 00` (no encryption
+  bit), method `00 00` (STORED), size 3,123,625,984 bytes. Its ZIP64 local-header
+  offset points into random bytes — there is no `PK\x03\x04` local header for that
+  filename anywhere in `medos-phone-data.zip`, and only 22 `SQLite format 3`
+  headers exist (the 22 DBs that imported). So this specific archive entry is a
+  **dangling central-directory record** — a broken/cut ZIP, not a bad password.
+  Re-scanning it will always fail; it must be re-copied or rebuilt.
+- **The UpToDate *content* is encrypted, and we CAN decrypt it.** The desktop
+  ships `backend/utd_crypto.py`, `utd_content.py` and
+  `scripts/utd_decrypt_assets.py`. Each `topic_asset.payload` is
+  AES-128-CBC + gzip + base64 (PBKDF2-HMAC-SHA1, 19 iters); the content key is
+  bundled in `utd_content.py` (`_SHIPPED_CONTENT_PASSWORD`, recognised by the
+  exact SHA-256 of topic 1's ciphertext). I verified locally that the good copy
+  at `/root/.buddy/work/medos-unlocked/utdasset.sqlite` (from the universal
+  desktop archive) has that exact topic-1 fingerprint and decrypts to a real
+  article ("Complications of abdominal surgical incisions", 108k-char body).
+  So UpToDate is recoverable — but from the universal desktop archive, **not**
+  from the broken phone ZIP. Plan: build the `uptodate` pack from that archive
+  (or decrypt locally with the shipped key), never from `medos-phone-data.zip`.
+
+### 10.5 Plan: make Android import *everything* like the desktop
+1. **Bundled media in a per-family `media.zip`** — extend `openRawZip()` /
+   `DeviceConverter` so that, for every group of DBs, all sibling non-DB files
+   under the same source folder (images, HTML, PDF/EPUB, GLB, icons, `*.sqlite`
+   sidecars) are collected at their original pack-relative paths into a
+   `media.zip` stored in the pack and listed in the manifest. `JvmPackInstaller`
+   unpacks it verbatim, so `packs.store.file(id, rel)` resolves Q-bank pictures
+   and bank icons to real files and the readers render them. Exclusions mirror
+   the desktop's (cache dirs, `collection.media` loose dir, suffix noise). This
+   is the on-device equivalent of the desktop's whole-folder walk (§10.3).
+2. **UpToDate from a good source** — build the `uptodate` pack from the universal
+   desktop archive with the shipped content key (§10.4); treat a dangling ZIP
+   entry as "corrupt archive — re-copy/re-import", never as a password prompt.
+3. **Accurate progress/size reporting** — count media bytes toward the imported
+   total, and report skipped/corrupt entries explicitly so 10.87 GiB → X GiB is
+   always explained rather than guessed.
+4. **Verify** — re-import `medos-phone-data.zip` on the phone, confirm no
+   `data/staging` duplicates are installed, confirm Q-bank pictures render, and
+   confirm UpToDate topics open from a pack built off the good archive.
 
 Next: start the cross-platform client, reusing the shared Kotlin code and the
 same pack format.
