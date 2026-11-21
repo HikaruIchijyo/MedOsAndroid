@@ -251,9 +251,22 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             router.closeTabRoute(route)
         }
     }
+    // A sheet has its own little back-stack (Modules -> module metadata). System/edge back must
+    // step through it exactly like the sheet's own back arrow; closing the whole stack here is what
+    // dropped the user on Home instead of returning to the Modules list.
+    val previousSheet: (SheetPage) -> SheetPage? = { p ->
+        when (p) {
+            is SheetPage.ModuleDetails -> SheetPage.Modules(p.back)
+            is SheetPage.Modules -> if (p.back) SheetPage.More else null
+            is SheetPage.Logs -> SheetPage.More
+            SheetPage.UserData -> SheetPage.More
+            else -> null
+        }
+    }
     val navigateBack: () -> Unit = {
+        val openSheet = sheet
         when {
-            sheet != null -> closeSheet(null)
+            openSheet != null -> closeSheet(previousSheet(openSheet))
             inQuestionBlock -> confirmLeaveQuiz = true
             router.canGoBack -> router.back()
             atTabRoot -> {
@@ -431,6 +444,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "settings/reader-toolkit" -> ReadingSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
+                    r == "settings/developer" -> DeveloperSettings(settings, vm, back)
                     r == "settings/about" -> AboutSettings(back, router::push)
                     r == "settings/licenses" -> LicensesScreen(back)
                 }

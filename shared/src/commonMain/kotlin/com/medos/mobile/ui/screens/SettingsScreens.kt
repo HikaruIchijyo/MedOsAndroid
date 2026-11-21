@@ -59,9 +59,18 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         item {
             Section("Navigation") {
                 ItemCard(
-                    Icons.Rounded.Tab, x.teal, "Tabs & startup",
-                    "Browser tabs ${if (settings.browserTabs) "on" else "off"} · ${settings.pinnedRoutes.size} in the bar",
+                    Icons.Rounded.Tab, x.teal, "Navigation & startup",
+                    "${settings.pinnedRoutes.size} in the bar · launch behaviour",
                     { onOpen("settings/navigation") },
+                )
+            }
+        }
+        item {
+            Section("Developer") {
+                ItemCard(
+                    Icons.Rounded.Tab, x.violet, "Developer options",
+                    "Browser tabs and advanced switches (off by default)",
+                    { onOpen("settings/developer") },
                 )
             }
         }
@@ -320,38 +329,9 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
     val pinned = settings.pinnedFeatures()
     val available = availableFeatures().filter { it !in pinned }
     val full = pinned.size >= MaxPinned
-    SubScreen("Navigation", "Tabs and the bottom bar", onBack) {
-        item {
-            Section("Browser-style tabs") {
-                SwitchCard(
-                    Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
-                    if (settings.browserTabs) "Open several topics side by side and switch between them"
-                    else "One screen at a time — opening something replaces the current view",
-                    settings.browserTabs, { vm.setBrowserTabs(it) },
-                )
-            }
-        }
-        item {
-            Section("New tabs") {
-                MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TabOpenMode.entries.forEach { mode ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .clickable { vm.setTabOpenMode(mode) }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(mode == settings.tabOpenMode, { vm.setTabOpenMode(mode) })
-                                Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
-                                    Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    SubScreen("Navigation", "The bottom bar and launch behaviour", onBack) {
+        // Browser tabs are deliberately not here: they are off by default and live under
+        // Developer options so a normal install never opens an extra tab or shows a tab bar.
         item { Section("Preview") { MedCard { Box(Modifier.padding(12.dp)) { BarPreview(pinned) } } } }
         item {
             Section("Pinned · ${pinned.size} of $MaxPinned") {
@@ -390,6 +370,49 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
                     else "Every screen starts fresh",
                     settings.resumeScreens, { vm.setResumeScreens(it) },
                 )
+            }
+        }
+    }
+}
+
+// ───────────── Developer ─────────────
+/**
+ * Experimental switches live here, out of the normal settings path. Browser tabs are off on a
+ * fresh install and stay off until someone turns them on deliberately; auto-opening a tab is a
+ * separate, equally explicit choice.
+ */
+@Composable
+fun DeveloperSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+    SubScreen("Developer options", "Off by default — turn on only if you need them", onBack) {
+        item {
+            Section("Browser-style tabs") {
+                SwitchCard(
+                    Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
+                    if (settings.browserTabs) "Open several topics side by side and switch between them"
+                    else "One screen at a time — opening something replaces the current view",
+                    settings.browserTabs, { vm.setBrowserTabs(it) },
+                )
+            }
+        }
+        item {
+            Section("New tabs") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TabOpenMode.entries.forEach { mode ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .clickable { vm.setTabOpenMode(mode) }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(mode == settings.tabOpenMode, { vm.setTabOpenMode(mode) })
+                                Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                                    Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

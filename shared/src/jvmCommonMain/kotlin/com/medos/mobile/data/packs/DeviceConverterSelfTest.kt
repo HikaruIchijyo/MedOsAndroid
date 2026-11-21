@@ -194,7 +194,8 @@ object DeviceConverterSelfTest {
 
     /**
      * Direct PC-data zip import: a raw zip with no manifest must install each SQLite database it
-     * contains as a verified pack, ignore non-database files and leave no temp tree behind.
+     * contains as a verified pack and bring its sibling media along at the original relative path
+     * (the desktop's whole-folder model). Cache noise is skipped and no temp tree is left behind.
      */
     fun runRawZip(): String {
         val scratch = kotlin.io.path.createTempDirectory("medos-rawzip-selftest").toFile()
@@ -215,8 +216,13 @@ object DeviceConverterSelfTest {
                     db.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
-                zip.putNextEntry(java.util.zip.ZipEntry("data/readme.txt"))
+                // Real bank media sits in the vendor's folder, so it groups with that bank's DB.
+                zip.putNextEntry(java.util.zip.ZipEntry("data/reference/readme.txt"))
                 zip.write("not a database".toByteArray())
+                zip.closeEntry()
+                // Cache noise must not be copied even though every other sibling file is.
+                zip.putNextEntry(java.util.zip.ZipEntry("data/cache/junk.png"))
+                zip.write(byteArrayOf(1, 2, 3))
                 zip.closeEntry()
             }
 
@@ -228,19 +234,26 @@ object DeviceConverterSelfTest {
 
             val outcome = converter.convert(source.absolutePath, {}, { false })
             check(outcome.ok) { "raw zip import failed: ${outcome.message}" }
-            check("1 database installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            check("1 database and 1 media file installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
             // "reference.db" is classified into Library & Indexes by its name.
             val installed = store.find(ModuleFamily.LIBRARY.id) ?: error("grouped pack from zip was not installed")
-            check(installed.manifest.entries.size == 1) { "unexpected manifest: ${installed.manifest.entries}" }
+            check(installed.manifest.entries.size == 2) { "unexpected manifest: ${installed.manifest.entries}" }
             val path = store.file(ModuleFamily.LIBRARY.id, "data/reference.db") ?: error("converted DB missing")
             val count = BundledSQLiteDriver().open(path).use { conn ->
                 conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
             }
             check(count == 1L) { "expected 1 row in the imported pack, got $count" }
-            check(store.find("readme-txt") == null) { "non-database entry became a pack" }
+            // The sibling media lands in the same pack, at its original path, with its own hash.
+            val media = installed.manifest.entries.firstOrNull { it.path == "data/reference/readme.txt" }
+                ?: error("sibling media missing from manifest: ${installed.manifest.entries}")
+            check(media.bytes == 14L && media.sha256.isNotBlank()) { "unexpected media entry: $media" }
+            val mediaPath = store.file(ModuleFamily.LIBRARY.id, "data/reference/readme.txt") ?: error("sibling media missing")
+            check(File(mediaPath).readText() == "not a database") { "sibling media was altered" }
+            check(store.file(ModuleFamily.LIBRARY.id, "data/cache/junk.png") == null) { "cache file was imported" }
+            check(store.find("readme-txt") == null) { "media file became its own pack" }
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after raw zip import" }
 
-            return "raw PC-data zip self-test OK · 1 database installed, non-database file ignored · ${outcome.message}"
+            return "raw PC-data zip self-test OK · 1 database + sibling media at original path, cache skipped · ${outcome.message}"
         } finally {
             scratch.deleteRecursively()
         }

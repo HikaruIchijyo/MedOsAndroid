@@ -38,7 +38,8 @@ data class AppSettings(
     val appIcon: AppIcon = AppIcon.Shield,
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
-    val tabOpenMode: TabOpenMode = TabOpenMode.Always,
+    /** A tap opens in place; auto-opening a tab is an explicit developer choice. */
+    val tabOpenMode: TabOpenMode = TabOpenMode.OnLongPress,
     /** Resume the last open tab on launch; when off, every launch starts at Home. */
     val continueOnLaunch: Boolean = true,
     /** Browser-style multi-tab content switching. Off = one screen opens in place. */
@@ -53,7 +54,8 @@ data class AppSettings(
     val appLock: Boolean = false,
     // Desktop / wide-window shell
     val sidebarLabels: Boolean = false,
-    val showTopTabs: Boolean = true,
+    /** No visible tab bar until someone enables it in Developer options. */
+    val showTopTabs: Boolean = false,
     val showDock: Boolean = true,
 )
 
@@ -87,7 +89,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Shield,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
-        tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.Always,
+        tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.OnLongPress,
         continueOnLaunch = storage.read("continue_on_launch")?.toBooleanStrictOrNull() ?: true,
         browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: false,
         resumeScreens = storage.read("resume_screens")?.toBooleanStrictOrNull() ?: true,
@@ -97,7 +99,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         onboardingDone = storage.read("onboarding_done")?.toBooleanStrictOrNull() ?: false,
         appLock = storage.read("app_lock")?.toBooleanStrictOrNull() ?: false,
         sidebarLabels = storage.read("sidebar_labels")?.toBooleanStrictOrNull() ?: false,
-        showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: true,
+        showTopTabs = storage.read("top_tabs")?.toBooleanStrictOrNull() ?: false,
         showDock = storage.read("dock")?.toBooleanStrictOrNull() ?: true,
     )
 

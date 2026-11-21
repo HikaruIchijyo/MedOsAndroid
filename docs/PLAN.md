@@ -508,16 +508,19 @@ half right and is now corrected:
   from the broken phone ZIP. Plan: build the `uptodate` pack from that archive
   (or decrypt locally with the shipped key), never from `medos-phone-data.zip`.
 
-### 10.5 Plan: make Android import *everything* like the desktop
-1. **Bundled media in a per-family `media.zip`** — extend `openRawZip()` /
-   `DeviceConverter` so that, for every group of DBs, all sibling non-DB files
-   under the same source folder (images, HTML, PDF/EPUB, GLB, icons, `*.sqlite`
-   sidecars) are collected at their original pack-relative paths into a
-   `media.zip` stored in the pack and listed in the manifest. `JvmPackInstaller`
-   unpacks it verbatim, so `packs.store.file(id, rel)` resolves Q-bank pictures
-   and bank icons to real files and the readers render them. Exclusions mirror
-   the desktop's (cache dirs, `collection.media` loose dir, suffix noise). This
-   is the on-device equivalent of the desktop's whole-folder walk (§10.3).
+### 10.5 Make Android import *everything* like the desktop (implemented)
+1. **Whole-folder media in the family pack** — `openRawZip()` no longer filters
+   to databases/nested zips only; it reads every non-excluded archive entry.
+   `DeviceConverter` groups sibling non-DB files (images, HTML, PDF/EPUB, GLB,
+   icons, `*.sqlite` sidecars) with the family of their path and copies them
+   **verbatim at their original pack-relative paths** into the family's pack,
+   hashing each and listing it in `PackManifest.entries` with `method=stored`.
+   `packs.store.file(id, rel)` therefore resolves Q-bank pictures and bank icons
+   to real files and the readers render them. No second archive is involved.
+   Exclusions mirror the desktop's (cache dirs, loose `collection.media`, journal
+   /log/pid/tmp/err noise). `familyUpToDate()` also checks media paths, so a
+   DB-only pack from the old importer is rebuilt once with its media. This is
+   the on-device equivalent of the desktop's whole-folder walk (§10.3).
 2. **UpToDate from a good source** — build the `uptodate` pack from the universal
    desktop archive with the shipped content key (§10.4); treat a dangling ZIP
    entry as "corrupt archive — re-copy/re-import", never as a password prompt.

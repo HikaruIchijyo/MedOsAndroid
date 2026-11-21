@@ -22,7 +22,10 @@ import java.io.File
  * A raw PC-data archive is imported as one module per [ModuleFamily]: every SQLite file of a
  * family (e.g. all four AMBOSS question banks plus the AMBOSS library) is compacted into a single
  * pack with several manifest entries, instead of littering the Modules screen with one pack per
- * file. Formats the app has no reader for (Anki collections) are skipped, not installed.
+ * file. As on the desktop, the whole folder is imported: sibling media (Q-bank images, bank icons,
+ * HTML, PDF/EPUB, GLB, …) is copied verbatim at its original relative path and listed in the same
+ * manifest, so the readers can resolve it. Only cache/scratch noise and formats the app has no
+ * reader for (Anki collections) are skipped.
  */
 class DeviceConverter(private val store: JvmPackStore) {
 
@@ -36,6 +39,19 @@ class DeviceConverter(private val store: JvmPackStore) {
      */
     companion object {
         private const val LARGE_DB = 1024L * 1024 * 1024
+
+        /**
+         * The desktop's small exclusion list (pack_paths.py): caches, scratch/WSA/phone copies and
+         * the loose Anki media directory, which ships as one compressed archive instead. Anything
+         * else under a data folder is content, including the sibling images/HTML/PDFs a bank refers
+         * to at their original relative paths.
+         */
+        private val CACHE_DIRS = setOf(
+            "cache", "__pycache__", "_fa_snippet_cache", ".cache", ".downloads",
+            ".git", "node_modules", "wsa", "scratch", "archive", "phone",
+        )
+        /** SQLite sidecars and logs are never content. */
+        private val NOISE_SUFFIXES = listOf(".journal", "-journal", ".log", ".pid", ".tmp", ".err")
     }
 
     /** One file the converter found in the source folder, with a truthful estimate of its output. */
@@ -86,6 +102,22 @@ class DeviceConverter(private val store: JvmPackStore) {
         name.endsWith(".zip", true) -> PackFileKind.Zip
         else -> null
     }
+
+    /**
+     * Mirrors the desktop's whole-folder walk: only cache/scratch noise is left out. A media file
+     * beside a database is part of the module, not an optional extra — question explanations and
+     * bank icons resolve it at its archive-relative path.
+     */
+    private fun isExcluded(name: String): Boolean {
+        val n = name.replace('\\', '/').lowercase()
+        if (n.endsWith("/")) return true
+        val parts = n.split('/')
+        if (parts.any { it in CACHE_DIRS || it == "collection.media" }) return true
+        return NOISE_SUFFIXES.any { n.endsWith(it) }
+    }
+
+    /** A raw-zip entry worth looking at: not a directory marker and not cache/scratch noise. */
+    private fun isRawContent(name: String) = !isExcluded(name)
 
     /**
      * List the source files in [folder]. Only the file name, size and header are read here: a large
@@ -157,7 +189,9 @@ class DeviceConverter(private val store: JvmPackStore) {
      * Import a PC-data zip directly. Every SQLite database is grouped with its family and installed
      * as ONE module (AMBOSS, UWorld, UpToDate, Drugs, Library & Indexes, Question Banks, other data),
      * so a 40 GB archive produces a handful of meaningful packs instead of hundreds of loose ones.
-     * Databases are compacted one at a time into a family's temp folder, so the archive is never
+     * Every non-database file in the same folders is copied into that module at its original
+     * relative path — the desktop's whole-folder model — so embedded question images and bank icons
+     * survive the import. Databases are compacted one at a time into a family's temp folder, so the archive is never
      * extracted all at once and a cancelled run leaves no half-built pack. A nested `.zip` (a pack
      * archive inside the big PC archive) is imported the same way. Formats the app cannot read —
      * Anki collections — are skipped with an honest message, and 0-byte stubs are never installed.
@@ -180,6 +214,7 @@ class DeviceConverter(private val store: JvmPackStore) {
         try {
             val entries = zip.entries
             val groups = LinkedHashMap<ModuleFamily, MutableList<RawEntry>>()
+            val assets = LinkedHashMap<ModuleFamily, MutableList<RawEntry>>()
             val nested = ArrayList<Pair<Int, RawEntry>>()
             val unsupported = ArrayList<String>()
             val empty = ArrayList<String>()
@@ -192,37 +227,45 @@ class DeviceConverter(private val store: JvmPackStore) {
                         if (entry.size <= 0) empty += short
                         else groups.getOrPut(ModuleFamily.ofPath(entry.name)) { ArrayList() } += entry
                     }
+                    // Whole-folder import: a database's sibling media is part of the same module.
+                    // It is copied verbatim at the archive-relative path the readers ask for.
+                    entry.size > 0 -> assets.getOrPut(ModuleFamily.ofPath(entry.name)) { ArrayList() } += entry
                 }
             }
             val dbCount = groups.values.sumOf { it.size }
-            if (dbCount == 0 && nested.isEmpty()) {
+            val assetCount = assets.values.sumOf { it.size }
+            if (dbCount == 0 && assetCount == 0 && nested.isEmpty()) {
                 val detail = buildString {
                     if (unsupported.isNotEmpty()) append(" Found ${unsupported.size} Anki file(s), which this app cannot read.")
                     if (empty.isNotEmpty()) append(" Found ${empty.size} empty database stub(s).")
                 }
                 return Outcome(
                     source.absolutePath, false,
-                    "No supported SQLite databases or pack zips found in ${source.name}.$detail",
+                    "No supported content found in ${source.name}.$detail",
                 )
             }
 
-            val totalUnits = dbCount + nested.size
+            val families = LinkedHashSet<ModuleFamily>().apply { addAll(groups.keys); addAll(assets.keys) }
+            val totalUnits = dbCount + assetCount + nested.size
             var doneUnits = 0
             var doneBytes = 0L
             var installedDbs = 0
+            var installedMedia = 0
             val upToDate = ArrayList<String>()
             val skipped = ArrayList<String>()
             val failed = ArrayList<String>()
             val processedSources = HashSet<String>()
 
             // ── one installed module per family ──
-            for ((family, dbs) in groups) {
+            for (family in families) {
                 check()
+                val dbs = groups[family].orEmpty()
+                val medias = assets[family].orEmpty()
                 processedSources += dbs.map { File(it.name).name.lowercase() }
-                if (familyUpToDate(family, dbs)) {
-                    upToDate += "${family.title} (${dbs.size})"
-                    doneUnits += dbs.size
-                    doneBytes += dbs.sumOf { it.size }
+                if (familyUpToDate(family, dbs, medias)) {
+                    upToDate += "${family.title} (${dbs.size + medias.size})"
+                    doneUnits += dbs.size + medias.size
+                    doneBytes += (dbs + medias).sumOf { it.size }
                     onProgress(Progress(source.name, "already installed · ${family.title}", doneUnits, totalUnits, doneBytes, total))
                     continue
                 }
@@ -234,6 +277,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                 val provenance = ArrayList<PackProvenance>()
                 var installedBytes = 0L
                 var okHere = 0
+                var okMedia = 0
+                val listed = HashSet<String>()
 
                 for (db in dbs) {
                     check()
@@ -250,6 +295,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                                     (doneBytes + bytes.coerceAtMost(db.size)).coerceAtMost(total), total))
                             }, short)
                         files += PackEntryInfo(rel, prepared.bytes, prepared.sha, "stored")
+                        listed += rel
                         tables[rel] = prepared.tables
                         provenance += PackProvenance(short, 1, prepared.rawBytes)
                         installedBytes += prepared.bytes
@@ -267,16 +313,57 @@ class DeviceConverter(private val store: JvmPackStore) {
                     onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
                 }
 
-                if (okHere > 0) {
+                // Copy sibling media verbatim at its archive-relative path, and list it in the
+                // manifest exactly like a database. Question explanations, bank icons and anatomy
+                // models reference these paths directly — dropping them is why pictures went
+                // missing after an import. Nothing is renamed or re-encoded on the way in.
+                for (media in medias) {
+                    check()
+                    val short = File(media.name).name
+                    val rel = relativePath(media.name)
+                    if (!listed.add(rel)) {
+                        skipped += "$short: duplicate path $rel"
+                        doneBytes += media.size
+                        doneUnits++
+                        continue
+                    }
+                    onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                    val out = File(famTmp, rel)
+                    try {
+                        copyZipEntry(media, out)
+                        check()
+                        val sha = installer.sha256(out)
+                        val bytes = out.length()
+                        files += PackEntryInfo(rel, bytes, sha, "stored")
+                        installedBytes += bytes
+                        okMedia++
+                    } catch (e: Cancelled) {
+                        throw e
+                    } catch (e: BadArchiveSecret) {
+                        throw e
+                    } catch (e: Exception) {
+                        runCatching { out.delete() } // a corrupt entry must not leave a partial file
+                        failed += "$short: ${e.message ?: "could not read this entry"}"
+                    }
+                    doneBytes += media.size
+                    doneUnits++
+                    onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                }
+
+                if (okHere > 0 || okMedia > 0) {
                     val today = java.time.LocalDate.now().toString()
                     val manifest = PackManifest(
                         schemaVersion = PackJson.SCHEMA_VERSION,
                         id = family.id,
                         title = family.title,
-                        summary = "Installed from ${source.name} · $okHere database${if (okHere == 1) "" else "s"}",
+                        summary = buildString {
+                            append("Installed from ${source.name}")
+                            if (okHere > 0) append(" · $okHere database${if (okHere == 1) "" else "s"}")
+                            if (okMedia > 0) append(" · $okMedia media file${if (okMedia == 1) "" else "s"}")
+                        },
                         source = source.name,
                         licence = "imported by the user",
-                        version = "${dbs.sumOf { it.size }}-$today",
+                        version = "${(dbs + medias).sumOf { it.size }}-$today",
                         generated = today,
                         installBytes = installedBytes,
                         entries = files,
@@ -288,8 +375,11 @@ class DeviceConverter(private val store: JvmPackStore) {
                     )
                     check()
                     onProgress(Progress(source.name, "installing ${family.title}", doneUnits, totalUnits, doneBytes, total))
-                    val result = installer.commitPack(famTmp, family.id, installedBytes, okHere, family.title)
-                    if (result.ok) installedDbs += okHere else failed += "${family.title}: ${result.message}"
+                    val result = installer.commitPack(famTmp, family.id, installedBytes, okHere + okMedia, family.title)
+                    if (result.ok) {
+                        installedDbs += okHere
+                        installedMedia += okMedia
+                    } else failed += "${family.title}: ${result.message}"
                 }
                 famTmp.deleteRecursively()
             }
@@ -327,13 +417,17 @@ class DeviceConverter(private val store: JvmPackStore) {
             // Old per-file converter packs are superseded by the new grouped modules.
             removeSuperseded(processedSources)
 
-            val parts = mutableListOf("$installedDbs database${if (installedDbs == 1) "" else "s"} installed from ${source.name}")
+            val parts = mutableListOf(
+                "$installedDbs database${if (installedDbs == 1) "" else "s"}" +
+                    (if (installedMedia > 0) " and $installedMedia media file${if (installedMedia == 1) "" else "s"}" else "") +
+                    " installed from ${source.name}",
+            )
             if (upToDate.isNotEmpty()) parts += "${upToDate.size} module${if (upToDate.size == 1) "" else "s"} already installed (${upToDate.joinToString(", ")})"
             if (unsupported.isNotEmpty()) parts += "skipped ${unsupported.size} unsupported file${if (unsupported.size == 1) "" else "s"} (Anki / thumbnails)"
             if (empty.isNotEmpty()) parts += "skipped ${empty.size} empty database${if (empty.size == 1) "" else "s"}"
             if (skipped.isNotEmpty()) parts += "${skipped.size} skipped (${skipped.take(2).joinToString("; ")})"
             if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
-            val ok = installedDbs > 0 || upToDate.isNotEmpty()
+            val ok = installedDbs > 0 || installedMedia > 0 || upToDate.isNotEmpty()
             return Outcome(source.absolutePath, ok, parts.joinToString(". "))
         } catch (e: Cancelled) {
             throw e
@@ -351,8 +445,12 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
     }
 
-    /** True when the family module is installed and already holds every database at the same raw size. */
-    private fun familyUpToDate(family: ModuleFamily, dbs: List<RawEntry>): Boolean {
+    /**
+     * True when the installed family module already holds every database at the same raw size and
+     * every sibling media file at its original path. A pack imported by the old DB-only converter
+     * therefore fails this check and is rebuilt with its media — which is the point of the fix.
+     */
+    private fun familyUpToDate(family: ModuleFamily, dbs: List<RawEntry>, media: List<RawEntry>): Boolean {
         val pack = store.find(family.id) ?: return false
         val want = HashMap<String, Long>()
         for (db in dbs) {
@@ -361,8 +459,11 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
         val have = HashMap<String, Long>()
         pack.manifest.provenance.forEach { have[it.source.lowercase()] = it.bytes }
-        if (pack.manifest.entries.size < want.size) return false
-        return want.all { (name, size) -> have[name] == size }
+        if (!want.all { (name, size) -> have[name] == size }) return false
+        val mediaPaths = media.map { relativePath(it.name) }.toSet()
+        if (mediaPaths.size != media.size) return false
+        val listed = pack.manifest.entries.map { it.path }.toSet()
+        return mediaPaths.all { it in listed }
     }
 
     /**
@@ -387,7 +488,9 @@ class DeviceConverter(private val store: JvmPackStore) {
         var p = entryName.replace('\\', '/').trimStart('/')
         if (p.startsWith("MedOS/", ignoreCase = true)) p = p.substring(6)
         if (p.startsWith("data/", ignoreCase = true)) p = p.substring(5)
-        val parts = p.split('/').filter { it.isNotBlank() }
+        // Media entries are now copied verbatim from an untrusted archive: never let a crafted
+        // path escape the pack's temp folder.
+        val parts = p.split('/').filter { it.isNotBlank() && it != "." && it != ".." }
             .map { it.replace(Regex("[^A-Za-z0-9._() -]"), "_") }
         return "data/" + parts.joinToString("/")
     }
@@ -410,9 +513,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             runCatching { ZipCrypto.hasEncryptedEntry(source.absolutePath) }.getOrDefault(false)
         if (encrypted) {
             val keys = ZipCrypto.parseSecret(secret!!)
-            val list = ZipCrypto.entries(source.absolutePath) { name ->
-                (isDatabaseName(name) || isNestedPackZip(name) || ModuleFamily.unsupported(name)) && !name.endsWith("/")
-            }
+            val list = ZipCrypto.entries(source.absolutePath, ::isRawContent)
             return RawZip(list.map { e ->
                 RawEntry(e.name, e.uncompressedSize) { ZipCrypto.open(source.absolutePath, e, keys) }
             }) {}
@@ -421,11 +522,7 @@ class DeviceConverter(private val store: JvmPackStore) {
         // ZipFile reports an "Invalid offset" and a handful of entries for those, while our own
         // central-directory reader handles both classic and ZIP64. Use it first, keep ZipFile as a
         // fallback for an unusual archive the reader cannot parse.
-        val parsed = runCatching {
-            ZipCrypto.entries(source.absolutePath) { name ->
-                (isDatabaseName(name) || isNestedPackZip(name) || ModuleFamily.unsupported(name)) && !name.endsWith("/")
-            }
-        }.getOrNull()
+        val parsed = runCatching { ZipCrypto.entries(source.absolutePath, ::isRawContent) }.getOrNull()
         if (parsed != null) {
             val none = ZipCrypto.Keys(0, 0, 0)
             return RawZip(parsed.map { e ->
@@ -433,9 +530,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             }) {}
         }
         val zip = java.util.zip.ZipFile(source)
-        val list = zip.entries().toList().filter { e ->
-            !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name) || ModuleFamily.unsupported(e.name))
-        }
+        val list = zip.entries().toList().filter { e -> isRawContent(e.name) }
         return RawZip(list.map { e -> RawEntry(e.name, e.size) { zip.getInputStream(e) } }) { zip.close() }
     }
 
