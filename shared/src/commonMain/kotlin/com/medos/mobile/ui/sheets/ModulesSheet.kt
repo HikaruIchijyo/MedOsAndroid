@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -20,6 +22,7 @@ import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackFileKind
+import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
@@ -40,8 +43,14 @@ private fun Muted(t: String, m: Modifier = Modifier) =
  * composition.
  */
 @Composable
-fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, onOpenPack: (String) -> Unit, onClose: () -> Unit) {
+fun ModulesSheet(
+    import: ImportController, back: Boolean, onBack: () -> Unit,
+    onOpenPack: (List<InstalledPack>) -> Unit, onClose: () -> Unit,
+) {
     val x = Med.extras
+    // The single-file picker is the primary import action: one tap picks exactly one file, so a
+    // folder full of archives can never be bulk-imported by accident.
+    val pickFile = rememberFilePicker { path -> import.importPath(path) }
     val status = LocalRepoData.current.status
     val installed = import.installed
     val failed = status.tests.count { !it.passed }
@@ -106,22 +115,22 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
 
         // ── Import ──
         SectionLabel("Import")
-        OutlinedButton(
-            onClick = { import.sheetOpen = true; import.scan(importNow = true) },
+        Button(
+            onClick = pickFile,
             Modifier.fillMaxWidth(),
             enabled = !import.running,
             shape = RoundedCornerShape(14.dp),
         ) {
-            Icon(Icons.Rounded.FolderZip, null, Modifier.size(18.dp))
+            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Import full app data (.zip)")
+            Text("Choose one .zip or .db to import")
         }
         MedCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!import.canImport) {
                     Muted("Packs are not reachable on this platform.")
                 } else {
-                    Muted("Drop a pack .zip or a SQLite .db into this folder, then scan. Nothing is copied into the app.")
+                    Muted("Prefer the picker above — it imports exactly one file. Scanning this folder only lists what is here; nothing is imported until you choose a file or press Import all.")
                     Text(
                         import.importFolder,
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
@@ -134,8 +143,8 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
                             Text("Rescan")
                         }
                         if (import.found.isNotEmpty()) {
-                            Button(onClick = { import.importAll() }, enabled = !import.running) {
-                                Text("Import ${import.found.size}")
+                            OutlinedButton(onClick = { import.importAll() }, enabled = !import.running) {
+                                Text("Import all ${import.found.size} waiting")
                             }
                         }
                     }
@@ -165,7 +174,7 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
             grouped.forEach { (family, packs) ->
                 ModuleGroupCard(
                     family, packs,
-                    onOpen = { onOpenPack(it.id) },
+                    onOpen = onOpenPack,
                     onRemove = { import.removing = it },
                 )
             }
@@ -226,7 +235,7 @@ fun ModulesSheet(import: ImportController, back: Boolean, onBack: () -> Unit, on
 private fun ModuleGroupCard(
     family: ModuleFamily?,
     packs: List<InstalledPack>,
-    onOpen: (InstalledPack) -> Unit,
+    onOpen: (List<InstalledPack>) -> Unit,
     onRemove: (InstalledPack) -> Unit,
 ) {
     val bytes = packs.sumOf { it.bytesOnDisk }
@@ -241,7 +250,10 @@ private fun ModuleGroupCard(
 
     MedCard {
         Row(
-            Modifier.fillMaxWidth().clickable { if (single) onOpen(packs.first()) else expanded = !expanded }
+            // Every module card opens the metadata sheet — never a database browser. For a family
+            // with several packs this shows the family's combined metadata; the chevron below only
+            // reveals the individual packs so each can be inspected on its own.
+            Modifier.fillMaxWidth().clickable { onOpen(packs) }
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -262,17 +274,19 @@ private fun ModuleGroupCard(
             if (single) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Icon(
-                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         AnimatedVisibility(expanded && !single) {
             Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 packs.forEach { pack ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(pack) }
+                        Modifier.fillMaxWidth().clickable { onOpen(listOf(pack)) }
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -288,5 +302,145 @@ private fun ModuleGroupCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailStat(icon: ImageVector, label: String, value: String, tint: Color) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * The only thing a module tap opens. Every number here comes from the manifest already held in
+ * memory ([InstalledPack.manifest]) plus the size on disk — nothing reads a SQLite file, so the
+ * database browser's "Reading the pack…" spin (and the Back press it swallowed) is unreachable.
+ */
+@Composable
+fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: () -> Unit) {
+    val x = Med.extras
+    val first = packs.firstOrNull()
+    SheetColumn {
+        if (first == null) {
+            SheetHeader("Module", null, onBack) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+            Muted("This module is no longer installed.")
+            Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
+            return@SheetColumn
+        }
+        val family = ModuleFamily.ofPack(first.id, first.title, first.manifest.source)
+        val title = family?.title ?: first.title
+        val diskBytes = packs.sumOf { it.bytesOnDisk }
+        val installBytes = packs.sumOf { it.manifest.installBytes }
+        val fileCount = packs.sumOf { it.manifest.entries.size }
+        val dbCount = packs.sumOf { it.manifest.databasePaths.size }
+        val rowCount = packs.sumOf { p -> p.manifest.tables.values.sumOf { ts -> ts.sumOf { it.rows ?: 0L } } }
+        val versions = packs.map { it.manifest.version }.filter { it.isNotBlank() }.distinct()
+        val generated = packs.map { it.manifest.generated }.filter { it.isNotBlank() }.distinct()
+        val licences = packs.map { it.manifest.licence }.filter { it.isNotBlank() }.distinct()
+        val sources = packs.map { it.manifest.source }.filter { it.isNotBlank() }.distinct()
+        val provenance = packs.flatMap { it.manifest.provenance }
+        val tables = packs.flatMap { p ->
+            p.manifest.tables.flatMap { (file, ts) -> ts.map { t -> Triple(file, t.name, t.rows ?: 0L) } }
+        }
+
+        SheetHeader(
+            title,
+            if (packs.size == 1) "Installed module · metadata only" else "${packs.size} packs in this module · metadata only",
+            onBack,
+        ) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+
+        MedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    FamilyIcon(family, size = 46.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Muted(sources.joinToString(" · ").ifBlank { first.manifest.id })
+                    }
+                    StatusBadge("Installed", x.teal.fg, x.teal.bg)
+                }
+                if (first.manifest.summary.isNotBlank()) Muted(first.manifest.summary)
+            }
+        }
+
+        SectionLabel("At a glance")
+        MedCard {
+            Column(Modifier.padding(16.dp)) {
+                DetailStat(Icons.Rounded.Storage, "Size on disk", sizeLabel(diskBytes), x.teal.fg)
+                DetailStat(Icons.Rounded.DataUsage, "Install size", sizeLabel(installBytes), x.blue.fg)
+                DetailStat(Icons.Rounded.InsertDriveFile, "Files", "$fileCount", x.violet.fg)
+                DetailStat(Icons.Rounded.Storage, "Databases", "$dbCount", x.blue.fg)
+                DetailStat(Icons.Rounded.TableRows, "Rows (lines)", "$rowCount", x.green.fg)
+                if (versions.isNotEmpty()) DetailStat(Icons.Rounded.Label, "Version", versions.joinToString(", "), x.amber.fg)
+                if (generated.isNotEmpty()) DetailStat(Icons.Rounded.Event, "Generated", generated.joinToString(", "), x.amber.fg)
+                if (licences.isNotEmpty()) DetailStat(Icons.Rounded.Gavel, "Licence", licences.joinToString(", "), x.amber.fg)
+            }
+        }
+
+        if (tables.isNotEmpty()) {
+            SectionLabel("Tables & row counts")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val shown = tables.take(40)
+                    shown.forEach { (file, name, rows) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (file.isNotBlank()) Muted(file.substringAfterLast('/'), Modifier)
+                            }
+                            Text("$rows rows", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (tables.size > shown.size) Muted("… and ${tables.size - shown.size} more tables")
+                }
+            }
+        }
+
+        if (packs.size > 1) {
+            SectionLabel("Packs in this module")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    packs.forEach { p ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Muted("${sizeLabel(p.bytesOnDisk)} · ${p.manifest.entries.size} files")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (provenance.isNotEmpty()) {
+            SectionLabel("Sources")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    provenance.forEach { p ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.source.ifBlank { "Imported" }, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Muted("${p.files} files · ${sizeLabel(p.bytes)}")
+                        }
+                    }
+                }
+            }
+        }
+
+        MedCard {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                Muted("Metadata only. This screen never opens a database; content is read from the app's own study screens.")
+            }
+        }
+
+        Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
     }
 }

@@ -84,13 +84,19 @@ class ImportController(
     /** The rest of the current batch, kept so a password prompt can pause and resume it. */
     private var pendingQueue: List<PackFile> = emptyList()
 
-    /** A file the user picked explicitly: a periodic rescan must not replace it in [found]. */
-    private var oneShot = false
+    /**
+     * One guard for every import entry point. It is a plain field, not Compose state: it flips on
+     * the caller's thread *before* the coroutine launches, so two taps in the same frame cannot both
+     * start an import and a scan cannot overwrite a one-shot queue mid-flight. This is the race that
+     * made "import one of three ZIPs" import all three.
+     */
+    private var importing = false
 
     val importFolder: String get() = packs?.importFolder.orEmpty()
     val packsRoot: String get() = packs?.store?.root.orEmpty()
     val canImport: Boolean get() = packs != null
-    val running: Boolean get() = busy != null
+    /** True for the whole batch, including the moment just after a file is picked. */
+    val running: Boolean get() = importing
 
     init {
         refresh()
@@ -107,26 +113,27 @@ class ImportController(
     }
 
     /**
-     * Look for new packs in the import folder. With [importNow] it goes straight on to importing
-     * them — that is what the automatic import at start-up does.
+     * Look for new packs in the import folder. Scanning only lists what is there — it never starts
+     * an import behind the user's back. [importNow] hands the freshly found list to the explicit
+     * import-all action; [showSheet] opens the log while that batch runs.
      */
     fun scan(importNow: Boolean = false, showSheet: Boolean = true) {
         val p = packs ?: return
+        if (importing) return
         scope.launch {
             val list = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-            if (!oneShot && pendingQueue.isEmpty()) found = list
+            found = list
             scanned = true
-            if (!importNow) return@launch
-            if (list.isEmpty()) {
-                line("No new packs in ${p.importFolder}")
-            } else {
-                importAll(showSheet = showSheet)
+            when {
+                list.isEmpty() && importNow -> line("No new packs in ${p.importFolder}")
+                list.isNotEmpty() && importNow -> importAll(showSheet = showSheet, queue = list)
+                list.isNotEmpty() -> line("${list.size} pack${if (list.size == 1) "" else "s"} waiting · pick one to import it")
             }
         }
     }
 
-    /** Start-up path: find whatever the user dropped in the folder and import it quietly. */
-    fun autoImport() = scan(importNow = true, showSheet = false)
+    /** Start-up path: report what is waiting in the folder. A launch never bulk-imports it. */
+    fun scanAtStartup() = scan(importNow = false, showSheet = false)
 
     /**
      * Full device rescan: forget the cached manifests, re-read the installed packs and the import
@@ -136,7 +143,7 @@ class ImportController(
      */
     fun rescan(silent: Boolean = false) {
         val p = packs ?: return
-        if (rescanning || busy != null) return
+        if (rescanning || importing) return
         rescanning = true
         scope.launch {
             try {
@@ -146,7 +153,9 @@ class ImportController(
                 val pending = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
                 val after = now.map { "${it.id}:${it.manifest.version}" }.toSet()
                 installed = now
-                if (!oneShot && pendingQueue.isEmpty()) found = pending
+                // Only the display list changes. The import queue is owned by tryBegin and a rescan
+                // can never swap it out from under a running single-file import.
+                found = pending
                 scanned = true
                 if (after != before) {
                     repo.invalidate()
@@ -165,26 +174,35 @@ class ImportController(
 
     // ───────────── importing ─────────────
 
-    /** Import every waiting file, one after another. */
-    fun importAll(showSheet: Boolean = true) {
+    /**
+     * Import every waiting file, one after another. Only the explicit "Import all N waiting"
+     * button (or scan with importNow) calls this — a picker never does.
+     */
+    fun importAll(showSheet: Boolean = true, queue: List<PackFile> = found) {
         val p = packs ?: return
-        val queue = found
-        if (queue.isEmpty() || busy != null) return
-        oneShot = false
-        pendingQueue = queue
-        if (showSheet) sheetOpen = true
+        if (!tryBegin(queue, showSheet = showSheet, clearErrors = true)) return
         scope.launch { drain(p, clearResults = true) }
     }
 
-    /** Import one file, the log sheet open so its progress is visible. */
+    /** Import exactly one file — the action behind the file picker and the per-file Import button. */
     fun importOne(file: PackFile) {
         val p = packs ?: return
-        if (busy != null) return
-        oneShot = true
-        pendingQueue = listOf(file)
-        sheetOpen = true
-        passwordError = null
+        if (!tryBegin(listOf(file), showSheet = true, clearErrors = true)) return
         scope.launch { drain(p, clearResults = false) }
+    }
+
+    /**
+     * Claim the import lock and fix the queue in one synchronous step. Because this runs on the
+     * caller's thread before the coroutine starts, a second tap, a startup scan or the 45-second
+     * rescan cannot replace the queue with every file in the folder.
+     */
+    private fun tryBegin(queue: List<PackFile>, showSheet: Boolean, clearErrors: Boolean): Boolean {
+        if (importing || queue.isEmpty()) return false
+        importing = true
+        pendingQueue = queue
+        if (showSheet) sheetOpen = true
+        if (clearErrors) passwordError = null
+        return true
     }
 
     /** Import a single file chosen in the system picker, independent of the folder scan. */
@@ -212,31 +230,44 @@ class ImportController(
      * a password calls back in here with the same queue, so the batch carries on where it stopped.
      */
     private suspend fun drain(p: PackSources, clearResults: Boolean) {
-        if (pendingQueue.isEmpty() || passwordRequest != null) return
-        if (clearResults) {
-            results = emptyList()
-            passwordError = null
-            line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${p.importFolder}")
+        if (pendingQueue.isEmpty() || passwordRequest != null) {
+            importing = false
+            return
         }
-        while (pendingQueue.isNotEmpty() && passwordRequest == null) {
-            val file = pendingQueue.first()
-            runOne(p, file)
-            // An encrypted file stays at the head of the queue until a password unlocks it.
-            if (passwordRequest == null) pendingQueue = pendingQueue.drop(1)
+        try {
+            if (clearResults) {
+                results = emptyList()
+                line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${p.importFolder}")
+            }
+            while (pendingQueue.isNotEmpty() && passwordRequest == null) {
+                val file = pendingQueue.first()
+                runOne(p, file)
+                // An encrypted file stays at the head of the queue until a password unlocks it.
+                if (passwordRequest == null) pendingQueue = pendingQueue.drop(1)
+            }
+            // Paused on a password: submitPassword/cancelPassword resumes the very same queue.
+            if (passwordRequest != null) return
+            // Recompute the visible list once, after the whole batch — not per file, which made rows
+            // vanish under the user's finger mid-import.
+            found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+            line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
+            // Once per batch: dropping the repository caches reloads every heavy list, so doing it
+            // per file would make a 20-pack import reload them 20 times.
+            repo.invalidate()
+            refresh()
+        } finally {
+            // The lock belongs to the batch, held from tryBegin until it is truly done. A pending
+            // password deliberately keeps it so no second import can start while the dialog is up.
+            if (passwordRequest == null) {
+                importing = false
+                pendingQueue = emptyList()
+            }
         }
-        if (passwordRequest != null) return
-        if (!oneShot) found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-        oneShot = false
-        line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
-        // Once per batch: dropping the repository caches reloads every heavy list, so doing it
-        // per file would make a 20-pack import reload them 20 times.
-        repo.invalidate()
-        refresh()
     }
 
     /** Use the entered password for the paused archive and carry on with the rest of the batch. */
     fun submitPassword(value: String) {
-        if (passwordRequest == null || busy != null) return
+        if (passwordRequest == null || !importing) return
         val entered = value.trim()
         if (entered.isEmpty()) {
             passwordError = "Enter the archive password or its three keys"
@@ -252,13 +283,14 @@ class ImportController(
     /** Skip a password-protected file without retrying it; the rest of the batch still runs. */
     fun cancelPassword() {
         val name = passwordRequest ?: return
+        if (!importing) return
         passwordRequest = null
         passwordError = null
         archiveSecret = null
         pendingQueue = pendingQueue.drop(1)
         line("Skipped $name — no password supplied")
-        if (pendingQueue.isEmpty()) oneShot = false
         val p = packs ?: return
+        // drain either continues with the rest of the queue or releases the lock when it is empty.
         scope.launch { drain(p, clearResults = false) }
     }
 
@@ -289,7 +321,9 @@ class ImportController(
         data.log(if (result.ok) LogLevel.Info else LogLevel.Warn, "Packs", result.message)
         busy = null
         progress = null
-        if (result.failure == PackImportFailure.None) found = found - file
+        // Do not mutate `found` here: removing a row after each file made a list of several ZIPs
+        // shift under the user's finger and could send the next tap to the wrong file. The visible
+        // list is recomputed once, after the entire batch, in drain().
         installed = withContext(Dispatchers.IO) { p.store.installed() }
     }
 

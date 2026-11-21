@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
+import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalOpenNewTab
@@ -27,6 +28,12 @@ import kotlinx.coroutines.withContext
 sealed interface SheetPage {
     data object More : SheetPage
     data class Modules(val back: Boolean = true) : SheetPage
+    /**
+     * Metadata for installed module(s). Opens instead of the old pack/table/file database browser:
+     * everything shown here comes from the in-memory manifest, so no SQLite file is ever opened and
+     * the "can't close the database" loop cannot be reached from a module tap.
+     */
+    data class ModuleDetails(val packs: List<InstalledPack>, val back: Boolean = true) : SheetPage
     data class Import(val back: Boolean = true) : SheetPage
     data class Logs(val back: Boolean = true) : SheetPage
     data object OpenTabs : SheetPage
@@ -93,7 +100,14 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
         is SheetPage.Modules -> ModulesSheet(
             env.import, p.back,
             onBack = { if (p.back) env.onPage(SheetPage.More) else env.onClose() },
-            onOpenPack = { env.onNavigate("data:$it") },
+            // A module tap never navigates to a DB route — it pushes a metadata-only sheet on this
+            // same sheet stack. Back returns to Modules; close dismisses everything.
+            onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
+            onClose = env.onClose,
+        )
+        is SheetPage.ModuleDetails -> ModuleDetailsSheet(
+            p.packs,
+            onBack = { env.onPage(SheetPage.Modules(p.back)) },
             onClose = env.onClose,
         )
         is SheetPage.Import -> ImportSheet(env.import, onClose = env.onClose)

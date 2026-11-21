@@ -1,8 +1,10 @@
-# MedOS — final plan (v3.1)
+# MedOS — final plan (v3.2)
 
 Living plan. Phases 5.1–5.6 are done and pushed; Phase 6.0 (the converter) is
-built and validated on two real packs.
-Date: 2026-11-18
+built and validated on two real packs. Phase 9 replaces the database browser
+with a metadata-only module sheet to remove the "can't close the database"
+infinite loop at its source.
+Date: 2026-11-21
 
 ---
 
@@ -355,6 +357,8 @@ build keeps them in.
 | 7.8 | FTS5 on device (system SQLite vs bundled driver) | **done**: `androidx.sqlite:sqlite-bundled:2.5.0` ships FTS5 on every ABI; raw FTS3/FTS4/spellfix sources are reported as needing the desktop converter |
 | 7.9 | Mode B: direct-archive import with build-injected keys | **deferred / off in release**: would deliberately ship secrets in a personal APK; the app ships no keys or crypto code |
 | 8.0 | Secrets cleanup: env vars, history purge, CI guard | **done**: password replaced by a redaction marker across all history, history force-pushed + GC'd, fresh clone verified clean, backup repo holding old history deleted, CI guard rejects data/secret files and key literals |
+| 9.1–9.2 | No module click may open a DB; metadata-only module sheet, remove the pack/table/file DB browser (infinite-loop fix) | **done**: every Modules click (single card, family header, expanded-family row) → `SheetPage.ModuleDetails`, manifest metadata only; `data:`/`table:`/`file:` routes and `PackScreen`/`TableScreen`/`FileScreen` deleted; old restored DB tabs dropped to Home |
+| 9.3 | Import fixes: single-file picker primary, no import-all race, scan-not-import at startup, visible picker, corrupt-entry handling | **done**: primary CTA is the SAF file picker → `importOne`; import-all demoted to a labelled secondary button; one synchronous `importing`/`pendingQueue` guard so a scan/rescan cannot overwrite a one-shot; startup scans and reports only; picker stays visible; corrupt ZIP entries skipped/reported |
 
 Known gaps still open (not claimed as done):
 - **6.8 `books` + `anki`** need the encrypted archive, which is not available here;
@@ -372,6 +376,56 @@ the release packs in parallel and its output is what the phone is checked agains
 
 ---
 
+## 8b. Phase 9 — metadata-only modules (kills the infinite loop)
+
+**Absolute rule: clicking ANY module in the Modules page must never open a
+database.** There is no DB-opening click path left anywhere in Modules — not on
+a single module card, not on a pack inside an expanded family, not on a family
+header. Every module click goes to one place: a bottom sheet that shows manifest
+metadata only. This is a hard invariant, not a preference.
+
+The "can't close the database / infinite loop" bug lives entirely in the pack
+browser: tapping a module routes to `data:<id>` (`SheetHost.onOpenPack` →
+`env.onNavigate("data:$it")`), which mounts `PackScreen`, and drilling into a
+table mounts `TableScreen` / `FileScreen`. Those screens open SQLite files and
+wait on a load that, for a corrupt or unreadable pack, never resolves — there is
+no terminal error/timeout state — while Back gets swallowed by the sheet-close
+animation. Rather than keep patching that state machine, we remove the path that
+reaches it. A module tap now opens a bottom sheet showing **only metadata already
+in the manifest**; nothing touches SQLite, so the loop is unreachable by design.
+
+### 9.1 Module details sheet (metadata only)
+| # | Work |
+|---|---|
+| 9.1a | Add `SheetPage.ModuleDetails(pack: InstalledPack)` to `SheetPage` in `SheetHost.kt` and render it in `SheetPageContent`. Change `ModulesSheet`'s `onOpenPack` from `(String)` to `(InstalledPack)` and pass the whole pack, not just its id. **Rewire every module click target in `ModulesSheet.kt`: the single-module card click (`ModuleGroupCard`, `single == true`), the child pack rows inside an expanded family (`single == false`), and any family header click — all must call `onOpenPack(pack)` → the metadata sheet. No click handler in this file may call `onNavigate`, open a `data:`/`table:`/`file:` route, or otherwise open a DB.** |
+| 9.1b | Build a `ModuleDetailsSheet(pack, onBack, onClose)` that reads only `pack.manifest` + `pack.bytesOnDisk` (all in memory, no IO during composition). Show: family/title + source, `version`, `generated`, `licence`, size on disk (`bytesOnDisk`) and `install_bytes`, file count (`entries.size`), database count (`databasePaths`), and **row counts** — the manifest's `tables` map already holds a `rows` value per table, so "lines" are read straight from it without ever opening the `.db`. Optionally list table names + their row counts and per-source provenance (`provenance`: files/bytes). |
+| 9.1c | Back/close just dismisses the sheet (`env.onPage(null)` / `env.onClose`) — no navigation, no back-stack mutation. The metadata sheet can never enter a loading loop. |
+| 9.1d | Skip unsupported formats honestly: Anki/other readers we do not have are either not installed (already filtered) or shown with a note ("no reader in this app") — never as an openable database. |
+
+### 9.2 Remove the database-opening screens from the module path
+| # | Work |
+|---|---|
+| 9.2a | Repoint `SheetHost` `is SheetPage.Modules` so `onOpenPack` opens `SheetPage.ModuleDetails` on the same sheet stack (with back to Modules) instead of `env.onNavigate("data:$it")`. |
+| 9.2b | Remove the `data:`, `table:` and `file:` routes from `PhoneApp` in `MedApp.kt` and stop shipping `PackScreen` / `TableScreen` / `FileScreen` as module destinations (`openPackFile`, `browserBack` become dead). Delete `PackBrowserScreens.kt` if nothing else references it; otherwise leave it unreferenced. This is what actually removes the infinite loop. |
+| 9.2c | Keep content readers (topic, monograph, Q-Bank) untouched — those open the content tables through the repository snapshot, not through the generic DB browser. Only the generic pack/table/file browser goes away. |
+| 9.2d | Simplify back handling: with no DB browser there is no `browserBack` to swallow. Verify Home/back and the sheet close each pop exactly one level. |
+| 9.2e | **Verification / acceptance test:** with any module clicked (single card, expanded-family row, or family header — including a corrupt/unreadable pack), confirm the result is always the metadata sheet and never a file/table/DB screen. Grep the final code to assert `ModulesSheet.kt` and `SheetHost.kt` contain no `data:`/`table:`/`file:` navigation from the module-open path. |
+
+### 9.3 Import fixes carried forward (still required)
+| # | Work |
+|---|---|
+| 9.3a | **One file means one file.** `ModulesSheet`'s "Import full app data" CTA currently calls `import.scan(importNow = true)` → `importAll()` → `pendingQueue = found` (every pending file). Make the primary action the file picker (`importPath` → `importOne`), and demote import-all to a clearly labelled secondary button. |
+| 9.3b | **Global import-all must not swallow a one-shot.** Set `busy`/queue synchronously before launching so a pending rescan or a second tap cannot overwrite `oneShot` / `pendingQueue` (the race where clicking "Import" on one of three ZIPs imports all three). Serialize `scan`/`rescan`/`importAll`/`importOne` behind one guard. |
+| 9.3c | **Startup should scan, not auto-import everything.** `MainActivity` sets `StartupImport.requested = true` each launch → `autoImport()` → import-all. Change to a scan (populate `found`, log what is waiting) and let the user pick, so a launch never bulk-imports every ZIP in the folder. |
+| 9.3d | **File picker must be visible.** The SAF picker card in `ImportSheet` is gated by `if (busy == null)`, but startup auto-import opens the Import sheet while `busy != null`, hiding the picker. Once 9.3c removes startup auto-import the picker shows; also make it reachable from the Modules import CTA directly. |
+| 9.3e | **Corrupt entries don't leave dangling manifests.** `utdasset.sqlite: Bad local header` is a corrupt ZIP entry, not encryption (the content password in `QBankCrypto.kt` is for row-level Q-Bank decryption). Skip/report the bad entry and keep the manifest consistent so the module still lists honestly. |
+
+Order: 9.1 + 9.2 ship together (the sheet replaces the browser in one change) —
+this is the infinite-loop fix. 9.3 is independent import hygiene bundled in the
+same push. CI builds; no local assemble needed.
+
+---
+
 ## 9. Where things stand / next step
 
 The Android phase 1–8 work is complete or honestly deferred in §8: the pack
@@ -380,9 +434,16 @@ the APK, and the history/secret cleanup is done. The remaining items there are
 data-dependent (books/anki, anatomy/3D, Lexi–Sanford unification, peer-review
 explanations) or deliberately off (Mode B).
 
+Phase 9 (§8b) is **done and pushed**: module taps now open a manifest-only
+details sheet, the `data:`/`table:`/`file:` DB-browser routes and screens are
+gone (the "can't close the database" loop is unreachable by design), and the
+single-file import/race fixes shipped with it. `:shared:compileKotlinDesktop`
+and `:shared:compileDebugKotlinAndroid` both build green; CI assembles the APK.
+
 Next: start the cross-platform client, reusing the shared Kotlin code and the
-same pack format. The reusable surface, the exact `expect`/`actual` and data
-interfaces a new target must provide, and the staged milestones are mapped in
+same pack format.
+The reusable surface, the exact `expect`/`actual` and data interfaces a new
+target must provide, and the staged milestones are mapped in
 [`docs/CROSS_PLATFORM.md`](CROSS_PLATFORM.md). The desktop CLI keeps building
 the release packs and its output is the reference the on-device converter is
 checked against.

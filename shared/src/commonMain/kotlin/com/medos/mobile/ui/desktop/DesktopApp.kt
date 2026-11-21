@@ -32,7 +32,6 @@ import com.medos.mobile.ui.saveTextHighlight
 import com.medos.mobile.ui.removeTextHighlight
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalOpenNewTab
-import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
 import com.medos.mobile.ui.components.LocalTabHost
@@ -246,35 +245,8 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                             val spec = CalcSpec.find(current.removePrefix("calc:"))
                             if (spec != null) Centered { GenericCalcScreen(spec, data) { go("calculators") } }
                             else DesktopUnavailable("Calculator", "This calculator is no longer available.") { go("calculators") }
-                        } else if (current.startsWith("data:")) {
-                            val packId = current.removePrefix("data:")
-                            Centered {
-                                val packsHere = LocalPacks.current
-                                PackScreen(
-                                    repo, packId,
-                                    { rel, t -> go("table:$packId|$rel|$t") },
-                                    { rel ->
-                                        val absolute = packsHere?.store?.file(packId, rel)
-                                        if ((rel.endsWith(".glb", true) || rel.endsWith(".gltf", true)) && absolute != null)
-                                            go("glb:${rel.substringAfterLast('/')}|$absolute")
-                                        else go("file:$packId|$rel")
-                                    },
-                                ) { go("settings") }
-                            }
-                        } else if (current.startsWith("file:")) {
-                            val parts = current.removePrefix("file:").split("|", limit = 2)
-                            if (parts.size == 2) {
-                                Centered { FileScreen(repo, parts[0], parts[1]) { go("data:${parts[0]}") } }
-                            } else {
-                                DesktopUnavailable("File", "The address of this file is incomplete.") { go("home") }
-                            }
-                        } else if (current.startsWith("table:")) {
-                            val parts = current.removePrefix("table:").split("|", limit = 3)
-                            if (parts.size == 3) {
-                                Centered { TableScreen(repo, parts[0], parts[1], parts[2]) { go("data:${parts[0]}") } }
-                            } else {
-                                DesktopUnavailable("Table", "The address of this table is incomplete.") { go("home") }
-                            }
+                        // data:/file:/table: have no route on Desktop either. A module tap shows its
+                        // manifest metadata in the drawer; no database is ever opened from Modules.
                         } else {
                             DesktopUnavailable(
                                 Feature.fromRoute(current)?.label ?: current.replaceFirstChar { it.uppercase() },

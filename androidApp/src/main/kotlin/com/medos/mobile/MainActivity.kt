@@ -86,9 +86,9 @@ class MainActivity : ComponentActivity() {
      * Hands the packs over, then lets the UI do the import:
      *
      * 1. any pack file Buddy copied into `Download/Buddy` is moved into `/sdcard/MedOs`;
-     * 2. [StartupImport] is raised, so `MedApp` scans `/sdcard/MedOs` and imports whatever is new
-     *    on the IO dispatcher with its log sheet open — never on this thread, never behind a still
-     *    screen, and every step is written to `/sdcard/MedOs/import.log`.
+     * 2. [StartupImport] is raised, so `MedApp` scans `/sdcard/MedOs` and lists what is waiting.
+     *    It never imports automatically: the user picks one file (or explicitly presses Import all),
+     *    and every step is written to `/sdcard/MedOs/import.log`.
      */
     private fun bootstrap() {
         try {

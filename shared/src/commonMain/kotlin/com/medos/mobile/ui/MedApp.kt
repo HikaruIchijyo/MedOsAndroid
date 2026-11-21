@@ -100,12 +100,12 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         }
     }
 
-    // The platform shell hands the import over once storage is reachable, so the scan and the
-    // import happen with the log sheet open instead of behind the user's back.
+    // The platform shell signals once storage is reachable. Scan only — a launch must never bulk
+    // import every archive in the folder; the user picks the file (or explicitly presses Import all).
     LaunchedEffect(StartupImport.requested) {
         if (StartupImport.requested) {
             StartupImport.requested = false
-            import.autoImport()
+            import.scanAtStartup()
         }
     }
 
@@ -133,9 +133,9 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
                     showOnboarding -> OnboardingScreen(
                         vm,
                         onDone = { showOnboarding = false },
-                        // Finishing onboarding mounts the shell, whose import.sheetOpen effect then
-                        // opens the Import sheet on this same first frame.
-                        onImport = { showOnboarding = false; import.sheetOpen = true; import.scan(importNow = true) },
+                        // Finishing onboarding opens the Import sheet, whose picker chooses exactly
+                        // one file. Scanning the folder here only lists what is waiting.
+                        onImport = { showOnboarding = false; import.sheetOpen = true; import.scan() },
                     )
                     settings.appLock && !unlocked -> AppLockScreen(appLock) { unlocked = true }
                     else -> {
@@ -263,6 +263,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
 
     // Main sections are not tabs: arriving at one means no content tab is current any more.
     LaunchedEffect(route) {
+        // Old versions could leave a database-browser route in a restored tab. Those screens no
+        // longer exist; drop the stale tab and land on Home instead of rendering a blank frame.
+        if (route.startsWith("data:") || route.startsWith("file:") || route.startsWith("table:")) {
+            data.openTabs.filter { it.route == route }.forEach { data.closeTab(it.id) }
+            router.closeTabRoute(route)
+            router.tab("home")
+            return@LaunchedEffect
+        }
         val content = route == "reader" || route.startsWith("reader:") ||
             route == "drug" || route.startsWith("drug:") ||
             route == "egfr" || route.startsWith("calc:") ||
@@ -298,23 +306,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // the only entry on the stack — the screen looked frozen and the only way out was to kill the
     // app. Route all backs through the same guarded handler the system back button uses.
     val back: () -> Unit = navigateBack
-    // Pack/table/file browsers need a back that always pops their own route. It must not consult
-    // the sheet state: a sheet closing at the same time must never swallow the close button and
-    // leave the database screen stuck open (the "can't exit" loop the user reported).
-    val browserBack: () -> Unit = {
-        if (router.canGoBack) router.back() else { sheet = null; router.tab("home") }
-    }
-    // A 3D model inside a pack opens the in-app glTF viewer, not FileScreen's "open in another app"
-    // dead end. Other files keep the pack file screen (text preview, tables, hand-off).
-    val packsHere = LocalPacks.current
-    val openPackFile: (String, String) -> Unit = { id, rel ->
-        val absolute = packsHere?.store?.file(id, rel)
-        if ((rel.endsWith(".glb", true) || rel.endsWith(".gltf", true)) && absolute != null) {
-            router.push("glb:${rel.substringAfterLast('/')}|$absolute")
-        } else {
-            router.push("file:$id|$rel")
-        }
-    }
+    // The generic pack/table/file browser is gone: a module tap opens a metadata-only sheet, so
+    // there is no SQLite-loading screen to get stuck and no browser-specific back handler.
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
     val onSheet: (SheetPage) -> Unit = { sheet = it }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
@@ -378,31 +371,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
                     r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back, open)
                     r == "anatomy3d" -> Anatomy3DScreen(data, open, backIfDetail(r) ?: back)
-                    // every table of an imported pack, for content whose own screen is not written yet
-                    r.startsWith("data:") -> {
-                        val packId = r.removePrefix("data:")
-                        PackScreen(
-                            repo, packId,
-                            { rel, t -> router.push("table:$packId|$rel|$t") },
-                            { rel -> openPackFile(packId, rel) },
-                            browserBack,
-                        )
-                    }
-                    r.startsWith("file:") -> {
-                        val parts = r.removePrefix("file:").split("|", limit = 2)
-                        if (parts.size == 2) FileScreen(repo, parts[0], parts[1], browserBack)
-                        else PackScreen(repo, parts.firstOrNull().orEmpty(), { rel, t -> router.push("table:${parts[0]}|$rel|$t") }, { rel -> openPackFile(parts[0], rel) }, browserBack)
-                    }
-                    r.startsWith("table:") -> {
-                        val parts = r.removePrefix("table:").split("|", limit = 3)
-                        if (parts.size == 3) TableScreen(repo, parts[0], parts[1], parts[2], browserBack)
-                        else PackScreen(
-                            repo, parts.firstOrNull().orEmpty(),
-                            { rel, t -> router.push("table:${parts[0]}|$rel|$t") },
-                            { rel -> openPackFile(parts[0], rel) },
-                            browserBack,
-                        )
-                    }
+                    // data:/file:/table: intentionally have no route: opening a database from a
+                    // module is impossible by design. Modules show metadata; content is read by the
+                    // app's own study screens (reader, drugs, glossary, Q-Bank).
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, repo, onSheet, open, back)
                     r.startsWith("reader:") -> {

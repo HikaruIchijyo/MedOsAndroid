@@ -71,13 +71,16 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
             "Import",
             when {
                 busy != null -> "Working on ${busy.name}"
+                import.running -> "Working…"
                 import.log.isEmpty() -> "Nothing imported yet"
                 else -> "Newest first · also written to import.log"
             },
             onClose,
         )
 
-        if (busy == null) {
+        // Use the batch-wide guard, not `busy`: between two files `busy` is briefly null while the
+        // import is still running, and showing the picker there let a second import race the first.
+        if (!import.running) {
             MedCard(onClick = pickFile) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
@@ -217,7 +220,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
             }
         }
 
-        if (busy == null) {
+        if (!import.running) {
             Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
         }
     }
