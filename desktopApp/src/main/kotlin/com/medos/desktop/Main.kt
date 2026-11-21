@@ -16,6 +16,7 @@ import com.medos.mobile.data.QBankCryptoSelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
+import com.medos.mobile.data.packs.EncryptedZipSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.ui.HighlightSelfTest
@@ -42,6 +43,10 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--spellfix-selftest")) {
         println(DeviceConverterSelfTest.runSpellfixStrip())
+        return
+    }
+    if (args.contains("--encrypted-zip-selftest")) {
+        println(EncryptedZipSelfTest.run())
         return
     }
     if (args.contains("--calc-selftest")) {

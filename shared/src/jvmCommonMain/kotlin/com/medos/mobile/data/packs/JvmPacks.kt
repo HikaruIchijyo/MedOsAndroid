@@ -134,15 +134,28 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }.getOrNull()
 
-    override fun importFile(path: String, progress: (ImportProgress) -> Unit): PackImportResult {
+    override fun importFile(
+        path: String, progress: (ImportProgress) -> Unit, secret: String?,
+    ): PackImportResult {
         val file = File(path)
         if (!file.isFile) return PackImportResult("", false, "File not found: ${file.name}")
         return when (kindOf(file.name)) {
             // A zip with a MedOS manifest is already a finished pack. A raw PC-data zip and a
             // bare .db go through the on-device converter: it compacts them, keeps FTS3/FTS4/FTS5,
             // strips the one unsupported spellfix1 index, hashes the result and installs it.
-            PackFileKind.Zip -> if (readManifest(path) == null) convertOnDevice(file, progress) else importZip(file, progress)
-            PackFileKind.Database -> convertOnDevice(file, progress)
+            PackFileKind.Zip -> when {
+                readManifest(path) != null -> importZip(file, progress)
+                // The universal PC-data archive is ZipCrypto encrypted. Ask for its password before
+                // touching the payload; the central directory alone tells us it needs one.
+                runCatching { ZipCrypto.hasEncryptedEntry(path) }.getOrDefault(false) && secret.isNullOrBlank() ->
+                    PackImportResult(
+                        "", false,
+                        "${file.name} is password-protected. Enter its password, or the three archive keys, to import it.",
+                        failure = PackImportFailure.Encrypted,
+                    )
+                else -> convertOnDevice(file, progress, secret)
+            }
+            PackFileKind.Database -> convertOnDevice(file, progress, secret)
             null -> PackImportResult(
                 "", false,
                 "${file.name} is not a pack: import a .zip pack or a SQLite .db file",
@@ -151,12 +164,12 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     /** Route raw user data through the converter so no desktop step is ever required. */
-    private fun convertOnDevice(file: File, progress: (ImportProgress) -> Unit): PackImportResult {
+    private fun convertOnDevice(file: File, progress: (ImportProgress) -> Unit, secret: String?): PackImportResult {
         val outcome = DeviceConverter(store).convert(file.absolutePath, { p ->
             progress(ImportProgress(p.file, p.stage, p.index, p.count, p.bytes, p.totalBytes))
-        }, { false })
+        }, { false }, secret = secret)
         val id = if (kindOf(file.name) == PackFileKind.Database) databaseId(file.name) else ""
-        return PackImportResult(id, outcome.ok, outcome.message)
+        return PackImportResult(id, outcome.ok, outcome.message, failure = outcome.failure)
     }
 
     override fun appendLog(line: String) {

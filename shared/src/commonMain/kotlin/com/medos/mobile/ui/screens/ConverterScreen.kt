@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.ConvertItem
@@ -37,6 +38,9 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
     var items by remember { mutableStateOf<List<ConvertItem>>(emptyList()) }
     var scanned by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Plain remember, not rememberSaveable: the archive password must never be written into a saved
+    // instance-state bundle. It lives only in memory for this screen's lifetime.
+    var secret by remember { mutableStateOf("") }
     val selected = remember { mutableStateListOf<String>() }
     val pickFolder = rememberFolderPicker { path -> folder = path; scanned = false }
     val askNotifications = rememberNotificationPermissionRequest()
@@ -74,6 +78,13 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                         label = { Text("Folder with .db or .zip files") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = secret, onValueChange = { secret = it },
+                        label = { Text("Archive password (or three keys)") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        supportingText = { Text("Only needed for encrypted PC-data zips. Held in memory for this run, never saved.") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = pickFolder, enabled = !running) { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Browse") }
                         OutlinedButton(onClick = { folder = "$importFolder/inbox"; scanned = false }, enabled = !running) { Text("Inbox") }
@@ -81,7 +92,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "A PC-data zip is imported directly: each readable SQLite database inside becomes its own verified pack, and nested pack .zips are unpacked one at a time. Old FTS3/FTS4/FTS5 databases work as-is; only the rare spellfix1 file is reported and skipped. An encrypted archive cannot be read: use an unencrypted copy. The app ships no archive/download keys.",
+                        "A PC-data zip is imported directly: each readable SQLite database inside becomes its own verified pack, and nested pack .zips are unpacked one at a time. Old FTS3/FTS4/FTS5 databases work as-is; only the rare spellfix1 file is reported and skipped. Encrypted archives work too — enter the password above (or the three internal keys for the universal archive); it is used only for this run and never stored. The app ships no archive/download keys.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -131,7 +142,8 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                         onClick = {
                             error = null
                             askNotifications()
-                            ConverterController.start(selected.toList(), packsRoot)
+                            ConverterController.start(selected.toList(), packsRoot, secret)
+                            secret = "" // hand it to the controller, then drop our in-memory copy
                         },
                         enabled = selected.isNotEmpty() && !running,
                         modifier = Modifier.fillMaxWidth(),

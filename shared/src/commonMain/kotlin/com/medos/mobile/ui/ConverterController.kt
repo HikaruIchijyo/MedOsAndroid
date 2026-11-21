@@ -26,16 +26,25 @@ object ConverterController {
     var totalBytes by mutableLongStateOf(0L)
     var message by mutableStateOf("")
 
+    /**
+     * Archive password for this conversion run only. Kept here instead of in an Intent extra so it
+     * never appears in `dumpsys` or a log; cleared as soon as the run finishes.
+     */
+    @Volatile
+    var secret: String? = null
+        private set
+
     private val _log = mutableStateListOf<String>()
     val log: List<String> get() = _log
 
     val fraction: Float get() = if (totalBytes > 0) (bytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
 
     /** Start a conversion. Ignored if one is already running; the runner sets [running]. */
-    fun start(sources: List<String>, packsRoot: String) {
+    fun start(sources: List<String>, packsRoot: String, secret: String? = null) {
         if (running || sources.isEmpty()) return
         _log.clear()
         message = ""
+        this.secret = secret?.takeIf { it.isNotBlank() }
         running = true
         startConverterWork(sources, packsRoot)
     }
@@ -60,6 +69,7 @@ object ConverterController {
     /** Called by the runner when the whole job is over. */
     fun finish(summary: String) {
         running = false
+        secret = null
         message = summary
         line(summary)
     }

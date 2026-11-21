@@ -10,6 +10,7 @@ import com.medos.mobile.data.MedRepository
 import com.medos.mobile.data.pad2
 import com.medos.mobile.data.packs.ImportProgress
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.PackImportFailure
 import com.medos.mobile.data.packs.PackFile
 import com.medos.mobile.data.packs.PackImportResult
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +68,20 @@ class ImportController(
 
     /** A pack the user asked to remove, waiting for the confirm dialog. */
     var removing by mutableStateOf<InstalledPack?>(null)
+
+    /** Name of an encrypted archive waiting for the user's password, null when none is waiting. */
+    var passwordRequest by mutableStateOf<String?>(null)
+        private set
+
+    /** Set when a supplied password did not unlock the archive, shown inside the password dialog. */
+    var passwordError by mutableStateOf<String?>(null)
+        private set
+
+    /** The entered secret lives only here, for this session. Never logged, persisted or shared. */
+    private var archiveSecret: String? = null
+
+    /** The rest of the current batch, kept so a password prompt can pause and resume it. */
+    private var pendingQueue: List<PackFile> = emptyList()
 
     val importFolder: String get() = packs?.importFolder.orEmpty()
     val packsRoot: String get() = packs?.store?.root.orEmpty()
@@ -151,29 +166,72 @@ class ImportController(
         val p = packs ?: return
         val queue = found
         if (queue.isEmpty() || busy != null) return
+        pendingQueue = queue
         if (showSheet) sheetOpen = true
-        scope.launch {
-            results = emptyList()
-            line("Import started · ${queue.size} file${if (queue.size == 1) "" else "s"} in ${p.importFolder}")
-            queue.forEach { runOne(p, it) }
-            found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-            line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
-            // Once per batch: dropping the repository caches reloads every heavy list, so doing it
-            // per file would make a 20-pack import reload them 20 times.
-            repo.invalidate()
-            refresh()
-        }
+        scope.launch { drain(p, clearResults = true) }
     }
 
     /** Import one file, the log sheet open so its progress is visible. */
     fun importOne(file: PackFile) {
         val p = packs ?: return
         if (busy != null) return
+        pendingQueue = listOf(file)
         sheetOpen = true
-        scope.launch {
-            runOne(p, file)
-            repo.invalidate()
+        passwordError = null
+        scope.launch { drain(p, clearResults = false) }
+    }
+
+    /**
+     * Work through the queue until it is empty or an encrypted archive needs a password. Submitting
+     * a password calls back in here with the same queue, so the batch carries on where it stopped.
+     */
+    private suspend fun drain(p: PackSources, clearResults: Boolean) {
+        if (pendingQueue.isEmpty() || passwordRequest != null) return
+        if (clearResults) {
+            results = emptyList()
+            passwordError = null
+            line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${p.importFolder}")
         }
+        while (pendingQueue.isNotEmpty() && passwordRequest == null) {
+            val file = pendingQueue.first()
+            runOne(p, file)
+            // An encrypted file stays at the head of the queue until a password unlocks it.
+            if (passwordRequest == null) pendingQueue = pendingQueue.drop(1)
+        }
+        if (passwordRequest != null) return
+        found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+        line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
+        // Once per batch: dropping the repository caches reloads every heavy list, so doing it
+        // per file would make a 20-pack import reload them 20 times.
+        repo.invalidate()
+        refresh()
+    }
+
+    /** Use the entered password for the paused archive and carry on with the rest of the batch. */
+    fun submitPassword(value: String) {
+        if (passwordRequest == null || busy != null) return
+        val entered = value.trim()
+        if (entered.isEmpty()) {
+            passwordError = "Enter the archive password or its three keys"
+            return
+        }
+        archiveSecret = entered
+        passwordRequest = null
+        passwordError = null
+        val p = packs ?: return
+        scope.launch { drain(p, clearResults = false) }
+    }
+
+    /** Skip a password-protected file without retrying it; the rest of the batch still runs. */
+    fun cancelPassword() {
+        val name = passwordRequest ?: return
+        passwordRequest = null
+        passwordError = null
+        archiveSecret = null
+        pendingQueue = pendingQueue.drop(1)
+        line("Skipped $name — no password supplied")
+        val p = packs ?: return
+        scope.launch { drain(p, clearResults = false) }
     }
 
     private suspend fun runOne(p: PackSources, file: PackFile) {
@@ -181,17 +239,29 @@ class ImportController(
         progress = ImportProgress(file.name, "starting", 0, 0, 0, file.bytes)
         line("${file.name} · ${sizeLabel(file.bytes)}")
         val result = withContext(Dispatchers.IO) {
-            p.installer.importFile(file.path) { pr -> progress = pr }
+            p.installer.importFile(file.path, { pr -> progress = pr }, secret = archiveSecret)
         }
         results = results + result
-        line(
-            if (result.ok) "OK · ${result.message}"
-            else "FAILED · ${result.message}",
-        )
+        when (result.failure) {
+            PackImportFailure.Encrypted -> {
+                passwordRequest = file.name
+                passwordError = null
+                line("${file.name} · password required")
+            }
+            PackImportFailure.BadSecret -> {
+                archiveSecret = null
+                passwordRequest = file.name
+                passwordError = "That password or those keys did not unlock ${file.name}. Try again."
+                line("FAILED · ${result.message}")
+            }
+            PackImportFailure.None -> {
+                line(if (result.ok) "OK · ${result.message}" else "FAILED · ${result.message}")
+            }
+        }
         data.log(if (result.ok) LogLevel.Info else LogLevel.Warn, "Packs", result.message)
         busy = null
         progress = null
-        found = found - file
+        if (result.failure == PackImportFailure.None) found = found - file
         installed = withContext(Dispatchers.IO) { p.store.installed() }
     }
 

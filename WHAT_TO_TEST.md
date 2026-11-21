@@ -75,12 +75,27 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
     onboarding, mounts the shell and opens the Import sheet. The same button appears at the top of
     Modules and opens the Import sheet there.
 
+## Encrypted PC-data ZIP import
+20. Import the encrypted universal PC-data ZIP from the Modules **Import** sheet (or put it in the
+    inbox and tap Import). Instead of failing, the app asks for a **password**; enter it and the
+    databases inside are decrypted, converted and installed one at a time. The secret stays in memory
+    for that import only — it is never written to a log, a pack or settings, and the ~40 GB archive is
+    never extracted to a plain copy.
+21. The same archive also accepts its **three internal keys** as eight-hex-digit words separated by
+    spaces (`k0 k1 k2`), for builds that hold the recovered keys outside the repository.
+22. Enter a **wrong** password and confirm the dialog reports it and offers a retry without aborting
+    the rest of the batch; **Skip** leaves that file pending and carries on with the other files.
+23. On the **Convert** screen, an encrypted ZIP in the scanned folder shows an extra
+    **Archive password (or three keys)** field. Fill it before converting an encrypted archive; the
+    field clears as soon as the run starts. Ordinary, unencrypted databases and packs convert with
+    the field left blank.
+
 ## Filters and tab history
-20. On **Search**, pick a source filter, open a result, then come back — the same source filter is
+24. On **Search**, pick a source filter, open a result, then come back — the same source filter is
     still selected. Do the same with a **Calculators** category chip: it survives a detail round-trip.
-21. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
+25. Switch between top-level tabs and confirm each returns to the screen you left, and Back walks that
     tab's own history rather than jumping to its root.
 
 ## Regression sanity
-22. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
+26. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
     notes, highlights and the Library still work; backups still export and restore.

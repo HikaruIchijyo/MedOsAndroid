@@ -5,9 +5,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.ui.ImportController
@@ -25,6 +31,40 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
     val x = Med.extras
     val progress = import.progress
     val busy = import.busy
+    val request = import.passwordRequest
+    var password by remember { mutableStateOf("") }
+    // Clear the field whenever the prompt opens or closes, so no entered secret lingers in state.
+    LaunchedEffect(request) { password = "" }
+
+    if (request != null) {
+        AlertDialog(
+            onDismissRequest = { import.cancelPassword() },
+            title = { Text("Password-protected archive") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "$request is encrypted. Enter its password to import it. The universal PC-data "
+                            + "archive can also be opened with its three internal keys, separated by spaces.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password or three keys") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = import.passwordError != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    import.passwordError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { import.submitPassword(password) }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { import.cancelPassword() }) { Text("Skip") } },
+        )
+    }
 
     SheetColumn {
         SheetHeader(

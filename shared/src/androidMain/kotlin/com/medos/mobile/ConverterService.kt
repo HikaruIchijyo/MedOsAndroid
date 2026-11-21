@@ -106,7 +106,7 @@ class ConverterService : Service() {
                     } else {
                         notify("${p.stage} · ${p.file}", p.index, p.count, true)
                     }
-                }, { cancelRequested })
+                }, { cancelRequested }, secret = ConverterController.secret)
                 if (outcome.ok) ok++
                 ConverterController.line("${if (outcome.ok) "OK" else "FAIL"} · ${outcome.message}")
             }

@@ -61,6 +61,9 @@ data class InstalledPack(
     val title: String get() = manifest.title.ifBlank { manifest.id }
 }
 
+/** Why an import stopped, so the UI can react (ask for a secret again) without parsing a message. */
+enum class PackImportFailure { None, Encrypted, BadSecret }
+
 /** Result of importing one `.zip`. [message] is written for the user, never a stack trace. */
 data class PackImportResult(
     val packId: String,
@@ -68,6 +71,7 @@ data class PackImportResult(
     val message: String,
     val bytes: Long = 0,
     val files: Int = 0,
+    val failure: PackImportFailure = PackImportFailure.None,
 )
 
 /**
@@ -136,8 +140,15 @@ interface PackInstaller {
     /**
      * Import [path], whether it is a pack zip or a bare SQLite database. [progress] is called from
      * the importing thread with real counts, so the caller can show what is happening.
+     *
+     * [secret] is the user's archive password (or the three internal keys) for an encrypted PC-data
+     * zip. It is held in memory for this import only: never written to a log, a pack or a setting.
      */
-    fun importFile(path: String, progress: (ImportProgress) -> Unit = {}): PackImportResult
+    fun importFile(
+        path: String,
+        progress: (ImportProgress) -> Unit = {},
+        secret: String? = null,
+    ): PackImportResult
 
     /** Append one line to the import log kept next to the packs (`/sdcard/MedOs/import.log`). */
     fun appendLog(line: String) {}

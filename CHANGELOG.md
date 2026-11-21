@@ -15,6 +15,11 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
   misses, and clearing removes wrong records without touching correct progress.
 - 📥 **Full app-data ZIP import entry points**: onboarding offers "Import full app data (.zip)" so a
   fresh install can load content immediately, and the same action sits at the top of Modules.
+- 🔓 **Encrypted PC-data ZIP import**: the universal archive's traditional PKZIP/ZipCrypto encryption
+  is now supported. Both import paths ask for its password (or the three recovered internal keys as
+  `k0 k1 k2` hex) and decrypt each database as a stream while converting — the ~40 GB archive is never
+  unpacked to a plain copy. The secret is held in memory for the run only: never logged, saved, or put
+  in an Intent extra. A wrong password is reported with a retry, and Skip keeps the file pending.
 - 🔢 **Tap-to-type Q-Bank block size**: tap the count instead of only stepping in tens to enter an
   exact number (or leave it blank for every question).
 

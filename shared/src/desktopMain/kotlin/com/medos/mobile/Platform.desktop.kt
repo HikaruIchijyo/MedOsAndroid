@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.medos.mobile.ui.ConverterController
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: use the on-screen back arrow / Esc handled in the shell */ }
@@ -173,7 +174,7 @@ actual fun startConverterWork(sources: List<String>, packsRoot: String) {
             val outcome = runCatching {
                 converter.convert(path, { p ->
                     com.medos.mobile.ui.ConverterController.update(p.file, p.stage, p.index, p.count, p.bytes, p.totalBytes)
-                }, { desktopCancel.get() })
+                }, { desktopCancel.get() }, secret = ConverterController.secret)
             }.getOrElse {
                 com.medos.mobile.data.packs.DeviceConverter.Outcome(path, false, it.message ?: "Conversion failed")
             }

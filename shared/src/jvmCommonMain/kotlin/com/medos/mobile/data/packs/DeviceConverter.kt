@@ -49,6 +49,7 @@ class DeviceConverter(private val store: JvmPackStore) {
         val path: String,
         val ok: Boolean,
         val message: String,
+        val failure: PackImportFailure = PackImportFailure.None,
     )
 
     /** Thrown when the user cancels; the caller cleans up its temp tree and stops the service. */
@@ -94,7 +95,10 @@ class DeviceConverter(private val store: JvmPackStore) {
      * Convert one source file and install the result. [isCancelled] is checked between every step;
      * a cancelled run throws [Cancelled] after deleting its temp tree, leaving no half-built pack.
      */
-    fun convert(sourcePath: String, onProgress: (Progress) -> Unit, isCancelled: () -> Boolean): Outcome {
+    fun convert(
+        sourcePath: String, onProgress: (Progress) -> Unit, isCancelled: () -> Boolean,
+        secret: String? = null,
+    ): Outcome {
         val source = File(sourcePath)
         if (!source.isFile) return Outcome(sourcePath, false, "File not found: ${source.name}")
         val total = source.length()
@@ -102,7 +106,7 @@ class DeviceConverter(private val store: JvmPackStore) {
         fun step(stage: String, bytes: Long) = onProgress(Progress(source.name, stage, 0, 1, bytes, total))
 
         return when (kindOf(source.name)) {
-            PackFileKind.Zip -> convertZip(source, total, onProgress, ::check)
+            PackFileKind.Zip -> convertZip(source, total, secret, onProgress, ::check)
             PackFileKind.Database -> convertDatabase(source, total, onProgress, ::check, ::step)
             null -> Outcome(sourcePath, false, "${source.name} is not a database or a pack zip")
         }
@@ -110,14 +114,16 @@ class DeviceConverter(private val store: JvmPackStore) {
 
     /** A pack zip is already converted and verified; a zip without a manifest is a raw PC-data archive. */
     private fun convertZip(
-        source: File, total: Long, onProgress: (Progress) -> Unit, check: () -> Unit,
+        source: File, total: Long, secret: String?, onProgress: (Progress) -> Unit, check: () -> Unit,
     ): Outcome {
         check()
-        if (installer.readManifest(source.absolutePath) == null) return convertRawZip(source, total, onProgress, check)
-        onProgress(Progress(source.name, "verifying zip", 0, 1, 0, total))
-        val result = installer.importFile(source.absolutePath) { p ->
-            onProgress(Progress(source.name, p.stage, p.doneFiles, p.totalFiles, p.doneBytes, p.totalBytes))
+        if (installer.readManifest(source.absolutePath) == null) {
+            return convertRawZip(source, total, secret, onProgress, check)
         }
+        onProgress(Progress(source.name, "verifying zip", 0, 1, 0, total))
+        val result = installer.importFile(source.absolutePath, { p ->
+            onProgress(Progress(source.name, p.stage, p.doneFiles, p.totalFiles, p.doneBytes, p.totalBytes))
+        }, secret = null)
         return Outcome(source.absolutePath, result.ok, result.message)
     }
 
@@ -129,17 +135,21 @@ class DeviceConverter(private val store: JvmPackStore) {
      * spellfix1 file is reported honestly, and unrelated files are ignored rather than copied.
      */
     private fun convertRawZip(
-        source: File, total: Long, onProgress: (Progress) -> Unit, check: () -> Unit,
+        source: File, total: Long, secret: String?, onProgress: (Progress) -> Unit, check: () -> Unit,
     ): Outcome {
         val root = File(store.root).apply { mkdirs() }
         val work = File(root, ".convert-zip-${System.nanoTime()}").apply { mkdirs() }
+        val zip = runCatching { openRawZip(source, secret) }.getOrElse { e ->
+            return Outcome(
+                source.absolutePath, false,
+                if (e is IllegalArgumentException) "The password or archive key format is not valid"
+                else "Could not read ${source.name}: ${e.message ?: "invalid zip"}",
+                PackImportFailure.BadSecret,
+            )
+        }
         try {
-            val zip = java.util.zip.ZipFile(source)
-            val entries = zip.entries().toList().filter { e ->
-                !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name))
-            }
+            val entries = zip.entries
             if (entries.isEmpty()) {
-                zip.close()
                 return Outcome(source.absolutePath, false,
                     "No SQLite databases or pack zips found in ${source.name}. A PC-data zip should contain .db, .sqlite or .zip files.")
             }
@@ -154,15 +164,15 @@ class DeviceConverter(private val store: JvmPackStore) {
                 try {
                     if (isNestedPackZip(entry.name)) {
                         val nested = File(work, "nested-$index-${short}")
-                        copyZipEntry(zip, entry, nested)
+                        copyZipEntry(entry, nested)
                         check()
-                        val nestedOutcome = convertZip(nested, nested.length(), onProgress, check)
+                        val nestedOutcome = convertZip(nested, nested.length(), null, onProgress, check)
                         if (nestedOutcome.ok) installed++ else skipped += "$short: ${nestedOutcome.message}"
                         nested.delete()
                         return@forEachIndexed
                     }
                     val extracted = File(work, "data-${index}-${short}")
-                    copyZipEntry(zip, entry, extracted)
+                    copyZipEntry(entry, extracted)
                     check()
                     val id = installer.databaseId(short)
                     val outcome = convertDatabaseFile(extracted, id, total, onProgress, check,
@@ -172,11 +182,12 @@ class DeviceConverter(private val store: JvmPackStore) {
                     extracted.delete()
                 } catch (e: Cancelled) {
                     throw e
+                } catch (e: BadArchiveSecret) {
+                    throw e
                 } catch (e: Exception) {
                     failed += "$short: ${e.message ?: "could not read this entry"}"
                 }
             }
-            zip.close()
 
             val parts = mutableListOf("$installed pack${if (installed == 1) "" else "s"} installed from ${source.name}")
             if (skipped.isNotEmpty()) parts += "${skipped.size} database${if (skipped.size == 1) "" else "s"} skipped (${skipped.take(3).joinToString("; ")})"
@@ -184,16 +195,53 @@ class DeviceConverter(private val store: JvmPackStore) {
             return Outcome(source.absolutePath, installed > 0, parts.joinToString(". "))
         } catch (e: Cancelled) {
             throw e
+        } catch (e: BadArchiveSecret) {
+            return Outcome(
+                source.absolutePath, false,
+                "The password or archive keys did not unlock ${source.name}. Check them and try again.",
+                PackImportFailure.BadSecret,
+            )
         } catch (e: Exception) {
             return Outcome(source.absolutePath, false, "Could not read ${source.name}: ${e.message ?: "invalid zip"}")
         } finally {
+            zip.close()
             work.deleteRecursively()
         }
     }
 
-    private fun copyZipEntry(zip: java.util.zip.ZipFile, entry: java.util.zip.ZipEntry, out: File) {
+    /** One database/nested-pack entry, with an opener that decrypts it on demand. */
+    private class RawEntry(val name: String, val open: () -> java.io.InputStream)
+
+    private class RawZip(val entries: List<RawEntry>, close: () -> Unit) : java.io.Closeable {
+        private val action = close
+        override fun close() = action()
+    }
+
+    /**
+     * Plain zips keep using Java's ZipFile. An encrypted archive is read through [ZipCrypto]: the
+     * central directory supplies the offsets, and each entry is decrypted, inflated and CRC-checked
+     * while it is copied — no 40 GB extraction and no password on disk.
+     */
+    private fun openRawZip(source: File, secret: String?): RawZip {
+        val encrypted = !secret.isNullOrBlank() &&
+            runCatching { ZipCrypto.hasEncryptedEntry(source.absolutePath) }.getOrDefault(false)
+        if (encrypted) {
+            val keys = ZipCrypto.parseSecret(secret!!)
+            val list = ZipCrypto.entries(source.absolutePath) { name ->
+                (isDatabaseName(name) || isNestedPackZip(name)) && !name.endsWith("/")
+            }
+            return RawZip(list.map { e -> RawEntry(e.name) { ZipCrypto.open(source.absolutePath, e, keys) } }) {}
+        }
+        val zip = java.util.zip.ZipFile(source)
+        val list = zip.entries().toList().filter { e ->
+            !e.isDirectory && (isDatabaseName(e.name) || isNestedPackZip(e.name))
+        }
+        return RawZip(list.map { e -> RawEntry(e.name) { zip.getInputStream(e) } }) { zip.close() }
+    }
+
+    private fun copyZipEntry(entry: RawEntry, out: File) {
         out.parentFile?.mkdirs()
-        zip.getInputStream(entry).use { input ->
+        entry.open().use { input ->
             java.io.BufferedOutputStream(out.outputStream()).use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
