@@ -1273,28 +1273,45 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
 }
 
 // ───────── Diseases / Glossary ─────────
-/** Topics are the verbatim documents of the imported packs — no hand-written condition list. */
+/**
+ * The real Disease section: conditions and aliases read verbatim from the installed
+ * `cliniccons_disease_reference` pack, not a hand-written list or generic reader docs (plan B2).
+ * Tapping a condition opens its full overview, clinical synthesis, treatment pearls and algorithms
+ * in the reader. Without that pack the screen says so instead of inventing content.
+ */
 @Composable
 fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val docs = LocalRepoData.current.documents
+    var entries by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
+    val total = LocalRepoData.current.documents.count { it.id.startsWith("disease:") }
+    // Search the disease DB (including its aliases) off the UI thread, 160 ms after the last key.
+    LaunchedEffect(q, repo) {
+        delay(160)
+        entries = withContext(Dispatchers.IO) { repo.diseaseDocuments(q) }
+    }
     LaunchedEffect(Unit) {
-        if (docs.isEmpty()) {
-            data.log(LogLevel.Warn, "Diseases", "Opened · no topics · import a content pack in Settings › Modules")
+        if (total == 0) {
+            data.log(LogLevel.Warn, "Diseases", "Opened · no disease reference · import cliniccons_disease_reference in Settings › Modules")
         } else {
-            data.log(LogLevel.Info, "Diseases", "Opened · ${docs.size} topics")
+            data.log(LogLevel.Info, "Diseases", "Opened · $total conditions")
         }
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Diseases", "Topics from your packs", onBack) }
-        item { SearchField(q, { q = it }, "Search topics") }
-        items(docs.filter { it.title.contains(q.trim(), true) }) { d ->
+        item { ScreenHeader("Diseases", "Conditions from your reference · $total", onBack) }
+        item { SearchField(q, { q = it }, "Search conditions or aliases") }
+        items(entries) { d ->
             ItemCard(Icons.Rounded.MonitorHeart, Med.extras.blue, d.title, d.subtitle, {
                 data.activeDocumentId = d.id
                 onOpen("reader")
             })
         }
-        if (docs.isEmpty()) item { Muted("No topics are on this device. Import a content pack in Settings › Modules.", Modifier.padding(16.dp)) }
+        if (entries.isEmpty()) item {
+            Muted(
+                if (q.isBlank()) "No disease reference is installed. Import the disease reference pack in Settings › Modules."
+                else "No condition matches “${q.trim()}”.",
+                Modifier.padding(16.dp),
+            )
+        }
     }
 }
 

@@ -6,6 +6,7 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
+import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +80,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         ?: dbWithTables("entries", hint = "global_search")
     private fun glossaryDb() = dbWithTables("glossary", hint = "glossary")
     private fun drugsDb() = dbWithTables("drugs", "drug_dosing_rules", hint = "drug")
+    /** The PC disease reference, not the generic reader/library documents. */
+    private fun diseaseDb() = dbWithTables("diseases", "aliases", "disease_algorithms", hint = "cliniccons")
+        ?: dbWithTables("diseases", "aliases", hint = "disease")
 
     /** A pack database with the vendor's `TOC` + `Docs` pair: readable library text, not a qbank. */
     private data class LibraryDb(
@@ -174,6 +178,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 }
             }
         }
+        // Conditions from the real disease reference ship as reader documents too, so the reader's
+        // document picker and the Diseases screen both see them. Bodies are loaded on demand.
+        out += diseaseDocuments()
         docsCache = out
         return out
     }
@@ -194,12 +201,101 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val parts = id.split(':')
         return when {
             parts.size == 2 && parts[0] == "utd" -> utdTopic(parts[1].toLongOrNull() ?: return null)
+            parts.size == 2 && parts[0] == "disease" -> diseaseTopic(parts[1].toLongOrNull() ?: return null)
             parts.size == 3 && parts[0] == "lib" -> {
                 val lib = libraryDb(parts[1]) ?: return null
                 libraryDocument(lib, parts[2].toLongOrNull() ?: return null)
             }
             else -> null
         }
+    }
+
+    // ───────────── disease reference (plan B2) ─────────────
+
+    private fun diseaseSubtitle(source: String, system: String): String =
+        listOf(source, system).filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { "Disease reference" }
+
+    /** JSON arrays of strings inside the disease DB; a bad cell just contributes no text. */
+    private fun jsonStrings(raw: String?): List<String> = runCatching {
+        if (raw.isNullOrBlank()) emptyList()
+        else PackJson.format.decodeFromString<List<String>>(raw).map { it.trim() }.filter { it.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    override fun diseaseDocuments(query: String): List<ReaderDocument> {
+        val conn = diseaseDb() ?: return emptyList()
+        val q = query.trim()
+        val out = ArrayList<ReaderDocument>()
+        if (q.isEmpty()) {
+            conn.rows(
+                "SELECT document_id, disease_name, source, primary_system FROM diseases ORDER BY disease_name COLLATE NOCASE LIMIT 2000",
+            ) { st ->
+                while (st.step()) {
+                    out += ReaderDocument(
+                        "disease:${st.getLong(0)}", st.getText(1),
+                        diseaseSubtitle(st.getText(2), st.getText(3)), emptyList(),
+                    )
+                }
+            }
+        } else {
+            // Aliases are the whole point of a disease index: "paracetamol poisoning" must find
+            // "Acetaminophen Poisoning" without the app inventing a synonym of its own.
+            val like = "%$q%"
+            conn.rows(
+                """
+                SELECT DISTINCT d.document_id, d.disease_name, d.source, d.primary_system
+                  FROM diseases d LEFT JOIN aliases a ON a.document_id = d.document_id
+                 WHERE d.disease_name LIKE ? OR a.alias LIKE ?
+                 ORDER BY d.disease_name COLLATE NOCASE LIMIT 300
+                """.trimIndent(), listOf(like, like),
+            ) { st ->
+                while (st.step()) {
+                    out += ReaderDocument(
+                        "disease:${st.getLong(0)}", st.getText(1),
+                        diseaseSubtitle(st.getText(2), st.getText(3)), emptyList(),
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    /** Full condition detail, verbatim from the reference: overview, synthesis, pearls, algorithms. */
+    private fun diseaseTopic(id: Long): ReaderDocument? {
+        val conn = diseaseDb() ?: return null
+        val base = conn.rows(
+            """
+            SELECT disease_name, source, primary_system, content_preview,
+                   clinical_synthesis_json, treatment_pearls_json
+              FROM diseases WHERE document_id = ?
+            """.trimIndent(), listOf(id),
+        ) { st ->
+            if (!st.step()) return@rows null
+            object {
+                val title = st.getText(0)
+                val subtitle = diseaseSubtitle(st.getText(1), st.getText(2))
+                val preview = st.textOrNull(3).orEmpty()
+                val synthesis = jsonStrings(st.textOrNull(4))
+                val pearls = jsonStrings(st.textOrNull(5))
+            }
+        } ?: return null
+        val sections = ArrayList<ReaderSection>()
+        if (base.preview.isNotBlank()) sections += ReaderSection("Overview", base.preview.trim())
+        if (base.synthesis.isNotEmpty()) sections += ReaderSection("Clinical synthesis", base.synthesis.joinToString("\n\n"))
+        if (base.pearls.isNotEmpty()) sections += ReaderSection("Treatment pearls", base.pearls.joinToString("\n\n"))
+        val algorithms = ArrayList<String>()
+        conn.rows(
+            """
+            SELECT DISTINCT title FROM disease_algorithms
+             WHERE disease_document_id = ? ORDER BY match_score DESC LIMIT 16
+            """.trimIndent(), listOf(id),
+        ) { st ->
+            while (st.step()) {
+                val title = st.textOrNull(0)?.trim().orEmpty()
+                if (title.isNotBlank()) algorithms += "• $title"
+            }
+        }
+        if (algorithms.isNotEmpty()) sections += ReaderSection("Algorithms", algorithms.joinToString("\n"))
+        return ReaderDocument("disease:$id", base.title, base.subtitle, sections)
     }
 
     private fun libraryDocument(lib: LibraryDb, docId: Long): ReaderDocument? =

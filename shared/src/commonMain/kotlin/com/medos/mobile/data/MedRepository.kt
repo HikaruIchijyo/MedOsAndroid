@@ -112,6 +112,13 @@ interface MedRepository {
     /** Full document body for the reader, or null if the id is unknown. */
     fun document(id: String): ReaderDocument?
 
+    /**
+     * Conditions from the installed disease reference (the `cliniccons_disease_reference` pack),
+     * narrowed by disease name or one of its aliases. Empty query returns the whole condition list.
+     * A device without that pack gets an empty list — nothing is invented here.
+     */
+    fun diseaseDocuments(query: String = ""): List<ReaderDocument> = emptyList()
+
     /** Every reader document available from the installed packs. */
     fun allDocuments(): List<ReaderDocument>
 

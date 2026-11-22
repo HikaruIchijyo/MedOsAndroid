@@ -34,6 +34,10 @@ fun main(args: Array<String>) {
         println(RepositorySelfTest.run())
         return
     }
+    if (args.contains("--disease-selftest")) {
+        println(RepositorySelfTest.runDiseases())
+        return
+    }
     if (args.contains("--fts-selftest")) {
         println(DeviceConverterSelfTest.runFtsSupport())
         return

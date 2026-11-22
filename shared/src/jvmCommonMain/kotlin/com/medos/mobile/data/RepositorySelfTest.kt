@@ -76,4 +76,64 @@ object RepositorySelfTest {
             scratch.deleteRecursively()
         }
     }
+
+    /**
+     * The Disease section must read the real disease reference, including its aliases, and open a
+     * full detail document — not a generic list of reader docs (plan B2).
+     */
+    fun runDiseases(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-disease-selftest").toFile()
+        try {
+            val packsRoot = File(scratch, "packs").apply { mkdirs() }
+            val packDir = File(packsRoot, "disease-reference").apply { mkdirs() }
+            val rel = "data/cliniccons_disease_reference.sqlite"
+            val out = File(packDir, rel).apply { parentFile?.mkdirs() }
+            BundledSQLiteDriver().open(out.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE diseases(document_id INTEGER PRIMARY KEY, disease_name TEXT, source TEXT, primary_system TEXT, content_preview TEXT, clinical_synthesis_json TEXT, treatment_pearls_json TEXT)").use { it.step() }
+                conn.prepare("CREATE TABLE aliases(document_id INTEGER, alias TEXT)").use { it.step() }
+                conn.prepare("CREATE TABLE algorithms(document_id INTEGER, title TEXT)").use { it.step() }
+                conn.prepare("CREATE TABLE disease_algorithms(disease_document_id INTEGER, algorithm_document_id INTEGER, title TEXT, match_score REAL)").use { it.step() }
+                conn.prepare(
+                    "INSERT INTO diseases VALUES(592603, 'Acetaminophen Poisoning', 'Lexicomp 5-Minute Clinical Consult', 'Toxicology', 'Hepatic necrosis after a large ingestion.', ?, ?)",
+                ).use { st ->
+                    st.bindText(1, "[\"Overview text one\",\"Overview text two\"]")
+                    st.bindText(2, "[\"Give acetylcysteine early\"]")
+                    st.step()
+                }
+                conn.prepare("INSERT INTO aliases VALUES(592603, 'paracetamol poisoning')").use { it.step() }
+                conn.prepare("INSERT INTO disease_algorithms VALUES(592603, 1, 'Acetaminophen Poisoning algorithm', 1.0)").use { it.step() }
+            }
+            val manifest = PackManifest(
+                schemaVersion = PackJson.SCHEMA_VERSION,
+                id = "disease-reference", title = "Disease Reference", source = "cliniccons_disease_reference.sqlite",
+                installBytes = out.length(),
+                entries = listOf(PackEntryInfo(rel, out.length(), "test", "stored")),
+                tables = mapOf(rel to listOf(
+                    PackTableInfo("diseases", 1), PackTableInfo("aliases", 1),
+                    PackTableInfo("algorithms", 0), PackTableInfo("disease_algorithms", 1),
+                )),
+            )
+            File(packDir, PackJson.MANIFEST).writeText(PackJson.format.encodeToString(PackManifest.serializer(), manifest))
+
+            val repo = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath))
+            val all = repo.diseaseDocuments()
+            check(all.size == 1 && all[0].title == "Acetaminophen Poisoning") { "disease list wrong: ${all.map { it.title }}" }
+            val byAlias = repo.diseaseDocuments("paracetamol")
+            check(byAlias.size == 1 && byAlias[0].id == "disease:592603") { "alias search failed: ${byAlias.map { it.title }}" }
+            val doc = repo.document("disease:592603") ?: error("disease detail not opened")
+            val headings = doc.sections.map { it.heading }
+            check("Clinical synthesis" in headings && "Treatment pearls" in headings && "Algorithms" in headings) {
+                "disease sections missing: $headings"
+            }
+            check(doc.sections.any { it.body.contains("acetylcysteine", true) }) { "treatment pearl not verbatim: ${doc.sections}" }
+            check(LocalRepoWarningFree(repo)) { "allDocuments should include the disease without crashing" }
+            return "disease reference self-test OK · alias search + ${doc.sections.size} detail sections"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /** Guard that adding disease docs to allDocuments() does not throw on a minimal pack. */
+    private fun LocalRepoWarningFree(repo: SqliteMedRepository): Boolean =
+        runCatching { repo.allDocuments().any { it.id.startsWith("disease:") } }.getOrDefault(false)
 }
