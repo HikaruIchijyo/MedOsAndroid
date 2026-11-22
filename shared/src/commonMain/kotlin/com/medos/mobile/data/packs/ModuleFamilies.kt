@@ -49,9 +49,29 @@ enum class ModuleFamily(val id: String, val title: String) {
                     "martindale" in n || "trissel" in n -> DRUGS
                 "index" in n || "search" in n || "glossary" in n || "concept" in n ||
                     "reference" in n || "book_chapter" in n || "firstaid" in n ||
+                    "books" in n || "faiss" in n || "bm25" in n ||
                     "library" in n || "cliniccons" in n || "content_concepts" in n -> LIBRARY
                 else -> OTHER
             }
+        }
+
+        /**
+         * PC-style whole-folder grouping. The desktop ships each pack as a folder and readers look
+         * up sibling files inside that same pack, so the folder a file lives in decides its module —
+         * not a vendor word that happens to appear in the file name. Classifying per file name splits
+         * a bank's database from its media when the media has no vendor word in its name, e.g.
+         * `data/qbank/step2/uworldSTEP2-2026-march.db` (UWorld) from
+         * `data/qbank/step2/media/L39394.jpg` (Question Banks). The shared folder wins; a loose file
+         * directly under `data/` still falls back to its name.
+         */
+        fun groupFor(entryName: String): ModuleFamily {
+            val path = entryName.replace('\\', '/')
+            val cut = path.lastIndexOf('/')
+            if (cut > 0) {
+                val folder = ofPath(path.substring(0, cut))
+                if (folder != OTHER) return folder
+            }
+            return ofPath(path)
         }
 
         /** Map an installed pack back to a family: our own family id first, then its own name. */

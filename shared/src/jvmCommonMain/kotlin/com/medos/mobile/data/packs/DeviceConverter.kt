@@ -41,17 +41,25 @@ class DeviceConverter(private val store: JvmPackStore) {
         private const val LARGE_DB = 1024L * 1024 * 1024
 
         /**
-         * The desktop's small exclusion list (pack_paths.py): caches, scratch/WSA/phone copies and
-         * the loose Anki media directory, which ships as one compressed archive instead. Anything
-         * else under a data folder is content, including the sibling images/HTML/PDFs a bank refers
-         * to at their original relative paths.
+         * The desktop's exact exclusion list (pack_paths.py EXCLUDE_DIR_NAMES), lowercased here so
+         * a differently-cased archive entry is treated the same way. Anything else under a shipped
+         * folder is content, including the sibling images/HTML/PDFs a bank refers to at their
+         * original relative paths.
          */
         private val CACHE_DIRS = setOf(
-            "cache", "__pycache__", "_fa_snippet_cache", ".cache", ".downloads",
-            ".git", "node_modules", "wsa", "scratch", "archive", "phone",
+            ".downloads", "cache", "_fa_snippet_cache", "__pycache__", ".cache",
+            "rxnorm_full_05042026", "wsa", "phone", "scratch", "archive", ".git",
+            "collection.media", "node_modules",
         )
-        /** SQLite sidecars and logs are never content. */
-        private val NOISE_SUFFIXES = listOf(".journal", "-journal", ".log", ".pid", ".tmp", ".err")
+        /** Exact file names the desktop never ships, whatever folder they sit in (EXCLUDE_NAMES). */
+        private val EXCLUDE_NAMES = setOf(
+            "utdasset_decrypted.sqlite", "fcontentsearch.db", "utd_index.sqlite",
+            "qbank_state.sqlite3", "anki_progress.sqlite", "anki_userdecks.sqlite",
+            "users.sqlite", "sync_node.json", "user_content.json", "torrent_state.json",
+            "status.json", "ctgov_cache.sqlite",
+        )
+        /** SQLite sidecars and logs are never content (EXCLUDE_SUFFIXES). */
+        private val NOISE_SUFFIXES = listOf("-wal", "-shm", "-journal", ".log", ".pid", ".tmp", ".err")
     }
 
     /** One file the converter found in the source folder, with a truthful estimate of its output. */
@@ -112,8 +120,10 @@ class DeviceConverter(private val store: JvmPackStore) {
         val n = name.replace('\\', '/').lowercase()
         if (n.endsWith("/")) return true
         val parts = n.split('/')
-        if (parts.any { it in CACHE_DIRS || it == "collection.media" }) return true
-        return NOISE_SUFFIXES.any { n.endsWith(it) }
+        val base = parts.lastOrNull() ?: return true
+        if (base in EXCLUDE_NAMES) return true
+        if (parts.any { it in CACHE_DIRS }) return true
+        return NOISE_SUFFIXES.any { base.endsWith(it) }
     }
 
     /** A raw-zip entry worth looking at: not a directory marker and not cache/scratch noise. */
@@ -225,11 +235,12 @@ class DeviceConverter(private val store: JvmPackStore) {
                     isNestedPackZip(entry.name) -> nested += (index to entry)
                     isDatabaseName(entry.name) -> {
                         if (entry.size <= 0) empty += short
-                        else groups.getOrPut(ModuleFamily.ofPath(entry.name)) { ArrayList() } += entry
+                        else groups.getOrPut(ModuleFamily.groupFor(entry.name)) { ArrayList() } += entry
                     }
                     // Whole-folder import: a database's sibling media is part of the same module.
-                    // It is copied verbatim at the archive-relative path the readers ask for.
-                    entry.size > 0 -> assets.getOrPut(ModuleFamily.ofPath(entry.name)) { ArrayList() } += entry
+                    // The shared folder decides the group so a media file with no vendor word in
+                    // its name never ends up in a different pack from the database that uses it.
+                    entry.size > 0 -> assets.getOrPut(ModuleFamily.groupFor(entry.name)) { ArrayList() } += entry
                 }
             }
             val dbCount = groups.values.sumOf { it.size }

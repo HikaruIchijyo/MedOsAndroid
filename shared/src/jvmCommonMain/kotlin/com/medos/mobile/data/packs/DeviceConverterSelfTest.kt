@@ -220,8 +220,17 @@ object DeviceConverterSelfTest {
                 zip.putNextEntry(java.util.zip.ZipEntry("data/reference/readme.txt"))
                 zip.write("not a database".toByteArray())
                 zip.closeEntry()
-                // Cache noise must not be copied even though every other sibling file is.
+                // The desktop's exact-name, cache-dir and sidecar exclusions must not be copied.
                 zip.putNextEntry(java.util.zip.ZipEntry("data/cache/junk.png"))
+                zip.write(byteArrayOf(1, 2, 3))
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/qbank_state.sqlite3"))
+                zip.write(byteArrayOf(1, 2, 3))
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/reference.db-wal"))
+                zip.write(byteArrayOf(1, 2, 3))
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/rxnorm_full_05042026/junk.txt"))
                 zip.write(byteArrayOf(1, 2, 3))
                 zip.closeEntry()
             }
@@ -250,10 +259,57 @@ object DeviceConverterSelfTest {
             val mediaPath = store.file(ModuleFamily.LIBRARY.id, "data/reference/readme.txt") ?: error("sibling media missing")
             check(File(mediaPath).readText() == "not a database") { "sibling media was altered" }
             check(store.file(ModuleFamily.LIBRARY.id, "data/cache/junk.png") == null) { "cache file was imported" }
+            check(installed.manifest.entries.none { e ->
+                e.path.contains("qbank_state") || e.path.endsWith("-wal") || e.path.contains("rxnorm")
+            }) { "desktop exclusion was imported: ${installed.manifest.entries.map { it.path }}" }
             check(store.find("readme-txt") == null) { "media file became its own pack" }
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after raw zip import" }
 
-            return "raw PC-data zip self-test OK · 1 database + sibling media at original path, cache skipped · ${outcome.message}"
+            return "raw PC-data zip self-test OK · 1 database + sibling media at original path, desktop exclusions skipped · ${outcome.message}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * PC-style whole-folder grouping: a bank database and a media file with no vendor word in its
+     * name share a folder, so both must land in the SAME module. The old per-file classifier split
+     * them because "uworld" was in the DB name but not in L39394.jpg.
+     */
+    fun runRawZipFolderGrouping(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-rawzip-folder-selftest").toFile()
+        try {
+            val inbox = File(scratch, "inbox").apply { mkdirs() }
+            val packs = File(scratch, "packs")
+            val source = File(inbox, "step2-data.zip")
+            val db = File(scratch, "uworldSTEP2-2026-march.db")
+            BundledSQLiteDriver().open(db.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE questions(id INTEGER PRIMARY KEY, stem TEXT)").use { it.step() }
+                conn.prepare("INSERT INTO questions(stem) VALUES('a question')").use { it.step() }
+            }
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(source.outputStream())).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/step2/${db.name}"))
+                db.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/step2/media/L39394.jpg"))
+                zip.write(byteArrayOf(1, 2, 3, 4))
+                zip.closeEntry()
+            }
+            val store = JvmPackStore(packs.absolutePath)
+            val outcome = DeviceConverter(store).convert(source.absolutePath, {}, { false })
+            check(outcome.ok) { "folder group import failed: ${outcome.message}" }
+            check("1 database and 1 media file installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            val pack = store.find(ModuleFamily.QBANK.id)
+                ?: error("folder group was not installed as one pack: ${store.installed().map { it.id }}")
+            check(pack.manifest.entries.size == 2) {
+                "expected DB + media in one pack, got ${pack.manifest.entries.map { it.path }}"
+            }
+            check(store.file(ModuleFamily.QBANK.id, "data/qbank/step2/${db.name}") != null) { "database missing" }
+            check(store.file(ModuleFamily.QBANK.id, "data/qbank/step2/media/L39394.jpg") != null) {
+                "sibling media went to a different pack"
+            }
+            check(store.find(ModuleFamily.UWORLD.id) == null) { "database and media split across families" }
+            return "folder-grouped raw zip self-test OK · DB + vendor-less media in one pack · ${outcome.message}"
         } finally {
             scratch.deleteRecursively()
         }

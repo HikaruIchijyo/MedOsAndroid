@@ -512,15 +512,20 @@ half right and is now corrected:
 1. **Whole-folder media in the family pack** — `openRawZip()` no longer filters
    to databases/nested zips only; it reads every non-excluded archive entry.
    `DeviceConverter` groups sibling non-DB files (images, HTML, PDF/EPUB, GLB,
-   icons, `*.sqlite` sidecars) with the family of their path and copies them
-   **verbatim at their original pack-relative paths** into the family's pack,
-   hashing each and listing it in `PackManifest.entries` with `method=stored`.
-   `packs.store.file(id, rel)` therefore resolves Q-bank pictures and bank icons
-   to real files and the readers render them. No second archive is involved.
-   Exclusions mirror the desktop's (cache dirs, loose `collection.media`, journal
-   /log/pid/tmp/err noise). `familyUpToDate()` also checks media paths, so a
-   DB-only pack from the old importer is rebuilt once with its media. This is
-   the on-device equivalent of the desktop's whole-folder walk (§10.3).
+   icons, `*.sqlite` sidecars) with the family of their **folder** (PC-style
+   whole-folder grouping, `ModuleFamily.groupFor`) and copies them **verbatim at
+   their original pack-relative paths** into that pack, hashing each and listing
+   it in `PackManifest.entries` with `method=stored`. The folder decides the
+   module, so a vendor-less media file next to a bank's DB never lands in a
+   different pack. `packs.store.file(id, rel)` therefore resolves Q-bank pictures
+   and bank icons to real files and the readers render them. No second archive
+   is involved. Exclusions are the desktop's exact `pack_paths.py` lists:
+   `EXCLUDE_DIR_NAMES` (caches, scratch/WSA/phone, `collection.media`, RxNorm
+   full), `EXCLUDE_NAMES` (state/cache DBs and JSON), and `EXCLUDE_SUFFIXES`
+   (`-wal`, `-shm`, `-journal`, `.log`, `.pid`, `.tmp`, `.err`). Anki collections
+   are still skipped until a mobile reader exists. `familyUpToDate()` also checks
+   media paths, so a DB-only pack from the old importer is rebuilt once with its
+   media. This is the on-device equivalent of the desktop's whole-folder walk (§10.3).
 2. **UpToDate from a good source** — build the `uptodate` pack from the universal
    desktop archive with the shipped content key (§10.4); treat a dangling ZIP
    entry as "corrupt archive — re-copy/re-import", never as a password prompt.

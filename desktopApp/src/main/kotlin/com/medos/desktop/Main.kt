@@ -45,6 +45,10 @@ fun main(args: Array<String>) {
         println(DeviceConverterSelfTest.runRawZipGrouping())
         return
     }
+    if (args.contains("--rawzip-folder-selftest")) {
+        println(DeviceConverterSelfTest.runRawZipFolderGrouping())
+        return
+    }
     if (args.contains("--spellfix-selftest")) {
         println(DeviceConverterSelfTest.runSpellfixStrip())
         return
