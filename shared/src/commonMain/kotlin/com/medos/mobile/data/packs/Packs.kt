@@ -60,6 +60,14 @@ data class PackManifest(
     val entries: List<PackEntryInfo> = emptyList(),
     val tables: Map<String, List<PackTableInfo>> = emptyMap(),
     val provenance: List<PackProvenance> = emptyList(),
+    /** v3/catalog metadata (optional; empty for legacy packs). */
+    val type: String = "",
+    val vendor: String = "",
+    val capabilities: List<String> = emptyList(),
+    @SerialName("health_warnings") val healthWarnings: List<String> = emptyList(),
+    @SerialName("zip_sha256") val zipSha256: String = "",
+    @SerialName("installed_from") val installedFrom: String = "",
+    @SerialName("installed_at") val installedAt: String = "",
 ) {
     /** Every SQLite file in the pack, pack-relative. */
     val databasePaths: List<String>

@@ -345,6 +345,16 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
         val generated = packs.map { it.manifest.generated }.filter { it.isNotBlank() }.distinct()
         val licences = packs.map { it.manifest.licence }.filter { it.isNotBlank() }.distinct()
         val sources = packs.map { it.manifest.source }.filter { it.isNotBlank() }.distinct()
+        val types = packs.map { it.manifest.type }.filter { it.isNotBlank() }.distinct()
+        val vendors = packs.map { it.manifest.vendor.ifBlank { it.manifest.source } }.filter { it.isNotBlank() }.distinct()
+        val capabilities = packs.flatMap { it.manifest.capabilities }.filter { it.isNotBlank() }.distinct()
+        val zipShas = packs.map { it.manifest.zipSha256 }.filter { it.isNotBlank() }.distinct()
+        val installedFrom = packs.map { it.manifest.installedFrom }.filter { it.isNotBlank() }.distinct()
+        val installedAt = packs.map { it.manifest.installedAt }.filter { it.isNotBlank() }.distinct()
+        val warnings = packs.flatMap { p -> p.manifest.healthWarnings.map { "${p.title}: $it" } }.distinct()
+        val questionCount = packs.sumOf { p ->
+            p.manifest.tables.values.sumOf { ts -> ts.filter { it.name == "Questions" }.sumOf { it.rows ?: 0L } }
+        }
         val provenance = packs.flatMap { it.manifest.provenance }
         val tables = packs.flatMap { p ->
             p.manifest.tables.flatMap { (file, ts) -> ts.map { t -> Triple(file, t.name, t.rows ?: 0L) } }
@@ -373,13 +383,21 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
         SectionLabel("At a glance")
         MedCard {
             Column(Modifier.padding(16.dp)) {
+                if (packs.size == 1) DetailStat(Icons.Rounded.Fingerprint, "Pack ID", first.id, x.teal.fg)
+                if (types.isNotEmpty()) DetailStat(Icons.Rounded.Category, "Type", types.joinToString(", "), x.blue.fg)
+                if (vendors.isNotEmpty()) DetailStat(Icons.Rounded.Business, "Vendor", vendors.joinToString(", "), x.blue.fg)
                 DetailStat(Icons.Rounded.Storage, "Size on disk", sizeLabel(diskBytes), x.teal.fg)
                 DetailStat(Icons.Rounded.DataUsage, "Install size", sizeLabel(installBytes), x.blue.fg)
                 DetailStat(Icons.Rounded.InsertDriveFile, "Files", "$fileCount", x.violet.fg)
                 DetailStat(Icons.Rounded.Storage, "Databases", "$dbCount", x.blue.fg)
                 DetailStat(Icons.Rounded.TableRows, "Rows (lines)", "$rowCount", x.green.fg)
+                if (questionCount > 0) DetailStat(Icons.Rounded.Quiz, "Questions", "$questionCount", x.green.fg)
                 if (versions.isNotEmpty()) DetailStat(Icons.Rounded.Label, "Version", versions.joinToString(", "), x.amber.fg)
+                if (capabilities.isNotEmpty()) DetailStat(Icons.Rounded.Extension, "Capabilities", capabilities.joinToString(", "), x.violet.fg)
                 if (generated.isNotEmpty()) DetailStat(Icons.Rounded.Event, "Generated", generated.joinToString(", "), x.amber.fg)
+                if (installedAt.isNotEmpty()) DetailStat(Icons.Rounded.Schedule, "Installed at", installedAt.joinToString(", "), x.amber.fg)
+                if (installedFrom.isNotEmpty()) DetailStat(Icons.Rounded.FolderOpen, "Installed from", installedFrom.joinToString(", "), x.amber.fg)
+                if (zipShas.isNotEmpty()) DetailStat(Icons.Rounded.Tag, "ZIP SHA-256", zipShas.joinToString(", ") { it.take(16) + "…" }, x.amber.fg)
                 if (licences.isNotEmpty()) DetailStat(Icons.Rounded.Gavel, "Licence", licences.joinToString(", "), x.amber.fg)
             }
         }
@@ -399,6 +417,20 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
                         }
                     }
                     if (tables.size > shown.size) Muted("… and ${tables.size - shown.size} more tables")
+                }
+            }
+        }
+
+        if (warnings.isNotEmpty()) {
+            SectionLabel("Health / warnings")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    warnings.forEach { w ->
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.WarningAmber, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                            Muted(w)
+                        }
+                    }
                 }
             }
         }

@@ -87,6 +87,13 @@ data class ResourceManifestV3(
         tables = dbs.associate { db ->
             db.path.removePrefix("files/") to db.tables.map { (name, rows) -> PackTableInfo(name, rows.toLong()) }
         },
+        type = type,
+        vendor = vendor,
+        capabilities = capabilities,
+        healthWarnings = health.warnings.map { w ->
+            listOfNotNull(w.kind.takeIf { it.isNotBlank() }, w.reason.takeIf { it.isNotBlank() }, w.path.takeIf { it.isNotBlank() }?.let { "path=$it" })
+                .joinToString(": ")
+        },
     )
 }
 

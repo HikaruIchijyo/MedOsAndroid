@@ -63,6 +63,10 @@ data class QuizQuestion(
     val hint: String? = null,
     /** How the source cells were decoded: plain, legacy, v2, or failed. */
     val scheme: String = "plain",
+    /** Resolved absolute image paths referenced by the prompt HTML, in source order. */
+    val promptImages: List<String> = emptyList(),
+    /** Resolved absolute image paths referenced by the explanation HTML, in source order. */
+    val explanationImages: List<String> = emptyList(),
 )
 
 /**

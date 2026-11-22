@@ -158,8 +158,19 @@ class JvmPackStore(override val root: String) : PackStore {
         val length = manifestFile.length()
         byDir[dir.name]?.let { if (it.mtime == mtime && it.length == length) return it.pack }
         val text = runCatching { manifestFile.readText() }.getOrNull() ?: return null
-        val manifest = parseManifest(text) ?: return null
-        if (manifest.id.isBlank() || manifest.id != dir.name) return null
+        val manifest0 = parseManifest(text) ?: return null
+        if (manifest0.id.isBlank() || manifest0.id != dir.name) return null
+        val installFile = File(dir, ".install.json")
+        val manifest = if (installFile.isFile) {
+            runCatching {
+                val obj = Json { ignoreUnknownKeys = true }.parseToJsonElement(installFile.readText()).jsonObject
+                manifest0.copy(
+                    zipSha256 = manifest0.zipSha256.ifBlank { obj["zipSha256"]?.jsonPrimitive?.contentOrNull.orEmpty() },
+                    installedFrom = manifest0.installedFrom.ifBlank { obj["sourceName"]?.jsonPrimitive?.contentOrNull.orEmpty() },
+                    installedAt = manifest0.installedAt.ifBlank { obj["installedAt"]?.jsonPrimitive?.contentOrNull.orEmpty() },
+                )
+            }.getOrDefault(manifest0)
+        } else manifest0
         // The manifest already records the installed size: walking tens of thousands of files on
         // every list would make the Modules screen crawl. Only a manifest without it is measured.
         val bytes = if (manifest.installBytes > 0) manifest.installBytes

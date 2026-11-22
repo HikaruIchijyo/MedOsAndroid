@@ -891,6 +891,33 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         quizQuestionsCache[key] = value
     }
 
+    private val IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    private fun quizImagePaths(raw: String?, dbPath: String?): List<String> {
+        if (raw.isNullOrBlank() || dbPath.isNullOrBlank()) return emptyList()
+        val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
+        val dir = java.io.File(dbPath).parentFile ?: return emptyList()
+        val out = ArrayList<String>(2)
+        for (m in IMG_SRC_RE.findAll(markup)) {
+            val src = m.groupValues[1].trim()
+            if (src.isBlank() || src.startsWith("data:", true) || src.startsWith("http://", true) || src.startsWith("https://", true)) continue
+            val clean = src.substringBefore('?').substringBefore('#')
+            val f = java.io.File(dir, clean)
+            if (f.isFile) out += f.absolutePath
+            else {
+                // Some packs store media under a sibling media/media-E folder with just the file name.
+                val name = clean.substringAfterLast('/')
+                if (name.isNotBlank()) {
+                    val hit = dir.listFiles()?.firstOrNull { it.isDirectory }?.let { sub ->
+                        java.io.File(sub, name).takeIf { it.isFile }
+                    } ?: dir.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name.equals(name, true) }
+                    if (hit != null) out += hit.absolutePath
+                }
+            }
+        }
+        return out.distinct()
+    }
+
     override fun quizQuestions(
         bankId: Int, subjectId: Int?, systemId: Int?, limit: Int,
     ): List<QuizQuestion> {
@@ -899,6 +926,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         if (limit <= 0) return emptyList()
         val bank = discoverQuizDbs().firstOrNull { it.id == bankId } ?: return emptyList()
         val conn = db(bank.pack, bank.rel) ?: return emptyList()
+        val dbPath = store.file(bank.pack, bank.rel)
 
         // subId/sysId are single ids in some banks and comma-separated lists in others, so match
         // the id as a whole token instead of comparing the column directly.
@@ -1032,6 +1060,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     QBankCrypto.Scheme.Legacy in schemes -> "legacy"
                     else -> "plain"
                 },
+                promptImages = quizImagePaths(q.text, dbPath),
+                explanationImages = quizImagePaths(e.text, dbPath),
             )
         }
         synchronized(quizQuestionsCache) { cacheQuizQuestions(cacheKey, result) }
