@@ -1,0 +1,55 @@
+MedOS Q-Bank decryption - keys & method
+========================================
+
+Kept here so this information survives an app reinstall and is readable without
+the app. These are PUBLIC content constants reverse-engineered from the vendor app
+by the upstream desktop project; they are not secrets and not your data. They only
+render question text already present in installed packs. No archive/download
+password and no patient data is stored here.
+
+Source of truth: MedOS 1.1.5 backend qbank_reader.py (from the public
+MedOS-desktop-1.1.5-cumulative-update.zip), which ships these constants in source.
+
+
+SCHEME 1 - LEGACY (UWorld Step 1/2/3, AMBOSS qbank, Mehlman, BoardVitals, ABIM)
+  Cell format   : base64 of padded ciphertext (no prefix)
+  Content pwd   : hs;d,hghdk[;ak
+  Salt          : str(qid) right-padded with spaces to at least 8 characters
+  Key derivation: PBKDF2-HMAC-SHA1(password, salt, iterations=19, keyLength=16 bytes)
+  Cipher        : AES-128-CBC
+  IV            : hex 1173696667686f6b6c7a787776626e6d
+  Plaintext     : base64-decode -> AES-CBC decrypt -> strip PKCS7 -> gzip decompress -> UTF-8 HTML
+                  (PKCS7 padding and gzip are optional/tolerated, as in the reader)
+
+
+SCHEME 2 - v2 (NBME self-assessments, CMS clinical forms)
+  Cell format   : "v2:" + base64(blob)
+  Blob layout   :
+    [0]        version = 2
+    [1]        flags (bit 0 set => plaintext is gzip-compressed)
+    [2:14]     12-byte GCM nonce
+    [14:-16]   ciphertext
+    [-16:]     16-byte GCM tag
+  Secret        : YHYZYNVLBEKPQCGDWFNPDAAIO
+  Key           : SHA-256(secret) -> 32 bytes, AES-256-GCM
+                  = abd84a5ffa573e5ee8cf6769f55e6dd9961e2a5d8a1993f949b47505575af33d
+  AAD           : (str(qid) + "|128") in UTF-8
+  Plaintext     : GCM decrypt+verify -> gzip if flags & 1 -> UTF-8 HTML
+
+
+SCHEME 3 - PLAIN (MKSAP 19 and other generated banks)
+  Cell format   : "medos-plain:" prefix, no crypto. Strip the marker.
+
+
+Encrypted columns: Questions.question, Questions.explanation, Answers.answerText.
+The database file itself is an ordinary, unencrypted SQLite file.
+Any decryption failure returns "medos-undecipherable:" - never a blank or invented answer.
+
+Media images (media-E folders), if needed:
+  filename-derived key = PBKDF2-HMAC-SHA1(same content password, filename, 19, 16)
+  AES-128-CBC with the same fixed IV over the raw file bytes.
+
+Implemented in the app at:
+  shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/QBankCrypto.kt
+Full working notes also kept at:
+  /root/.buddy/work/medos-decrypt/QBANK-CRYPTO.md

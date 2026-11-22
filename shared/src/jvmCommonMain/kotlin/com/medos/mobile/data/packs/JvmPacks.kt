@@ -153,9 +153,8 @@ class JvmPackStore(override val root: String) : PackStore {
         val mtime = manifestFile.lastModified()
         val length = manifestFile.length()
         byDir[dir.name]?.let { if (it.mtime == mtime && it.length == length) return it.pack }
-        val manifest = runCatching {
-            PackJson.format.decodeFromString<PackManifest>(manifestFile.readText())
-        }.getOrNull() ?: return null
+        val text = runCatching { manifestFile.readText() }.getOrNull() ?: return null
+        val manifest = parseManifest(text) ?: return null
         if (manifest.id.isBlank() || manifest.id != dir.name) return null
         // The manifest already records the installed size: walking tens of thousands of files on
         // every list would make the Modules screen crawl. Only a manifest without it is measured.
@@ -164,6 +163,15 @@ class JvmPackStore(override val root: String) : PackStore {
         val pack = InstalledPack(manifest, dir.absolutePath, bytes)
         byDir[dir.name] = Cached(mtime, length, pack)
         return pack
+    }
+
+    private fun parseManifest(text: String): PackManifest? {
+        // v3
+        if (text.contains(""medos.resource.v3"") || text.contains(""schemaVersion":3") || text.contains(""schemaVersion": 3")) {
+            val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(text) }.getOrNull()
+            if (v3 != null && v3.id.isNotBlank()) return v3.toPackManifest()
+        }
+        return runCatching { PackJson.format.decodeFromString<PackManifest>(text) }.getOrNull()
     }
 
     companion object {
@@ -299,9 +307,18 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         java.util.zip.ZipFile(zipFile).use { zip ->
             val manifestEntry = zip.getEntry(PackJson.MANIFEST)
                 ?: return PackImportResult("", false, "${zipFile.name} has no ${PackJson.MANIFEST}; not a MedOS pack")
+            val manifestText = runCatching { zip.getInputStream(manifestEntry).readBytes().decodeToString() }
+                .getOrNull() ?: return PackImportResult("", false, "The manifest in ${zipFile.name} could not be read")
+            // v3 detection
+            if (manifestText.contains("\"schema\"") && manifestText.contains("medos.resource.v3")) {
+                return importV3Zip(zip, zipFile, manifestText, progress)
+            }
             val manifest = runCatching {
-                PackJson.format.decodeFromString<PackManifest>(zip.getInputStream(manifestEntry).readBytes().decodeToString())
+                PackJson.format.decodeFromString<PackManifest>(manifestText)
             }.getOrNull() ?: return PackImportResult("", false, "The manifest in ${zipFile.name} could not be read")
+            if (manifest.schemaVersion == 3) {
+                return importV3Zip(zip, zipFile, manifestText, progress)
+            }
             if (manifest.schemaVersion != PackJson.SCHEMA_VERSION) {
                 return PackImportResult(manifest.id, false, "Pack schema ${manifest.schemaVersion} is not supported (need ${PackJson.SCHEMA_VERSION})")
             }
@@ -383,6 +400,83 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             } finally {
                 if (tmp.exists()) tmp.deleteRecursively()
             }
+        }
+    }
+
+    private fun importV3Zip(zip: java.util.zip.ZipFile, zipFile: File, manifestText: String, progress: (ImportProgress) -> Unit): PackImportResult {
+        val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(manifestText) }
+            .getOrNull() ?: return PackImportResult("", false, "The v3 manifest in ${zipFile.name} could not be read")
+        if (v3.schemaVersion != ResourceV3Json.SCHEMA_VERSION && v3.schema != ResourceV3Json.SCHEMA) {
+            return PackImportResult(v3.id, false, "Unsupported v3 schema: ${v3.schema} ${v3.schemaVersion}")
+        }
+        if (!JvmPackStore.validId(v3.id)) {
+            return PackImportResult(v3.id, false, "The pack id ${v3.id} is not valid")
+        }
+        val expected = v3.files.associateBy { it.path }
+        if (expected.size != v3.files.size) {
+            return PackImportResult(v3.id, false, "The manifest lists the same file twice")
+        }
+        val root = File(store.root).apply { mkdirs() }
+        val needed = v3.installBytes + (v3.installBytes / 10)
+        if (root.usableSpace in 1 until needed) {
+            return PackImportResult(v3.id, false, "Not enough space: ${gb(needed)} needed, ${gb(root.usableSpace)} free")
+        }
+        val totalFiles = expected.size
+        val totalBytes = if (v3.installBytes > 0) v3.installBytes else expected.values.sumOf { it.bytes }
+        progress(ImportProgress(zipFile.name, "unpacking", 0, totalFiles, 0, totalBytes))
+        val tmp = File(root, ".import-${v3.id}-${System.nanoTime()}")
+        var files = 0
+        var bytes = 0L
+        try {
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val e = entries.nextElement()
+                if (e.isDirectory || e.name == PackJson.MANIFEST) continue
+                val safe = safeRelative(e.name)
+                    ?: return PackImportResult(v3.id, false, "Unsafe path in the pack: ${e.name}")
+                val want = expected[safe]
+                    ?: return PackImportResult(v3.id, false, "The pack contains ${safe}, which its manifest does not list")
+                val diskRel = safe.removePrefix("files/")
+                val out = File(tmp, diskRel)
+                out.parentFile?.mkdirs()
+                val digest = MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                zip.getInputStream(e).use { input ->
+                    FileOutputStream(out).use { output ->
+                        val buf = ByteArray(1 shl 20)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            digest.update(buf, 0, n)
+                            output.write(buf, 0, n)
+                            size += n
+                        }
+                    }
+                }
+                if (size != want.bytes) {
+                    return PackImportResult(v3.id, false, "$safe is $size bytes, the manifest says ${want.bytes}")
+                }
+                val got = digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+                if (!got.equals(want.sha256, ignoreCase = true)) {
+                    return PackImportResult(v3.id, false, "$safe does not match its SHA-256 in the manifest")
+                }
+                files++
+                bytes += size
+                if (files % 32 == 0 || files == totalFiles) {
+                    progress(ImportProgress(zipFile.name, "verifying", files, totalFiles, bytes, totalBytes))
+                }
+            }
+            val missing = expected.keys.filter { !File(tmp, it.path.removePrefix("files/")).isFile }
+            if (missing.isNotEmpty()) {
+                return PackImportResult(v3.id, false, "The pack is missing ${missing.size} file(s), e.g. ${missing.first()}")
+            }
+            // Keep the original v3 manifest for forward compatibility.
+            File(tmp, PackJson.MANIFEST).writeText(manifestText)
+            val moved = moveIntoPlace(tmp, v3.id)
+            if (moved != null) return moved
+            return PackImportResult(v3.id, true, "Installed ${v3.title.ifBlank { v3.id }}", bytes, files)
+        } finally {
+            if (tmp.exists()) tmp.deleteRecursively()
         }
     }
 
