@@ -31,6 +31,7 @@ import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.screens.AccentPicker
 import com.medos.mobile.ui.screens.AppIconPicker
+import com.medos.mobile.ui.screens.DeveloperTabControls
 import com.medos.mobile.ui.screens.GenericCalcBody
 import com.medos.mobile.ui.screens.ThemeTile
 import com.medos.mobile.ui.screens.tone
@@ -312,10 +313,21 @@ fun DesktopUnavailable(label: String, blurb: String?, onHome: () -> Unit) {
 @Composable
 fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository) {
     var cat by remember { mutableStateOf("Appearance") }
+    // Hidden door: five taps on About → Version reveals the Developer category. No visible hint.
+    var devTaps by remember { mutableStateOf(0) }
+    var devUnlocked by remember { mutableStateOf(false) }
+    LaunchedEffect(devTaps) {
+        if (devTaps > 0) {
+            delay(3000)
+            devTaps = 0
+        }
+    }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(210.dp).fillMaxHeight().padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Settings", Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-            listOf("Profile", "Appearance", "Window", "Reading", "Data", "About").forEach { c -> NavListItem(c, c == cat) { cat = c } }
+            (listOf("Profile", "Appearance", "Window", "Reading", "Data", "About") +
+                if (devUnlocked) listOf("Developer") else emptyList())
+                .forEach { c -> NavListItem(c, c == cat) { cat = c } }
         }
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp)) {
@@ -349,8 +361,6 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                         SectionLabel("Layout")
                         MedCard {
                             ToggleRow("Sidebar labels", "Off shows icons only, with tooltips", settings.sidebarLabels, vm::setSidebarLabels)
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ToggleRow("Top tab bar", "Keep several topics open", settings.showTopTabs, vm::setTopTabs)
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ToggleRow("Bottom dock", "Context actions for the current screen", settings.showDock, vm::setDock)
                         }
@@ -387,9 +397,23 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                         SectionLabel("Fingerprint")
                         MedCard { FlatRow("SHA-256", status.fingerprint.ifBlank { "unavailable" }, last = true) }
                     }
+                    "Developer" -> {
+                        SectionLabel("Developer options")
+                        Muted("Experimental switches, off by default.")
+                        DeveloperTabControls(settings, vm)
+                    }
                     else -> {
                         SectionLabel("App")
-                        MedCard { FlatRow("Version", rememberAppVersion(), last = true) }
+                        MedCard {
+                            FlatRow("Version", rememberAppVersion(), last = true) {
+                                devTaps++
+                                if (devTaps >= 5) {
+                                    devTaps = 0
+                                    devUnlocked = true
+                                    cat = "Developer"
+                                }
+                            }
+                        }
                         SectionLabel("Licenses")
                         MedCard {
                             listOf(

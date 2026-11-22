@@ -94,7 +94,7 @@ class AppData(private val storage: SettingsStorage? = null) {
      * about to compose should register itself as a tab. Sticky across recompositions so a live tab
      * (e.g. eGFR recalculating as you type) does not flip mode mid-view; only a new navigation changes it.
      */
-    var openNextAsTab: Boolean = true
+    var openNextAsTab: Boolean = false
 
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
@@ -352,8 +352,14 @@ class AppData(private val storage: SettingsStorage? = null) {
     private fun restoreRecentItems() {
         val raw = storage?.read(RecentItemsKey) ?: return
         val restored = runCatching { TabsJson.decodeFromString<List<ContentItem>>(raw) }.getOrNull() ?: return
+        // Only content the user actually opened belongs here. Older builds auto-added built-in
+        // calculators, and a restored backup can carry them; drop them once, on load.
+        val visited = restored.filter { it.title.isNotBlank() && it.source != Source.Calculators }
+            .distinctBy { it.route.ifBlank { "${it.source.label}:${it.title}" } }
+            .take(MaxRecentItems)
         recentItems.clear()
-        recentItems.addAll(restored.filter { it.title.isNotBlank() }.take(MaxRecentItems))
+        recentItems.addAll(visited)
+        if (visited.size != restored.size) saveRecentItems()
     }
 
     private fun saveRecentItems() {

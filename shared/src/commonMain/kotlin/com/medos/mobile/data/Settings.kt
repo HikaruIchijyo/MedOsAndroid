@@ -16,8 +16,9 @@ enum class ReaderFont(val label: String) { Sans("Sans"), Serif("Serif"), Mono("M
 
 /** When a new topic / drug / question block is opened, does it get its own tab? */
 enum class TabOpenMode(val label: String, val blurb: String) {
-    Always("Always in a new tab", "Every item you open gets its own tab."),
+    Off("Off — no tabs", "Opening something replaces the current screen."),
     OnLongPress("Long-press for a new tab", "A tap opens in place; long-press to keep the item as a tab."),
+    Always("Always in a new tab", "Every item you open gets its own tab."),
 }
 
 /** Launcher icon choice. [id] matches the mipmap (`icon_a`…) and the desktop `icon-a.png`. */
@@ -38,8 +39,8 @@ data class AppSettings(
     val appIcon: AppIcon = AppIcon.Shield,
     val haptics: Boolean = true,
     val showRecents: Boolean = true,
-    /** A tap opens in place; auto-opening a tab is an explicit developer choice. */
-    val tabOpenMode: TabOpenMode = TabOpenMode.OnLongPress,
+    /** No tabs at all until tabs are explicitly enabled in Developer options. */
+    val tabOpenMode: TabOpenMode = TabOpenMode.Off,
     /** Resume the last open tab on launch; when off, every launch starts at Home. */
     val continueOnLaunch: Boolean = true,
     /** Browser-style multi-tab content switching. Off = one screen opens in place. */
@@ -89,7 +90,9 @@ class AppViewModel(private val storage: SettingsStorage) {
         appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Shield,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
-        tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.OnLongPress,
+        // A stored mode is honoured only when browserTabs is on; the gate at every use site keeps
+        // old installs tab-free until someone deliberately enables tabs in Developer options.
+        tabOpenMode = storage.read("tab_open_mode")?.let { runCatching { TabOpenMode.valueOf(it) }.getOrNull() } ?: TabOpenMode.Off,
         continueOnLaunch = storage.read("continue_on_launch")?.toBooleanStrictOrNull() ?: true,
         browserTabs = storage.read("browser_tabs")?.toBooleanStrictOrNull() ?: false,
         resumeScreens = storage.read("resume_screens")?.toBooleanStrictOrNull() ?: true,
@@ -115,15 +118,26 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun setAppIcon(i: AppIcon) = save("app_icon", i.id) { copy(appIcon = i) }
     fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
-    fun setTabOpenMode(m: TabOpenMode) = save("tab_open_mode", m.name) { copy(tabOpenMode = m) }
+    /** Tabs must be on before any non-Off mode can be selected. */
+    fun setTabOpenMode(m: TabOpenMode) {
+        if (m != TabOpenMode.Off && !settings.browserTabs) return
+        save("tab_open_mode", m.name) { copy(tabOpenMode = m) }
+    }
     fun setContinueOnLaunch(v: Boolean) = save("continue_on_launch", v.toString()) { copy(continueOnLaunch = v) }
-    fun setBrowserTabs(v: Boolean) = save("browser_tabs", v.toString()) { copy(browserTabs = v) }
+    /** Turning tabs off also snaps the mode back to Off, so a later enable starts clean. */
+    fun setBrowserTabs(v: Boolean) {
+        if (!v) {
+            storage.write("tab_open_mode", TabOpenMode.Off.name)
+            settings = settings.copy(browserTabs = false, tabOpenMode = TabOpenMode.Off)
+        } else save("browser_tabs", "true") { copy(browserTabs = true) }
+    }
+    /** The desktop top bar is meaningless without browser tabs. */
+    fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v && settings.browserTabs) }
     fun setResumeScreens(v: Boolean) = save("resume_screens", v.toString()) { copy(resumeScreens = v) }
     fun setProfileName(v: String) = save("profile_name", v.take(60)) { copy(profileName = v.take(60)) }
     fun finishOnboarding() = save("onboarding_done", "true") { copy(onboardingDone = true) }
     fun setAppLock(v: Boolean) = save("app_lock", v.toString()) { copy(appLock = v) }
     fun setSidebarLabels(v: Boolean) = save("sidebar_labels", v.toString()) { copy(sidebarLabels = v) }
-    fun setTopTabs(v: Boolean) = save("top_tabs", v.toString()) { copy(showTopTabs = v) }
     fun setDock(v: Boolean) = save("dock", v.toString()) { copy(showDock = v) }
 
     private fun setPinned(v: List<String>) = save("pinned", v.joinToString(",")) { copy(pinnedRoutes = v) }

@@ -105,7 +105,8 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         }
         // Focusing an open tab always registers it; a fresh open follows the setting, so desktop
         // and phone behave the same.
-        data.openNextAsTab = forceTabNext || data.tabFor(dest) != null || settings.tabOpenMode == TabOpenMode.Always
+        data.openNextAsTab = forceTabNext || data.tabFor(dest) != null ||
+            (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always)
         forceTabNext = false
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
             // Content routes stay content routes on desktop too, so a tab reopens the exact topic,
@@ -167,7 +168,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val canvas = if (isLight) Color(0xFFE4EAEC) else MaterialTheme.colorScheme.surfaceContainerLowest
     val shape = RoundedCornerShape(22.dp)
     val hasDock = current in setOf("home", "clinical", "calculators")
-    val topPad = if (settings.showTopTabs) 64.dp else 24.dp
+    val topPad = if (settings.browserTabs && settings.showTopTabs) 64.dp else 24.dp
     val bottomPad = if (settings.showDock && hasDock) 80.dp else 24.dp
 
     CompositionLocalProvider(
@@ -255,7 +256,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         }
                     }
                 }
-                if (settings.showTopTabs) TopTabs(tabs, current, selectTab, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+                if (settings.browserTabs && settings.showTopTabs) TopTabs(tabs, current, selectTab, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
                 if (settings.showDock && hasDock) FloatingPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
                     DockFor(current, go, settings.readerScale, vm::setScale, calc, data, repo) { drawer = it }
                 }

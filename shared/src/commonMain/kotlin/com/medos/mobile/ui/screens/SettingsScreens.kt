@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import com.medos.mobile.ui.theme.swatch
 import com.medos.mobile.ui.theme.LocalNavColors
 import com.medos.mobile.ui.theme.ThemeMode
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 // ───────────── Hub ─────────────
 @Composable
@@ -62,15 +64,6 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
                     Icons.Rounded.Tab, x.teal, "Navigation & startup",
                     "${settings.pinnedRoutes.size} in the bar · launch behaviour",
                     { onOpen("settings/navigation") },
-                )
-            }
-        }
-        item {
-            Section("Developer") {
-                ItemCard(
-                    Icons.Rounded.Tab, x.violet, "Developer options",
-                    "Browser tabs and advanced switches (off by default)",
-                    { onOpen("settings/developer") },
                 )
             }
         }
@@ -384,37 +377,59 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
 @Composable
 fun DeveloperSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     SubScreen("Developer options", "Off by default — turn on only if you need them", onBack) {
-        item {
-            Section("Browser-style tabs") {
-                SwitchCard(
-                    Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
-                    if (settings.browserTabs) "Open several topics side by side and switch between them"
-                    else "One screen at a time — opening something replaces the current view",
-                    settings.browserTabs, { vm.setBrowserTabs(it) },
-                )
-            }
+        item { DeveloperTabControls(settings, vm) }
+    }
+}
+
+/** The one set of tab switches, shared by the phone's hidden screen and desktop's hidden category. */
+@Composable
+fun DeveloperTabControls(settings: AppSettings, vm: AppViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Section("Browser-style tabs") {
+            SwitchCard(
+                Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
+                if (settings.browserTabs) "Open several topics side by side and switch between them"
+                else "One screen at a time — opening something replaces the current view",
+                settings.browserTabs, { vm.setBrowserTabs(it) },
+            )
         }
-        item {
-            Section("New tabs") {
-                MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TabOpenMode.entries.forEach { mode ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .clickable { vm.setTabOpenMode(mode) }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(mode == settings.tabOpenMode, { vm.setTabOpenMode(mode) })
-                                Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
-                                    Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+        Section("New tabs") {
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TabOpenMode.entries.forEach { mode ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = settings.browserTabs || mode == TabOpenMode.Off) { vm.setTabOpenMode(mode) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(mode == settings.tabOpenMode, { vm.setTabOpenMode(mode) },
+                                enabled = settings.browserTabs || mode == TabOpenMode.Off)
+                            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                                Text(mode.label, style = MaterialTheme.typography.titleMedium,
+                                    color = if (settings.browserTabs || mode == TabOpenMode.Off)
+                                        MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
         }
+        Section("Desktop tab bar") {
+            SwitchCard(
+                Icons.Rounded.Tab, Med.extras.violet, "Show top tab bar",
+                "Visible only while browser-like tabs are on",
+                settings.showTopTabs, { vm.setTopTabs(it) }, enabled = settings.browserTabs,
+            )
+        }
+        Text(
+            "Experimental. Turning browser-like tabs off returns to one screen at a time and clears the tab mode.",
+            Modifier.padding(start = 4.dp, top = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -508,10 +523,25 @@ fun AboutSettings(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val share = rememberShareAction()
     // Read from the installed package, so the number here is the build the user is running.
     val version = rememberAppVersion()
+    // Hidden door to Developer options: five taps on the version row, like Android's build number.
+    // No hint is shown anywhere in Settings.
+    var taps by remember { mutableStateOf(0) }
+    LaunchedEffect(taps) {
+        if (taps > 0) {
+            delay(3000)
+            taps = 0
+        }
+    }
     SubScreen("About", "MedOS Mobile", onBack) {
         item {
             Section("App") {
-                ItemCard(Icons.Rounded.Info, x.green, "Version", version)
+                ItemCard(Icons.Rounded.Info, x.green, "Version", version, {
+                    taps++
+                    if (taps >= 5) {
+                        taps = 0
+                        onOpen("settings/developer")
+                    }
+                })
                 ItemCard(Icons.Rounded.Gavel, x.violet, "Open source licenses", "Libraries this app is built on", { onOpen("settings/licenses") })
                 ItemCard(Icons.Rounded.Mail, x.blue, "Send feedback", "Opens the share sheet with app details", {
                     share("MedOS $version\n\nWhat happened:\n\nWhat you expected:\n")

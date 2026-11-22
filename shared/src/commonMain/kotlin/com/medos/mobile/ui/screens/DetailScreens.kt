@@ -926,9 +926,7 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
             ),
         )
     }
-    LaunchedEffect(Unit) {
-        data.addRecent(ContentItem("eGFR (CKD-EPI)", Source.Calculators, "Calculator", "CKD-EPI 2021 · serum creatinine", route = "egfr"))
-    }
+    // eGFR is a built-in tool, not visited content — it must not appear in Home recents.
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { ScreenHeader("eGFR (CKD-EPI)", "CKD-EPI 2021 · serum creatinine", onBack) { TabBadge() } }
