@@ -77,8 +77,10 @@ enum class ModuleFamily(val id: String, val title: String) {
         /** Map an installed pack back to a family: our own family id first, then its own name. */
         fun ofPack(id: String, title: String, source: String): ModuleFamily? {
             entries.firstOrNull { it.id == id }?.let { return it }
-            val text = "$title $source"
+            val text = "$id $title $source"
             if (text.isBlank()) return null
+            // Independent qbank zips (qbank-*) are always grouped under Q-Banks module.
+            if (id.startsWith("qbank-") || id.contains("-qbank")) return QBANK
             return ofPath(text)
         }
     }
