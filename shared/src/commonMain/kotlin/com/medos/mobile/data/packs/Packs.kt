@@ -16,7 +16,23 @@ data class PackEntryInfo(
     val bytes: Long = 0,
     val sha256: String = "",
     val method: String = "",
-)
+    /**
+     * Lazy-media locator. When [zipOffset] is non-negative this file was NOT copied into the pack
+     * at import time; it lives in the source ZIP at this local-header offset and is materialised on
+     * first access by [PackStore.file]. The source ZIP path is recorded once on the manifest
+     * ([PackManifest.sourcePath]). All fields have defaults so older desktop manifests still parse.
+     */
+    @SerialName("zip_offset") val zipOffset: Long = -1L,
+    @SerialName("zip_compressed") val zipCompressed: Long = 0L,
+    @SerialName("zip_uncompressed") val zipUncompressed: Long = 0L,
+    @SerialName("zip_crc") val zipCrc: Long = 0L,
+    @SerialName("zip_method") val zipMethod: Int = 0,
+    @SerialName("zip_flags") val zipFlags: Int = 0,
+    @SerialName("zip_name") val zipName: String = "",
+) {
+    /** True when this entry must be extracted from its source ZIP on first access. */
+    val isLazy: Boolean get() = zipOffset >= 0 && zipFlags and 1 == 0
+}
 
 @Serializable
 data class PackTableInfo(val name: String, val rows: Long? = null)
@@ -35,6 +51,12 @@ data class PackManifest(
     val version: String = "",
     val generated: String = "",
     @SerialName("install_bytes") val installBytes: Long = 0,
+    /**
+     * Absolute path of the source ZIP a raw-data import came from. Media whose [PackEntryInfo] is
+     * lazy is extracted from here on first access, so this archive must stay on the device. Empty
+     * for ordinary packs whose files were all copied in.
+     */
+    @SerialName("source_path") val sourcePath: String = "",
     val entries: List<PackEntryInfo> = emptyList(),
     val tables: Map<String, List<PackTableInfo>> = emptyMap(),
     val provenance: List<PackProvenance> = emptyList(),

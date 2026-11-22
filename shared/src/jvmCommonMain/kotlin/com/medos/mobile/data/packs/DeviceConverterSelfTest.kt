@@ -252,12 +252,18 @@ object DeviceConverterSelfTest {
                 conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
             }
             check(count == 1L) { "expected 1 row in the imported pack, got $count" }
-            // The sibling media lands in the same pack, at its original path, with its own hash.
+            // The sibling media lands in the same pack at its original path. Unencrypted media is
+            // left in the source ZIP (lazy) and materialised on first access, so it may carry a
+            // locator instead of an eagerly computed hash — the content must still be verbatim.
             val media = installed.manifest.entries.firstOrNull { it.path == "data/reference/readme.txt" }
                 ?: error("sibling media missing from manifest: ${installed.manifest.entries}")
-            check(media.bytes == 14L && media.sha256.isNotBlank()) { "unexpected media entry: $media" }
+            check(media.bytes == 14L) { "unexpected media size: $media" }
+            check(media.isLazy || media.sha256.isNotBlank()) { "media has neither locator nor hash: $media" }
+            if (media.isLazy) check(installed.manifest.sourcePath == source.absolutePath) { "lazy media has no source ZIP path" }
             val mediaPath = store.file(ModuleFamily.LIBRARY.id, "data/reference/readme.txt") ?: error("sibling media missing")
             check(File(mediaPath).readText() == "not a database") { "sibling media was altered" }
+            // A second call must return the now-materialised file without re-reading the ZIP.
+            check(store.file(ModuleFamily.LIBRARY.id, "data/reference/readme.txt") == mediaPath) { "lazy media not cached on disk" }
             check(store.file(ModuleFamily.LIBRARY.id, "data/cache/junk.png") == null) { "cache file was imported" }
             check(installed.manifest.entries.none { e ->
                 e.path.contains("qbank_state") || e.path.endsWith("-wal") || e.path.contains("rxnorm")
@@ -266,6 +272,61 @@ object DeviceConverterSelfTest {
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after raw zip import" }
 
             return "raw PC-data zip self-test OK · 1 database + sibling media at original path, desktop exclusions skipped · ${outcome.message}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * Lazy media (plan A3): unencrypted sibling media is left in the source ZIP at import time and
+     * extracted on first access. Materialisation must reproduce the bytes exactly, and a media file
+     * whose source ZIP has been removed must simply be unavailable rather than crashing the app.
+     */
+    fun runLazyMedia(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-lazymedia-selftest").toFile()
+        try {
+            val inbox = File(scratch, "inbox").apply { mkdirs() }
+            val packs = File(scratch, "packs")
+            val source = File(inbox, "bank-data.zip")
+            val db = File(scratch, "uworldSTEP1.db")
+            BundledSQLiteDriver().open(db.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE questions(id INTEGER PRIMARY KEY, stem TEXT)").use { it.step() }
+                conn.prepare("INSERT INTO questions(stem) VALUES('q')").use { it.step() }
+            }
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(source.outputStream())).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/step1/${db.name}"))
+                db.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/step1/media/first.png"))
+                zip.write("first-image-bytes".toByteArray()); zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/step1/media/second.png"))
+                zip.write("second-image-bytes".toByteArray()); zip.closeEntry()
+            }
+            val store = JvmPackStore(packs.absolutePath)
+            val outcome = DeviceConverter(store).convert(source.absolutePath, {}, { false })
+            check(outcome.ok) { "lazy media import failed: ${outcome.message}" }
+            // The DB sits under data/qbank/step1/, so whole-folder grouping puts it in Question
+            // Banks; the vendor name is restored for display by the repository (plan B1).
+            val pack = store.find(ModuleFamily.QBANK.id) ?: error("Question Banks pack missing")
+            val first = "data/qbank/step1/media/first.png"
+            val second = "data/qbank/step1/media/second.png"
+            val firstInfo = pack.manifest.entries.firstOrNull { it.path == first } ?: error("first media not listed")
+            check(firstInfo.isLazy && firstInfo.sha256.isEmpty()) { "media was copied eagerly: $firstInfo" }
+            check(pack.manifest.sourcePath == source.absolutePath) { "source ZIP path not recorded" }
+            check(!File(pack.directory, first).isFile) { "lazy media was copied to disk at import time" }
+
+            val materialised = store.file(ModuleFamily.QBANK.id, first) ?: error("first media not materialised")
+            check(File(materialised).readText() == "first-image-bytes") { "materialised bytes differ" }
+            check(store.file(ModuleFamily.QBANK.id, first) == materialised) { "materialised media not cached" }
+
+            // A second, not-yet-accessed media entry must fail cleanly once the source is gone.
+            // Point the manifest at a nonexistent archive (the on-device equivalent of the user
+            // deleting the source ZIP) rather than relying on file handles being released.
+            val manifestFile = File(pack.directory, PackJson.MANIFEST)
+            val gone = File(scratch, "deleted-source.zip").absolutePath
+            manifestFile.writeText(manifestFile.readText().replace(source.absolutePath, gone))
+            store.invalidate()
+            check(store.file(ModuleFamily.QBANK.id, second) == null) { "missing source ZIP still produced media" }
+            return "lazy media self-test OK · extracted on first access, source removed → missing"
         } finally {
             scratch.deleteRecursively()
         }

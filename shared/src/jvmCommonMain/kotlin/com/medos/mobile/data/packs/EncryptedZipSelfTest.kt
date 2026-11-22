@@ -155,7 +155,8 @@ object EncryptedZipSelfTest {
                 dataZip.absolutePath, { }, { false }, secret = password,
             )
             check(outcome.ok) { "encrypted raw-zip import failed: ${outcome.message}" }
-            val installed = JvmPackStore(packs.absolutePath).find("reference-db") ?: error("pack not installed")
+            // "Reference.db" is classified into Library & Indexes by whole-folder grouping.
+            val installed = JvmPackStore(packs.absolutePath).find(ModuleFamily.LIBRARY.id) ?: error("pack not installed")
             check(installed.manifest.entries.size == 1) { "unexpected manifest: ${installed.manifest.entries}" }
             check(installed.manifest.entries.single().path == "data/Reference.db") { "wrong file in manifest" }
 

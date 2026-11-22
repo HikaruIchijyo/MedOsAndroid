@@ -49,6 +49,10 @@ fun main(args: Array<String>) {
         println(DeviceConverterSelfTest.runRawZipFolderGrouping())
         return
     }
+    if (args.contains("--lazy-media-selftest")) {
+        println(DeviceConverterSelfTest.runLazyMedia())
+        return
+    }
     if (args.contains("--spellfix-selftest")) {
         println(DeviceConverterSelfTest.runSpellfixStrip())
         return

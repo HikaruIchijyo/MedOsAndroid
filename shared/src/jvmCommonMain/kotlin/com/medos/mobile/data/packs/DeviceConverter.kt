@@ -324,10 +324,25 @@ class DeviceConverter(private val store: JvmPackStore) {
                     onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
                 }
 
-                // Copy sibling media verbatim at its archive-relative path, and list it in the
-                // manifest exactly like a database. Question explanations, bank icons and anatomy
-                // models reference these paths directly — dropping them is why pictures went
-                // missing after an import. Nothing is renamed or re-encoded on the way in.
+                // Sibling media sits beside a bank's database and is referenced at its original
+                // relative path. Two strategies:
+                //  - unencrypted entries read through our own ZIP reader are LEFT IN THE ZIP. The
+                //    manifest records their offset/size/CRC and store.file() extracts on first
+                //    access. This is the big speed win: a 10 GB archive of images is never copied
+                //    or hashed at import time (plan A3). The source ZIP must stay on the device.
+                //  - encrypted entries (and archives we can only read through ZipFile) are copied
+                //    in one streaming pass that hashes as it writes (plan A1).
+                // Throttle progress: tens of thousands of tiny media files would otherwise flood
+                // the UI with one recomposition each.
+                var lastMediaUi = 0L
+                fun mediaProgress(stage: String, force: Boolean = false) {
+                    val now = System.currentTimeMillis()
+                    if (force || now - lastMediaUi >= 200) {
+                        lastMediaUi = now
+                        onProgress(Progress(source.name, stage, doneUnits, totalUnits, doneBytes, total))
+                    }
+                }
+                val sourcePath = medias.firstOrNull()?.source?.zipPath.orEmpty()
                 for (media in medias) {
                     check()
                     val short = File(media.name).name
@@ -338,13 +353,21 @@ class DeviceConverter(private val store: JvmPackStore) {
                         doneUnits++
                         continue
                     }
-                    onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                    mediaProgress("${family.title} · $short")
+                    val lazySource = media.source?.takeIf { it.entry.flags and 1 == 0 }
+                    if (lazySource != null) {
+                        // No copy, no hash, no I/O beyond the central directory we already read.
+                        files += lazyEntry(rel, media, lazySource)
+                        installedBytes += media.size
+                        okMedia++
+                        doneBytes += media.size
+                        doneUnits++
+                        continue
+                    }
                     val out = File(famTmp, rel)
                     try {
-                        copyZipEntry(media, out)
+                        val (bytes, sha) = copyZipEntryHashed(media, out)
                         check()
-                        val sha = installer.sha256(out)
-                        val bytes = out.length()
                         files += PackEntryInfo(rel, bytes, sha, "stored")
                         installedBytes += bytes
                         okMedia++
@@ -354,12 +377,15 @@ class DeviceConverter(private val store: JvmPackStore) {
                         throw e
                     } catch (e: Exception) {
                         runCatching { out.delete() } // a corrupt entry must not leave a partial file
-                        failed += "$short: ${e.message ?: "could not read this entry"}"
+                        val detail = e.message ?: "could not read this entry"
+                        failed += "$short: $detail"
+                        // A2: surface each bad entry in the log instead of burying it in the summary.
+                        installer.appendLog("${source.name}: media $short: $detail")
                     }
                     doneBytes += media.size
                     doneUnits++
-                    onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
                 }
+                mediaProgress("${family.title} · media done", force = true)
 
                 if (okHere > 0 || okMedia > 0) {
                     val today = java.time.LocalDate.now().toString()
@@ -377,6 +403,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                         version = "${(dbs + medias).sumOf { it.size }}-$today",
                         generated = today,
                         installBytes = installedBytes,
+                        // Recorded only when at least one lazy entry actually points at it.
+                        sourcePath = if (files.any { it.isLazy }) sourcePath else "",
                         entries = files,
                         tables = tables,
                         provenance = provenance,
@@ -506,8 +534,17 @@ class DeviceConverter(private val store: JvmPackStore) {
         return "data/" + parts.joinToString("/")
     }
 
+    /** Locator of one entry inside its source ZIP, used for lazy media extraction. */
+    private data class RawZipSource(val zipPath: String, val entry: ZipCrypto.Entry)
+
     /** One database/nested-pack entry, with an opener that decrypts it on demand. */
-    private class RawEntry(val name: String, val size: Long, val open: () -> java.io.InputStream)
+    private class RawEntry(
+        val name: String,
+        val size: Long,
+        val open: () -> java.io.InputStream,
+        /** Non-null when read from our central-directory reader, so the file can be left in the ZIP. */
+        val source: RawZipSource? = null,
+    )
 
     private class RawZip(val entries: List<RawEntry>, close: () -> Unit) : java.io.Closeable {
         private val action = close
@@ -526,7 +563,9 @@ class DeviceConverter(private val store: JvmPackStore) {
             val keys = ZipCrypto.parseSecret(secret!!)
             val list = ZipCrypto.entries(source.absolutePath, ::isRawContent)
             return RawZip(list.map { e ->
-                RawEntry(e.name, e.uncompressedSize) { ZipCrypto.open(source.absolutePath, e, keys) }
+                RawEntry(e.name, e.uncompressedSize,
+                    open = { ZipCrypto.open(source.absolutePath, e, keys) },
+                    source = RawZipSource(source.absolutePath, e))
             }) {}
         }
         // The phone and PC data archives are ZIP64 with tens of thousands of entries. Android's
@@ -537,12 +576,14 @@ class DeviceConverter(private val store: JvmPackStore) {
         if (parsed != null) {
             val none = ZipCrypto.Keys(0, 0, 0)
             return RawZip(parsed.map { e ->
-                RawEntry(e.name, e.uncompressedSize) { ZipCrypto.open(source.absolutePath, e, none) }
+                RawEntry(e.name, e.uncompressedSize,
+                    open = { ZipCrypto.open(source.absolutePath, e, none) },
+                    source = RawZipSource(source.absolutePath, e))
             }) {}
         }
         val zip = java.util.zip.ZipFile(source)
         val list = zip.entries().toList().filter { e -> isRawContent(e.name) }
-        return RawZip(list.map { e -> RawEntry(e.name, e.size) { zip.getInputStream(e) } }) { zip.close() }
+        return RawZip(list.map { e -> RawEntry(e.name, e.size, open = { zip.getInputStream(e) }) }) { zip.close() }
     }
 
     private fun copyZipEntry(entry: RawEntry, out: File) {
@@ -558,6 +599,45 @@ class DeviceConverter(private val store: JvmPackStore) {
             }
         }
     }
+
+    /**
+     * Copy an entry and compute its SHA-256 in the same pass. Used for media that must be copied
+     * (encrypted entries, or archives read through ZipFile where no locator is available): the old
+     * path wrote the file and then reopened it to hash it, two full reads of a multi-gigabyte entry.
+     */
+    private fun copyZipEntryHashed(entry: RawEntry, out: File): Pair<Long, String> {
+        out.parentFile?.mkdirs()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        entry.open().use { input ->
+            java.io.BufferedOutputStream(out.outputStream()).use { output ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                    output.write(buffer, 0, n)
+                    size += n
+                }
+            }
+        }
+        return size to digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+    }
+
+    /** Build a lazy manifest entry from a source-ZIP locator; the file itself stays in the ZIP. */
+    private fun lazyEntry(rel: String, media: RawEntry, source: RawZipSource) = PackEntryInfo(
+        path = rel,
+        bytes = media.size,
+        sha256 = "",
+        method = "lazy",
+        zipOffset = source.entry.localOffset,
+        zipCompressed = source.entry.compressedSize,
+        zipUncompressed = source.entry.uncompressedSize,
+        zipCrc = source.entry.crc,
+        zipMethod = source.entry.method,
+        zipFlags = source.entry.flags,
+        zipName = source.entry.name,
+    )
 
     private fun isNestedPackZip(name: String) = name.endsWith(".zip", true)
 

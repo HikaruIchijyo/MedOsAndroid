@@ -536,6 +536,85 @@ half right and is now corrected:
    `data/staging` duplicates are installed, confirm Q-bank pictures render, and
    confirm UpToDate topics open from a pack built off the good archive.
 
+### 10.6 Phone vs desktop Q-banks, and the cost of importing the desktop archive (investigated 2026-11-22)
+
+Measured from the device itself (`/sdcard/MedOs/packs/*/manifest.json`,
+`/sdcard/MedOs/import.log`, ZIP central directory), not from memory.
+
+**The phone archive has exactly two Q-bank vendors. There is no NBME in it.**
+
+| Vendor | DBs | Steps | Questions | Installed pack |
+|---|---|---|---|---|
+| AMBOSS | 3 | Step 1, Step 2 CK, Step 3 | 2,838 + 3,501 + 2,243 = **8,582** | `medos-amboss` |
+| UWorld | 3 | Step 1, Step 2, Step 3 | 3,659 + 4,085 + 2,136 = **11,880** | `medos-qbanks` |
+
+Total **6 databases / 18,462 questions** — exactly the app log's
+"6 bank(s) · 18462 questions". Absent from `medos-phone-data.zip`: NBME (33 exams,
+≈6,000 questions, 1,072 files under `data/Assesment/`), AMBOSS ABIM (2,082),
+UWorld Internal (1,249), Mehlman (5,836), BoardVitals (1,890), MKSAP 19 (1,870).
+`QBankCrypto.kt` already implements the NBME scheme-2 key, but there is no NBME
+database in this archive to apply it to; NBME arrives with the desktop archive.
+The `qbank;uworld` display comes from `groupFor()` classifying by folder first,
+so all three UWorld DBs land in `medos-qbanks` ("Question Banks") — the
+vendor-word-wins naming fix is still pending.
+
+**Import cost, measured and projected:**
+- Phone import: 06:04:23 → 06:11:56 = **7m33s** for 10.87 GiB, 26,826 entries;
+  22 DBs + 24,589 media installed, **2,214 unreadable** entries skipped.
+- The old DB-only importer took seconds because it touched ~22 entries; the
+  desktop is "instant" because its readers use the extracted folder in place —
+  it never copies anything. Neither is a faster importer.
+- Cost is per file: fresh handle + seek into a 10.87 GB archive + inflate +
+  write + reopen + SHA-256 + two progress callbacks, ×26,826.
+- The desktop archive on the device is 39,487,393,769 bytes (36.78 GiB, **3.4×**
+  the bytes) with a 221,200-entry catalogue (**8.2×** the files). Linear in bytes
+  ≈ 25 min; linear in files ≈ 62 min. Realistic expectation before optimisation:
+  **~30–60+ minutes**, with more bad-entry noise. Storage is not a problem
+  (90.3 GB free on device).
+
+**Consolidated outstanding plan (ordered; no code written for this update):**
+
+- **A. Speed — do before the desktop import.**
+  - A1 One-pass copy: hash bytes while streaming instead of reopening the file;
+    reuse one file handle and walk entries in archive order; throttle progress
+    to ~64 files / 50 MB.
+  - A2 Make bad media explicit: one error line per skipped entry, delete the
+    partial file, continue with the rest (the per-entry catch already exists but
+    only surfaces in the final summary).
+  - A3 Real fix — lazy media: import DBs only, record `rel path → ZIP
+    offset/size/CRC` in the manifest, and extract on first access through
+    `store.file()`; source ZIP must stay on the phone. Add a Developer
+    "materialise all media now" action for eager copy. This is what turns the
+    desktop import from tens of minutes into minutes.
+  - A4 Faster module install: publish the new pack, then delete the replaced
+    pack asynchronously so install returns immediately.
+- **B. Content correctness.**
+  - B1 UWorld display name/family from the vendor word in the DB filename for
+    *existing* installs (no re-import); full folder-grouping fix applies on
+    re-import.
+  - B2 Disease section from the already-installed
+    `cliniccons_disease_reference.sqlite` in `medos-library`: diseases + aliases
+    + ICD codes, organ/system filters, detail view with clinical points, pearls,
+    linked algorithms and `cliniccons/img/` images — matching the PC app.
+  - B3 UpToDate from the universal desktop archive with the shipped decryption
+    key; the phone ZIP's `utdasset.sqlite` is a dangling entry (§10.4).
+  - B4 Verify desktop-only banks (NBME, Mehlman, BoardVitals, MKSAP 19, UWorld
+    Internal, AMBOSS ABIM) are discovered by the `Questions`/`Answers` schema and
+    decrypt under schemes 1/2/3.
+  - B5 Anki stays skipped deliberately (no mobile reader).
+- **C. Reliability / UI carried forward.**
+  - C1 Import runs in app scope + foreground service so closing Logs or
+    backgrounding cannot cancel it; show a "running in background" note.
+  - C2 Keep metadata-only module sheets; no `data:`/`table:`/`file:` browser
+    route is reachable.
+  - C3 Tabs hidden behind 5 taps in About → Version, off by default, Home
+    recents visited-only (`35fc5f5`) — verify, do not re-enable.
+
+Acceptance: importing the desktop archive from the phone finishes in minutes,
+accounts explicitly for every skipped/corrupt byte, all phone and desktop-only
+banks appear under vendor names, the Disease section lists diseases, and no
+module click can open a database screen.
+
 Next: start the cross-platform client, reusing the shared Kotlin code and the
 same pack format.
 The reusable surface, the exact `expect`/`actual` and data interfaces a new

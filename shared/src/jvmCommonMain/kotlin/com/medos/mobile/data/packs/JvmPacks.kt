@@ -49,7 +49,59 @@ class JvmPackStore(override val root: String) : PackStore {
         val canonicalBase = base.canonicalFile
         val canonicalTarget = target.canonicalFile
         if (!canonicalTarget.path.startsWith(canonicalBase.path + File.separator)) return null
-        return canonicalTarget.takeIf { it.isFile }?.absolutePath
+        if (canonicalTarget.isFile) return canonicalTarget.absolutePath
+        // Lazy media: the file was never copied at import time. Extract it from the source ZIP on
+        // first access and leave it in the pack so later reads are plain file lookups.
+        if (materialise(id, canonicalTarget, relPath)) return canonicalTarget.takeIf { it.isFile }?.absolutePath
+        return null
+    }
+
+    /**
+     * Extract one lazy media entry from the source ZIP into the pack. Encrypted entries are never
+     * lazy (the secret is held in memory for the import only, never written to a manifest), so a
+     * missing source ZIP or an unreadable entry simply returns false and the caller shows no image.
+     * The CRC check lives in [ZipCrypto.open]; the size check here catches a truncated extraction.
+     */
+    private fun materialise(id: String, target: File, relPath: String): Boolean {
+        val pack = find(id) ?: return false
+        val sourcePath = pack.manifest.sourcePath
+        if (sourcePath.isBlank()) return false
+        val info = pack.manifest.entries.firstOrNull { it.path == relPath } ?: return false
+        if (!info.isLazy) return false
+        val source = File(sourcePath)
+        if (!source.isFile) return false
+        return synchronized(lock) {
+            if (target.isFile) return@synchronized true
+            val tmp = File(target.parentFile, "${target.name}.partial-${System.nanoTime()}")
+            try {
+                val entry = ZipCrypto.Entry(
+                    name = info.zipName.ifBlank { relPath },
+                    method = info.zipMethod,
+                    flags = info.zipFlags,
+                    crc = info.zipCrc,
+                    compressedSize = info.zipCompressed,
+                    uncompressedSize = info.zipUncompressed,
+                    localOffset = info.zipOffset,
+                    dosTime = 0, // only used for the encryption header, which lazy media never has
+                )
+                target.parentFile?.mkdirs()
+                ZipCrypto.open(sourcePath, entry, ZipCrypto.Keys(0, 0, 0)).use { input ->
+                    FileOutputStream(tmp).use { output -> input.copyTo(output, 1 shl 16) }
+                }
+                if (info.bytes > 0 && tmp.length() != info.bytes) {
+                    runCatching { tmp.delete() }
+                    return@synchronized false
+                }
+                if (!tmp.renameTo(target)) {
+                    runCatching { tmp.delete() }
+                    return@synchronized false
+                }
+                true
+            } catch (e: Exception) {
+                runCatching { tmp.delete() }
+                false
+            }
+        }
     }
 
     override fun remove(id: String): Boolean {
@@ -496,7 +548,14 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             if (old.exists()) old.renameTo(target)
             return PackImportResult(id, false, "Could not move the pack into place")
         }
-        old.deleteRecursively()
+        // Deleting a replaced multi-GB pack can take seconds and would otherwise hold up the
+        // import thread after the new pack is already live. Do it on a daemon thread: the new
+        // pack is fully in place, so nothing depends on the old folder any more.
+        if (old.exists()) {
+            Thread {
+                runCatching { old.deleteRecursively() }
+            }.apply { isDaemon = true; name = "medos-old-pack-cleanup"; start() }
+        }
         // The folder list and manifest cache are now stale; the next read must see this pack.
         store.invalidate()
         return null
