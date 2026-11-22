@@ -218,10 +218,30 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     override fun findPacks(folder: String): List<PackFile> {
         val dir = File(folder)
         if (!dir.isDirectory) return emptyList()
-        return dir.listFiles { f -> f.isFile && kindOf(f.name) != null }
-            ?.sortedByDescending { it.lastModified() }
-            ?.map { PackFile(it.absolutePath, it.name, it.length(), kindOf(it.name)!!) }
-            ?: emptyList()
+        val out = ArrayList<PackFile>()
+        collectPackFiles(dir, 0, out)
+        return out.sortedByDescending { it.path }
+    }
+
+    /**
+     * Published module sets keep independent zips in group folders (qbanks/, refs/, library/...).
+     * Look a few levels down so copying a whole module folder to MedOs "just works", but never walk
+     * the installed store or user data: those hold thousands of small files, not new packs.
+     */
+    private fun collectPackFiles(dir: File, depth: Int, out: MutableList<PackFile>) {
+        if (depth > 3 || out.size >= 500) return
+        val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+        for (f in children) {
+            if (out.size >= 500) return
+            if (f.isDirectory) {
+                if (depth == 0 && (f.name == "packs" || f.name == "userdata" || f.name == "inbox")) continue
+                if (f.name.startsWith(".") || f.name.equals("coverage", true) || f.name.equals("_cache", true)) continue
+                collectPackFiles(f, depth + 1, out)
+            } else if (f.isFile) {
+                val kind = kindOf(f.name) ?: continue
+                out += PackFile(f.absolutePath, f.name, f.length(), kind)
+            }
+        }
     }
 
     override fun pending(folder: String): List<PackFile> = findPacks(folder).filter { file ->

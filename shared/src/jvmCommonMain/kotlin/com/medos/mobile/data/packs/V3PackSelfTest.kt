@@ -86,6 +86,14 @@ object V3PackSelfTest {
                 compatPack.manifest.capabilities.contains("qbank"))
             val compatAgain = installer.importFile(external.absolutePath)
             check("external duplicate skipped", compatAgain.ok && compatAgain.message.contains("skipped", true), compatAgain.message)
+
+            // Published module sets are stored in group folders; the picker must find them there.
+            val nested = File(zipDir, "modules/qbanks").apply { mkdirs() }
+            v2.copyTo(File(nested, "nested-bank.zip"), true)
+            check("findPacks sees zips inside group folders",
+                installer.findPacks(zipDir.absolutePath).any { it.path.endsWith("nested-bank.zip") })
+            check("installed versions are not listed as pending",
+                installer.pending(zipDir.absolutePath).none { it.name == "bank-v2.zip" })
         } finally {
             work.deleteRecursively()
         }
