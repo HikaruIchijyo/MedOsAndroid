@@ -2,6 +2,10 @@ package com.medos.mobile.data.packs
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -320,11 +324,14 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 return importV3Zip(zip, zipFile, manifestText, progress)
             }
             if (manifest.schemaVersion != PackJson.SCHEMA_VERSION) {
-                return PackImportResult(manifest.id, false, "Pack schema ${manifest.schemaVersion} is not supported (need ${PackJson.SCHEMA_VERSION})")
+                return importCompatZip(zip, zipFile, manifestText, progress)
             }
             if (!JvmPackStore.validId(manifest.id)) {
                 return PackImportResult(manifest.id, false, "The pack id ${manifest.id} is not valid")
             }
+            progress(ImportProgress(zipFile.name, "checking", 0, manifest.entries.size, 0, manifest.installBytes))
+            val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
+            skipIfSame(manifest.id, manifest.version, incomingSha, zipFile.name)?.let { return it }
 
             val expected = manifest.entries.associateBy { it.path }
             if (expected.size != manifest.entries.size) {
@@ -394,12 +401,187 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     PackJson.format.encodeToString(PackManifest.serializer(), manifest),
                 )
 
+                val prev = store.find(manifest.id)
+                writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = manifest.version, id = manifest.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString()))
                 val moved = moveIntoPlace(tmp, manifest.id)
                 if (moved != null) return moved
-                return PackImportResult(manifest.id, true, "Installed ${manifest.title.ifBlank { manifest.id }}", bytes, files)
+                val verb = if (prev != null) "Updated" else "Installed"
+                val detail = if (prev != null && prev.manifest.version.isNotBlank() && prev.manifest.version != manifest.version) " (${prev.manifest.version} → ${manifest.version})" else ""
+                return PackImportResult(manifest.id, true, "$verb ${manifest.title.ifBlank { manifest.id }}$detail", bytes, files)
             } finally {
                 if (tmp.exists()) tmp.deleteRecursively()
             }
+        }
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class InstallMeta(val zipSha256: String = "", val version: String = "", val id: String = "", val sourceName: String = "", val installedAt: String = "")
+
+    private fun zipSha256(file: File): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 20)
+            while (true) { val n = input.read(buf); if (n <= 0) break; d.update(buf, 0, n) }
+        }
+        return d.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+    }
+
+    private fun readInstallMeta(id: String): InstallMeta? {
+        val f = File(File(store.root), "$id/.install.json")
+        if (!f.isFile) return null
+        return runCatching { PackJson.format.decodeFromString(InstallMeta.serializer(), f.readText()) }.getOrNull()
+    }
+
+    private fun writeInstallMeta(dir: File, meta: InstallMeta) {
+        runCatching { File(dir, ".install.json").writeText(PackJson.format.encodeToString(InstallMeta.serializer(), meta)) }
+    }
+
+    private fun findInstalledByZipSha(zipSha: String): InstalledPack? {
+        if (zipSha.isBlank()) return null
+        for (p in store.installed()) {
+            val meta = readInstallMeta(p.id)
+            if (meta?.zipSha256 == zipSha) return p
+        }
+        return null
+    }
+
+    private fun skipIfSame(id: String, version: String, incomingZipSha: String, zipName: String): PackImportResult? {
+        if (incomingZipSha.isNotBlank()) {
+            val sameContent = findInstalledByZipSha(incomingZipSha)
+            if (sameContent != null) {
+                return PackImportResult(sameContent.id, true, "Already installed ${sameContent.title} (same zip content, skipped)", 0, 0)
+            }
+        }
+        val existing = store.find(id) ?: return null
+        val meta = readInstallMeta(id)
+        if (incomingZipSha.isNotBlank() && meta?.zipSha256 == incomingZipSha) {
+            return PackImportResult(id, true, "Already installed ${existing.title} (same content, skipped)", 0, 0)
+        }
+        if (version.isNotBlank() && existing.manifest.version == version && meta?.version == version && incomingZipSha.isNotBlank() && meta.zipSha256 == incomingZipSha) {
+            return PackImportResult(id, true, "Already installed ${existing.title} $version (skipped)", 0, 0)
+        }
+        return null
+    }
+
+    private fun importCompatZip(zip: java.util.zip.ZipFile, zipFile: File, manifestText: String, progress: (ImportProgress) -> Unit): PackImportResult {
+        // External/third-party pack format: normalize to MedOS v3 installed resource.
+        val json = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(manifestText).jsonObject }.getOrNull()
+            ?: return PackImportResult("", false, "Unsupported pack manifest in ${zipFile.name}")
+        fun jstr(key: String): String = json[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val type = jstr("type").ifBlank { jstr("packType") }.ifBlank { jstr("adapter") }.lowercase()
+        val idRaw = jstr("id").ifBlank { jstr("name") }.ifBlank { zipFile.nameWithoutExtension }
+        val id = slugId(idRaw)
+        if (!JvmPackStore.validId(id)) return PackImportResult(id, false, "The pack id $id is not valid")
+        val title = jstr("title").ifBlank { jstr("name") }.ifBlank { id }
+        val version = jstr("version").ifBlank { databaseVersion(zipFile) }
+        val vendor = jstr("vendor").ifBlank { jstr("publisher") }.ifBlank { jstr("source") }
+        val desc = jstr("description").ifBlank { jstr("summary") }
+        progress(ImportProgress(zipFile.name, "checking", 0, 0, 0, 0))
+        val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
+        skipIfSame(id, version, incomingSha, zipFile.name)?.let { return it }
+
+        val root = File(store.root).apply { mkdirs() }
+        val tmp = File(root, ".import-$id-${System.nanoTime()}")
+        var files = 0
+        var bytes = 0L
+        val v3Files = mutableListOf<ResourceFileV3>()
+        val v3Dbs = mutableListOf<ResourceDbV3>()
+        try {
+            val entries = zip.entries().asSequence().filter { !it.isDirectory && it.name != PackJson.MANIFEST }.toList()
+            val totalFiles = entries.size
+            progress(ImportProgress(zipFile.name, "importing external pack", 0, totalFiles, 0, 0))
+            for (e in entries) {
+                val safe = safeRelative(e.name) ?: return PackImportResult(id, false, "Unsafe path in the pack: ${e.name}")
+                val out = File(tmp, safe)
+                out.parentFile?.mkdirs()
+                val digest = MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                zip.getInputStream(e).use { input ->
+                    FileOutputStream(out).use { output ->
+                        val buf = ByteArray(1 shl 20)
+                        while (true) { val n = input.read(buf); if (n <= 0) break; digest.update(buf,0,n); output.write(buf,0,n); size += n }
+                    }
+                }
+                val sha = digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+                val role = when {
+                    safe.lowercase().endsWith(".db") || safe.lowercase().endsWith(".sqlite") || safe.lowercase().endsWith(".sqlite3") -> "db"
+                    safe.lowercase().matches(Regex(".*\\.(jpg|jpeg|png|webp|gif|avif|bmp)$")) -> "media"
+                    else -> "file"
+                }
+                v3Files += ResourceFileV3(path = "files/$safe", bytes = size, sha256 = sha, method = "deflate", role = role)
+                if (role == "db") {
+                    val tables = runCatching { inspectDbTables(out) }.getOrDefault(emptyMap())
+                    val schemaKind = detectSchemaKind(tables, safe)
+                    v3Dbs += ResourceDbV3(path = "files/$safe", role = schemaKind.first, schemaKind = schemaKind.second, tables = tables)
+                }
+                files++; bytes += size
+                if (files % 32 == 0 || files == totalFiles) progress(ImportProgress(zipFile.name, "verifying", files, totalFiles, bytes, 0))
+            }
+            if (v3Files.isEmpty()) return PackImportResult(id, false, "No files found in ${zipFile.name}")
+            val cap = if (type.isNotBlank()) listOf(type) else v3Dbs.map { it.role }.distinct().filter { it.isNotBlank() }.ifEmpty { listOf("unknown") }
+            val manifest = ResourceManifestV3(
+                schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
+                id = id, type = type.ifBlank { cap.firstOrNull().orEmpty().ifBlank { "unknown" } },
+                title = title, vendor = vendor, version = version, description = desc,
+                license = jstr("license"), icon = "", capabilities = cap,
+                files = v3Files, dbs = v3Dbs,
+                source = ResourceSourceV3(archive = zipFile.name, builtAt = java.time.LocalDate.now().toString(), builder = "medos-compat-import"),
+                installBytes = bytes, health = ResourceHealthV3(warnings = listOf(ResourceWarningV3(kind="compat-import", reason="Imported from external pack format; normalized to MedOS v3")))
+            )
+            val manifestTextOut = ResourceV3Json.format.encodeToString(ResourceManifestV3.serializer(), manifest)
+            File(tmp, PackJson.MANIFEST).writeText(manifestTextOut)
+            val prev = store.find(id)
+            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = version, id = id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString()))
+            val moved = moveIntoPlace(tmp, id)
+            if (moved != null) return moved
+            val verb = if (prev != null) "Updated" else "Installed"
+            return PackImportResult(id, true, "$verb $title (external format normalized)", bytes, files)
+        } finally {
+            if (tmp.exists()) tmp.deleteRecursively()
+        }
+    }
+
+    private fun slugId(raw: String): String {
+        val slug = raw.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').replace(Regex("-+"), "-").take(56).trim('-')
+        return if (slug.isNotBlank() && JvmPackStore.validId(slug)) slug else "ext-" + slug.take(40).ifEmpty { "pack" }
+    }
+
+    private fun inspectDbTables(file: File): Map<String, Int> {
+        if (!file.isFile) return emptyMap()
+        return runCatching {
+            val conn = BundledSQLiteDriver().open(file.absolutePath)
+            try {
+                val names = mutableListOf<Pair<String,String>>()
+                conn.prepare("SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'").use { st ->
+                    while (st.step()) names += st.getText(0) to st.getText(1)
+                }
+                val out = linkedMapOf<String, Int>()
+                for ((n, t) in names) {
+                    if (t == "view") { out[n] = -1; continue }
+                    val escaped = n.replace("\"", "\"\"")
+                    out[n] = runCatching {
+                        conn.prepare("SELECT count(*) FROM \"$escaped\"").use { c -> if (c.step()) c.getLong(0).toInt() else -1 }
+                    }.getOrDefault(-1)
+                }
+                out
+            } finally {
+                conn.close()
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun detectSchemaKind(tables: Map<String, Int>, path: String): Pair<String,String> {
+        val names = tables.keys
+        val lower = path.lowercase()
+        return when {
+            "Questions" in names && "Answers" in names -> "qbank" to "qbank.v1"
+            "Docs" in names && "TOC" in names && ("Graphics" in names || "utd" in lower) -> "uptodate" to "uptodate.v1"
+            "Docs" in names && "TOC" in names -> "article" to "article.v1"
+            "document" in names && "field" in names -> "lexi-drugs" to "lexidocs.v1"
+            "drugs" in names || "drug_dosing_rules" in names -> "drugs" to "drugs.v1"
+            "glossary" in names -> "glossary" to "glossary.v1"
+            "diseases" in names -> "disease" to "disease.v1"
+            else -> "sqlite" to "sqlite.generic"
         }
     }
 
@@ -412,6 +594,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         if (!JvmPackStore.validId(v3.id)) {
             return PackImportResult(v3.id, false, "The pack id ${v3.id} is not valid")
         }
+        progress(ImportProgress(zipFile.name, "checking", 0, v3.files.size, 0, v3.installBytes))
+        val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
+        skipIfSame(v3.id, v3.version, incomingSha, zipFile.name)?.let { return it }
         val expected = v3.files.associateBy { it.path }
         if (expected.size != v3.files.size) {
             return PackImportResult(v3.id, false, "The manifest lists the same file twice")
@@ -472,9 +657,13 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             }
             // Keep the original v3 manifest for forward compatibility.
             File(tmp, PackJson.MANIFEST).writeText(manifestText)
+            val prev = store.find(v3.id)
+            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = v3.version, id = v3.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString()))
             val moved = moveIntoPlace(tmp, v3.id)
             if (moved != null) return moved
-            return PackImportResult(v3.id, true, "Installed ${v3.title.ifBlank { v3.id }}", bytes, files)
+            val verb = if (prev != null) "Updated" else "Installed"
+            val detail = if (prev != null && prev.manifest.version.isNotBlank() && prev.manifest.version != v3.version) " (${prev.manifest.version} → ${v3.version})" else ""
+            return PackImportResult(v3.id, true, "$verb ${v3.title.ifBlank { v3.id }}$detail", bytes, files)
         } finally {
             if (tmp.exists()) tmp.deleteRecursively()
         }
