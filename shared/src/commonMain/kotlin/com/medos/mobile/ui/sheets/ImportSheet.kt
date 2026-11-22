@@ -1,6 +1,9 @@
 package com.medos.mobile.ui.sheets
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -8,7 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -19,12 +24,8 @@ import com.medos.mobile.ui.ImportForeground
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sizeLabel
 import com.medos.mobile.ui.theme.Med
+import kotlin.time.TimeSource
 
-/**
- * The import log. It opens by itself the moment an import starts, so a multi-GB pack is never
- * unpacking behind a still screen: every stage and every result is visible as it happens, and the
- * same lines are appended to `import.log` next to the packs.
- */
 @Composable
 fun ImportSheet(import: ImportController, onClose: () -> Unit) {
     val x = Med.extras
@@ -33,7 +34,6 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
     val request = import.passwordRequest
     var password by remember { mutableStateOf("") }
     val pickFile = rememberFilePicker { path -> import.importPath(path) }
-    // Clear the field whenever the prompt opens or closes, so no entered secret lingers in state.
     LaunchedEffect(request) { password = "" }
 
     if (request != null) {
@@ -71,7 +71,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
         SheetHeader(
             "Import",
             when {
-                busy != null -> "Working on ${busy.name}"
+                busy != null -> "Importing ${import.batchDone + 1}/${import.batchTotal.coerceAtLeast(1)}"
                 import.running -> "Working…"
                 import.log.isEmpty() -> "Nothing imported yet"
                 else -> "Newest first · also written to import.log"
@@ -79,8 +79,6 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
             onClose,
         )
 
-        // Plan C1: reassure the user that closing this sheet or leaving the app cannot cancel the
-        // import — it keeps running in the foreground service with a progress notification.
         if (import.running) {
             MedCard {
                 Row(
@@ -88,20 +86,27 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    IconChip(Icons.Rounded.InstallMobile, x.teal, size = 38.dp)
-                    Text(
-                        if (ImportForeground.runningInBackground)
-                            "Still running in the background — progress continues in the notification."
-                        else "Running in the background — you can close this sheet or leave the app.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    IconChip(Icons.Rounded.Bolt, x.teal, size = 38.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (ImportForeground.runningInBackground) "Running in background" else "Import running",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            if (ImportForeground.runningInBackground)
+                                "Progress continues in the notification."
+                            else "You can close this sheet or leave the app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (import.batchTotal > 1) {
+                        StatusBadge("${import.batchDone}/${import.batchTotal}", x.teal.fg, x.teal.bg)
+                    }
                 }
             }
         }
 
-        // Use the batch-wide guard, not `busy`: between two files `busy` is briefly null while the
-        // import is still running, and showing the picker there let a second import race the first.
         if (!import.running) {
             MedCard(onClick = pickFile) {
                 Row(
@@ -121,100 +126,55 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(16.dp))
-                Text(
-                    "Related files are grouped into one module each. Anki collections are skipped — this app has no Anki reader.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
 
         if (busy != null) {
-            val frac = progress?.let { pr ->
-                when {
-                    pr.totalFiles > 0 -> (pr.doneFiles.toFloat() / pr.totalFiles).coerceIn(0f, 1f)
-                    pr.totalBytes > 0 -> (pr.doneBytes.toFloat() / pr.totalBytes).coerceIn(0f, 1f)
-                    else -> 0f
-                }
-            }
-            MedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        IconChip(Icons.Rounded.InstallMobile, x.violet, size = 44.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(busy.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                progress?.stage?.replaceFirstChar { it.uppercase() }?.let { "$it…" } ?: "Starting…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (frac != null) {
-                            Text(
-                                "${(frac * 100).toInt()}%",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    if (frac != null && frac > 0f) {
-                        LinearProgressIndicator({ frac }, Modifier.fillMaxWidth(), trackColor = x.teal.bg)
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth(), trackColor = x.teal.bg)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            buildString {
-                                val pr = progress
-                                if (pr != null && pr.totalBytes > 0) {
-                                    append(sizeLabel(pr.doneBytes)); append(" / "); append(sizeLabel(pr.totalBytes))
-                                } else {
-                                    append(sizeLabel(busy.bytes))
-                                }
-                                if (pr != null && pr.totalFiles > 0) {
-                                    append(" · "); append(pr.doneFiles); append("/"); append(pr.totalFiles); append(" files")
-                                }
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            ImportProgressCard(busy.name, busy.bytes, progress, import.batchDone, import.batchTotal)
         }
 
         if (import.results.isNotEmpty()) {
             SectionLabel("Results")
-            import.results.forEach { r ->
+            import.results.asReversed().forEach { r ->
                 val family = ModuleFamily.entries.firstOrNull { it.id == r.packId }
+                val msg = r.message.lowercase()
+                val isSkip = msg.contains("skipped")
+                val isUpdate = msg.startsWith("updated")
+                val icon = when {
+                    !r.ok -> Icons.Rounded.Error
+                    isSkip -> Icons.Rounded.CheckCircle
+                    isUpdate -> Icons.Rounded.SystemUpdateAlt
+                    else -> Icons.Rounded.CheckCircle
+                }
+                val tint = when {
+                    !r.ok -> x.rose
+                    isSkip -> x.blue
+                    isUpdate -> x.violet
+                    else -> x.green
+                }
+                val label = when {
+                    !r.ok -> "Failed"
+                    isSkip -> "Skipped"
+                    isUpdate -> "Updated"
+                    else -> "Installed"
+                }
                 MedCard {
                     Row(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (family != null) {
-                            FamilyIcon(family, size = 38.dp)
-                        } else {
-                            IconChip(
-                                if (r.ok) Icons.Rounded.CheckCircle else Icons.Rounded.Error,
-                                if (r.ok) x.green else x.rose, size = 38.dp,
-                            )
-                        }
+                        IconChip(icon, tint, size = 38.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(family?.title ?: r.packId.ifBlank { "Import" }, style = MaterialTheme.typography.titleSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(family?.title ?: r.packId.ifBlank { "Import" }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                StatusBadge(label, tint.fg, tint.bg)
+                            }
                             Text(
                                 r.message,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -232,7 +192,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                import.log.forEach { line ->
+                import.log.take(120).forEach { line ->
                     Text(
                         line,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -244,6 +204,104 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
 
         if (!import.running) {
             Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
+        }
+    }
+}
+
+@Composable
+private fun ImportProgressCard(name: String, bytes: Long, progress: com.medos.mobile.data.packs.ImportProgress?, batchDone: Int, batchTotal: Int) {
+    val x = Med.extras
+    val rawFrac = progress?.let { pr ->
+        when {
+            pr.totalFiles > 0 -> (pr.doneFiles.toFloat() / pr.totalFiles).coerceIn(0f, 1f)
+            pr.totalBytes > 0 -> (pr.doneBytes.toFloat() / pr.totalBytes).coerceIn(0f, 1f)
+            else -> 0f
+        }
+    } ?: 0f
+    val frac by animateFloatAsState(targetValue = rawFrac, animationSpec = tween(350), label = "import-progress")
+    val mark = remember(name) { TimeSource.Monotonic.markNow() }
+    var lastBytes by remember(name) { mutableStateOf(0L) }
+    var lastMark by remember(name) { mutableStateOf(mark) }
+    var speedBps by remember(name) { mutableStateOf(0L) }
+    val doneBytes = progress?.doneBytes ?: 0L
+    LaunchedEffect(doneBytes) {
+        if (doneBytes > lastBytes) {
+            val now = TimeSource.Monotonic.markNow()
+            val dt = (now - lastMark).inWholeMilliseconds.coerceAtLeast(1)
+            val db = doneBytes - lastBytes
+            speedBps = (db * 1000L / dt)
+            lastBytes = doneBytes
+            lastMark = now
+        }
+    }
+
+    MedCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconChip(Icons.Rounded.InstallMobile, x.violet, size = 44.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val stage = progress?.stage?.replaceFirstChar { it.uppercase() } ?: "Starting"
+                    Text(
+                        "$stage…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    "${(frac * 100).toInt()}%",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = x.teal.fg,
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { frac },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)),
+                trackColor = x.teal.bg,
+                color = x.teal.fg,
+            )
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildString {
+                        val pr = progress
+                        if (pr != null && pr.totalBytes > 0) {
+                            append(sizeLabel(pr.doneBytes)); append(" / "); append(sizeLabel(pr.totalBytes))
+                        } else {
+                            append(sizeLabel(bytes))
+                        }
+                        if (pr != null && pr.totalFiles > 0) {
+                            append(" · "); append(pr.doneFiles); append("/"); append(pr.totalFiles); append(" files")
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (speedBps > 0) {
+                    val remaining = ((progress?.totalBytes ?: 0L) - (progress?.doneBytes ?: 0L)).coerceAtLeast(0)
+                    val eta = if (remaining > 0) remaining / speedBps else 0L
+                    Text(
+                        buildString {
+                            append(sizeLabel(speedBps)); append("/s")
+                            if (eta > 0) { append(" · "); append(eta); append("s left") }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (batchTotal > 1) {
+                Text(
+                    "Batch: ${batchDone + 1} of $batchTotal",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

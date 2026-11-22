@@ -60,6 +60,12 @@ class ImportController(
     var progress by mutableStateOf<ImportProgress?>(null)
         private set
 
+    /** Batch progress: total files in current batch and how many finished (ok/failed/skipped). */
+    var batchTotal by mutableStateOf(0)
+        private set
+    var batchDone by mutableStateOf(0)
+        private set
+
     /** Results of this session's imports and removals, newest last. */
     var results by mutableStateOf<List<PackImportResult>>(emptyList())
         private set
@@ -206,6 +212,8 @@ class ImportController(
         if (importing || queue.isEmpty()) return false
         importing = true
         pendingQueue = queue
+        batchTotal = queue.size
+        batchDone = 0
         if (showSheet) sheetOpen = true
         if (clearErrors) passwordError = null
         // Raise a foreground service before the coroutine starts, so Android does not kill the
@@ -258,7 +266,10 @@ class ImportController(
                 val file = pendingQueue.first()
                 runOne(p, file)
                 // An encrypted file stays at the head of the queue until a password unlocks it.
-                if (passwordRequest == null) pendingQueue = pendingQueue.drop(1)
+                if (passwordRequest == null) {
+                    pendingQueue = pendingQueue.drop(1)
+                    batchDone++
+                }
             }
             // Paused on a password: submitPassword/cancelPassword resumes the very same queue.
             if (passwordRequest != null) return
@@ -307,6 +318,7 @@ class ImportController(
         passwordError = null
         archiveSecret = null
         pendingQueue = pendingQueue.drop(1)
+        batchDone++
         line("Skipped $name — no password supplied")
         val p = packs ?: return
         // drain either continues with the rest of the queue or releases the lock when it is empty.
