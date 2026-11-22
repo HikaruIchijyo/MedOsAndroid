@@ -591,14 +591,35 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private var quizBanksCache: List<QuizBank>? = null
 
     /**
+     * The vendor a question bank belongs to, read from its own database name — never invented.
+     * A raw phone archive groups UWorld banks under the generic folder `data/qbank/step1/`, so the
+     * installed pack is titled "Question Banks"; the file name still says "uworld". The vendor must
+     * win over that generic label, otherwise the UI shows "Question Banks · uworldSTEP1…" (plan B1).
+     */
+    private fun vendorLabel(text: String): String? {
+        val n = text.lowercase()
+        return when {
+            "amboss" in n -> "AMBOSS"
+            "uworld" in n -> "UWorld"
+            "nbme" in n -> "NBME"
+            "mehlman" in n -> "Mehlman"
+            "boardvitals" in n -> "BoardVitals"
+            "mksap" in n -> "MKSAP"
+            else -> null
+        }
+    }
+
+    /**
      * A friendly bank name. A pack with one question database is the bank; a pack that ships
      * several (AMBOSS per exam, NBME per form) shows the pack title plus the database's own name,
      * with a redundant pack prefix removed so "AMBOSS · USMLE Step 1 2025" does not become
-     * "AMBOSS · ambossqb-USMLE Step 12025".
+     * "AMBOSS · ambossqb-USMLE Step 12025". A vendor word in the database name always wins over a
+     * generic pack title such as "Question Banks".
      */
     private fun bankName(packTitle: String, packId: String, file: String, multiple: Boolean): String {
-        if (!multiple) return packTitle
-        if (file.isBlank()) return packTitle
+        val title = vendorLabel(file) ?: packTitle
+        if (file.isBlank()) return title
+        if (!multiple) return title
         var label = file
         val prefixes = listOf(
             packId,
@@ -613,7 +634,12 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 break
             }
         }
-        return if (label.isBlank()) packTitle else "$packTitle · $label"
+        // "uworldSTEP1…" → "STEP1…" once "UWorld" is already the title.
+        val vendor = vendorLabel(file)
+        if (vendor != null && label.startsWith(vendor, true)) {
+            label = label.substring(vendor.length).trimStart('-', '_', ' ', '.')
+        }
+        return if (label.isBlank()) title else "$title · $label"
     }
 
     /**
@@ -658,12 +684,15 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             if (rels.isEmpty()) continue
             // A grouped family module already carries the label the user expects ("AMBOSS",
             // "Question Banks", …); only loose/official packs need the first-word fallback.
-            val family = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)?.title
+            // Within a generic pack (e.g. the phone's data/qbank/step1/ UWorld banks) the vendor
+            // word in each database name wins, so those banks are not all labelled "Question Banks".
+            val packFamily = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)?.title
                 ?: bankFamily(pack.title, pack.manifest.source)
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
                     .removePrefix("medos-")
+                val family = vendorLabel(rel) ?: packFamily
                 val name = bankName(pack.title, pack.id, file, rels.size > 1)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1

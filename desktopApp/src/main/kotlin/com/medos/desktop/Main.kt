@@ -13,6 +13,7 @@ import com.medos.mobile.data.CalcSelfTest
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.GlbSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
+import com.medos.mobile.data.RepositorySelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
@@ -27,6 +28,10 @@ import java.io.File
 fun main(args: Array<String>) {
     if (args.contains("--converter-selftest")) {
         println(DeviceConverterSelfTest.run())
+        return
+    }
+    if (args.contains("--repo-selftest")) {
+        println(RepositorySelfTest.run())
         return
     }
     if (args.contains("--fts-selftest")) {
