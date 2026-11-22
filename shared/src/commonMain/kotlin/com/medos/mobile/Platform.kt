@@ -56,6 +56,12 @@ expect fun rememberSystemColorScheme(dark: Boolean): ColorScheme?
  */
 expect fun loadPackImage(path: String): ImageBitmap?
 
+/**
+ * Decode a pack image for inline article figures, sampling large originals down to [maxDimension]
+ * so a scroll through a figure-heavy article does not fill device memory. Null when unreadable.
+ */
+expect fun loadPackImageScaled(path: String, maxDimension: Int): ImageBitmap?
+
 /** Read a small text file by absolute path (e.g. a pack's anatomy_defs.json), or null if unreadable. */
 expect fun readTextFile(path: String): String?
 

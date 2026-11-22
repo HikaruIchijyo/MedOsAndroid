@@ -13,7 +13,13 @@ import kotlinx.coroutines.flow.StateFlow
 
 data class GlossaryEntry(val term: String, val definition: String)
 
-data class ReaderSection(val heading: String, val body: String)
+/**
+ * One section of an article. [images] are absolute paths to sibling media inside the installed
+ * pack, resolved when the document is loaded; they are empty when the source HTML has no images or
+ * the files are missing. Keeping them on the section means a figure stays next to the text that
+ * referenced it instead of being dumped at the end of the article.
+ */
+data class ReaderSection(val heading: String, val body: String, val images: List<String> = emptyList())
 
 data class ReaderDocument(val id: String, val title: String, val subtitle: String, val sections: List<ReaderSection>)
 

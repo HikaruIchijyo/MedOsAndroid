@@ -182,7 +182,7 @@ class JvmPackStore(override val root: String) : PackStore {
 
     private fun parseManifest(text: String): PackManifest? {
         // v3
-        if (text.contains(""medos.resource.v3"") || text.contains(""schemaVersion":3") || text.contains(""schemaVersion": 3")) {
+        if (text.contains("\"medos.resource.v3\"") || text.contains("\"schemaVersion\":3") || text.contains("\"schemaVersion\": 3")) {
             val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(text) }.getOrNull()
             if (v3 != null && v3.id.isNotBlank()) return v3.toPackManifest()
         }
@@ -662,7 +662,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     progress(ImportProgress(zipFile.name, "verifying", files, totalFiles, bytes, totalBytes))
                 }
             }
-            val missing = expected.keys.filter { !File(tmp, it.path.removePrefix("files/")).isFile }
+            val missing = expected.keys.filter { !File(tmp, it.removePrefix("files/")).isFile }
             if (missing.isNotEmpty()) {
                 return PackImportResult(v3.id, false, "The pack is missing ${missing.size} file(s), e.g. ${missing.first()}")
             }

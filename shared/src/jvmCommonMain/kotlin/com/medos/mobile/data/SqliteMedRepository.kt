@@ -54,7 +54,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
      * `drug-reference-sqlite` pack), while a built pack uses `drug-core` and a different path. Both
      * expose the same tables, so both are found here. The old exact id/path is kept as a fast path.
      */
-    private fun dbWithTables(vararg required: String, hint: String? = null): SQLiteConnection? {
+    private fun dbLocationWithTables(vararg required: String, hint: String? = null): Pair<String, String>? {
         val wanted = required.map { it.lowercase() }.toSet()
         fun match(pack: String, rel: String): Boolean {
             val names = store.find(pack)?.manifest?.tables?.get(rel)
@@ -64,21 +64,30 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         if (hint != null) {
             for (pack in store.installed()) {
                 for (rel in pack.manifest.tables.keys) {
-                    if (hint in rel.lowercase() && match(pack.id, rel)) return db(pack.id, rel)
+                    if (hint in rel.lowercase() && match(pack.id, rel)) return pack.id to rel
                 }
             }
         }
         for (pack in store.installed()) {
             for (rel in pack.manifest.tables.keys) {
-                if (match(pack.id, rel)) return db(pack.id, rel)
+                if (match(pack.id, rel)) return pack.id to rel
             }
         }
         return null
     }
 
+    private fun dbWithTables(vararg required: String, hint: String? = null): SQLiteConnection? {
+        val loc = dbLocationWithTables(*required, hint = hint) ?: return null
+        return db(loc.first, loc.second)
+    }
+
+    private fun dbPathWithTables(vararg required: String, hint: String? = null): String? =
+        dbLocationWithTables(*required, hint = hint)?.let { store.file(it.first, it.second) }
+
     private fun utd() = dbWithTables("topics", hint = "utd") ?: dbWithTables("topics")
     /** The encrypted UpToDate article bundle: `utdasset.sqlite` with a `topic_asset` table. */
     private fun utdAsset() = dbWithTables("topic_asset", hint = "utdasset") ?: dbWithTables("topic_asset")
+    private fun utdDbPath(): String? = dbPathWithTables("topics", hint = "utd") ?: dbPathWithTables("topics")
     private fun utdToc() = dbWithTables("toc", "tocmap", hint = "utdtoc")
     private fun indexes() = dbWithTables("entries", "entries_fts", hint = "global_search")
         ?: dbWithTables("entries", hint = "global_search")
@@ -313,7 +322,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             if (decoded.scheme != QBankCrypto.Scheme.Failed) {
                 htmlToSections(decoded.text).forEach { sections += it }
             }
-            ReaderDocument("lib:${lib.key}:$docId", title, "${lib.source.label} library", sections)
+            ReaderDocument("lib:${lib.key}:$docId", title, "${lib.source.label} library", resolveSectionImages(sections, store.file(lib.pack, lib.rel)))
         }
 
     /**
@@ -358,7 +367,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             val text = htmlToText(disclosure)
             if (text.isNotBlank()) sections += ReaderSection("Disclosure", text)
         }
-        ReaderDocument("utd:$topicId", title, "UpToDate", sections)
+        ReaderDocument("utd:$topicId", title, "UpToDate", resolveSectionImages(sections, utdDbPath()))
     }
 
     /**
@@ -893,15 +902,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private val IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
-    private fun quizImagePaths(raw: String?, dbPath: String?): List<String> {
-        if (raw.isNullOrBlank() || dbPath.isNullOrBlank()) return emptyList()
-        val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
+    /** Resolve media refs from HTML against the installed DB's sibling files, never the network. */
+    private fun resolveImagePaths(refs: List<String>, dbPath: String?): List<String> {
+        if (refs.isEmpty() || dbPath.isNullOrBlank()) return emptyList()
         val dir = java.io.File(dbPath).parentFile ?: return emptyList()
-        val out = ArrayList<String>(2)
-        for (m in IMG_SRC_RE.findAll(markup)) {
-            val src = m.groupValues[1].trim()
-            if (src.isBlank() || src.startsWith("data:", true) || src.startsWith("http://", true) || src.startsWith("https://", true)) continue
+        val out = ArrayList<String>(refs.size)
+        for (src in refs) {
             val clean = src.substringBefore('?').substringBefore('#')
+            if (clean.isBlank()) continue
             val f = java.io.File(dir, clean)
             if (f.isFile) out += f.absolutePath
             else {
@@ -917,6 +925,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
         return out.distinct()
     }
+
+    private fun quizImagePaths(raw: String?, dbPath: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
+        val refs = IMG_SRC_RE.findAll(markup)
+            .map { it.groupValues[1].trim() }
+            .filter { it.isNotBlank() && !it.startsWith("data:", true) && !it.startsWith("http://", true) && !it.startsWith("https://", true) }
+            .toList()
+        return resolveImagePaths(refs, dbPath)
+    }
+
+    private fun resolveSectionImages(sections: List<ReaderSection>, dbPath: String?): List<ReaderSection> =
+        sections.map { s -> if (s.images.isEmpty()) s else s.copy(images = resolveImagePaths(s.images, dbPath)) }
 
     override fun quizQuestions(
         bankId: Int, subjectId: Int?, systemId: Int?, limit: Int,

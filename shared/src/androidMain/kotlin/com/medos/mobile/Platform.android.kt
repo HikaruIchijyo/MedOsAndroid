@@ -156,6 +156,17 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
     android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
 }.getOrNull()
 
+actual fun loadPackImageScaled(path: String, maxDimension: Int): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(path, bounds)
+    val largest = maxOf(bounds.outWidth, bounds.outHeight)
+    var sample = 1
+    while (largest / (sample * 2) >= maxDimension && sample < 16) sample *= 2
+    android.graphics.BitmapFactory.decodeFile(
+        path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+    )?.asImageBitmap()
+}.getOrNull()
+
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
 actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(path).readBytes() }.getOrNull()
 

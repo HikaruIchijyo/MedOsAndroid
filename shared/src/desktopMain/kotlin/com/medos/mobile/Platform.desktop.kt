@@ -64,6 +64,9 @@ actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap
     java.io.File(path).inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
 }.getOrNull()
 
+actual fun loadPackImageScaled(path: String, maxDimension: Int): androidx.compose.ui.graphics.ImageBitmap? =
+    loadPackImage(path)
+
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()
 actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(path).readBytes() }.getOrNull()
 

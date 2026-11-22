@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.PlatformBackHandler
+import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.data.*
 import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
@@ -410,6 +412,28 @@ private fun readerPreview(doc: ReaderDocument): String =
     doc.sections.asSequence().map { it.body }.firstOrNull { it.isNotBlank() }.orEmpty()
         .replace(Regex("\\s+"), " ").trim().take(220)
 
+/**
+ * Figures referenced by an article's own HTML, resolved to files inside the installed pack. They
+ * live inside the section's body item so the outline's item-index jumps stay correct.
+ */
+@Composable
+private fun ReaderFigures(paths: List<String>) {
+    if (paths.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        paths.take(6).forEach { path ->
+            val bitmap = remember(path) { loadPackImageScaled(path, 1600) }
+            if (bitmap != null) {
+                Image(
+                    bitmap, contentDescription = "Figure from this article",
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, onSheet: (SheetPage) -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val reader = data.reader
@@ -526,16 +550,19 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 d.sections.forEachIndexed { k, section ->
                     if (k > 0) item { Text(section.heading, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     item {
-                        // Long-press any passage to copy it, search globally, highlight or note it.
-                        LongPressText(
-                            text = highlightSaved(section.body, savedHere, amber, findTerm),
-                            source = "Reader: ${d.title}",
-                            locator = "reader:${data.activeDocumentId.orEmpty()}",
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = body, lineHeight = line, fontFamily = family,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Long-press any passage to copy it, search globally, highlight or note it.
+                            LongPressText(
+                                text = highlightSaved(section.body, savedHere, amber, findTerm),
+                                source = "Reader: ${d.title}",
+                                locator = "reader:${data.activeDocumentId.orEmpty()}",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = body, lineHeight = line, fontFamily = family,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                            )
+                            ReaderFigures(section.images)
+                        }
                     }
                 }
             }
