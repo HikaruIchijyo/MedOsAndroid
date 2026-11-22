@@ -481,10 +481,34 @@ def build_zip(pack: PackDef, work: str, out_zip: str, source_archive: str, selec
     return manifest, warnings
 
 
+def find_content_password() -> str:
+    pw = os.environ.get("MEDOS_UTD_PASSWORD", "").strip()
+    if pw:
+        return pw
+    candidates = [
+        os.path.join(ROOT, "docs", "DECRYPTION-REFERENCE.txt"),
+        os.path.join(HERE, "DECRYPTION-REFERENCE.txt"),
+        "/root/.buddy/work/MedOS-qbank-decryption-reference.txt",
+        "/storage/emulated/0/MedOs/MedOS-qbank-decryption-reference.txt",
+        "/sdcard/MedOs/MedOS-qbank-decryption-reference.txt",
+    ]
+    for c in candidates:
+        if not os.path.isfile(c):
+            continue
+        try:
+            text = open(c, encoding="utf-8", errors="ignore").read()
+        except Exception:
+            continue
+        m = re.search(r"Content pwd\s*:\s*(.+)", text)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
 def run_payload(pack: PackDef, work: str, warnings: list[dict]):
     if not pack.payload:
         return
-    password = os.environ.get("MEDOS_UTD_PASSWORD", "").strip()
+    password = find_content_password()
     if not password:
         warnings.append({"kind": "payload-skipped", "payload": pack.payload,
                          "reason": "MEDOS_UTD_PASSWORD not set; packed raw files without payload transform"})

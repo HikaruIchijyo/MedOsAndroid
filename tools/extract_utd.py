@@ -333,6 +333,20 @@ def dedupe_disclosures(db: str) -> None:
     print(f"{db}: {len(plan)} distinct disclosures, {n} topics")
 
 
+def find_password():
+    pw = os.environ.get("MEDOS_UTD_PASSWORD", "").strip()
+    if pw: return pw
+    here = os.path.dirname(os.path.abspath(__file__))
+    for c in [os.path.join(os.path.dirname(here), "docs", "DECRYPTION-REFERENCE.txt"),
+              os.path.join(here, "DECRYPTION-REFERENCE.txt"),
+              "/root/.buddy/work/MedOS-qbank-decryption-reference.txt",
+              "/sdcard/MedOs/MedOS-qbank-decryption-reference.txt"]:
+        if os.path.isfile(c):
+            m = re.search(r"Content pwd\s*:\s*(.+)", open(c, encoding="utf-8", errors="ignore").read())
+            if m: return m.group(1).strip()
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--asset", help="path to utdasset.sqlite")
@@ -351,7 +365,9 @@ def main():
     if not a.asset or not a.out:
         ap.error("--asset and --out are required")
     if not a.password:
-        ap.error("--password or MEDOS_UTD_PASSWORD is required")
+        a.password = find_password()
+    if not a.password:
+        ap.error("--password or MEDOS_UTD_PASSWORD is required (or place DECRYPTION-REFERENCE.txt in docs/)")
 
     if os.path.exists(a.out):
         os.remove(a.out)
