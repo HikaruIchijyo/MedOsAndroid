@@ -29,6 +29,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.medos.mobile.data.SettingsStorage
+import com.medos.mobile.ui.ImportForeground
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * Process-lifetime scope for work that must survive a screen closing or an Activity recreation.
+ * Held at file scope, not in a composable, so a multi-minute import is never cancelled by the UI.
+ */
+private val medosAppScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+actual fun applicationScope(): CoroutineScope = medosAppScope
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
@@ -306,6 +318,32 @@ actual fun cancelConverterWork() {
     runCatching {
         ctx.startService(Intent(ctx, ConverterService::class.java).setAction(ConverterService.ACTION_CANCEL))
     }
+}
+
+// ───────────── pack import foreground service (plan C1) ─────────────
+
+actual fun startImportForeground(label: String) {
+    val ctx = AndroidEnv.appContext ?: return
+    runCatching {
+        val intent = Intent(ctx, ImportService::class.java).apply {
+            action = ImportService.ACTION_START
+            putExtra(ImportService.EXTRA_LABEL, label)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(intent)
+        else ctx.startService(intent)
+    }.onFailure {
+        // A foreground-service restriction must not stop the import: the app-scoped coroutine
+        // still runs; it just lacks the extra process priority and notification this run.
+    }
+}
+
+actual fun updateImportForeground(label: String, stage: String, done: Long, total: Long) {
+    ImportForeground.update(label, stage, done, total)
+    ImportService.refresh()
+}
+
+actual fun stopImportForeground() {
+    ImportService.stop()
 }
 
 /**

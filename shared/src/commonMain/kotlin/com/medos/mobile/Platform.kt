@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import com.medos.mobile.data.EpubBook
 import com.medos.mobile.data.LibraryFile
+import kotlinx.coroutines.CoroutineScope
 
 /** System back (Android). No-op on desktop. */
 @Composable
@@ -152,6 +153,22 @@ expect fun startConverterWork(sources: List<String>, packsRoot: String)
 
 /** Ask the running converter to stop and clean up its partial output. */
 expect fun cancelConverterWork()
+
+/**
+ * A process-lifetime coroutine scope. Imports must outlive the screen that started them: a scope
+ * tied to a composable is cancelled when that screen leaves composition or the Activity is
+ * recreated, losing a multi-gigabyte import mid-flight (plan C1).
+ */
+expect fun applicationScope(): CoroutineScope
+
+/** Keep the process alive with an ongoing progress notification while a pack import runs (plan C1). */
+expect fun startImportForeground(label: String)
+
+/** Refresh the import's foreground notification from the controller's latest progress. */
+expect fun updateImportForeground(label: String, stage: String, done: Long, total: Long)
+
+/** End the import's foreground session and remove its notification. */
+expect fun stopImportForeground()
 
 /**
  * A folder chooser for the source of a conversion. The returned callback opens it; [onPicked]

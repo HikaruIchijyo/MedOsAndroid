@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
+import com.medos.mobile.applicationScope
 import com.medos.mobile.exitApp
 import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
@@ -57,7 +58,6 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     val data = remember(storage, dataRevision) { AppData(storage) }
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
-    val scope = rememberCoroutineScope()
     val appLock = rememberAppLock()
     // First run asks for an optional local name; App lock sits in front of the whole UI when on.
     var showOnboarding by remember { mutableStateOf(!settings.onboardingDone) }
@@ -66,13 +66,19 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     LaunchedEffect(settings.appLock) { if (!settings.appLock) unlocked = true }
     // Returning from the background re-locks the app, just like the native lock screen.
     LaunchedEffect(appLock.foreground) {
-        if (!appLock.foreground) wentBackground = true
-        else if (wentBackground && settings.appLock) { unlocked = false; wentBackground = false }
+        if (!appLock.foreground) {
+            wentBackground = true
+            // If an import is running while the app is backgrounded, remember it so the sheet can
+            // say progress is continuing in the background (plan C1).
+            if (ImportForeground.active) ImportForeground.runningInBackground = true
+        } else if (wentBackground && settings.appLock) { unlocked = false; wentBackground = false }
     }
     // The heavy lists are read once, off the main thread, and shared by every screen. The last
     // snapshot in the packs folder is painted first, so a restart shows content immediately.
     val repoData = remember(repo, packs) { RepoData(repo, packs?.store?.root?.let { repoSnapshotCache(it) }) }
-    val import = remember(repo, packs, data) { ImportController(repo, packs, data, scope) }
+    // A process-lifetime scope: an import must not be cancelled by closing the Logs sheet, leaving
+    // the Modules screen, or the Activity being recreated (plan C1).
+    val import = remember(repo, packs, data) { ImportController(repo, packs, data, applicationScope()) }
     var startupLogged by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon.id) }

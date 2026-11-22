@@ -46,6 +46,11 @@
              set, so the same converter code runs behind the desktop app. -->
         <service android:name=".ConverterService" android:exported="false"
             android:foregroundServiceType="dataSync"/>
+        <!-- Pack imports (plan C1): a foreground service keeps a multi-GB import alive when the
+             Logs sheet is closed or the app is backgrounded. The work itself runs in the app-scoped
+             controller coroutine; this service only holds process priority + a wake lock. -->
+        <service android:name=".ImportService" android:exported="false"
+            android:foregroundServiceType="dataSync"/>
 
         <!-- Hands a pack file to another app (a PDF or EPUB reader, a gallery) with a temporary
              read grant, since Android refuses file:// URIs since 7.0. -->

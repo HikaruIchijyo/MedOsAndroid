@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.ImportForeground
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sizeLabel
 import com.medos.mobile.ui.theme.Med
@@ -77,6 +78,27 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
             },
             onClose,
         )
+
+        // Plan C1: reassure the user that closing this sheet or leaving the app cannot cancel the
+        // import — it keeps running in the foreground service with a progress notification.
+        if (import.running) {
+            MedCard {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconChip(Icons.Rounded.InstallMobile, x.teal, size = 38.dp)
+                    Text(
+                        if (ImportForeground.runningInBackground)
+                            "Still running in the background — progress continues in the notification."
+                        else "Running in the background — you can close this sheet or leave the app.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
 
         // Use the batch-wide guard, not `busy`: between two files `busy` is briefly null while the
         // import is still running, and showing the picker there let a second import race the first.

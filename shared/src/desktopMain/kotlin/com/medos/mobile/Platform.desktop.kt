@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.medos.mobile.ui.ConverterController
 
@@ -187,6 +188,13 @@ actual fun startConverterWork(sources: List<String>, packsRoot: String) {
 }
 
 actual fun cancelConverterWork() { desktopCancel.set(true) }
+
+// Desktop has no background/suspend lifecycle to protect: imports already run in a process-lifetime
+// scope, so the foreground hooks are no-ops here (plan C1).
+actual fun applicationScope(): CoroutineScope = desktopScope
+actual fun startImportForeground(label: String) = Unit
+actual fun updateImportForeground(label: String, stage: String, done: Long, total: Long) = Unit
+actual fun stopImportForeground() = Unit
 
 @Composable
 actual fun rememberFolderPicker(onPicked: (String) -> Unit): () -> Unit = remember(onPicked) {

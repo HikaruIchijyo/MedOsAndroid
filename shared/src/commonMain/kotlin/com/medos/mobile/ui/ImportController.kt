@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.medos.mobile.startImportForeground
+import com.medos.mobile.stopImportForeground
+import com.medos.mobile.updateImportForeground
 import com.medos.mobile.data.AppData
 import com.medos.mobile.data.LogLevel
 import com.medos.mobile.data.MedRepository
@@ -202,6 +205,10 @@ class ImportController(
         pendingQueue = queue
         if (showSheet) sheetOpen = true
         if (clearErrors) passwordError = null
+        // Raise a foreground service before the coroutine starts, so Android does not kill the
+        // process mid-import when the Logs sheet is closed or the app is backgrounded (plan C1).
+        ImportForeground.start(queue.first().name)
+        startImportForeground(queue.first().name)
         return true
     }
 
@@ -232,12 +239,17 @@ class ImportController(
     private suspend fun drain(p: PackSources, clearResults: Boolean) {
         if (pendingQueue.isEmpty() || passwordRequest != null) {
             importing = false
+            if (passwordRequest == null) {
+                ImportForeground.stop()
+                stopImportForeground()
+            }
             return
         }
         try {
             if (clearResults) {
                 results = emptyList()
                 line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${p.importFolder}")
+                line("Running in background · you can close this screen or leave the app; progress continues in the notification")
             }
             while (pendingQueue.isNotEmpty() && passwordRequest == null) {
                 val file = pendingQueue.first()
@@ -261,6 +273,10 @@ class ImportController(
             if (passwordRequest == null) {
                 importing = false
                 pendingQueue = emptyList()
+                // The whole batch (including any password pauses) is over: drop the foreground
+                // notification and wake lock. A pending password deliberately keeps them up.
+                ImportForeground.stop()
+                stopImportForeground()
             }
         }
     }
@@ -297,9 +313,13 @@ class ImportController(
     private suspend fun runOne(p: PackSources, file: PackFile) {
         busy = file
         progress = ImportProgress(file.name, "starting", 0, 0, 0, file.bytes)
+        updateImportForeground(file.name, "starting", 0, file.bytes)
         line("${file.name} · ${sizeLabel(file.bytes)}")
         val result = withContext(Dispatchers.IO) {
-            p.installer.importFile(file.path, { pr -> progress = pr }, secret = archiveSecret)
+            p.installer.importFile(file.path, { pr ->
+                progress = pr
+                updateImportForeground(pr.fileName, pr.stage, pr.doneBytes, pr.totalBytes)
+            }, secret = archiveSecret)
         }
         results = results + result
         when (result.failure) {
