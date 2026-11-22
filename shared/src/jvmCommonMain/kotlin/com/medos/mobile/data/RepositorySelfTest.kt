@@ -6,7 +6,15 @@ import com.medos.mobile.data.packs.PackEntryInfo
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Base64
+import java.util.zip.GZIPOutputStream
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Checks that a bank's own vendor name wins over a generic pack title (plan B1). The phone archive
@@ -136,4 +144,69 @@ object RepositorySelfTest {
     /** Guard that adding disease docs to allDocuments() does not throw on a minimal pack. */
     private fun LocalRepoWarningFree(repo: SqliteMedRepository): Boolean =
         runCatching { repo.allDocuments().any { it.id.startsWith("disease:") } }.getOrDefault(false)
+
+    /** Encrypt a topic payload with the same legacy scheme the UpToDate bundle uses. */
+    private fun encryptedTopic(topicId: Int, bodyHtml: String): String {
+        val password = "hs;d,hghdk[;ak"
+        val salt = topicId.toString().padEnd(8, ' ').toByteArray(Charsets.UTF_8)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
+            .generateSecret(PBEKeySpec(password.toCharArray(), salt, 19, 128)).encoded
+        val iv = "1173696667686f6b6c7a787776626e6d".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val gz = ByteArrayOutputStream()
+        GZIPOutputStream(gz).use { it.write(bodyHtml.toByteArray(Charsets.UTF_8)) }
+        val plain = gz.toByteArray()
+        val pad = 16 - (plain.size % 16)
+        val padded = plain + ByteArray(pad) { pad.toByte() }
+        val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        return Base64.getEncoder().encodeToString(cipher.doFinal(padded))
+    }
+
+    /** UpToDate content is recovered from the encrypted `topic_asset.payload` when html is empty. */
+    fun runUpToDate(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-utd-selftest").toFile()
+        try {
+            val packsRoot = File(scratch, "packs").apply { mkdirs() }
+            val packDir = File(packsRoot, "medos-uptodate").apply { mkdirs() }
+            val driver = BundledSQLiteDriver()
+            val topicsRel = "data/utd-topics.db"
+            val assetRel = "data/utdasset.sqlite"
+            File(packDir, topicsRel).apply { parentFile?.mkdirs() }.let { f ->
+                driver.open(f.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE topics(id INTEGER PRIMARY KEY, title TEXT, html TEXT, outline_html TEXT, disclosure_id INTEGER)").use { it.step() }
+                    conn.prepare("CREATE TABLE disclosures(id INTEGER, html TEXT)").use { it.step() }
+                    conn.prepare("INSERT INTO topics(id, title, html) VALUES(1, 'Fever in adults', '')").use { it.step() }
+                }
+            }
+            File(packDir, assetRel).apply { parentFile?.mkdirs() }.let { f ->
+                driver.open(f.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE topic_asset(id INTEGER PRIMARY KEY, payload TEXT)").use { it.step() }
+                    conn.prepare("INSERT INTO topic_asset VALUES(1, ?)").use { st ->
+                        st.bindText(1, encryptedTopic(1, "{\"bodyHtml\":\"<p>Verbatim fever guidance</p>\"}"))
+                        st.step()
+                    }
+                }
+            }
+            val manifest = PackManifest(
+                schemaVersion = PackJson.SCHEMA_VERSION, id = "medos-uptodate", title = "UpToDate",
+                source = "utd bundle", installBytes = 1,
+                entries = listOf(PackEntryInfo(topicsRel, 1, "t", "stored"), PackEntryInfo(assetRel, 1, "t", "stored")),
+                tables = mapOf(
+                    topicsRel to listOf(PackTableInfo("topics", 1), PackTableInfo("disclosures", 0)),
+                    assetRel to listOf(PackTableInfo("topic_asset", 1)),
+                ),
+            )
+            File(packDir, PackJson.MANIFEST).writeText(PackJson.format.encodeToString(PackManifest.serializer(), manifest))
+
+            val repo = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath))
+            val doc = repo.document("utd:1") ?: error("UTD topic did not open")
+            check(doc.title == "Fever in adults") { "wrong topic title: ${doc.title}" }
+            check(doc.sections.any { it.body.contains("Verbatim fever guidance") }) {
+                "encrypted body not recovered: ${doc.sections.map { it.body }}"
+            }
+            return "UpToDate recovery self-test OK · encrypted topic_asset.payload decrypted to reader body"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
 }

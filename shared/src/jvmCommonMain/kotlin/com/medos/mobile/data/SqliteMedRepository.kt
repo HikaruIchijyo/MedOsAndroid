@@ -10,6 +10,8 @@ import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import kotlin.math.roundToInt
 
@@ -75,6 +77,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     private fun utd() = dbWithTables("topics", hint = "utd") ?: dbWithTables("topics")
+    /** The encrypted UpToDate article bundle: `utdasset.sqlite` with a `topic_asset` table. */
+    private fun utdAsset() = dbWithTables("topic_asset", hint = "utdasset") ?: dbWithTables("topic_asset")
     private fun utdToc() = dbWithTables("toc", "tocmap", hint = "utdtoc")
     private fun indexes() = dbWithTables("entries", "entries_fts", hint = "global_search")
         ?: dbWithTables("entries", hint = "global_search")
@@ -312,6 +316,21 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             ReaderDocument("lib:${lib.key}:$docId", title, "${lib.source.label} library", sections)
         }
 
+    /**
+     * Decrypt one UpToDate `topic_asset.payload` with the shipped content key and pull out its
+     * `bodyHtml`. The phone archive's `utdasset.sqlite` can be dangling; when a good bundle is
+     * installed this is how its encrypted articles become readable (plan B3). QBankCrypto's legacy
+     * scheme is byte-for-byte the same PBKDF2/AES-CBC/gzip scheme the UpToDate app uses.
+     */
+    private fun utdPayloadHtml(topicId: Long, payload: String?): String {
+        if (payload.isNullOrBlank()) return ""
+        val decoded = QBankCrypto.decrypt(topicId.toInt(), payload)
+        if (decoded.scheme == QBankCrypto.Scheme.Failed) return ""
+        return runCatching {
+            PackJson.format.parseToJsonElement(decoded.text).jsonObject["bodyHtml"]?.jsonPrimitive?.content.orEmpty()
+        }.getOrDefault("")
+    }
+
     private fun utdTopic(topicId: Long): ReaderDocument? = utd()?.rows(
         """
         SELECT t.id, t.title, t.html, t.outline_html, d.html
@@ -321,7 +340,13 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     ) { st ->
         if (!st.step()) return@rows null
         val title = st.getText(1)
-        val html = st.getText(2)
+        // Many bundles ship only the encrypted article in utdasset.sqlite, leaving topics.html
+        // empty. Fall back to that payload rather than showing a blank topic.
+        val html = st.getText(2).takeIf { it.isNotBlank() } ?: run {
+            utdAsset()?.rows("SELECT payload FROM topic_asset WHERE id = ?", listOf(topicId)) { a ->
+                if (a.step()) utdPayloadHtml(topicId, a.textOrNull(0)) else ""
+            }.orEmpty()
+        }
         val outline = st.textOrNull(3)
         val disclosure = st.textOrNull(4)
         val sections = ArrayList<ReaderSection>(8)

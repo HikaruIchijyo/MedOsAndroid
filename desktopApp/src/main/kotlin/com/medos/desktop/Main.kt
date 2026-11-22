@@ -38,6 +38,10 @@ fun main(args: Array<String>) {
         println(RepositorySelfTest.runDiseases())
         return
     }
+    if (args.contains("--utd-selftest")) {
+        println(RepositorySelfTest.runUpToDate())
+        return
+    }
     if (args.contains("--fts-selftest")) {
         println(DeviceConverterSelfTest.runFtsSupport())
         return
