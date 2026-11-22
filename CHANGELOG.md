@@ -7,6 +7,16 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ## Unreleased
 
+### ⚡ Fixed
+
+- **Onboarding import opens the picker directly** — "Import full app data (.zip)" now launches the
+  system file picker immediately and imports exactly that one file, instead of dropping on a scan
+  screen that could bulk-import every ZIP in the MedOs folder.
+- **Raw-ZIP import speed** — removed `count(*)` over every table of every database (multi-billion-row
+  FTS tables were scanned at import time; readers count on open instead) and reuse one file handle
+  for all 20,000+ archive entries instead of reopening the 10 GB ZIP for each one. Byte-for-byte copy,
+  per-entry CRC and SHA-256 in a single pass, and per-entry error-and-continue are unchanged.
+
 ### ✨ Added
 
 - ❌ **Incorrect answers review**: the Q-Bank home collects every question you got wrong into one

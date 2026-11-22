@@ -23,6 +23,7 @@ import com.medos.mobile.applicationScope
 import com.medos.mobile.exitApp
 import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
+import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.components.BarItem
 import com.medos.mobile.ui.components.edgeSwipeBack
@@ -82,6 +83,10 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     // A process-lifetime scope: an import must not be cancelled by closing the Logs sheet, leaving
     // the Modules screen, or the Activity being recreated (plan C1).
     val import = remember(repo, packs, data) { ImportController(repo, packs, data, applicationScope()) }
+    // Onboarding's "Import full app data" opens the system file picker directly. importPath() starts
+    // exactly that one file and raises the Import sheet itself, so no intermediate scan screen is
+    // involved and a folder full of other ZIPs can never be bulk-imported by accident.
+    val pickImportZip = rememberFilePicker { path -> import.importPath(path) }
     var startupLogged by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon.id) }
@@ -145,11 +150,11 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
                         // reader. Clear it so both exit paths land on Home; the reader is still
                         // reachable from there (or from the content the user just imported).
                         onDone = { data.clearActiveTab(); showOnboarding = false },
-                        // The import button overlays Home with the Import sheet. Its picker chooses
-                        // exactly one file; scanning the folder here only lists what is waiting.
+                        // Open the file picker immediately. Only the chosen file is imported; there
+                        // is no scan step and no chance of pulling in every archive in the folder.
                         onImport = {
                             data.clearActiveTab(); showOnboarding = false
-                            import.sheetOpen = true; import.scan()
+                            pickImportZip()
                         },
                     )
                     settings.appLock && !unlocked -> AppLockScreen(appLock) { unlocked = true }

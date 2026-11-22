@@ -365,7 +365,10 @@ class DeviceConverter(private val store: JvmPackStore) {
                             staged.delete()
                             check()
                         }
-                        val dbTables = if (bytes > LARGE_DB) installer.tableNames(out) else installer.tableCounts(out)
+                        // Reading row counts runs count(*) over every table, including multi-billion
+                        // row FTS indexes — by far the slowest part of a raw import. Readers discover
+                        // and count tables themselves when a DB is opened, so record names only.
+                        val dbTables = installer.tableNames(out)
                         if (dbTables.isEmpty()) throw IllegalStateException("$short has no tables; it is not a SQLite database")
                         files += PackEntryInfo(rel, bytes, sha, "stored")
                         listed += rel
@@ -621,11 +624,12 @@ class DeviceConverter(private val store: JvmPackStore) {
         if (encrypted) {
             val keys = ZipCrypto.parseSecret(secret!!)
             val list = ZipCrypto.entries(source.absolutePath, ::isRawContent)
+            val session = ZipCrypto.Session(source.absolutePath)
             return RawZip(list.map { e ->
                 RawEntry(e.name, e.uncompressedSize,
-                    open = { ZipCrypto.open(source.absolutePath, e, keys) },
+                    open = { session.open(e, keys) },
                     source = RawZipSource(source.absolutePath, e))
-            }) {}
+            }) { session.close() }
         }
         // The phone and PC data archives are ZIP64 with tens of thousands of entries. Android's
         // ZipFile reports an "Invalid offset" and a handful of entries for those, while our own
@@ -634,11 +638,12 @@ class DeviceConverter(private val store: JvmPackStore) {
         val parsed = runCatching { ZipCrypto.entries(source.absolutePath, ::isRawContent) }.getOrNull()
         if (parsed != null) {
             val none = ZipCrypto.Keys(0, 0, 0)
+            val session = ZipCrypto.Session(source.absolutePath)
             return RawZip(parsed.map { e ->
                 RawEntry(e.name, e.uncompressedSize,
-                    open = { ZipCrypto.open(source.absolutePath, e, none) },
+                    open = { session.open(e, none) },
                     source = RawZipSource(source.absolutePath, e))
-            }) {}
+            }) { session.close() }
         }
         val zip = java.util.zip.ZipFile(source)
         val list = zip.entries().toList().filter { e -> isRawContent(e.name) }

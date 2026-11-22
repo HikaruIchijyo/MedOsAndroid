@@ -86,6 +86,38 @@ object ZipCrypto {
     fun entries(path: String, accept: (String) -> Boolean): List<Entry> =
         directory(path, { accept(it.name) })
 
+    /**
+     * One open file handle for a whole import. The central directory is read once up front; a
+     * session then seeks that single handle to each local header. Opening a fresh file for every
+     * media entry costs tens of thousands of syscalls on a 20 GB archive, which is why the old
+     * importer spent minutes before writing a single useful byte.
+     */
+    class Session(path: String) : java.io.Closeable {
+        private val raf = RandomAccessFile(path, "r")
+
+        /** A decrypted, inflated, CRC-checked stream for one entry. Closing it keeps the session open. */
+        fun open(entry: Entry, keys: Keys): InputStream {
+            raf.seek(entry.localOffset)
+            val head = ByteArray(30)
+            raf.readFully(head)
+            if (u32(head, 0) != 0x04034b50L) throw IOException("Bad local header in ${entry.name}")
+            val dataStart = entry.localOffset + 30 + u16(head, 26) + u16(head, 28)
+            val raw = BoundedFileInput(raf, dataStart, entry.compressedSize, closeRaf = false)
+            val input = if (entry.flags and 1 != 0) {
+                DecryptingInput(raw, keys).also { it.checkHeader(entry.crc, entry.flags, entry.dosTime) }
+            } else raw
+            return when (entry.method) {
+                0 -> StoredCheckedInput(input, entry.uncompressedSize, entry.crc)
+                8 -> InflatingCheckedInput(input, entry.crc)
+                else -> throw IOException("Unsupported compression method ${entry.method} in ${entry.name}")
+            }
+        }
+
+        override fun close() {
+            raf.close()
+        }
+    }
+
     /** Open one entry as a decrypted, inflated, CRC-checked stream. The caller must close it. */
     fun open(path: String, entry: Entry, keys: Keys): InputStream {
         val raf = RandomAccessFile(path, "r")
@@ -217,6 +249,7 @@ object ZipCrypto {
     /** Exactly [length] bytes starting at [start], with buffered reads and one open file handle. */
     private class BoundedFileInput(
         private val raf: RandomAccessFile, start: Long, private var left: Long,
+        private val closeRaf: Boolean = true,
     ) : InputStream() {
         private var pos = start
         private val buffer = ByteArray(32 * 1024)
@@ -249,7 +282,9 @@ object ZipCrypto {
             return n
         }
 
-        override fun close() = raf.close()
+        override fun close() {
+            if (closeRaf) raf.close()
+        }
     }
 
     /** Decrypts bytes in place as they are read; the same key state spans the header and payload. */
