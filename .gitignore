@@ -18,3 +18,7 @@ tools/build/
 
 # Kotlin toolchain scratch
 .kotlin/
+
+# Whole-data export bundle
+MedOS-all-modules.zip
+medos-all-data.zip
