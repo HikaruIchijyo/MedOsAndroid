@@ -10,6 +10,8 @@ import com.medos.mobile.ui.theme.ThemeMode
 interface SettingsStorage {
     fun read(key: String): String?
     fun write(key: String, value: String)
+    /** Wipe all persisted user state. Default is a no-op for lightweight test stores. */
+    fun clear() {}
 }
 
 enum class ReaderFont(val label: String) { Sans("Sans"), Serif("Serif"), Mono("Mono") }

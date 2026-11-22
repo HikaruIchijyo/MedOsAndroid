@@ -127,6 +127,14 @@ expect fun saveMedOsFile(name: String, text: String): String?
 /** A backup document found in the app's MedOs folder, newest first. */
 data class BackupFile(val name: String, val path: String, val size: Long, val modified: Long)
 
+/**
+ * Delete all data the app generated: installed packs, the import log, PDF notes and the local user
+ * database that holds settings, tabs, bookmarks and progress. [packsRoot] is the packs folder; its
+ * parent is the MedOs root. Files the user copied in (books, source ZIPs) are left alone.
+ * Returns how many top-level items were removed, or -1 if the operation failed.
+ */
+expect fun deleteAllAppData(packsRoot: String): Int
+
 /** List `MedOS-backup-*.json` files in the shared MedOs folder, newest first. */
 expect fun listMedOsBackups(): List<BackupFile>
 

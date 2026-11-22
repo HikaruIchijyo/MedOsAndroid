@@ -55,6 +55,13 @@ class SqliteUserDataStore(
         }
     }
 
+    /** Used by "Delete all data": keep the open database valid, but drop every stored value. */
+    override fun clear() {
+        runCatching { connection?.prepare("DELETE FROM user_data")?.use { it.step() } }
+        // Do not re-import the old SharedPreferences values into a freshly wiped store.
+        write(MIGRATED_KEY, "1")
+    }
+
     private fun raw(key: String): String? = runCatching {
         connection?.prepare("SELECT value FROM user_data WHERE key = ?")?.use { st ->
             st.bindText(1, key)

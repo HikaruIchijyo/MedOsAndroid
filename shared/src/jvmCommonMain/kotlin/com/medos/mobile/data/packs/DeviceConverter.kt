@@ -40,6 +40,11 @@ class DeviceConverter(private val store: JvmPackStore) {
     companion object {
         private const val LARGE_DB = 1024L * 1024 * 1024
 
+        /** Short, stable size text for free-space errors (no locale-dependent grouping). */
+        private fun gb(bytes: Long): String = if (bytes >= LARGE_DB)
+            "%.1f GB".format(java.util.Locale.US, bytes.toDouble() / LARGE_DB)
+        else "%.0f MB".format(java.util.Locale.US, bytes.toDouble() / (1024 * 1024))
+
         /**
          * The desktop's exact exclusion list (pack_paths.py EXCLUDE_DIR_NAMES), lowercased here so
          * a differently-cased archive entry is treated the same way. Anything else under a shipped
@@ -206,6 +211,20 @@ class DeviceConverter(private val store: JvmPackStore) {
      * archive inside the big PC archive) is imported the same way. Formats the app cannot read —
      * Anki collections — are skipped with an honest message, and 0-byte stubs are never installed.
      */
+    /**
+     * Import a PC-data zip as one module per family, copying EVERY content file verbatim to disk.
+     *
+     * This is the flat, path-first model: a database and all of its sibling media (question images,
+     * bank icons, HTML, PDFs, GLB, …) are written to `<pack>/data/<original relative path>`, at the
+     * exact path the readers reference. Nothing is lazy, so no source ZIP is needed after import and
+     * a question image is a real file the WebView can open immediately.
+     *
+     * Speed comes from doing each byte once: [ZipCrypto] validates the CRC while it streams an entry
+     * and we compute the SHA-256 in that same write pass — no VACUUM, no staging copy for healthy
+     * databases, no reopen-and-hash, no giant manifest to parse on every image access. A damaged
+     * entry is logged, skipped and never aborts the rest of the archive. Formats the app has no
+     * reader for (Anki collections) and cache/scratch noise are skipped with an honest count.
+     */
     private fun convertRawZip(
         source: File, total: Long, secret: String?, onProgress: (Progress) -> Unit, check: () -> Unit,
     ): Outcome {
@@ -213,6 +232,9 @@ class DeviceConverter(private val store: JvmPackStore) {
         // commitPack's atomic swap expects the temp folder to be a DIRECT child of the packs root:
         // it renames <root>/.convert-* to <root>/<id>. A deeper temp tree cannot be swapped in.
         val temps = ArrayList<File>()
+        // spellfix staging lives OUTSIDE the pack temp tree so a half-processed file can never be
+        // committed as an unlisted duplicate (the old 1.8 GB staging bug).
+        val scratch = File(System.getProperty("java.io.tmpdir", "."), "medos-raw-${System.nanoTime()}")
         val zip = runCatching { openRawZip(source, secret) }.getOrElse { e ->
             return Outcome(
                 source.absolutePath, false,
@@ -256,6 +278,20 @@ class DeviceConverter(private val store: JvmPackStore) {
                 )
             }
 
+            // Everything is written to disk, so check enough free space up front (1.25x + 64 MB)
+            // rather than failing halfway through a multi-gigabyte archive and leaving a mess.
+            val planned =
+                groups.values.sumOf { list -> list.sumOf { it.size } } +
+                assets.values.sumOf { list -> list.sumOf { it.size } } +
+                nested.sumOf { it.second.size } + 64L * 1024 * 1024
+            val needed = planned + planned / 4
+            if (root.usableSpace in 1 until needed) {
+                return Outcome(
+                    source.absolutePath, false,
+                    "Not enough space: ${gb(needed)} needed to unpack, ${gb(root.usableSpace)} free",
+                )
+            }
+
             val families = LinkedHashSet<ModuleFamily>().apply { addAll(groups.keys); addAll(assets.keys) }
             val totalUnits = dbCount + assetCount + nested.size
             var doneUnits = 0
@@ -273,6 +309,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                 val dbs = groups[family].orEmpty()
                 val medias = assets[family].orEmpty()
                 processedSources += dbs.map { File(it.name).name.lowercase() }
+                onProgress(Progress(source.name, "${family.title} · checking", doneUnits, totalUnits, doneBytes, total))
                 if (familyUpToDate(family, dbs, medias)) {
                     upToDate += "${family.title} (${dbs.size + medias.size})"
                     doneUnits += dbs.size + medias.size
@@ -284,7 +321,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                 val famTmp = File(root, ".convert-${family.id}-${System.nanoTime()}").apply { mkdirs() }
                 temps += famTmp
                 val files = ArrayList<PackEntryInfo>()
-                val tables = LinkedHashMap<String, List<PackTableInfo>>()
+                val tableMap = LinkedHashMap<String, List<PackTableInfo>>()
                 val provenance = ArrayList<PackProvenance>()
                 var installedBytes = 0L
                 var okHere = 0
@@ -296,44 +333,66 @@ class DeviceConverter(private val store: JvmPackStore) {
                     val short = File(db.name).name
                     val rel = relativePath(db.name)
                     onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                    val out = File(famTmp, rel)
                     try {
-                        val extracted = File(famTmp, "_raw-$short")
-                        copyZipEntry(db, extracted)
+                        // CRC is checked inside ZipCrypto while the entry streams; we hash in the
+                        // same pass. The file lands directly at its final relative path.
+                        var (bytes, sha) = copyZipEntryHashed(db, out)
                         check()
-                        val prepared = prepareDatabase(extracted, File(famTmp, rel), rel, onProgress, check,
-                            { stage, bytes ->
-                                onProgress(Progress(source.name, "$short · $stage", doneUnits, totalUnits,
-                                    (doneBytes + bytes.coerceAtMost(db.size)).coerceAtMost(total), total))
-                            }, short)
-                        files += PackEntryInfo(rel, prepared.bytes, prepared.sha, "stored")
+                        var spellfix = false
+                        if (readSchema(out).any(::needsDesktopConversion)) {
+                            // spellfix1's virtual table prevents SQLite from opening the file.
+                            // Strip it on a staging copy outside the pack tree, then write the
+                            // cleaned bytes back. Healthy databases skip this entirely.
+                            spellfix = true
+                            onProgress(Progress(source.name, "$short · removing spellfix1 index",
+                                doneUnits, totalUnits, doneBytes, total))
+                            val staged = File(scratch, "spell-$okHere-$short")
+                            copyFile(out, staged)
+                            for (suffix in listOf("-wal", "-shm")) {
+                                val side = File(out.parentFile, out.name + suffix)
+                                if (side.isFile) copyFile(side, File(staged.parentFile, staged.name + suffix))
+                            }
+                            check()
+                            if (stripSpellfix(staged) == 0) {
+                                throw IllegalStateException(
+                                    "$short declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
+                                )
+                            }
+                            val fixed = copyFileHashed(staged, out)
+                            bytes = fixed.first
+                            sha = fixed.second
+                            staged.delete()
+                            check()
+                        }
+                        val dbTables = if (bytes > LARGE_DB) installer.tableNames(out) else installer.tableCounts(out)
+                        if (dbTables.isEmpty()) throw IllegalStateException("$short has no tables; it is not a SQLite database")
+                        files += PackEntryInfo(rel, bytes, sha, "stored")
                         listed += rel
-                        tables[rel] = prepared.tables
-                        provenance += PackProvenance(short, 1, prepared.rawBytes)
-                        installedBytes += prepared.bytes
+                        tableMap[rel] = dbTables
+                        provenance += PackProvenance(short, 1, db.size)
+                        installedBytes += bytes
                         okHere++
-                        extracted.delete()
+                        if (spellfix) installer.appendLog("${source.name}: $short: spellfix1 index removed")
                     } catch (e: Cancelled) {
                         throw e
                     } catch (e: BadArchiveSecret) {
                         throw e
                     } catch (e: Exception) {
-                        failed += "$short: ${e.message ?: "could not read this entry"}"
+                        // Never let a partial or unreadable file be committed as an unlisted extra.
+                        runCatching { out.delete() }
+                        val detail = e.message ?: "could not read this entry"
+                        failed += "$short: $detail"
+                        val line = "${source.name}: database $short: $detail"
+                        installer.appendLog(line)
                     }
                     doneBytes += db.size
                     doneUnits++
                     onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
                 }
 
-                // Sibling media sits beside a bank's database and is referenced at its original
-                // relative path. Two strategies:
-                //  - unencrypted entries read through our own ZIP reader are LEFT IN THE ZIP. The
-                //    manifest records their offset/size/CRC and store.file() extracts on first
-                //    access. This is the big speed win: a 10 GB archive of images is never copied
-                //    or hashed at import time (plan A3). The source ZIP must stay on the device.
-                //  - encrypted entries (and archives we can only read through ZipFile) are copied
-                //    in one streaming pass that hashes as it writes (plan A1).
-                // Throttle progress: tens of thousands of tiny media files would otherwise flood
-                // the UI with one recomposition each.
+                // Sibling media is copied verbatim at its original relative path — question images
+                // and bank icons become real files, so no lazy extraction or source ZIP is needed.
                 var lastMediaUi = 0L
                 fun mediaProgress(stage: String, force: Boolean = false) {
                     val now = System.currentTimeMillis()
@@ -342,28 +401,18 @@ class DeviceConverter(private val store: JvmPackStore) {
                         onProgress(Progress(source.name, stage, doneUnits, totalUnits, doneBytes, total))
                     }
                 }
-                val sourcePath = medias.firstOrNull()?.source?.zipPath.orEmpty()
                 for (media in medias) {
                     check()
                     val short = File(media.name).name
                     val rel = relativePath(media.name)
                     if (!listed.add(rel)) {
                         skipped += "$short: duplicate path $rel"
+                        installer.appendLog("${source.name}: media $short: skipped, duplicate path $rel")
                         doneBytes += media.size
                         doneUnits++
                         continue
                     }
                     mediaProgress("${family.title} · $short")
-                    val lazySource = media.source?.takeIf { it.entry.flags and 1 == 0 }
-                    if (lazySource != null) {
-                        // No copy, no hash, no I/O beyond the central directory we already read.
-                        files += lazyEntry(rel, media, lazySource)
-                        installedBytes += media.size
-                        okMedia++
-                        doneBytes += media.size
-                        doneUnits++
-                        continue
-                    }
                     val out = File(famTmp, rel)
                     try {
                         val (bytes, sha) = copyZipEntryHashed(media, out)
@@ -379,8 +428,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                         runCatching { out.delete() } // a corrupt entry must not leave a partial file
                         val detail = e.message ?: "could not read this entry"
                         failed += "$short: $detail"
-                        // A2: surface each bad entry in the log instead of burying it in the summary.
-                        installer.appendLog("${source.name}: media $short: $detail")
+                        val line = "${source.name}: media $short: $detail"
+                        installer.appendLog(line)
                     }
                     doneBytes += media.size
                     doneUnits++
@@ -397,16 +446,17 @@ class DeviceConverter(private val store: JvmPackStore) {
                             append("Installed from ${source.name}")
                             if (okHere > 0) append(" · $okHere database${if (okHere == 1) "" else "s"}")
                             if (okMedia > 0) append(" · $okMedia media file${if (okMedia == 1) "" else "s"}")
+                            append(" · unpacked verbatim")
                         },
                         source = source.name,
                         licence = "imported by the user",
                         version = "${(dbs + medias).sumOf { it.size }}-$today",
                         generated = today,
                         installBytes = installedBytes,
-                        // Recorded only when at least one lazy entry actually points at it.
-                        sourcePath = if (files.any { it.isLazy }) sourcePath else "",
+                        // No lazy media any more: every file is on disk, so nothing points at the ZIP.
+                        sourcePath = "",
                         entries = files,
-                        tables = tables,
+                        tables = tableMap,
                         provenance = provenance,
                     )
                     File(famTmp, PackJson.MANIFEST).writeText(
@@ -459,7 +509,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             val parts = mutableListOf(
                 "$installedDbs database${if (installedDbs == 1) "" else "s"}" +
                     (if (installedMedia > 0) " and $installedMedia media file${if (installedMedia == 1) "" else "s"}" else "") +
-                    " installed from ${source.name}",
+                    " unpacked from ${source.name}",
             )
             if (upToDate.isNotEmpty()) parts += "${upToDate.size} module${if (upToDate.size == 1) "" else "s"} already installed (${upToDate.joinToString(", ")})"
             if (unsupported.isNotEmpty()) parts += "skipped ${unsupported.size} unsupported file${if (unsupported.size == 1) "" else "s"} (Anki / thumbnails)"
@@ -481,28 +531,37 @@ class DeviceConverter(private val store: JvmPackStore) {
         } finally {
             zip.close()
             temps.forEach { it.deleteRecursively() }
+            scratch.deleteRecursively()
         }
     }
 
     /**
-     * True when the installed family module already holds every database at the same raw size and
-     * every sibling media file at its original path. A pack imported by the old DB-only converter
-     * therefore fails this check and is rebuilt with its media — which is the point of the fix.
+     * True when the installed family module already holds every file verbatim at its original path.
+     * A pack from the old converter — lazy media still in the source ZIP, or DBs compacted with
+     * VACUUM — fails this check and is rebuilt with real files on disk.
      */
     private fun familyUpToDate(family: ModuleFamily, dbs: List<RawEntry>, media: List<RawEntry>): Boolean {
         val pack = store.find(family.id) ?: return false
-        val want = HashMap<String, Long>()
-        for (db in dbs) {
-            val name = File(db.name).name.lowercase()
-            if (want.put(name, db.size) != null) return false // duplicate names: rebuild to be safe
-        }
+        val m = pack.manifest
+        if (m.sourcePath.isNotBlank() || m.entries.any { it.method == "lazy" }) return false
+        if (!m.summary.contains("unpacked verbatim", ignoreCase = true)) return false
+
+        val paths = HashSet<String>()
+        for (db in dbs) if (!paths.add(relativePath(db.name))) return false
+        for (entry in media) if (!paths.add(relativePath(entry.name))) return false
+        if (paths.size != m.entries.size) return false
+        if (m.entries.any { it.path !in paths }) return false
+
         val have = HashMap<String, Long>()
-        pack.manifest.provenance.forEach { have[it.source.lowercase()] = it.bytes }
-        if (!want.all { (name, size) -> have[name] == size }) return false
-        val mediaPaths = media.map { relativePath(it.name) }.toSet()
-        if (mediaPaths.size != media.size) return false
-        val listed = pack.manifest.entries.map { it.path }.toSet()
-        return mediaPaths.all { it in listed }
+        m.entries.forEach { have[it.path] = it.bytes }
+        // Media is verbatim, so its stored size must match the archive entry's size exactly.
+        for (entry in media) if (have[relativePath(entry.name)] != entry.size) return false
+        // A database may have had spellfix1 removed (small size change); provenance records the
+        // raw source size, which is the reliable "did the file change" signal for those.
+        val raw = HashMap<String, Long>()
+        m.provenance.forEach { raw[it.source.lowercase()] = it.bytes }
+        for (db in dbs) if (raw[File(db.name).name.lowercase()] != db.size) return false
+        return true
     }
 
     /**
@@ -601,9 +660,9 @@ class DeviceConverter(private val store: JvmPackStore) {
     }
 
     /**
-     * Copy an entry and compute its SHA-256 in the same pass. Used for media that must be copied
-     * (encrypted entries, or archives read through ZipFile where no locator is available): the old
-     * path wrote the file and then reopened it to hash it, two full reads of a multi-gigabyte entry.
+     * Copy an entry and compute its SHA-256 in the same pass. Every file in a flat import goes
+     * through here: the old path wrote the file and then reopened it to hash it, two full reads of a
+     * multi-gigabyte entry. ZipCrypto checks the CRC in this same streaming read.
      */
     private fun copyZipEntryHashed(entry: RawEntry, out: File): Pair<Long, String> {
         out.parentFile?.mkdirs()
@@ -855,6 +914,26 @@ class DeviceConverter(private val store: JvmPackStore) {
                 }
             }
         }
+    }
+
+    /** Like [copyFile], but hashes while writing so the cleaned database needs no second read. */
+    private fun copyFileHashed(source: File, out: File): Pair<Long, String> {
+        out.parentFile?.mkdirs()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        source.inputStream().use { input ->
+            java.io.BufferedOutputStream(out.outputStream()).use { output ->
+                val buf = ByteArray(1 shl 16)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    digest.update(buf, 0, n)
+                    output.write(buf, 0, n)
+                    size += n
+                }
+            }
+        }
+        return size to digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
     }
 
     /**

@@ -113,7 +113,7 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reader = data.reader
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val continuous = settings.continuousReading
 
     fun addHighlight(h: PdfHighlight) {

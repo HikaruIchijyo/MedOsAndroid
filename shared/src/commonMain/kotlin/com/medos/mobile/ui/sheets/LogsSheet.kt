@@ -1,5 +1,7 @@
 package com.medos.mobile.ui.sheets
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,9 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.medos.mobile.data.LogEntry
 import com.medos.mobile.data.LogLevel
 import com.medos.mobile.ui.components.*
@@ -46,15 +52,32 @@ fun LogsSheet(logs: List<LogEntry>, back: Boolean, onBack: () -> Unit, onClear: 
     }
 }
 
+/** One log event. Long-press copies exactly that line so a single import error can be shared. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LogCard(e: LogEntry) {
     val tone = e.level.tone()
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
+    val line = "${e.time} ${e.level.label} ${e.tag}: ${e.message}"
     MedCard {
-        Column(Modifier.drawBehind { drawRect(tone.fg, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }.padding(start = 17.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier
+                .combinedClickable(onClick = {}, onLongClick = {
+                    clipboard.setText(AnnotatedString(line))
+                    copied = true
+                    scope.launch { delay(1200); copied = false }
+                })
+                .drawBehind { drawRect(tone.fg, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+                .padding(start = 17.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusBadge(e.level.label, tone.fg, tone.bg)
                 Text(e.tag, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(e.time, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (copied) Text("Copied", style = MaterialTheme.typography.labelSmall, color = tone.fg)
             }
             Text(e.message, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp))
         }

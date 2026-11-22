@@ -187,10 +187,10 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 @Composable
 fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit, onTabClosed: (String) -> Unit = {}) {
     if (page == null) return
-    // Reader tools open part-way up so the page stays visible; drag the handle to expand. Every
-    // other sheet still opens fully (its content is the whole point of opening it).
-    val partway = page is SheetPage.ReaderTools
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = !partway)
+    // Every sheet opens part-way and can be dragged up or down to dismiss. This keeps the page
+    // underneath visible while you read a table, a module's metadata or the import log, and gives
+    // the same gesture everywhere instead of a few sheets that refuse to move.
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val scope = rememberCoroutineScope()
     // Clearing the sheet must be synchronous with navigation. The old animated `close { navigate }`
     // left `sheet` set for the duration of the hide animation, so the first Back/X on the screen

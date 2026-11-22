@@ -100,6 +100,18 @@ data class PackImportResult(
  * The installed packs on this device. Packs live in plain files under [root] (one directory per
  * pack), never inside the APK: the app ships no medical data at all.
  */
+data class PackVerification(
+    val checked: Int = 0,
+    val present: Int = 0,
+    val repaired: Int = 0,
+    val missing: Int = 0,
+    val wrongSize: Int = 0,
+    val unrepairable: Int = 0,
+) {
+    /** True when nothing needs attention. */
+    val healthy get() = missing == 0 && wrongSize == 0 && unrepairable == 0
+}
+
 interface PackStore {
     val root: String
 
@@ -117,6 +129,13 @@ interface PackStore {
      * removed, so the next [installed] sees the new folder instead of a stale list.
      */
     fun invalidate() {}
+
+    /**
+     * Developer repair pass: walk every manifest entry, materialise any old lazy media whose source
+     * ZIP is still present, and report files that are missing or the wrong size. No-op on stores
+     * that have no repair concept.
+     */
+    fun verifyAndRepair(): PackVerification = PackVerification()
 }
 
 /** What a file in the import folder is: a built pack archive, or a single SQLite database. */
@@ -174,4 +193,10 @@ interface PackInstaller {
 
     /** Append one line to the import log kept next to the packs (`/sdcard/MedOs/import.log`). */
     fun appendLog(line: String) {}
+
+    /**
+     * Send every appended line to the UI as it happens, so a long import shows its per-entry
+     * errors in the Logs sheet instead of only in a file the user never opens.
+     */
+    fun setLogSink(sink: ((String) -> Unit)?) {}
 }

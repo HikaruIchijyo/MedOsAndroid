@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,22 +23,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
+import com.medos.mobile.data.packs.PackVerification
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.availableFeatures
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.sheets.SheetPage
+import com.medos.mobile.cancelConverterWork
+import com.medos.mobile.deleteAllAppData
 import com.medos.mobile.dynamicColorSupported
 import com.medos.mobile.rememberAppLock
 import com.medos.mobile.rememberAppVersion
 import com.medos.mobile.rememberShareAction
+import com.medos.mobile.stopImportForeground
+import com.medos.mobile.ui.LocalDataRestored
+import com.medos.mobile.ui.LocalPacks
+import com.medos.mobile.ui.LocalUserDataStore
 import com.medos.mobile.ui.theme.Accent
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.swatch
 import com.medos.mobile.ui.theme.LocalNavColors
 import com.medos.mobile.ui.theme.ThemeMode
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ───────────── Hub ─────────────
 @Composable
@@ -72,9 +83,103 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
                 ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
                 ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
+                ItemCard(Icons.Rounded.DeleteForever, x.rose, "Delete all data", "Packs, logs, notes, settings and progress", { onOpen("settings/data") })
             }
         }
         item { Section("About") { ItemCard(Icons.Rounded.Info, x.green, "About MedOS", "Version ${rememberAppVersion()}", { onOpen("settings/about") }) } }
+    }
+}
+
+/**
+ * The one irreversible action in the app. It deletes generated data only — source ZIPs and books
+ * the user copied into the MedOs folder are left alone — and asks for a typed `DELETE` so a stray
+ * tap cannot wipe a 10 GB import. The result is written to Logs and the shell is rebuilt from the
+ * now-empty store, which returns to onboarding.
+ */
+@Composable
+fun DeleteAllDataSettings(data: AppData, onBack: () -> Unit) {
+    val packs = LocalPacks.current
+    val store = LocalUserDataStore.current as? SettingsStorage
+    val restored = LocalDataRestored.current
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+
+    fun deleteEverything() {
+        val root = packs?.store?.root
+        if (root.isNullOrBlank()) {
+            result = "No data folder is available on this device."
+            return
+        }
+        busy = true
+        scope.launch {
+            val removed = withContext(Dispatchers.IO) {
+                // Nothing may keep writing into a pack we are about to delete.
+                runCatching { cancelConverterWork() }
+                runCatching { stopImportForeground() }
+                deleteAllAppData(root)
+            }
+            // Clear through the open connection; deleting the DB file underneath it would leave
+            // writes going to an unlinked inode until the next process start.
+            withContext(Dispatchers.IO) { runCatching { store?.clear() } }
+            val message = if (removed < 0)
+                "Could not delete all app data. Check storage access and try again."
+            else
+                "Deleted $removed item${if (removed == 1) "" else "s"}: installed packs, import log and PDF notes. Settings, notes and progress were reset."
+            data.log(if (removed < 0) LogLevel.Error else LogLevel.Info, "Data", message)
+            result = message
+            typed = ""
+            busy = false
+            restored()
+            onBack()
+        }
+    }
+
+    SubScreen("Delete all data", "This cannot be undone", onBack) {
+        item {
+            Section("What will be removed") {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Everything the app has generated on this device:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        listOf(
+                            "All installed packs and their databases, indexes and media",
+                            "The import log and PDF notes",
+                            "Settings, tabs, bookmarks, notes, Q-Bank answers and reading progress",
+                        ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer) }
+                        Text(
+                            "Source ZIPs and books you copied into the MedOs folder are not touched, but they must be imported again. A backup of your progress is kept if you saved one.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Section("Confirm") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Type DELETE to confirm", style = MaterialTheme.typography.bodyMedium)
+                        OutlinedTextField(
+                            typed, { typed = it },
+                            label = { Text("DELETE") }, singleLine = true, maxLines = 1,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy,
+                        )
+                        Button(
+                            { deleteEverything() },
+                            Modifier.fillMaxWidth(),
+                            enabled = typed == "DELETE" && !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        ) { Text(if (busy) "Deleting…" else "Delete everything") }
+                        result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -375,8 +480,53 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
  * separate, equally explicit choice.
  */
 @Composable
-fun DeveloperSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
+fun DeveloperSettings(settings: AppSettings, vm: AppViewModel, data: AppData, onBack: () -> Unit) {
+    val packs = LocalPacks.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<PackVerification?>(null) }
+    var working by remember { mutableStateOf(false) }
     SubScreen("Developer options", "Off by default — turn on only if you need them", onBack) {
+        item {
+            Section("Installed files") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Verify & repair files", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Checks every file listed in your installed packs against its manifest. Media left inside an old source ZIP is extracted to disk when that ZIP is still available.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            {
+                                val store = packs?.store ?: return@Button
+                                working = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { store.verifyAndRepair() }
+                                    store.invalidate()
+                                    val summary = buildString {
+                                        append("Verify: ${result.checked} files checked, ${result.present} intact")
+                                        if (result.repaired > 0) append(", ${result.repaired} repaired")
+                                        if (result.missing > 0) append(", ${result.missing} missing")
+                                        if (result.wrongSize > 0) append(", ${result.wrongSize} wrong size")
+                                        if (result.unrepairable > 0) append(", ${result.unrepairable} unrepairable")
+                                    }
+                                    data.log(if (result.healthy) LogLevel.Info else LogLevel.Warn, "Packs", summary)
+                                    report = result
+                                    working = false
+                                }
+                            },
+                            enabled = packs != null && !working,
+                        ) { Text(if (working) "Checking…" else "Verify & repair") }
+                        report?.let { r ->
+                            Text(
+                                "${r.checked} checked · ${r.present} intact · ${r.repaired} repaired · ${r.missing} missing · ${r.wrongSize} wrong size · ${r.unrepairable} unrepairable",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (r.healthy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         item { DeveloperTabControls(settings, vm) }
     }
 }

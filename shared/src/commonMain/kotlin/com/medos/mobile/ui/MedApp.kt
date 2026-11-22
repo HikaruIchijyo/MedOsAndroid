@@ -61,6 +61,9 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     val appLock = rememberAppLock()
     // First run asks for an optional local name; App lock sits in front of the whole UI when on.
     var showOnboarding by remember { mutableStateOf(!settings.onboardingDone) }
+    // Delete-all-data clears the store and bumps dataRevision. The new AppViewModel then reports
+    // onboardingDone=false, so bring onboarding back instead of leaving a half-empty shell on screen.
+    LaunchedEffect(dataRevision) { if (!vm.settings.onboardingDone) showOnboarding = true }
     var unlocked by remember { mutableStateOf(!settings.appLock) }
     var wentBackground by remember { mutableStateOf(false) }
     LaunchedEffect(settings.appLock) { if (!settings.appLock) unlocked = true }
@@ -444,13 +447,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "help" -> HelpScreen(data, open, back)
                     // settings
                     r == "settings" -> SettingsHub(settings, back, router::push, onSheet)
+                    r == "settings/data" -> DeleteAllDataSettings(data, back)
                     r == "settings/profile" -> ProfileSecuritySettings(settings, vm, back)
                     r == "settings/appearance" -> AppearanceSettings(settings, vm, back)
                     r == "settings/navigation" -> NavigationSettings(settings, vm, back)
                     r == "settings/reader-toolkit" -> ReadingSettings(settings, vm, back)
                     r == "settings/reading" -> ReadingSettings(settings, vm, back)
                     r == "settings/experience" -> ExperienceSettings(settings, vm, back)
-                    r == "settings/developer" -> DeveloperSettings(settings, vm, back)
+                    r == "settings/developer" -> DeveloperSettings(settings, vm, data, back)
                     r == "settings/about" -> AboutSettings(back, router::push)
                     r == "settings/licenses" -> LicensesScreen(back)
                 }

@@ -104,6 +104,36 @@ class JvmPackStore(override val root: String) : PackStore {
         }
     }
 
+    override fun verifyAndRepair(): PackVerification {
+        var checked = 0
+        var present = 0
+        var repaired = 0
+        var missing = 0
+        var wrongSize = 0
+        var unrepairable = 0
+        for (pack in installed()) {
+            val base = File(rootDir(), pack.id).canonicalFile
+            for (info in pack.manifest.entries) {
+                checked++
+                val target = File(base, info.path)
+                val canonical = target.canonicalFile
+                if (!canonical.path.startsWith(base.path + File.separator)) {
+                    unrepairable++
+                    continue
+                }
+                if (canonical.isFile) {
+                    if (info.bytes > 0 && canonical.length() != info.bytes) wrongSize++ else present++
+                    continue
+                }
+                // Old packs kept their media inside the source ZIP. Pull it out now so readers
+                // never have to do a lazy extraction during a question review.
+                if (info.isLazy && materialise(pack.id, canonical, info.path)) repaired++
+                else if (info.isLazy) unrepairable++ else missing++
+            }
+        }
+        return PackVerification(checked, present, repaired, missing, wrongSize, unrepairable)
+    }
+
     override fun remove(id: String): Boolean {
         if (!validId(id)) return false
         val dir = File(rootDir(), id)
@@ -151,6 +181,16 @@ class JvmPackStore(override val root: String) : PackStore {
  * interrupted import never leaves a half-installed pack behind.
  */
 class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
+
+    companion object {
+        /** Process-wide so a converter's private installer reaches the same UI sink. */
+        private var liveLog: ((String) -> Unit)? = null
+        private const val MAX_LOG_BYTES = 512 * 1024
+    }
+
+    override fun setLogSink(sink: ((String) -> Unit)?) {
+        liveLog = sink
+    }
 
     override fun findPacks(folder: String): List<PackFile> {
         val dir = File(folder)
@@ -233,11 +273,16 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     override fun appendLog(line: String) {
+        // Live first: the Logs sheet shows each bad entry while the import is still running.
+        liveLog?.invoke(line)
         runCatching {
             val packs = File(store.root)
             val folder = packs.parentFile ?: packs
             folder.mkdirs()
-            File(folder, "import.log").appendText(line + "\n")
+            val log = File(folder, "import.log")
+            // A 10 GB import with thousands of bad entries must not grow without bound.
+            if (log.length() > MAX_LOG_BYTES) log.writeBytes(log.readBytes().takeLast(MAX_LOG_BYTES.toInt() / 2).toByteArray())
+            log.appendText(line + "\n")
         }
     }
 

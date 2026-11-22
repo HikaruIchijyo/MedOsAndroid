@@ -131,6 +131,21 @@ actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
 
 private fun medOsRoot() = java.io.File(System.getProperty("user.home"), "MedOs")
 
+actual fun deleteAllAppData(packsRoot: String): Int = runCatching {
+    val packs = java.io.File(packsRoot).canonicalFile
+    val root = packs.parentFile ?: packs
+    var removed = 0
+    packs.takeIf { it.isDirectory }?.listFiles()?.forEach { child ->
+        if (child.deleteRecursively()) removed++
+    }
+    for (name in listOf("import.log", "pdf-notes")) {
+        val target = java.io.File(root, name)
+        if ((target.isFile || target.isDirectory) && target.deleteRecursively()) removed++
+    }
+    // The user database is cleared through its open connection by SettingsStorage.clear().
+    removed
+}.getOrDefault(-1)
+
 actual fun listMedOsBackups(): List<BackupFile> = runCatching {
     (medOsRoot().listFiles { f -> f.isFile && f.name.startsWith("MedOS-backup-") && f.name.endsWith(".json") }
         ?: emptyArray())

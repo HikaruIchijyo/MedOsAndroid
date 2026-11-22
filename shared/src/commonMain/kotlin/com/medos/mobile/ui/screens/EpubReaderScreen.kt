@@ -111,7 +111,7 @@ fun EpubReaderScreen(
     var find by remember { mutableStateOf("") }
     var indexQuery by remember { mutableStateOf("") }
     var toolsOpen by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val reader = data.reader
 
     fun goTo(target: Int) {

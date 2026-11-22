@@ -7,4 +7,5 @@ class AndroidSettingsStorage(context: Context) : SettingsStorage {
     private val prefs = context.getSharedPreferences("medos_settings", Context.MODE_PRIVATE)
     override fun read(key: String): String? = prefs.getString(key, null)
     override fun write(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+    override fun clear() { prefs.edit().clear().apply() }
 }

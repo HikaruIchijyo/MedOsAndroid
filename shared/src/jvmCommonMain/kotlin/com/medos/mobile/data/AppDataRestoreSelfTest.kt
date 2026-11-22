@@ -31,6 +31,8 @@ object AppDataRestoreSelfTest {
         first.toggleBookmark(ContentItem("Sepsis", Source.UpToDate, "topic", route = "reader:12"))
         first.addNote("Sepsis", "A real note")
         first.jumpToPdfHighlight("/sdcard/MedOs/books/acls.pdf", 3)
+        // Tabs are off by default now; this restore path is only reachable when the user enabled them.
+        first.openNextAsTab = true
         first.openTab(OpenTab("reader:12", "Sepsis", "Clinical", "reader:12", OpenTab.KIND_READER))
 
         // Second session: the constructor used to throw NPE here.

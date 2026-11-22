@@ -243,7 +243,7 @@ object DeviceConverterSelfTest {
 
             val outcome = converter.convert(source.absolutePath, {}, { false })
             check(outcome.ok) { "raw zip import failed: ${outcome.message}" }
-            check("1 database and 1 media file installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            check("1 database and 1 media file unpacked" in outcome.message) { "unexpected summary: ${outcome.message}" }
             // "reference.db" is classified into Library & Indexes by its name.
             val installed = store.find(ModuleFamily.LIBRARY.id) ?: error("grouped pack from zip was not installed")
             check(installed.manifest.entries.size == 2) { "unexpected manifest: ${installed.manifest.entries}" }
@@ -278,9 +278,9 @@ object DeviceConverterSelfTest {
     }
 
     /**
-     * Lazy media (plan A3): unencrypted sibling media is left in the source ZIP at import time and
-     * extracted on first access. Materialisation must reproduce the bytes exactly, and a media file
-     * whose source ZIP has been removed must simply be unavailable rather than crashing the app.
+     * Flat, path-first media (plan v4.1): sibling media is copied verbatim to its original path at
+     * import time, with a SHA-256, and needs no source ZIP afterwards. Deleting the archive must
+     * not make a question image disappear.
      */
     fun runLazyMedia(): String {
         val scratch = kotlin.io.path.createTempDirectory("medos-lazymedia-selftest").toFile()
@@ -310,23 +310,21 @@ object DeviceConverterSelfTest {
             val first = "data/qbank/step1/media/first.png"
             val second = "data/qbank/step1/media/second.png"
             val firstInfo = pack.manifest.entries.firstOrNull { it.path == first } ?: error("first media not listed")
-            check(firstInfo.isLazy && firstInfo.sha256.isEmpty()) { "media was copied eagerly: $firstInfo" }
-            check(pack.manifest.sourcePath == source.absolutePath) { "source ZIP path not recorded" }
-            check(!File(pack.directory, first).isFile) { "lazy media was copied to disk at import time" }
+            check(!firstInfo.isLazy && firstInfo.sha256.isNotBlank()) { "media was not stored verbatim: $firstInfo" }
+            check(pack.manifest.sourcePath.isBlank()) { "flat import still points at the source ZIP" }
+            check(File(pack.directory, first).isFile) { "media was not copied to disk at import time" }
 
-            val materialised = store.file(ModuleFamily.QBANK.id, first) ?: error("first media not materialised")
-            check(File(materialised).readText() == "first-image-bytes") { "materialised bytes differ" }
-            check(store.file(ModuleFamily.QBANK.id, first) == materialised) { "materialised media not cached" }
+            val onDisk = store.file(ModuleFamily.QBANK.id, first) ?: error("first media not found on disk")
+            check(File(onDisk).readText() == "first-image-bytes") { "copied bytes differ" }
+            check(store.verifyAndRepair().healthy) { "verification found damaged files" }
 
-            // A second, not-yet-accessed media entry must fail cleanly once the source is gone.
-            // Point the manifest at a nonexistent archive (the on-device equivalent of the user
-            // deleting the source ZIP) rather than relying on file handles being released.
-            val manifestFile = File(pack.directory, PackJson.MANIFEST)
-            val gone = File(scratch, "deleted-source.zip").absolutePath
-            manifestFile.writeText(manifestFile.readText().replace(source.absolutePath, gone))
+            // With every byte on disk, removing the archive changes nothing.
+            source.delete()
             store.invalidate()
-            check(store.file(ModuleFamily.QBANK.id, second) == null) { "missing source ZIP still produced media" }
-            return "lazy media self-test OK · extracted on first access, source removed → missing"
+            check(store.file(ModuleFamily.QBANK.id, second)?.let { File(it).readText() } == "second-image-bytes") {
+                "media disappeared after the source ZIP was deleted"
+            }
+            return "flat media self-test OK · copied at import, hashed, source removed → still readable"
         } finally {
             scratch.deleteRecursively()
         }
@@ -359,7 +357,7 @@ object DeviceConverterSelfTest {
             val store = JvmPackStore(packs.absolutePath)
             val outcome = DeviceConverter(store).convert(source.absolutePath, {}, { false })
             check(outcome.ok) { "folder group import failed: ${outcome.message}" }
-            check("1 database and 1 media file installed" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            check("1 database and 1 media file unpacked" in outcome.message) { "unexpected summary: ${outcome.message}" }
             val pack = store.find(ModuleFamily.QBANK.id)
                 ?: error("folder group was not installed as one pack: ${store.installed().map { it.id }}")
             check(pack.manifest.entries.size == 2) {

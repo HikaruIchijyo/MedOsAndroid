@@ -1,4 +1,4 @@
-# MedOS — final plan (v3.2)
+# MedOS — final plan (v4.1)
 
 Living plan. Phases 5.1–5.6 are done and pushed; Phase 6.0 (the converter) is
 built and validated on two real packs. Phase 9 replaces the database browser
@@ -622,3 +622,219 @@ target must provide, and the staged milestones are mapped in
 [`docs/CROSS_PLATFORM.md`](CROSS_PLATFORM.md). The desktop CLI keeps building
 the release packs and its output is the reference the on-device converter is
 checked against.
+
+---
+
+## 11. Consolidated v4 — the `MedOsAndroid-main.zip` fast importer, and the one plan
+
+Date: 2026-11-22. Source inspected: `/storage/emulated/0/Download/ABDM/Compressed/MedOsAndroid-main.zip`
+(85 files, source only, dated 2026-11-13). Read-only investigation; **no app code
+changed by this update**. This section merges the previous outstanding 10-point
+plan with what that repo actually does.
+
+### 11.1 How the reference import works (and why it feels instant)
+
+| Mechanism | Where | Effect |
+|---|---|---|
+| Picks a file directly with SAF `OpenDocument` from the main **Import content pack (.zip)** button | `ui/modules/ModulesScreen.kt` | No scan screen, no import-all; one tap = one file |
+| Opens the document as a file descriptor and reads it through one `FileChannel` | `data/ZipImporter.kt:openSeekable`, `data/PackSource.kt:SeekablePack` | No fresh `RandomAccessFile`/seek per entry |
+| Finds the EOCD in the last 128 KB, handles ZIP64, parses the central directory **once** into `PackEntry(name, crc, sizes, localHeaderOffset)` | `PackSource.kt:readCentralDirectory` | Damaged bytes in one entry cannot kill the walk |
+| Validates each entry's 30-byte local header **and filename** at the recorded offset before reading it | `SeekablePack.isReadable` | The exact `utdasset.sqlite: Bad local header` case is named, skipped, and the rest still installs |
+| Streams each entry through a `BoundedChannelInputStream` (+ `InflaterInputStream` when deflated) in 128 KB chunks, computing CRC32/size **in the same pass**, throttling progress every 2 MB | `copyChecked`, `BoundedChannelInputStream` | No reopen, no second hash pass |
+| Writes to `<target>.import` then renames; no `VACUUM`, no staging copy, no SHA-256 re-read, no table-count pass | `ZipImporter.copyInto/commit` | A DB is installed verbatim at ZIP speed |
+| Per-entry `try/catch`: damaged entry logged and skipped; a non-DB with CRC/size mismatch is **kept with a warning**; only a bad DB is rejected | `importEntries`, `handleIntegrityWarning` | "skip the bad entry, log it, import the rest" already exists here |
+| Fixed 16-module catalog (`ModuleCatalog`) with plain paths under `getExternalFilesDir()`; **unmapped files go to `extras/`, never dropped** | `data/ModuleCatalog.kt`, `ZipImporter.route` | No 25,000-entry manifest to write or re-parse |
+| `ImportEvent` checklist (Added/Running/Progress/Done/Finished) + durable capped `import.log` (512 KB) with per-entry errors and a summary | `ImportLog.kt`, `PackStepRow` | Live UI plus an answer to "why was this skipped?" |
+| Import runs in `MedOsApplication.importScope`; dismissing the sheet doesn't cancel it | `MedOsApplication.kt`, `ModulesScreen.kt` | Matches our app-scope/foreground-service fix |
+| Modules and Import Log use `rememberModalBottomSheetState(skipPartiallyExpanded = false)` | `ui/MedOsApp.kt` | Sheets open half-height and are draggable |
+| Home "Continue where you left off" reads only `lastDrug` + `recentSearches` | `ui/home/HomeScreen.kt` | No built-in MKSAP/urea recents |
+| Search fans out to 8 searchers; each opens its DB read-only and returns empty when missing | `data/search/UniversalSearch.kt`, `ModuleSearchers.kt` | Source-health gating by construction; progressive results |
+| Clinical TOC uses `docId > 0` as the portable document test; UTD = `utdtoc.TOC` + `TOCMap` + `unidex.en.sqlite`, with an explicit "full text missing" note | `data/ClinicalRepository.kt`, `ui/tabs/ClinicalScreen.kt` | UpToDate still *appears* and browses even when its asset DB is bad |
+
+**Honest correction:** that app does **not** render UpToDate full text — its own
+comment says the asset key is device-activation-derived, so UTD is browse-only
+there. Our build is ahead on that point (`8c443b4` decrypts `topic_asset` bodies).
+What it does achieve is "UpToDate is fetched and visibly usable" because the
+damaged asset is one skipped entry, not a failed module.
+
+### 11.2 Why our current import is slow (diagnosis, not a new theory)
+
+Our `ZipCrypto` already parses the central directory and seeks per entry, so the
+reference's headline trick is **not** what we are missing. The cost is after the
+bytes are read:
+
+- `DeviceConverter.prepareDatabase`: raw copy → optional staging copy →
+  `VACUUM INTO` (or a second full copy) → `setDeleteJournal` → `sha256(out)`
+  full re-read → `tableCounts()`. For 22 databases, several multi-GB, that is
+  3–4 full passes per DB. The reference copies a DB verbatim once and checks CRC
+  while streaming.
+- `JvmPackStore.read()` parses a manifest containing ~24,000 media entries, and
+  `file()` calls `find()` on every lazy-media access — a large JSON parse at
+  image-display time. The reference has a 16-item catalog.
+- Media itself is already lazy (`cbb4ca2`), so copying images is not the cost
+  any more; don't "fix" that part again.
+
+### 11.3 What we take from the reference, and what we deliberately keep
+
+**Take:** verbatim DB install (no VACUUM for healthy DBs, no post-write hash),
+one-pass CRC/size verification, error-and-continue per entry, CRC-warning
+tolerance for media, tiny cached catalog/index instead of repeated giant
+manifest parses, free-space precheck (declared ×1.25 + 64 MB), direct picker,
+live checklist/log, draggable sheets, visited-only recents, source-health gating,
+honest "module not delivered — open log" UI.
+
+**Keep (reference is weaker):** pack manifests and family packing (metadata
+sheets, one module per family), lazy media, spellfix1 stripping, UTD body
+decryption, generic `Questions`/`Answers` bank discovery, vendor naming, keys
+injected from env/build config instead of `ImdCrypto`'s hard-coded constant.
+
+### 11.4 The one ordered plan (supersedes §10.6's A/B/C list)
+
+**P0 — Speed & import parity (do before the 39 GB desktop ZIP)**
+1. **Verbatim DB install.** Extract DB straight to the pack temp, check size/CRC
+   in the streaming pass, keep SHA-256 only where the manifest requires it and
+   compute it from those same bytes. Skip `VACUUM INTO` and `tableCounts()` for
+   healthy DBs (table names only for large ones); keep the staging+spellfix path
+   only for the few DBs that actually declare `spellfix1`. No second full read.
+2. **Compact manifest.** Split the per-pack manifest from a lazily-loaded media
+   index; cache parsed indexes in `JvmPackStore` so `file()` never re-parses
+   24k entries. Pack metadata screens read the small manifest only.
+3. **Per-entry damage handling.** Reuse the reference's local-header+filename
+   validation in `ZipCrypto`: a bad entry (e.g. phone ZIP's `utdasset.sqlite`)
+   gets one named log line and is skipped while `utdtoc`/`unidex` still install,
+   so UpToDate shows as browse-only instead of absent. Non-DB CRC failures are
+   kept with a warning; partial files are deleted; the rest continues.
+4. **Free-space + clear refusals** as in `checkFreeSpace`; log a summary with
+   scanned/rejected/skipped counts so a size gap is always explained.
+5. **Materialise-all button (new request).** Add **Developer → Fetch all media
+   (materialise now)** to the hidden developer screen: walks lazy manifest
+   entries, extracts them via the existing `ZipCrypto` path into the pack, runs
+   in the foreground service with progress + per-file errors, and is disabled
+   when the source ZIP is missing. Lazy extraction on first access stays.
+
+**P1 — UI/settings (previous items 1, 2, 6, 7, 8, 9 + new log-copy)**
+6. **Delete all data** in Settings → Data: red card, warning listing packs,
+   logs, notes, settings and user DB; red "Delete everything" button with typed
+   `DELETE`; stop services, clear roots and prefs, reset onboarding, bump
+   `dataRevision`; write the result to Logs.
+7. **Choose ZIP opens the picker directly** from every import CTA; import starts
+   and opens the live log on its own. Scan stays only as "Rescan / import N
+   waiting" power-user action.
+8. **Module = real screen** (not DB browser) with metadata cards; back returns
+   to Modules. Keep the absolute invariant: no module click can open a SQLite
+   browser route.
+9. **All bottom sheets draggable** (`skipPartiallyExpanded = false`), including
+   Logs and Module details; close/dismiss always reachable.
+10. **Live import in the app Logs screen.** Mirror `ImportController` events and
+    throttled progress into `AppData.logs` (tag `Import`, ~1 line/sec or per
+    percent bucket), plus a progress card; dismissing Logs never cancels.
+11. **Per-line copy in Logs (new request).** Split the log into line rows;
+    long-press a line copies exactly that line with a "Copied line" toast; keep
+    whole-log Copy, Reload and Clear; cap/rotate `import.log` (512 KB) like the
+    reference.
+12. **Hidden Developer door stays:** 5 taps on About → Version, all tab options
+    off by default with `TabOpenMode.Off`, no visible Developer card; the
+    materialise button lives there.
+
+**P2 — Content/correctness (mostly verify; already shipped)**
+13. UpToDate from the good desktop archive + shipped decryption key; if the
+    asset is skipped, still show UTD browse with the honest note. Diseases from
+    `cliniccons_disease_reference.sqlite`; UWorld vendor naming; Q-bank media via
+    lazy extraction; Anki skipped; source-health gate hides hits/shelves from
+    failed indexes (no "ghost" search results).
+
+**Acceptance:** the 39 GB desktop archive imports in minutes, every skipped or
+corrupt entry has its own log line, UpToDate still appears on a damaged asset,
+all bottom sheets drag, Logs updates live and copies one line on long-press,
+Developer is reachable only by 5 taps and owns all tab controls plus Fetch all
+media, Delete all data wipes everything with a warning, and no module click can
+open a database screen.
+
+---
+
+## 12. Why the reference shows the *whole* unzipped archive — and the flat-root redesign (v4.1)
+
+### 12.1 The reason, precisely
+
+It is not a clever index: **the bytes really are on disk.** `ZipImporter`
+copies every non-junk archive entry into `getExternalFilesDir(null)` with the
+leading `data/` stripped, at its original relative path — `amboss/…`,
+`qbank/step1/…`, `library/books/…`, `uptodate/…`, and unmapped files under
+`extras/`. JPG/PDF/HTML are already compressed, so a ~20 GB ZIP becomes roughly
+20 GB of files. No `VACUUM`, no compacting, no second hash pass, no manifest with
+24,000 entries, and — critically — **no lazy media**: nothing has to be
+"materialised" later, so every reader can open any file by path immediately.
+
+"Showing everything" is then just path-based truth:
+
+- `ModuleCatalog` (16 fixed modules) checks `File.isFile`/`isDirectory`; size =
+  `walkTopDown().sumOf { length() }`. Only modules with bytes on disk get a card.
+- Clinical opens `amboss/amboss-2025.db`, `uworldlibrary/…db`, `uptodate/utdtoc.db`;
+  WebView `baseUrl` is the module folder, so `../Images/…` resolves with no
+  extraction step.
+- Library reads `library/book_chapter_index.sqlite` and scans `library/books`
+  for PDFs; ACLS scans its folder for PDFs/images.
+- Search opens each fixed DB read-only and returns empty when it is absent.
+- A bad entry (the phone ZIP's `utdasset.sqlite`) is skipped by the
+  central-directory reader, so `utdtoc`/`unidex` still install and UpToDate
+  appears with an honest "full text missing" note.
+
+Our pack model is the opposite: media stays inside the source ZIP and is
+extracted through `JvmPackStore.file()` on first access, and 24k-entry manifests
+are re-parsed. It saves space, but it is more fragile and makes "what is
+installed?" a manifest question instead of a file question. **For showing all
+content, the flat-root design is superior.**
+
+### 12.2 New plan — replace the lazy-media-centric P0 with a flat, path-first root
+
+This supersedes §11.4 P0 items 1–5; P1/P2 there stay unchanged.
+
+1. **Flat content root.** Import every non-excluded entry verbatim into
+   `MedOs/data/<family>/…` at its original relative path (one family folder per
+   module, so Remove/Delete still work per module). Keep the existing
+   `ZipCrypto` central-directory reader, one-pass CRC/size check, `.import` +
+   rename atomicity, per-entry error-and-continue, and the 1.25× + 64 MB
+   free-space check. No VACUUM, no staging copy for healthy DBs, no post-write
+   SHA-256 re-read; strip `spellfix1` and write decrypted UpToDate topic bodies
+   to the *same* flat path where a DB needs it.
+2. **Tiny metadata, not a 24k-entry manifest.** Per family, store only title,
+   source, table names/row counts, provenance and any decryption note. Module
+   cards compute size from files on disk; the module list is a small catalog
+   plus schema-discovered Q-bank vendors (UWorld/AMBOSS/NBME/…).
+3. **Path-first readers with schema fallback.** `store.file(packId, rel)` becomes
+   a direct flat-path lookup; keep `Questions`/`Answers` discovery for banks so
+   vendor naming works regardless of folder. WebView base URLs and Q-bank
+   `mediaName`/`otherMedias` resolve against the family folder — question images
+   are real files, no on-demand extraction. Library/ACLS scan their folders.
+4. **Lazy mode becomes optional repair, not the default.** With all bytes on
+   disk, "Materialise all media" has nothing to do. Keep the Developer action
+   but change it to **Verify & repair files**: walk the index, compare size/CRC
+   against the source ZIP, and re-extract only missing/corrupt entries. If we
+   later keep a compact/lazy mode for the 39 GB desktop archive, the same action
+   can materialise those entries in that mode.
+5. **Kept from v4.0:** foreground-service + app-scope imports, live log with
+   per-line copy, draggable sheets, metadata-only module screens (no DB browser
+   on click), hidden 5-tap Developer with tabs off, delete-all-data (now simply
+   removes the flat root + logs + settings), source-health gating, Anki skipped.
+
+**Trade-off to state openly:** full unzipped storage costs ~20 GB for the phone
+archive and likely 50+ GB for the desktop one (the device had ~90 GB free), and
+import writes every byte. In exchange, the install is a single streaming pass,
+every reader sees files at the paths it expects, sizes are real, no source ZIP
+is needed after import, and a damaged entry no longer makes a whole module
+disappear. That is the design to adopt.
+
+**Acceptance:** `MedOs/data` mirrors the ZIP layout, Modules shows every family
+with real on-disk sizes and counts, Q-bank images render from sibling files,
+UpToDate still browses when its asset entry is bad, and no reader depends on a
+materialise-on-access step.
+
+**Implementation note (v4.1):** the flat root is realised as
+`MedOs/packs/<family>/data/<original relative path>` — identical relative paths to
+the reference's `MedOs/data/<family>/…`, so every existing reader keeps working
+unchanged while Remove/Delete stays per-module. Every entry is copied verbatim
+with a single streaming CRC/SHA pass; healthy databases are never `VACUUM`ed or
+reopened for hashing; only spellfix1 databases take a staging copy. Per-entry
+errors are logged and skipped. The manifests stay small enough for the module
+screens; the Developer action is now **Verify & repair files**.
+

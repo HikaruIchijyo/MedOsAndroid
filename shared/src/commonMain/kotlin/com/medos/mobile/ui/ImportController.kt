@@ -102,6 +102,9 @@ class ImportController(
     val running: Boolean get() = importing
 
     init {
+        // Per-entry converter errors are appended by the installer on the IO thread. Forward them
+        // to the in-app log as they happen so the Logs sheet is genuinely live during a long import.
+        packs?.installer?.setLogSink { text -> data.log(LogLevel.Warn, "Import", text) }
         refresh()
     }
 
