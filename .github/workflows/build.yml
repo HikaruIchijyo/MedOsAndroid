@@ -1,12 +1,14 @@
 name: build
 
-# One pre-release per build, tagged v0.1.<run number>. Every push to `kate` is checked first;
-# only a green check builds the APK. Mobile is the only shipped target in this phase — the
-# desktop/other platform jobs are enabled in Phase 7, once the shared code is stable.
+# One pre-release per build, tagged v0.1.<run number>. Every push to `dev` (development) or
+# `kate` (stable) is checked first; only a green check builds the APK. Mobile is the only shipped
+# target in this phase — the desktop/other platform jobs are enabled in Phase 7, once the shared
+# code is stable.
 on:
   workflow_dispatch:
   push:
     branches:
+      - dev
       - kate
 
 permissions:
