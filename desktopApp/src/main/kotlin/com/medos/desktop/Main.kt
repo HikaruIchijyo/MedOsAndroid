@@ -20,6 +20,7 @@ import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.EncryptedZipSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
+import com.medos.mobile.data.packs.V3PackSelfTest
 import com.medos.mobile.ui.HighlightSelfTest
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
@@ -72,6 +73,10 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--encrypted-zip-selftest")) {
         println(EncryptedZipSelfTest.run())
+        return
+    }
+    if (args.contains("--v3-pack-selftest")) {
+        println(V3PackSelfTest.run())
         return
     }
     if (args.contains("--calc-selftest")) {
