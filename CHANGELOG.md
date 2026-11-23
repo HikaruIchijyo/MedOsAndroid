@@ -10,7 +10,7 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 ### 🗃 Naming, discovery & recents (rewrite/data-core)
 
 - **Real bank/subject names** — Q-Bank packs and databases now surface their vendor family and
-  subject/subcategory (e.g. `fcps / ethics`) from path-derived metadata stored at import time,
+  subject/subcategory (e.g. `samplevendor / ethics`) from path-derived metadata stored at import time,
   instead of a generic "Medical Databases" label. Legacy packs without the metadata fall back to
   the path tokens already on disk; nothing is invented.
 - **Every installed database is discoverable** — SQLite files below a pack root, including nested

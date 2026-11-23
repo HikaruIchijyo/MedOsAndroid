@@ -132,11 +132,11 @@ object ModuleGroupsSelfTest {
         check("empty snapshots produce no modules", empty.groups.isEmpty() && empty.hidden.isEmpty() && empty.mainModuleCount == 0)
 
         // Known vendor/family/subject strings survive grouping byte-for-byte.
-        val vendor = pack("medos-data", title = "FCPS_Ethics", family = "FCPS", subject = "Ethics",
-            entries = listOf("data/FCPS_Ethics/Ethics.sqlite"))
+        val vendor = pack("medos-data", title = "SampleVendor_Ethics", family = "SampleVendor", subject = "Ethics",
+            entries = listOf("data/SampleVendor_Ethics/Ethics.sqlite"))
         val vendorMember = classify(listOf(vendor), emptyList()).groups.flatMap { it.packs }.single()
         check("vendor/family/subject titles unchanged",
-            vendorMember.title == "FCPS_Ethics" && vendorMember.manifest.family == "FCPS" &&
+            vendorMember.title == "SampleVendor_Ethics" && vendorMember.manifest.family == "SampleVendor" &&
                 vendorMember.manifest.subject == "Ethics" && vendorMember.manifest.id == "medos-data")
 
         // Data Integrity report: the 7 confirmed internal feeds must be hidden by evidence tokens,

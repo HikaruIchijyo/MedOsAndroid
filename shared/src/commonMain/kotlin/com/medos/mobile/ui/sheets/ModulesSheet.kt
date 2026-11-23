@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.GenericDbRef
+import com.medos.mobile.data.detectSchema
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
@@ -36,6 +37,13 @@ import com.medos.mobile.ui.theme.Med
 @Composable
 private fun Muted(t: String, m: Modifier = Modifier) =
     Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** The section that owns a DB's reader, from the same registry import and grouping use. */
+internal fun dbSection(db: GenericDbRef) = detectSchema(
+    db.tables.map { it.name },
+    db.relPath + " " + db.packId + " " + db.packTitle,
+    db.schemaKind,
+)?.section
 
 /** One consistent icon + colour per main-module container, parallel to familyVisual. */
 @Composable
@@ -211,8 +219,14 @@ fun ModulesSheet(
                                 Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
                             }
-                            if (db.knownSchema) StatusBadge("Reader", x.teal.fg, x.teal.bg)
-                            else StatusBadge("Metadata", x.amber.fg, x.amber.bg)
+                            when {
+                                db.knownSchema -> StatusBadge(
+                                    "Reader · ${dbSection(db)?.title ?: "Library"}", x.teal.fg, x.teal.bg,
+                                )
+                                dbSection(db) == ModuleGroupKind.SEARCH_FEEDS ->
+                                    StatusBadge("Search data", x.amber.fg, x.amber.bg)
+                                else -> StatusBadge("Metadata", x.amber.fg, x.amber.bg)
+                            }
                         }
                     }
                 }
@@ -639,9 +653,15 @@ fun ModuleGroupDetailSheet(
  * database and exposes no `data:`/`table:`/`file:` row browser (Phase 9 invariant).
  */
 @Composable
-fun GenericDbDetailSheet(db: GenericDbRef, onBack: () -> Unit, onClose: () -> Unit) {
+fun GenericDbDetailSheet(
+    db: GenericDbRef, onBack: () -> Unit, onClose: () -> Unit,
+    /** Navigates to the owning section's module card; null when no installed module owns it. */
+    onOpenSection: (() -> Unit)? = null,
+) {
     val x = Med.extras
     val rows = db.tables.sumOf { it.rows ?: 0L }
+    val section = dbSection(db)
+    val isFeed = section == ModuleGroupKind.SEARCH_FEEDS
     SheetColumn {
         SheetHeader(db.fileName, "Installed database · metadata only", onBack) {
             IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
@@ -655,11 +675,13 @@ fun GenericDbDetailSheet(db: GenericDbRef, onBack: () -> Unit, onClose: () -> Un
                         Text(db.fileName, style = MaterialTheme.typography.titleMedium)
                         Muted(db.packTitle)
                     }
-                    StatusBadge(
-                        if (db.knownSchema) "Reader available" else "Metadata only",
-                        if (db.knownSchema) x.teal.fg else x.amber.fg,
-                        if (db.knownSchema) x.teal.bg else x.amber.bg,
-                    )
+                    when {
+                        db.knownSchema -> StatusBadge(
+                            "Reader · ${section?.title ?: "Library"}", x.teal.fg, x.teal.bg,
+                        )
+                        isFeed -> StatusBadge("Search data", x.amber.fg, x.amber.bg)
+                        else -> StatusBadge("Metadata only", x.amber.fg, x.amber.bg)
+                    }
                 }
             }
         }
@@ -688,13 +710,21 @@ fun GenericDbDetailSheet(db: GenericDbRef, onBack: () -> Unit, onClose: () -> Un
         }
 
         MedCard {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
-                Muted(
-                    if (db.knownSchema)
-                        "This database matches a study reader the app already ships; open it from its Q-Bank, library or reference screen."
-                    else "Metadata only. This screen never opens the database — its content is not part of the app's supported readers."
-                )
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                    Muted(
+                        when {
+                            db.knownSchema -> "This database matches a study reader the app already ships. Open it from ${section?.title ?: "its module"} on the Modules screen."
+                            isFeed -> "Search feed. It is indexed for Search only and has no reader screen; this view is metadata only."
+                            section != null -> "Recognised as ${section.title} content, but no reader handles this structure yet. This view is metadata only."
+                            else -> "Metadata only. This screen never opens the database — its content is not part of the app's supported readers."
+                        }
+                    )
+                }
+                if (db.knownSchema && onOpenSection != null) {
+                    TextButton(onOpenSection) { Text("Open ${section?.title ?: "module"}") }
+                }
             }
         }
 

@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackContentMeta
 import com.medos.mobile.data.packs.PackJson
@@ -770,7 +771,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     /**
      * A third-party qbank zip keeps its identity in the folder its DB was zipped under, for example
-     * `data/FCPS_Ethics/Ethics.db`. There is no vendor word for [vendorLabel] to match, so without
+     * `data/SampleVendor_Ethics/Ethics.db`. There is no vendor word for [vendorLabel] to match, so without
      * this the bank shows the converter's generic "Medical Databases" title. Use the folder name as
      * a readable fallback (never hard-coded to one vendor); generic storage folders are skipped.
      */
@@ -880,7 +881,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     else null
                 val subjectToken = meta?.subject.orEmpty()
                 val vendor = vendorLabel(rel)
-                val family = vendor ?: meta?.family?.takeIf { it.isNotBlank() } ?: packFamily
+                // Data-first: manifest/path metadata decides new families; the legacy alias list
+                // inside familyTitle keeps shipped vendor labels byte-for-byte unchanged.
+                val family = familyTitle(
+                    familyMeta = packFamily,
+                    dbMetaFamily = meta?.family.orEmpty(),
+                    path = rel,
+                    packId = pack.id,
+                )
                 val name = if (genericPack && vendor == null && subjectToken.isNotBlank()) subjectToken
                     else bankName(pack.title, pack.id, file, rels.size > 1, rel)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
@@ -1320,27 +1328,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val bytes = pack.manifest.entries.firstOrNull { it.path == rel }?.bytes
             ?: runCatching { store.file(pack.id, rel)?.let { java.io.File(it).length() } }.getOrNull()
             ?: 0L
+        val sig = detectSchema(tables.map { it.name }, rel)
         return GenericDbRef(
             packId = pack.id, packTitle = pack.title, relPath = rel, bytes = bytes,
-            tables = tables, knownSchema = knownSchema(tables.map { it.name }),
+            tables = tables, knownSchema = sig?.isReader == true,
+            schemaKind = sig?.role ?: "sqlite",
         )
     }
 
     /** Warn to stdout (logcat on Android): a skipped DB is reported, never fabricated into data. */
     private fun warnGenericDb(where: String, error: Throwable) {
         println("MedOS WARN: skipped unreadable database $where — ${error.message ?: error::class.simpleName}")
-    }
-
-    /** True only when a DB's tables genuinely match a reader we already ship. */
-    private fun knownSchema(names: List<String>): Boolean {
-        val s = names.map { it.lowercase() }.toSet()
-        return "questions" in s ||
-            ("toc" in s && "docs" in s) ||
-            "topics" in s || "topic_asset" in s ||
-            "glossary" in s ||
-            ("drugs" in s && "drug_dosing_rules" in s) ||
-            ("diseases" in s && "aliases" in s) ||
-            "entries" in s
     }
 
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? {

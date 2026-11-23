@@ -213,12 +213,15 @@ data class PackTableRef(
 /**
  * Metadata for one database found in an installed pack. [tables] and [bytes] come from the pack's
  * own manifest when it has them, otherwise from a bounded read of the file's `sqlite_master`.
- * [knownSchema] is true only when its tables genuinely match a reader we already ship.
+ * [knownSchema] is true only when its tables genuinely match a reader we already ship. Search
+ * feeds match a schema but are deliberately not readers. [schemaKind] is the registry role matched
+ * at import/read time; empty only for an older fixture, never for a newly examined database.
  */
 data class GenericDbRef(
     val packId: String, val packTitle: String, val relPath: String,
     val bytes: Long, val tables: List<PackTableInfo>,
     val knownSchema: Boolean = false,
+    val schemaKind: String = "",
 ) {
     val fileName: String get() = relPath.substringAfterLast('/')
 }

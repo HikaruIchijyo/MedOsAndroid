@@ -74,7 +74,7 @@ app; anything else is refused with a clear message instead of being half-read. `
 and `subject` are **path-derived** naming metadata (vendor/content family and subcategory,
 verbatim from the source path); they are blank when the source carries no such token —
 the app never invents one. `dbs[].family` / `dbs[].subject` do the same per database, so a
-generic manifest still surfaces a real bank name such as `fcps / ethics`.
+generic manifest still surfaces a real bank name such as `samplevendor / ethics`.
 
 **Compat import.** The importer reads this v3 manifest and writes the installed
 `manifest.json` in the v2-compatibility shape (`schemaVersion: 2`, `entries`, `tables`,

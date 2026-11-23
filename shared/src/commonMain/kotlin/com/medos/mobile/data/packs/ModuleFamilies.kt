@@ -85,7 +85,7 @@ enum class ModuleFamily(val id: String, val title: String) {
         }
 
         /**
-         * Split an archive-relative database path such as `data/FCPS_Ethics/Ethics.db` into the
+         * Split an archive-relative database path such as `data/SampleVendor_Ethics/Ethics.db` into the
          * source's own family and subject tokens. Both are preserved verbatim (only separators are
          * normalized and words title-cased for display) — nothing is invented. The folder directly
          * above the file must carry at least two tokens (a family and a subject); generic storage

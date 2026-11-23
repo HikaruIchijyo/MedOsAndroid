@@ -8,12 +8,12 @@ Every root cause below was verified by reading the current source; none is a gue
 
 ---
 
-## Item 1 — Q-banks need family/subcategory naming (`fcps` → `ethics` / `physiology`), not "Medical Databases"
+## Item 1 — Q-banks need family/subcategory naming (`samplevendor` → `ethics` / `physiology`), not "Medical Databases"
 
 **Verified root cause (three independent gaps):**
-- `shared/src/jvmCommonMain/.../data/packs/JvmPacks.kt`, `importCompatZip()` (~line 641) and `inferFromFilename()`: id, title and vendor are derived only from the zip filename and manifest fields. The fixed vendor list has no FCPS, so an FCPS pack falls through to a generic label.
+- `shared/src/jvmCommonMain/.../data/packs/JvmPacks.kt`, `importCompatZip()` (~line 641) and `inferFromFilename()`: id, title and vendor are derived only from the zip filename and manifest fields. The fixed vendor list has no SampleVendor, so an SampleVendor pack falls through to a generic label.
 - `shared/src/commonMain/.../data/packs/ModuleFamilies.kt`, `ofPath()` (~line 37) and `ofPack()`: unmatched vendors collapse to `OTHER("medos-data", "Medical Databases")` (line 21). There is no subject layer.
-- `shared/src/jvmCommonMain/.../data/SqliteMedRepository.kt`, `vendorLabel()` (lines 756–767), `folderLabel()`, `bankFamily()`, `bankName()`: vendor label is a fixed keyword list (AMBOSS/UWorld/NBME/Mehlman/BoardVitals/MKSAP) and family is the first word of the pack title. `ResourceV3.kt` (`ResourceManifestV3`) has no subject field, so `data/FCPS_Ethics/Ethics.db` can only ever render as "Medical Databases".
+- `shared/src/jvmCommonMain/.../data/SqliteMedRepository.kt`, `vendorLabel()` (lines 756–767), `folderLabel()`, `bankFamily()`, `bankName()`: vendor label is a fixed keyword list (AMBOSS/UWorld/NBME/Mehlman/BoardVitals/MKSAP) and family is the first word of the pack title. `ResourceV3.kt` (`ResourceManifestV3`) has no subject field, so `data/SampleVendor_Ethics/Ethics.db` can only ever render as "Medical Databases".
 
 **Files / functions to change:**
 - `JvmPacks.kt`: `importCompatZip`, `inferFromFilename`.
@@ -25,7 +25,7 @@ Every root cause below was verified by reading the current source; none is a gue
 **Fix:** Add a generic, path-driven subject/family extraction layer during compat normalization. Parse archive-relative path segments (`data/<FamilyOrVendor>/<Subject>/<file>.db`), preserve the original tokens verbatim (never invent labels), and store them in the normalized v3 manifest. Extend `inferFromFilename` to fall back to a path-derived label instead of "Medical Databases". Have the repository read those fields rather than guessing from the title's first word. Where a path has no subject token, keep today's behavior — no fabricated name.
 
 **Acceptance criteria:**
-- Importing a synthetic pack containing `FCPS_Ethics/Ethics.db` and `FCPS_Physiology/Physiology.db` shows family "FCPS" and subcategories "Ethics"/"Physiology" in the Q-Bank family/subject pickers.
+- Importing a synthetic pack containing `SampleVendor_Ethics/Ethics.db` and `SampleVendor_Physiology/Physiology.db` shows family "SampleVendor" and subcategories "Ethics"/"Physiology" in the Q-Bank family/subject pickers.
 - No UI string "Medical Databases" for that pack; existing AMBOSS/UWorld/NBME/MKSAP naming is byte-for-byte unchanged.
 - A path with no recognizable subject token produces no invented label.
 - Self-test covers the synthetic pack; no real medical data in fixtures.

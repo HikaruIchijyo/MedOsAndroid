@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.AppData
 import com.medos.mobile.data.SavedHighlight
+import com.medos.mobile.ui.HIGHLIGHTS_INSTALL_HINT
 import com.medos.mobile.ui.components.LongPressText
 import com.medos.mobile.ui.components.MedCard
 import com.medos.mobile.ui.components.Section
@@ -103,7 +104,7 @@ fun HighlightsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit
                 EmptyState(
                     Icons.Rounded.Highlight, Med.extras.amber,
                     if (data.highlights.isEmpty()) "No highlights yet" else "No $filter highlights",
-                    "Long-press a passage in a topic, question or glossary entry and choose Highlight. PDF books have their own drag-to-highlight tool.",
+                    "Long-press a passage in a topic, question or glossary entry and choose Highlight. PDF books have their own drag-to-highlight tool. $HIGHLIGHTS_INSTALL_HINT",
                 )
             }
         } else if (grouped) {

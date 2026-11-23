@@ -245,6 +245,10 @@ class JvmPackStore(override val root: String) : PackStore {
                 .getOrDefault(db.name).replace('\\', '/')
             val tables = runCatching { JvmPackInstaller(this).tableNames(db) }.getOrDefault(emptyList())
             if (tables.isEmpty()) continue
+            // Record the path-derived family/subject once, here, so a loose DB carries the same
+            // metadata as a compat-imported one (no live reparsing, no second source of truth).
+            // Blank when the path has no usable family/subject token — nothing is invented.
+            val tokens = ModuleFamily.subjectTokens(rel)
             val manifest = PackManifest(
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = id, title = titleForLocal(db.name.substringBeforeLast('.')),
@@ -252,6 +256,9 @@ class JvmPackStore(override val root: String) : PackStore {
                 source = pack.manifest.source, installBytes = db.length(),
                 entries = listOf(PackEntryInfo(rel, db.length(), "", "stored")),
                 tables = mapOf(rel to tables),
+                family = tokens?.first.orEmpty(),
+                subject = tokens?.second.orEmpty(),
+                dbMeta = tokens?.let { mapOf(rel to PackContentMeta(it.first, it.second)) } ?: emptyMap(),
             )
             // The manifest's `rel` is relative to the owner pack root, so resolve `file()` there.
             nested[id] = packDir
@@ -971,28 +978,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }.getOrDefault(emptyMap())
     }
 
-    private fun detectSchemaKind(tables: Map<String, Int>, path: String, typeHint: String = ""): Pair<String,String> {
-        val names = tables.keys.map { it.lowercase() }.toSet()
-        val lower = path.lowercase()
-        val hint = typeHint.lowercase()
-        return when {
-            hint in setOf("flashcard", "flashcards") || "flashcards" in names || "cards" in names ->
-                "flashcard" to "flashcard.v1"
-            "questions" in names && "answers" in names -> "qbank" to "qbank.v1"
-            "docs" in names && "toc" in names && ("graphics" in names || "utd" in lower) -> "uptodate" to "uptodate.v1"
-            "docs" in names && "toc" in names -> "article" to "article.v1"
-            "document" in names && "field" in names -> "lexi-drugs" to "lexidocs.v1"
-            "drugs" in names || "drug_dosing_rules" in names -> "drugs" to "drugs.v1"
-            "glossary" in names -> "glossary" to "glossary.v1"
-            "diseases" in names -> "disease" to "disease.v1"
-            ("conditions" in names && ("images" in names || "image" in names)) ||
-                hint == "visualdx" || "visualdx" in lower -> "visualdx" to "visualdx.v1"
-            hint in setOf("search", "search-index", "searchindex", "index") ||
-                "idx-global" in lower || "searchindex" in lower -> "search-index" to "search-index.v1"
-            // A question-shaped deck with no separate Answers table is a flashcard set.
-            "questions" in names -> "flashcard" to "flashcard.v1"
-            else -> "sqlite" to "sqlite.generic"
-        }
+    /** Import-time roles come from the same ordered registry as runtime recognition and grouping. */
+    private fun detectSchemaKind(tables: Map<String, Int>, path: String, typeHint: String = ""): Pair<String, String> {
+        val sig = com.medos.mobile.data.detectSchema(tables.keys, path, typeHint)
+        return sig?.let { it.role to it.version } ?: ("sqlite" to "sqlite.generic")
     }
 
     private fun importV3Zip(zip: java.util.zip.ZipFile, zipFile: File, manifestText: String, progress: (ImportProgress) -> Unit): PackImportResult {

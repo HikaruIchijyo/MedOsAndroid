@@ -1,6 +1,8 @@
 package com.medos.mobile.data.packs
 
 import com.medos.mobile.data.GenericDbRef
+import com.medos.mobile.data.detectSchema
+import com.medos.mobile.data.schemaSectionForHint
 
 /**
  * Coarse, user-facing grouping of the content already installed on this device. A raw PC archive
@@ -152,6 +154,13 @@ private fun kindOf(pack: InstalledPack): ModuleGroupKind {
     val searchCandidate = hasAny(tok, SEARCH_TOKENS) || isSearchOnlyTables(tables) || hasSearchPath(m)
     if (searchCandidate && !hasAny(tok, READER_TOKENS)) return ModuleGroupKind.SEARCH_FEEDS
 
+    // Import-time roles are read back from the same registry. Search feeds were gated above, so a
+    // reader capability always wins here and a hidden feed can never be promoted by a stale hint.
+    val registrySection = (m.capabilities + m.type)
+        .firstNotNullOfOrNull { schemaSectionForHint(it) }
+        ?.takeUnless { it == ModuleGroupKind.SEARCH_FEEDS }
+    if (registrySection != null) return registrySection
+
     // 2. Question banks.
     if (family == ModuleFamily.QBANK || hasAny(tok, QUIZ_TOKENS) || hasTables(tables, "questions", "answers"))
         return ModuleGroupKind.QUIZ_BANKS
@@ -193,6 +202,9 @@ private fun kindOfDb(db: GenericDbRef): ModuleGroupKind {
     val names = db.tables.map { it.name.lowercase() }.toSet()
     val tok = dbTokens(db)
     val family = ModuleFamily.ofPath(db.relPath)
+    // The registry is the single source of truth: its section wins over the local token fallback.
+    val evidence = db.relPath + " " + db.packId + " " + db.packTitle
+    detectSchema(names, evidence, db.schemaKind)?.section?.let { return it }
 
     // Question banks.
     if (hasTables(names, "questions", "answers") || hasAny(tok, QUIZ_TOKENS) ||

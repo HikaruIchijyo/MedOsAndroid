@@ -32,33 +32,33 @@ object BugfixSelfTest {
         }
 
         // ── Item 1 · naming: path-derived family/subject, no invention ──
-        val tokens = ModuleFamily.subjectTokens("data/FCPS_Ethics/Ethics.db")
-        check("naming · path tokens", tokens?.first == "FCPS" && tokens?.second == "Ethics", "$tokens")
+        val tokens = ModuleFamily.subjectTokens("data/SampleVendor_Ethics/Ethics.db")
+        check("naming · path tokens", tokens?.first == "SampleVendor" && tokens?.second == "Ethics", "$tokens")
         check("naming · generic folder skipped",
             ModuleFamily.subjectTokens("data/qbank/step1/uworld.db") == null)
         check("naming · family metadata wins over fallback",
-            ModuleFamily.familyLabel("qbank-fcps", "", "", "Fcps") == "Fcps")
+            ModuleFamily.familyLabel("qbank-samplevendor", "", "", "SampleVendor") == "SampleVendor")
         check("naming · known family unchanged",
             ModuleFamily.familyLabel("medos-uworld", "", "", "") == "UWorld")
         val mapped = ResourceManifestV3(
             schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
-            id = "fcps", title = "FCPS", family = "Fcps", subject = "Ethics",
-            dbs = listOf(ResourceDbV3(path = "files/data/Ethics.db", family = "Fcps", subject = "Ethics")),
+            id = "samplevendor", title = "SampleVendor", family = "SampleVendor", subject = "Ethics",
+            dbs = listOf(ResourceDbV3(path = "files/data/Ethics.db", family = "SampleVendor", subject = "Ethics")),
         ).toPackManifest()
         check("naming · v3 metadata survives compat map",
-            mapped.family == "Fcps" && mapped.subject == "Ethics" &&
-                mapped.dbMeta["data/Ethics.db"]?.family == "Fcps",
+            mapped.family == "SampleVendor" && mapped.subject == "Ethics" &&
+                mapped.dbMeta["data/Ethics.db"]?.family == "SampleVendor",
             "${mapped.family}/${mapped.subject} · ${mapped.dbMeta}")
 
         // ── Item 2 · recents: path key resolves against current ids; legacy route migrates ──
         val subject = QuizSubject(id = 101, name = "Ethics", sourceCount = 10, questionCount = 10, bankId = 11)
         val oldBank = QuizBank(
             id = 11, name = "Ethics", packId = "p", questionCount = 10, rel = "data/Ethics.db",
-            subjectToken = "Ethics", family = "Fcps", subjects = listOf(subject),
+            subjectToken = "Ethics", family = "SampleVendor", subjects = listOf(subject),
         )
-        val key = QuizRecent.key(oldBank, subject, "Fcps")
-        check("recents · stable key shape", key == "qb|p|data/Ethics.db|Ethics|Ethics|Fcps", key)
-        check("recents · family from key", QuizRecent.familyOf(key) == "Fcps")
+        val key = QuizRecent.key(oldBank, subject, "SampleVendor")
+        check("recents · stable key shape", key == "qb|p|data/Ethics.db|Ethics|Ethics|SampleVendor", key)
+        check("recents · family from key", QuizRecent.familyOf(key) == "SampleVendor")
         // A re-import renumbers both bank and subject; the path key still resolves.
         val newBank = oldBank.copy(
             id = 77,
@@ -67,7 +67,7 @@ object BugfixSelfTest {
         val resolved = listOf(newBank).resolveQuizRecent(key)
         check("recents · survives re-import renumbering",
             resolved?.bankId == 77 && resolved.subjectId == 909 &&
-                resolved.family == "Fcps" && resolved.subjectName == "Ethics",
+                resolved.family == "SampleVendor" && resolved.subjectName == "Ethics",
             "$resolved")
         check("recents · legacy route resolves while ids live",
             listOf(oldBank).resolveLegacyQuestionRoute("question:11:101")?.subjectId == 101)

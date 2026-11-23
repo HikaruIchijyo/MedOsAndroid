@@ -9,7 +9,7 @@ object PdfExportSelfTest {
                 "Options:\n1. Discuss risks\n2. Refuse to answer\n" +
                 "Correct: 1. Discuss risks\nExplanation: Respect autonomy and document the discussion."
         }
-        return PdfExport.build("FCPS Ethics", blocks, "20261123-1200")
+        return PdfExport.build("SampleVendor Ethics", blocks, "20261123-1200")
     }
 
     fun run(): String {

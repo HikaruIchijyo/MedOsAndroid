@@ -6,7 +6,7 @@ object AnkiExportSelfTest {
     fun run(): String {
         val questions = listOf(
             QuizQuestion(
-                id = 1, subjectId = 1, sourceId = "Ethics", sourceKind = "FCPS Ethics",
+                id = 1, subjectId = 1, sourceId = "Ethics", sourceKind = "SampleVendor Ethics",
                 prompt = "A patient refuses a procedure.\nWhat should you do?",
                 explanation = "Respect autonomy.\nDiscuss alternatives.",
                 correctAnswerId = 2,
@@ -18,7 +18,7 @@ object AnkiExportSelfTest {
                 hint = "Think consent",
             ),
             QuizQuestion(
-                id = 2, subjectId = 1, sourceId = "Ethics", sourceKind = "FCPS Ethics",
+                id = 2, subjectId = 1, sourceId = "Ethics", sourceKind = "SampleVendor Ethics",
                 prompt = "One-word answer", explanation = "",
                 correctAnswerId = 1,
                 answers = listOf(QuizAnswer(1, "Chaperone", 100)),
@@ -26,7 +26,7 @@ object AnkiExportSelfTest {
             ),
         )
 
-        val deck = AnkiExport.build("FCPS Ethics", questions, "20261123-1200")
+        val deck = AnkiExport.build("SampleVendor Ethics", questions, "20261123-1200")
         val lines = deck.text.lines()
         check(deck.noteCount == 2) { "expected 2 notes, got ${deck.noteCount}" }
         check(lines.size == 2) { "expected 2 lines, got ${lines.size}" }
@@ -39,12 +39,12 @@ object AnkiExportSelfTest {
         }
         check("Discuss and respect the refusal" in lines[0]) { "correct answer missing from back" }
         check("Respect autonomy.<br>Discuss alternatives." in lines[0]) { "explanation line breaks not preserved" }
-        check(lines[0].endsWith("medos fcps_ethics")) { "wrong front tags: ${lines[0].substringAfterLast('\t')}" }
+        check(lines[0].endsWith("medos samplevendor_ethics")) { "wrong front tags: ${lines[0].substringAfterLast('\t')}" }
         check("Chaperone" in lines[1]) { "second deck note missing" }
 
-        val wrong = AnkiExport.build("FCPS Ethics", questions, "20261123-1200", onlyIds = setOf(2))
+        val wrong = AnkiExport.build("SampleVendor Ethics", questions, "20261123-1200", onlyIds = setOf(2))
         check(wrong.noteCount == 1) { "wrong deck should hold only the selected question" }
-        check(wrong.text.endsWith("medos fcps_ethics wrong")) { "wrong deck needs a wrong tag" }
+        check(wrong.text.endsWith("medos samplevendor_ethics wrong")) { "wrong deck needs a wrong tag" }
         check("-wrong-" in wrong.fileName) { "wrong deck file name should be distinct" }
         check("_" in wrong.fileName && " " !in wrong.fileName) { "file name was not sanitized" }
 

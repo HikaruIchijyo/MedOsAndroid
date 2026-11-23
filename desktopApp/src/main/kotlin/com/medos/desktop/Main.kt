@@ -13,12 +13,15 @@ import com.medos.mobile.data.BackupSelfTest
 import com.medos.mobile.data.BugfixSelfTest
 import com.medos.mobile.data.CalcSelfTest
 import com.medos.mobile.data.PdfExportSelfTest
+import com.medos.mobile.data.QBankFamilySelfTest
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.GlbSelfTest
+import com.medos.mobile.data.ImportRewireSelfTest
 import com.medos.mobile.data.ModuleGroupsSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
 import com.medos.mobile.data.QuizProgressSelfTest
 import com.medos.mobile.data.RepositorySelfTest
+import com.medos.mobile.data.SchemaRegistrySelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
@@ -32,6 +35,7 @@ import com.medos.mobile.data.packs.V3PackSelfTest
 import com.medos.mobile.ui.HighlightSelfTest
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
+import com.medos.mobile.ui.ScreenCoverageSelfTest
 import com.medos.mobile.ui.SearchUiSelfTest
 import java.io.File
 
@@ -55,6 +59,10 @@ private fun ciSelfTests() {
         "appdata-restore" to { com.medos.mobile.data.AppDataRestoreSelfTest.run() },
         "quiz-progress" to { QuizProgressSelfTest.run() },
         "module-groups" to { ModuleGroupsSelfTest.run() },
+        "schema-registry" to { SchemaRegistrySelfTest.run() },
+        "import-rewire" to { ImportRewireSelfTest.run() },
+        "qbank-family" to { QBankFamilySelfTest.run() },
+        "screen-coverage" to { ScreenCoverageSelfTest.run() },
     )
     val failures = ArrayList<String>()
     for ((name, test) in tests) {

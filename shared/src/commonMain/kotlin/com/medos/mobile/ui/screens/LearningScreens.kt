@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.QBANK_INSTALL_HINT
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.Tone
@@ -74,9 +75,10 @@ fun FlashcardsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Uni
             current == null -> item {
                 EmptyState(
                     Icons.Rounded.Layers, x.violet, "Nothing due right now",
-                    if (progress.totalAnswered == 0)
+                    (if (progress.totalAnswered == 0)
                         "Answer questions in the Q-Bank first; your wrong answers become flashcards here."
-                    else "Come back when your cards are due, or answer more questions in the Q-Bank.",
+                    else "Come back when your cards are due, or answer more questions in the Q-Bank.") +
+                        " $QBANK_INSTALL_HINT",
                 )
             }
             else -> {
@@ -163,7 +165,12 @@ fun StatsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
         }
         item { SectionLabel("By bank") }
         if (stats.isEmpty()) {
-            item { EmptyState(Icons.Rounded.BarChart, x.blue, "No answers yet", "Answer questions in the Q-Bank to see your accuracy here.") }
+            item {
+                EmptyState(
+                    Icons.Rounded.BarChart, x.blue, "No answers yet",
+                    "Answer questions in the Q-Bank to see your accuracy here. $QBANK_INSTALL_HINT",
+                )
+            }
         } else items(stats) { (bankId, answered, correct) ->
             val bank = banks.firstOrNull { it.id == bankId }
             val label = bank?.name ?: "Bank $bankId"

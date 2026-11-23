@@ -142,11 +142,17 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
             onOpenDb = { db -> env.onPage(SheetPage.GenericDb(db, p.back)) },
         )
-        is SheetPage.GenericDb -> GenericDbDetailSheet(
-            p.db,
-            onBack = { env.onPage(SheetPage.Modules(p.back)) },
-            onClose = env.onClose,
-        )
+        is SheetPage.GenericDb -> {
+            // Section link reuses the existing module-group sheet — no new route is introduced.
+            val section = dbSection(p.db)
+            val sectionGroup = moduleIndex.groups.firstOrNull { it.kind == section }
+            GenericDbDetailSheet(
+                p.db,
+                onBack = { env.onPage(SheetPage.Modules(p.back)) },
+                onClose = env.onClose,
+                onOpenSection = sectionGroup?.let { g -> { env.onPage(SheetPage.ModuleGroupDetail(g, p.back)) } },
+            )
+        }
         is SheetPage.Import -> ImportSheet(env.import, onClose = env.onClose)
         is SheetPage.Logs -> LogsSheet(
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },

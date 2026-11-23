@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
+import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.loadPackImage
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +88,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     // First picker level. Saved state keeps the chosen source across a process death; a source
     // whose pack was uninstalled is dropped so we never show an empty family.
     var family by rememberSaveable { mutableStateOf<String?>(null) }
-    val families = remember(banks) { banks.map { it.family }.filter { it.isNotBlank() }.distinct().sorted() }
+    val families = remember(banks) { qbankFamilies(banks) }
 
     // A stale recent falls back here with a preselected family; consume that one-shot hint.
     LaunchedEffect(Unit) {
@@ -329,6 +330,7 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
     val x = Med.extras
     val tone = x.amber
     val total = banks.sumOf { it.questionCount }
+    val subjects = banks.sumOf { it.subjects.size }
     val answered = banks.sumOf { progress.answered(it.id) }
     val correct = banks.sumOf { progress.correct(it.id) }
     MedCard(onClick = onClick) {
@@ -340,7 +342,7 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
                 )
                 Column(Modifier.weight(1f)) {
                     Text(family, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Muted("${banks.size} banks · $total questions")
+                    Muted("${banks.size} banks · $subjects subjects · $total questions")
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

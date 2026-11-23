@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.QBANK_INSTALL_HINT
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
@@ -158,7 +159,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                             if (loading) {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                             } else {
-                                Muted("Questions you answer incorrectly in any Q-Bank pack collect here with your answer, the correct one and the source explanation.")
+                                Muted("Questions you answer incorrectly in any Q-Bank pack collect here with your answer, the correct one and the source explanation. $QBANK_INSTALL_HINT")
                             }
                         }
                     }

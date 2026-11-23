@@ -6,7 +6,7 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 
 /**
- * Diagnostic for a real third-party question-bank zip (for example a MingMing/FCPS pack): does it
+ * Diagnostic for a real third-party question-bank zip (for example a SampleVendor pack): does it
  * import through the compat adapter and does the Q-Bank reader then actually find and page its
  * questions? Run with `--external-qbank-check <path-to.zip>` on desktop.
  *

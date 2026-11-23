@@ -58,7 +58,7 @@ object QBankCrypto {
                 .getOrDefault(Result(UNDECRYPTABLE_MARKER, Scheme.Failed))
             else -> {
                 // Our own generated/v2 vendor banks mark plain cells. Third-party qbanks imported
-                // through compat (MingMing/FCPS, and any vendor whose DB stores readable text)
+                // through compat (SampleVendor, and any vendor whose DB stores readable text)
                 // ship the same plain cells with NO marker. Legacy AES fails on them, so fall back
                 // to the literal cell — but only when it actually looks like readable text, so a
                 // genuinely corrupt encrypted cell still reports the friendly undecipherable marker
