@@ -8,8 +8,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.medos.mobile.data.AnkiExportSelfTest
 import com.medos.mobile.data.BackupSelfTest
 import com.medos.mobile.data.CalcSelfTest
+import com.medos.mobile.data.PdfExportSelfTest
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.GlbSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
@@ -63,6 +65,21 @@ fun main(args: Array<String>) {
     if (args.contains("--external-qbank-check")) {
         val i = args.indexOf("--external-qbank-check")
         println(ExternalQbankSelfTest.run(args.getOrNull(i + 1).orEmpty()))
+        return
+    }
+    if (args.contains("--anki-export-selftest")) {
+        println(AnkiExportSelfTest.run())
+        return
+    }
+    if (args.contains("--pdf-export-selftest")) {
+        println(PdfExportSelfTest.run())
+        return
+    }
+    if (args.contains("--pdf-export-dump")) {
+        val i = args.indexOf("--pdf-export-dump")
+        val path = args.getOrNull(i + 1) ?: "/tmp/opencode/medos-test.pdf"
+        java.io.File(path).writeText(PdfExportSelfTest.sample().text)
+        println("Wrote $path")
         return
     }
     if (args.contains("--utd-selftest")) {

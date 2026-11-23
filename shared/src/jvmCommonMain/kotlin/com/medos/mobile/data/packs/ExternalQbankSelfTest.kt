@@ -1,5 +1,6 @@
 package com.medos.mobile.data.packs
 
+import com.medos.mobile.data.AnkiExport
 import com.medos.mobile.data.SqliteMedRepository
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -63,6 +64,12 @@ object ExternalQbankSelfTest {
                     "explanation=${q?.explanation?.take(40)}")
                 sb.appendLine("DECODE · scheme=${q?.scheme} promptOk=${q?.prompt?.let { bad !in it }} " +
                     "answersOk=${q?.answers?.all { bad !in it.text }}")
+                val all = repo.quizQuestions(bank.id, limit = Int.MAX_VALUE)
+                val deck = AnkiExport.build(bank.name, all, "selftest")
+                val ankiOk = deck.noteCount == bank.questionCount && deck.text.lines().all { line ->
+                    line.split('\t').size == 3 && bad !in line
+                }
+                sb.appendLine("ANKI DECK · ${deck.noteCount} notes · ${deck.fileName} · formatOk=$ankiOk")
             }
             val works = banks.isNotEmpty() && questionOk
             sb.appendLine(if (works) "VERDICT · YES — imports as a qbank and the reader reads its real question text"

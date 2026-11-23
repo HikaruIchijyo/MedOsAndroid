@@ -28,6 +28,13 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.loadPackImage
+import com.medos.mobile.saveMedOsFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
@@ -129,6 +136,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         } else {
             BankPicker(
                 family = family!!, banks = banks.filter { it.family == family },
+                repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
                 onBack = { family = null; query = "" },
@@ -338,7 +346,8 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
 
 @Composable
 private fun BankPicker(
-    family: String, banks: List<QuizBank>, loading: Boolean, query: String, onQuery: (String) -> Unit,
+    family: String, banks: List<QuizBank>, repo: MedRepository, data: AppData,
+    loading: Boolean, query: String, onQuery: (String) -> Unit,
     progress: QuizProgress, onBack: (() -> Unit)?, onPick: (QuizBank) -> Unit,
 ) {
     val x = Med.extras
@@ -389,7 +398,91 @@ private fun BankPicker(
                 BankCard(b, progress, { onPick(b) })
             }
         }
+        if (banks.isNotEmpty()) item { ExportCard(repo, data, banks) }
         item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
+    }
+}
+
+/** One printable question block for the PDF export. */
+private fun pdfQuestionBlock(q: QuizQuestion): String {
+    val answers = q.answers.sortedBy { it.answerId }
+    val options = answers.joinToString("\n") { "  ${it.answerId}. ${it.text}" }
+    val correct = answers.firstOrNull { it.answerId == q.correctAnswerId }
+    return buildList {
+        add("Question ${q.id}: ${q.prompt}")
+        if (options.isNotBlank()) { add("Options:"); add(options) }
+        add("Correct: ${correct?.text ?: "not marked in source"}")
+        q.explanation.takeIf { it.isNotBlank() }?.let { add("Explanation: $it") }
+        q.hint?.takeIf { it.isNotBlank() }?.let { add("Hint: $it") }
+    }.joinToString("\n")
+}
+
+private fun exportStamp(): String {
+    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+    val p = { n: Int -> n.toString().padStart(2, '0') }
+    return "${now.year}${p(now.monthNumber)}${p(now.dayOfMonth)}-${p(now.hour)}${p(now.minute)}"
+}
+
+/**
+ * Export every bank in this family as Anki decks and printable PDFs, one file per bank. Files land
+ * in the shared MedOs folder next to backups, so they can be picked up from a computer or shared.
+ * Nothing leaves the device until the user moves the file themselves.
+ */
+@Composable
+private fun ExportCard(repo: MedRepository, data: AppData, banks: List<QuizBank>) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val count = banks.size
+    MedCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Export questions", style = MaterialTheme.typography.titleMedium)
+            Muted("One file per bank in the MedOs folder. Anki: File › Import, note type Basic, Tab separator, Allow HTML. PDFs open in any reader.")
+
+            fun runExport(kind: String, export: (QuizBank, List<QuizQuestion>, String) -> Pair<String, String>?) {
+                busy = true
+                scope.launch {
+                    val message = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val stamp = exportStamp()
+                            var files = 0
+                            var notes = 0
+                            for (bank in banks) {
+                                val questions = repo.quizQuestions(bank.id, limit = Int.MAX_VALUE)
+                                val out = export(bank, questions, stamp) ?: continue
+                                if (saveMedOsFile(out.first, out.second) != null) {
+                                    files++
+                                    notes += questions.size
+                                }
+                            }
+                            if (files == 0) "Nothing was written. Check storage access for the MedOs folder."
+                            else "Saved $files $kind file${if (files == 1) "" else "s"} · $notes questions to the MedOs folder"
+                        }.getOrElse { "Export failed: ${it.message ?: "unknown error"}" }
+                    }
+                    note = message
+                    data.log(LogLevel.Info, "Q-Bank", "$kind export · $message")
+                    busy = false
+                }
+            }
+
+            MedButton("Export $count bank${if (count == 1) "" else "s"} to Anki", {
+                runExport("Anki") { bank, questions, stamp ->
+                    val deck = AnkiExport.build(bank.name, questions, stamp)
+                    if (deck.noteCount == 0) null else deck.fileName to deck.text
+                }
+            }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Rounded.Download)
+
+            MedButton("Export $count bank${if (count == 1) "" else "s"} to PDF", {
+                runExport("PDF") { bank, questions, stamp ->
+                    if (questions.isEmpty()) null else {
+                        val doc = PdfExport.build(bank.name, questions.map(::pdfQuestionBlock), stamp)
+                        doc.fileName to doc.text
+                    }
+                }
+            }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Rounded.PictureAsPdf)
+
+            note?.let { Muted(it) }
+        }
     }
 }
 
