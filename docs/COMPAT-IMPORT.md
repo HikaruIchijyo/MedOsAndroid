@@ -24,6 +24,34 @@ atomic install — the difference is only where the content comes from.
    its own tables, so a subject zip holding questions *and* flashcards *and* drug data advertises
    all of those capabilities — not just the one declared type.
 
+## Category containers (flat member zips)
+
+Some published archives are **containers** rather than packs: they have **no root `manifest.json`**
+and hold whole original `.zip` packs as flat top-level entries. Detection is **structural, not a
+marker file** — rebuilding the archives to add a marker is expensive and would churn hashes:
+
+1. A root `manifest.json` always wins — a normal pack is never mistaken for a container.
+2. With no root manifest, a zip is a container when it has at least one flat, safe top-level `.zip`
+   member (no `/`, `..`, `\\`, leading `.` or absolute path). The central directory alone is read; no
+   payload is decompressed during detection.
+3. Unsafe or non-zip top-level entries are rejected per member and counted in the summary; a valid
+   sibling still imports (per-member isolation). Every member is extracted to a scratch dir and fed
+   through the **same** single-pack import path, so v3 and compat members both install and appear in
+   the catalog with no restart.
+4. Each installed member records the outer container SHA, so a successfully imported container
+   leaves the "waiting" list. Re-import is idempotent (`skipIfSame` by member SHA): already-installed
+   members are skipped and only new/changed ones install. One failing member never aborts the rest.
+
+### The fixed 25-file upload set
+
+Publish **exactly** these 25 archives — 18 original Q-bank zips (importable verbatim) plus 7 category
+containers: `indexes.zip`, `tools.zip`, `large-index.zip`, `library-part1.zip`, `library-part2.zip`,
+`refs-part1.zip`, `refs-part2.zip`. `refs-part1.zip` installs `ref-uptodate`; `refs-part2.zip` installs
+its 9 refs; every part imports individually, in either order. The superseded oversize `library.zip`
+and `refs.zip` are **not** in the set — on a device they are stale copies, not import targets.
+`lib-books.zip` stays excluded; stale `modules/packs.json` / `SHA256SUMS.txt` entries for excluded
+zips are device hygiene only.
+
 ## Detection
 
 1. **Manifest first:** `manifest.json` contains `type`/`adapter` (`qbank`, `article`, `uptodate`, `flashcard`, `lexi-drugs`, `visualdx`).

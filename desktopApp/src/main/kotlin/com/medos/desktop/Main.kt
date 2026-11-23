@@ -24,6 +24,7 @@ import com.medos.mobile.data.RepositorySelfTest
 import com.medos.mobile.data.SchemaRegistrySelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
+import com.medos.mobile.data.packs.ContainerImportSelfTest
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.EncryptedZipSelfTest
 import com.medos.mobile.data.packs.ExternalQbankSelfTest
@@ -49,6 +50,7 @@ private fun ciSelfTests() {
         "user-pack" to { UserPackSelfTest.run(null, emptyList()) },
         "v3-pack" to { V3PackSelfTest.run() },
         "import-pathways" to { ImportPathwaysSelfTest.run() },
+        "container-import" to { ContainerImportSelfTest.run() },
         "encrypted-zip" to { EncryptedZipSelfTest.run() },
         "calculators" to { CalcSelfTest.run() },
         "backup" to { BackupSelfTest.run() },
@@ -113,6 +115,10 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--import-pathways-selftest")) {
         println(ImportPathwaysSelfTest.run())
+        return
+    }
+    if (args.contains("--container-import-selftest")) {
+        println(ContainerImportSelfTest.run())
         return
     }
     if (args.contains("--external-qbank-check")) {

@@ -199,14 +199,16 @@ class ImportController(
         rescanning = true
         scope.launch {
             try {
-                val before = installed.map { "${it.id}:${it.manifest.version}" }.toSet()
+                // Identity includes the installed zip SHA: a re-import with the same id/version but
+                // different bytes is a real change and must invalidate the repository (B2).
+                val before = installed.map { "${it.id}:${it.manifest.version}:${it.manifest.zipSha256}" }.toSet()
                 withContext(Dispatchers.IO) { p.store.invalidate() }
                 // Pathway 2: pick up hand-extracted folders on every device rescan, not just at
                 // startup, so unzipping files while the app is open still adopts them.
                 adoptUncompressed(p)
                 val now = withContext(Dispatchers.IO) { p.store.installed() }
                 val pending = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-                val after = now.map { "${it.id}:${it.manifest.version}" }.toSet()
+                val after = now.map { "${it.id}:${it.manifest.version}:${it.manifest.zipSha256}" }.toSet()
                 installed = now
                 // Only the display list changes. The import queue is owned by tryBegin and a rescan
                 // can never swap it out from under a running single-file import.

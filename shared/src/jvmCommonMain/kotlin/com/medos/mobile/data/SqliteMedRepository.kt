@@ -531,15 +531,34 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     // ───────────── cross-content search ─────────────
 
     /**
+     * The only cross-content search sources the app can actually open, in one explicit table. A
+     * source appears here only when both its reader route and its label are real, so
+     * [readableSearchSources], [routeFor], [sourceFor] and [kindLabel] cannot drift into dead or
+     * fabricated branches. Hidden `idx-*` feeds and search-only packs are deliberately absent —
+     * a hit that opens an empty reader is worse than no hit (the ghost-hit guard below).
+     */
+    private class OpenSearchSource(
+        val label: Source,
+        val kind: String,
+        val route: (externalId: String) -> String,
+    )
+
+    private val openSearchSources: Map<String, OpenSearchSource> = mapOf(
+        "utd" to OpenSearchSource(Source.UpToDate, "UpToDate topic") { id -> "reader:utd:$id" },
+        "drugs" to OpenSearchSource(Source.Drugs, "Drug") { id -> "drug:$id" },
+    )
+
+    /**
      * Sources whose content is actually installed *and readable*. The global index is a separate
      * pack: it can hold thousands of UpToDate/drug entries while those content packs are missing.
      * Without this gate a search shows confident hits that open an empty reader — the "ghost hit"
-     * the clinical screens already avoid by hiding empty shelves.
+     * the clinical screens already avoid by hiding empty shelves. Only sources with a real route in
+     * [openSearchSources] can qualify; broadening search needs a verified reader route first.
      */
     private fun readableSearchSources(): Set<String> {
         val out = HashSet<String>()
-        if (utd() != null) out += "utd"
-        if (drugsDb() != null) out += "drugs"
+        if (utd() != null && "utd" in openSearchSources) out += "utd"
+        if (drugsDb() != null && "drugs" in openSearchSources) out += "drugs"
         return out
     }
 
@@ -605,25 +624,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return out
     }
 
-    private fun routeFor(source: String, kind: String, externalId: String): String = when (source) {
-        "utd" -> "reader:utd:$externalId"
-        "drugs" -> "drug:$externalId"
-        else -> ""
-    }
+    // All four helpers read the same explicit table. routeFor() refuses a source with no real
+    // route (empty string), which the search loop treats as "drop this hit" — no fabricated route.
+    private fun routeFor(source: String, kind: String, externalId: String): String =
+        openSearchSources[source.lowercase()]?.route?.invoke(externalId).orEmpty()
 
-    private fun sourceFor(source: String): Source = when (source) {
-        "utd", "utdddx" -> Source.UpToDate
-        "drugs" -> Source.Drugs
-        "glossary" -> Source.Glossary
-        "calc" -> Source.Calculators
-        else -> Source.QBank
-    }
+    private fun sourceFor(source: String): Source =
+        openSearchSources[source.lowercase()]?.label ?: Source.QBank
 
-    private fun kindLabel(source: String, kind: String): String = when (source) {
-        "utd" -> "UpToDate topic"
-        "drugs" -> "Drug"
-        else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
-    }
+    private fun kindLabel(source: String, kind: String): String =
+        openSearchSources[source.lowercase()]?.kind
+            ?: kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
     // ───────────── drugs ─────────────
 

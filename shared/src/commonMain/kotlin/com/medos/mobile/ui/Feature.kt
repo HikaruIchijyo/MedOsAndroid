@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.AppFlags
 import com.medos.mobile.data.AppSettings
+import com.medos.mobile.data.packs.ModuleGroupKind
+import com.medos.mobile.data.packs.classify
 
 /**
  * Every top-level destination. Any of them can be pinned to the bottom bar; the rest live in More.
@@ -28,7 +30,8 @@ enum class Feature(
     Drugs("drugs", "Drugs", Icons.Rounded.Medication, Icons.Outlined.Medication, "Monographs, dosing and interactions"),
     Glossary("glossary", "Glossary", Icons.Rounded.Spellcheck, Icons.Outlined.Spellcheck, "Abbreviations and definitions"),
     Diseases("diseases", "Diseases", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "Clinical conditions and guidelines"),
-    Anatomy3D("anatomy3d", "Anatomy 3D", Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, "Every 3D model installed on this device");
+    Anatomy3D("anatomy3d", "Anatomy 3D", Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, "Every 3D model installed on this device"),
+    Tools("tools", "Tools", Icons.Rounded.Build, Icons.Outlined.Build, "Assets and models from installed tool packs");
 
     val shortLabel: String get() = barLabel ?: label
     companion object {
@@ -48,7 +51,8 @@ fun AppSettings.pinnedFeatures(): List<Feature> = pinnedRoutes.mapNotNull(Featur
  */
 @Composable
 fun availableFeatures(): List<Feature> {
-    val installed = LocalPacks.current?.store?.installed().orEmpty().map { it.id.lowercase() }.toSet()
+    val installedPacks = LocalPacks.current?.store?.installed().orEmpty()
+    val installed = installedPacks.map { it.id.lowercase() }.toSet()
     val rd = LocalRepoData.current
     val loaded = rd.loaded
     if (!loaded) return Feature.visible
@@ -68,6 +72,10 @@ fun availableFeatures(): List<Feature> {
             Feature.Glossary -> hasGlossary
             Feature.Acls -> installed.any { it == "acls" || it.contains("acls") }
             Feature.Anatomy3D -> installed.any { it.contains("anatomy") }
+            // A generic tool/model DB also qualifies; classify() is pure and reads only the two
+            // in-memory snapshots, so gating never writes state during composition.
+            Feature.Tools -> classify(installedPacks, rd.genericDbIndex).groups
+                .any { it.kind == ModuleGroupKind.TOOLS }
         }
     }
 }

@@ -82,6 +82,8 @@ val SCREEN_COVERAGE: List<ScreenCoverage> = listOf(
         "Import the ACLS pack in Settings › Modules to see algorithms here."),
     ScreenCoverage("Anatomy3D", Feature.Anatomy3D.route, Feature.Anatomy3D, setOf(ModuleGroupKind.TOOLS), false,
         "Import an anatomy pack in Settings › Modules to see 3D models here."),
+    ScreenCoverage("Tools", Feature.Tools.route, Feature.Tools, setOf(ModuleGroupKind.TOOLS), false,
+        "Import a tool or model pack in Settings › Modules to list its assets here."),
 
     // Q-Bank-derived destinations and actions.
     ScreenCoverage("QBank", Feature.QBank.route, Feature.QBank, setOf(ModuleGroupKind.QUIZ_BANKS), false, QBANK_INSTALL_HINT),

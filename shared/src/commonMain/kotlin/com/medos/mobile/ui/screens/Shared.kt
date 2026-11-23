@@ -78,7 +78,7 @@ fun CalcCategory.icon(): ImageVector = when (this) {
 @Composable fun Feature.tone(): Tone = Med.extras.let {
     when (this) {
         Feature.Home, Feature.Search, Feature.Clinical, Feature.Calculators -> it.teal
-        Feature.Library, Feature.Diseases, Feature.Anatomy3D -> it.blue
+        Feature.Library, Feature.Diseases, Feature.Anatomy3D, Feature.Tools -> it.blue
         Feature.QBank -> it.amber
         Feature.Flashcards -> it.violet
         Feature.Stats -> it.blue

@@ -1,5 +1,11 @@
 # Plan: next app-side refinement — universal schema support, evidence-driven routing, family nesting, vendor scrub, screen coverage
 
+> **Superseded by [FINAL-APP-REFINEMENT-PLAN.md](FINAL-APP-REFINEMENT-PLAN.md).** Every item here
+> shipped in `d33c555` (single SchemaRegistry, no-restart imports, data-first Q-Bank families,
+> SampleVendor scrub, static screen coverage). Continue with the FINAL plan for the remaining
+> close-out (now shipped in the final refinement): container imports, B1/B2/B3 and final verification. The analysis below is kept as the
+> original approved plan for history.
+
 Status: **implemented on `rewrite/data-core`** (single SchemaRegistry, no-restart import rewiring, data-first Q-Bank families, SampleVendor scrub, static screen coverage; 21 CI self-tests green). The H3 device gate remains pending. The analysis below is the original approved plan; see the commit message for what shipped. Baseline tree was clean at `d7ec939`.
 
 Global constraints for every step below: no INTERNET permission, no bundled data, no fabricated labels, no `data:`/`table:`/`file:` browser route, v3 + compat import paths continue to work, atomic single-pass import unchanged, cold-start safe (no state writes in composition), platform-neutral/commonMain logic where possible. The Kate branch is an ancestor; the architecture agent verifies that separately.

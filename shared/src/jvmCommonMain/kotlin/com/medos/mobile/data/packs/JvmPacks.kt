@@ -369,18 +369,38 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     override fun pending(folder: String): List<PackFile> = findPacks(folder).filter { file ->
-        val (id, version) = when (file.kind) {
+        when (file.kind) {
             PackFileKind.Zip -> {
-                val m = readManifest(file.path) ?: return@filter true
-                m.id to m.version
+                val m = readManifest(file.path)
+                if (m == null) {
+                    // A manifest-less zip is either a container or an unknown zip. Only a container
+                    // (flat, safe top-level .zip members — structural detection, no marker) is
+                    // hidden once a member records this outer zip's SHA in its install metadata.
+                    if (!isContainerZip(file.path)) return@filter true
+                    val containerSha = zipSha256(File(file.path))
+                    return@filter !containerAlreadyImported(containerSha)
+                }
+                val installed = store.find(m.id) ?: return@filter true
+                if (installed.manifest.version != m.version) return@filter true
+                // Same id AND version: only skip when the bytes match what we installed (B2). A
+                // same-version zip with different content must stay "waiting" so a rescan can
+                // notice it and re-import it atomically.
+                val incomingSha = zipSha256(File(file.path))
+                incomingSha != readInstallMeta(m.id)?.zipSha256
             }
             PackFileKind.Database -> {
                 val db = File(file.path)
-                databaseId(db.name) to databaseVersion(db)
+                val id = databaseId(db.name)
+                val installed = store.find(id) ?: return@filter true
+                installed.manifest.version != databaseVersion(db)
             }
         }
-        val installed = store.find(id) ?: return@filter true
-        installed.manifest.version != version
+    }
+
+    /** True once any installed member carries this outer container SHA in its install metadata. */
+    private fun containerAlreadyImported(containerSha: String): Boolean {
+        if (containerSha.isBlank()) return false
+        return store.installed().any { readInstallMeta(it.id)?.containerSha == containerSha }
     }
 
     /** The manifest inside [zipPath] without unpacking anything, or null when it is not a pack. */
@@ -399,17 +419,59 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }.getOrNull()
 
+    /**
+     * Structural detection of a category container. A MedOS pack always carries a root manifest,
+     * so a zip with no root manifest is not installable as a pack; if it also holds at least one
+     * flat, safe top-level `.zip` member it is a container. Reads the central directory only — no
+     * payload is decompressed, and no marker file or filename convention is involved. Unsafe or
+     * non-zip top-level entries are ignored here and rejected per member in [importContainerZip].
+     */
+    private fun isContainerZip(path: String): Boolean {
+        if (readManifest(path) != null) return false
+        return containerShape(path).members.isNotEmpty()
+    }
+
+    /** A container member must be a plain top-level file name: no separators, traversal or dot prefix. */
+    private fun safeContainerMember(name: String): String? {
+        if (name.isBlank() || name.contains('/') || name.contains('\\') || name.contains("..") ||
+            name.startsWith('.') || !name.endsWith(".zip", ignoreCase = true)
+        ) return null
+        return name
+    }
+
+    /** Safe flat `.zip` members (name to byte size) plus rejected top-level entries. */
+    private class ContainerShape(val members: List<Pair<String, Long>>, val rejected: List<String>)
+
+    private fun containerShape(path: String): ContainerShape = runCatching {
+        val members = ArrayList<Pair<String, Long>>()
+        val rejected = ArrayList<String>()
+        ZipCrypto.entries(path) { true }
+            .filter { !it.name.endsWith("/") }
+            .forEach { e ->
+                val safe = safeContainerMember(e.name)
+                if (safe != null) members += safe to e.uncompressedSize else rejected += e.name
+            }
+        ContainerShape(members, rejected)
+    }.getOrDefault(ContainerShape(emptyList(), emptyList()))
+
     override fun importFile(
         path: String, progress: (ImportProgress) -> Unit, secret: String?,
+    ): PackImportResult = importOne(path, progress, secret, "")
+
+    /** Single shared import path. [containerSha] is the outer container for nested members, else "". */
+    private fun importOne(
+        path: String, progress: (ImportProgress) -> Unit, secret: String?, containerSha: String,
     ): PackImportResult {
         val file = File(path)
         if (!file.isFile) return PackImportResult("", false, "File not found: ${file.name}")
         return when (kindOf(file.name)) {
-            // A zip with a MedOS manifest is already a finished pack. A raw PC-data zip and a
-            // bare .db go through the on-device converter: it compacts them, keeps FTS3/FTS4/FTS5,
-            // strips the one unsupported spellfix1 index, hashes the result and installs it.
+            // A zip with a MedOS manifest is already a finished pack. A container holds whole packs
+            // as flat members and is imported member-by-member. A raw PC-data zip and a bare .db go
+            // through the on-device converter: compacts them, keeps FTS3/FTS4/FTS5, strips the one
+            // unsupported spellfix1 index, hashes the result and installs it.
             PackFileKind.Zip -> when {
-                readManifest(path) != null -> importZip(file, progress)
+                readManifest(path) != null -> importZip(file, progress, containerSha)
+                isContainerZip(path) -> importContainerZip(file, progress, secret, containerSha)
                 // The universal PC-data archive is ZipCrypto encrypted. Ask for its password before
                 // touching the payload; the central directory alone tells us it needs one.
                 runCatching { ZipCrypto.hasEncryptedEntry(path) }.getOrDefault(false) && secret.isNullOrBlank() ->
@@ -425,6 +487,95 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 "", false,
                 "${file.name} is not a pack: import a .zip pack or a SQLite .db file",
             )
+        }
+    }
+
+    /**
+     * Import a category container: each flat `.zip` member goes through the identical single-member
+     * path ([importOne]) as if the user had dropped that member zip directly — readManifest →
+     * importZip → v3/compat/converter. Nothing is reimplemented, and one bad member cannot abort
+     * its siblings. Each installed member records the outer SHA so the container leaves "waiting".
+     */
+    private fun importContainerZip(
+        container: File, progress: (ImportProgress) -> Unit, secret: String?,
+        outerContainerSha: String,
+    ): PackImportResult {
+        val outerSha = outerContainerSha.ifBlank { runCatching { zipSha256(container) }.getOrDefault("") }
+        val shape = containerShape(container.absolutePath)
+        val members = shape.members
+        if (members.isEmpty()) return PackImportResult("", false, "${container.name} has no importable member packs")
+
+        val totalBytes = members.sumOf { it.second }
+        val memberCount = members.size
+        val scratch = File(File(store.root).apply { mkdirs() }, ".container-${System.nanoTime()}")
+        var doneBytes = 0L
+        var doneMembers = 0
+        var installed = 0
+        var skipped = 0
+        var failed = shape.rejected.size
+        shape.rejected.forEach { appendLog("${container.name}: rejected unsafe/non-zip top-level entry $it") }
+        try {
+            scratch.mkdirs()
+            java.util.zip.ZipFile(container).use { zip ->
+                members.forEachIndexed { index, (name, size) ->
+                    val entry = zip.getEntry(name)
+                    if (entry == null) {
+                        failed++
+                        appendLog("${container.name}: member $name is missing from the container")
+                        progress(ImportProgress("${container.name}: $name", "failed", index + 1, memberCount, doneBytes, totalBytes))
+                        return@forEachIndexed
+                    }
+                    val memberFile = File(scratch, safeContainerMember(name) ?: name)
+                    progress(ImportProgress("${container.name}: $name", "extracting", index, memberCount, doneBytes, totalBytes))
+                    val extracted = runCatching {
+                        zip.getInputStream(entry).use { input ->
+                            FileOutputStream(memberFile).use { output -> input.copyTo(output) }
+                        }
+                        memberFile.isFile
+                    }.getOrDefault(false)
+                    if (!extracted) {
+                        failed++
+                        appendLog("${container.name}: could not extract member $name")
+                        progress(ImportProgress("${container.name}: $name", "failed", index + 1, memberCount, doneBytes, totalBytes))
+                        return@forEachIndexed
+                    }
+                    // Wrap the member's own progress so the foreground notification names the member
+                    // and the byte counts are offset by the members already handled in this batch.
+                    val wrapped: (ImportProgress) -> Unit = { p ->
+                        progress(ImportProgress(
+                            "${container.name}: $name", p.stage, index, memberCount,
+                            doneBytes + p.doneBytes, totalBytes,
+                        ))
+                    }
+                    val result = try {
+                        importOne(memberFile.absolutePath, wrapped, secret, outerSha)
+                    } catch (t: Throwable) {
+                        PackImportResult("", false, "Failed to import $name: ${t.message ?: t::class.simpleName}")
+                    }
+                    doneBytes += size
+                    doneMembers = index + 1
+                    when {
+                        result.ok && result.message.contains("skipped", ignoreCase = true) -> {
+                            skipped++
+                            appendLog("${container.name}: $name — ${result.message}")
+                        }
+                        result.ok -> {
+                            installed++
+                            appendLog("${container.name}: $name — ${result.message}")
+                        }
+                        else -> {
+                            failed++
+                            appendLog("${container.name}: $name FAILED — ${result.message}")
+                        }
+                    }
+                    progress(ImportProgress("${container.name}: $name", "done", doneMembers, memberCount, doneBytes, totalBytes))
+                }
+            }
+            val rejectedNote = if (shape.rejected.isEmpty()) "" else " (${shape.rejected.size} rejected)"
+            val summary = "$installed installed, $skipped skipped, $failed failed$rejectedNote"
+            return PackImportResult("", failed == 0, "$summary (${container.name})", doneBytes, doneMembers)
+        } finally {
+            if (scratch.exists()) scratch.deleteRecursively()
         }
     }
 
@@ -596,7 +747,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }
 
-    fun importZip(zipFile: File, progress: (ImportProgress) -> Unit = {}): PackImportResult {
+    fun importZip(
+        zipFile: File, progress: (ImportProgress) -> Unit = {}, containerSha: String = "",
+    ): PackImportResult {
         java.util.zip.ZipFile(zipFile).use { zip ->
             val manifestEntry = zip.getEntry(PackJson.MANIFEST)
                 ?: return PackImportResult("", false, "${zipFile.name} has no ${PackJson.MANIFEST}; not a MedOS pack")
@@ -604,16 +757,16 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 .getOrNull() ?: return PackImportResult("", false, "The manifest in ${zipFile.name} could not be read")
             // v3 detection
             if (manifestText.contains("\"schema\"") && manifestText.contains("medos.resource.v3")) {
-                return importV3Zip(zip, zipFile, manifestText, progress)
+                return importV3Zip(zip, zipFile, manifestText, progress, containerSha)
             }
             val manifest = runCatching {
                 PackJson.format.decodeFromString<PackManifest>(manifestText)
             }.getOrNull() ?: return PackImportResult("", false, "The manifest in ${zipFile.name} could not be read")
             if (manifest.schemaVersion == 3) {
-                return importV3Zip(zip, zipFile, manifestText, progress)
+                return importV3Zip(zip, zipFile, manifestText, progress, containerSha)
             }
             if (manifest.schemaVersion != PackJson.SCHEMA_VERSION) {
-                return importCompatZip(zip, zipFile, manifestText, progress)
+                return importCompatZip(zip, zipFile, manifestText, progress, containerSha)
             }
             if (!JvmPackStore.validId(manifest.id)) {
                 return PackImportResult(manifest.id, false, "The pack id ${manifest.id} is not valid")
@@ -691,7 +844,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 )
 
                 val prev = store.find(manifest.id)
-                writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = manifest.version, id = manifest.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString()))
+                writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = manifest.version, id = manifest.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(), containerSha = containerSha))
                 val moved = moveIntoPlace(tmp, manifest.id)
                 if (moved != null) return moved
                 val verb = if (prev != null) "Updated" else "Installed"
@@ -704,7 +857,12 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     @kotlinx.serialization.Serializable
-    private data class InstallMeta(val zipSha256: String = "", val version: String = "", val id: String = "", val sourceName: String = "", val installedAt: String = "")
+    private data class InstallMeta(
+        val zipSha256: String = "", val version: String = "", val id: String = "",
+        val sourceName: String = "", val installedAt: String = "",
+        /** Outer container SHA for a member imported from a category container; "" for a standalone zip. */
+        val containerSha: String = "",
+    )
 
     private fun zipSha256(file: File): String {
         val d = MessageDigest.getInstance("SHA-256")
@@ -752,7 +910,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         return null
     }
 
-    private fun importCompatZip(zip: java.util.zip.ZipFile, zipFile: File, manifestText: String, progress: (ImportProgress) -> Unit): PackImportResult {
+    private fun importCompatZip(
+        zip: java.util.zip.ZipFile, zipFile: File, manifestText: String,
+        progress: (ImportProgress) -> Unit, containerSha: String = "",
+    ): PackImportResult {
         // External/third-party pack format: normalize to MedOS v3 installed resource.
         val json = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(manifestText).jsonObject }.getOrNull()
             ?: return PackImportResult("", false, "Unsupported pack manifest in ${zipFile.name}")
@@ -870,7 +1031,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             val manifestTextOut = ResourceV3Json.format.encodeToString(ResourceManifestV3.serializer(), manifest)
             File(tmp, PackJson.MANIFEST).writeText(manifestTextOut)
             val prev = store.find(id)
-            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = version, id = id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString()))
+            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = version, id = id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(), containerSha = containerSha))
             val moved = moveIntoPlace(tmp, id)
             if (moved != null) return moved
             val verb = if (prev != null) "Updated" else "Installed"
@@ -984,7 +1145,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         return sig?.let { it.role to it.version } ?: ("sqlite" to "sqlite.generic")
     }
 
-    private fun importV3Zip(zip: java.util.zip.ZipFile, zipFile: File, manifestText: String, progress: (ImportProgress) -> Unit): PackImportResult {
+    private fun importV3Zip(
+        zip: java.util.zip.ZipFile, zipFile: File, manifestText: String,
+        progress: (ImportProgress) -> Unit, containerSha: String = "",
+    ): PackImportResult {
         val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(manifestText) }
             .getOrNull() ?: return PackImportResult("", false, "The v3 manifest in ${zipFile.name} could not be read")
         if (v3.schemaVersion != ResourceV3Json.SCHEMA_VERSION && v3.schema != ResourceV3Json.SCHEMA) {
@@ -1057,7 +1221,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             // Keep the original v3 manifest for forward compatibility.
             File(tmp, PackJson.MANIFEST).writeText(manifestText)
             val prev = store.find(v3.id)
-            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = v3.version, id = v3.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString()))
+            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = v3.version, id = v3.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(), containerSha = containerSha))
             val moved = moveIntoPlace(tmp, v3.id)
             if (moved != null) return moved
             val verb = if (prev != null) "Updated" else "Installed"

@@ -66,7 +66,7 @@ object ScreenCoverageSelfTest {
         }
         check("Glossary supplied by Glossary", supplies("Glossary") == setOf(ModuleGroupKind.GLOSSARY))
         check("Diseases supplied by Reference", supplies("Diseases") == setOf(ModuleGroupKind.REFERENCE))
-        listOf("Acls", "Anatomy3D").forEach { key ->
+        listOf("Acls", "Anatomy3D", "Tools").forEach { key ->
             check("$key supplied by Tools", supplies(key) == setOf(ModuleGroupKind.TOOLS))
         }
         check("highlights covers every reader group", supplies("highlights") == READER_GROUPS,

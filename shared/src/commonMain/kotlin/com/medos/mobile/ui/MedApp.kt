@@ -464,6 +464,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "diseases" -> DiseasesScreen(repo, data, open, back)
                     r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back, open)
                     r == "anatomy3d" -> Anatomy3DScreen(data, open, backIfDetail(r) ?: back)
+                    r == "tools" -> ToolsScreen(open, backIfDetail(r) ?: back)
                     // data:/file:/table: intentionally have no route: opening a database from a
                     // module is impossible by design. Modules show metadata; content is read by the
                     // app's own study screens (reader, drugs, glossary, Q-Bank).

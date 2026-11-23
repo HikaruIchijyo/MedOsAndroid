@@ -98,6 +98,26 @@ The same zips work on desktop (`~/MedOs/`) with the same layout. Nothing is copi
 storage, so uninstalling the app does not throw away a multi-gigabyte download, and re-importing an
 unchanged module is a no-op.
 
+## The published upload set is exactly 25 files
+
+Ship **18 original Q-bank zips** plus these **7 category containers**, and nothing else:
+
+```
+indexes.zip   tools.zip   large-index.zip
+library-part1.zip   library-part2.zip
+refs-part1.zip   refs-part2.zip
+```
+
+Each container is a STORE-mode zip with **no root `manifest.json`** holding whole original `.zip`
+packs as flat members (see [COMPAT-IMPORT.md](COMPAT-IMPORT.md)). The importer detects them by that
+structure — no marker file. Every part imports individually and in either order:
+`refs-part1.zip` installs `ref-uptodate`; `refs-part2.zip` installs its 9 refs. A successfully
+imported container leaves the waiting list, and re-importing it skips already-installed members.
+
+The supersized `library.zip` and `refs.zip` are **superseded and are not published**. If they exist
+on a device they are stale copies, not import targets; likewise `lib-books.zip` stays excluded.
+`packs.json` / `SHA256SUMS.txt` must not list excluded zips — remove any stale entries before upload.
+
 ## What is not published
 
 PDF/book modules are intentionally out of this release. They are excluded from the phone set and
