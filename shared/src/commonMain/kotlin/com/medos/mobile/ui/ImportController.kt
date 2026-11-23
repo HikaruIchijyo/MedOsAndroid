@@ -133,6 +133,13 @@ class ImportController(
         val p = packs ?: return
         if (importing) return
         scope.launch {
+            // Pathway 2: a module the user already unzipped by hand has a manifest but no zip. Its
+            // files are already on the device, so adopt it automatically — no "Import all" needed.
+            val adopted = adoptUncompressed(p)
+            if (adopted > 0) {
+                repo.invalidate()
+                refresh()
+            }
             val list = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
             found = list
             scanned = true
@@ -142,6 +149,27 @@ class ImportController(
                 list.isNotEmpty() -> line("${list.size} pack${if (list.size == 1) "" else "s"} waiting · pick one to import it")
             }
         }
+    }
+
+    /**
+     * Pathway 2: adopt pack folders the user extracted under the import folder. The installer
+     * verifies each folder against its manifest and skips copies it already adopted, so a periodic
+     * rescan re-reads nothing and stays silent. Returns how many folders were newly installed.
+     */
+    private suspend fun adoptUncompressed(p: PackSources): Int {
+        val results = withContext(Dispatchers.IO) {
+            runCatching { p.installer.importUncompressedFolders(p.importFolder) }.getOrDefault(emptyList())
+        }
+        var added = 0
+        for (r in results) {
+            // "skipped" is the normal case on a repeated scan — never log it, or the 45-second
+            // rescan would fill the log with identical lines.
+            if (r.message.contains("skipped", true)) continue
+            added++
+            line(if (r.ok) "OK · adopted ${r.message}" else "FAILED · ${r.message}")
+            data.log(if (r.ok) LogLevel.Info else LogLevel.Warn, "Packs", r.message)
+        }
+        return added
     }
 
     /** Start-up path: report what is waiting in the folder. A launch never bulk-imports it. */
@@ -161,6 +189,9 @@ class ImportController(
             try {
                 val before = installed.map { "${it.id}:${it.manifest.version}" }.toSet()
                 withContext(Dispatchers.IO) { p.store.invalidate() }
+                // Pathway 2: pick up hand-extracted folders on every device rescan, not just at
+                // startup, so unzipping files while the app is open still adopts them.
+                adoptUncompressed(p)
                 val now = withContext(Dispatchers.IO) { p.store.installed() }
                 val pending = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
                 val after = now.map { "${it.id}:${it.manifest.version}" }.toSet()

@@ -80,11 +80,17 @@ import and leaves any previously installed copy untouched.
 1. Copy the whole `medos-packs-v2/` tree to the phone's shared storage as
    `/sdcard/MedOs/modules/` (keep the group folders — discovery recurses into them). A zip may
    also be dropped anywhere under `/sdcard/MedOs/`.
-2. Open MedOS → **Settings › Modules › Scan folder**. New and changed zips are listed; already
-   installed identical zips are not.
-3. Tap **Import**. Unpacking, hashing and verification run off the main thread with a live log;
-   progress is in real files and bytes. Closing the log does not cancel the import.
-4. Installed modules appear in **Settings › Modules**. Tap one for its manifest metadata. Search
+2. Open MedOS → **Settings › Modules**. Startup scan (and **Rescan**) lists new and changed zips;
+   already installed identical zips are not. Tap **Import all N waiting** or Import on a single row.
+   Unpacking, hashing and verification run off the main thread with a live log; progress is in real
+   files and bytes. Closing the log does not cancel the import.
+3. If a module is already unzipped into a folder (with its `manifest.json`), there is nothing to
+   import: the same scan adopts it automatically, verifies its files and installs it. No button.
+4. Third-party and subject-named zips (e.g. `amboss step 1 physiology.zip`) are normalized on
+   import. A generic manifest id/title is replaced with one inferred from the filename, and every
+   database shape in the archive is detected, so mixed-content subject packs get a distinct id and
+   all of their capabilities. See [COMPAT-IMPORT.md](COMPAT-IMPORT.md).
+5. Installed modules appear in **Settings › Modules**. Tap one for its manifest metadata. Search
    only shows hits whose source module is actually installed, so a missing module never leaves a
    "ghost" result that opens an empty reader.
 

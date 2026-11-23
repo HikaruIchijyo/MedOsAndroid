@@ -199,6 +199,16 @@ interface PackInstaller {
         secret: String? = null,
     ): PackImportResult
 
+    /**
+     * Install pack folders the user already extracted under [folder] — there is no zip to unpack.
+     * Returns one result per folder that looked like a pack; folders without a manifest are ignored.
+     * Default is a no-op on platforms without a filesystem.
+     */
+    fun importUncompressedFolders(
+        folder: String,
+        progress: (ImportProgress) -> Unit = {},
+    ): List<PackImportResult> = emptyList()
+
     /** Append one line to the import log kept next to the packs (`/sdcard/MedOs/import.log`). */
     fun appendLog(line: String) {}
 

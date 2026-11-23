@@ -18,6 +18,7 @@ import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.EncryptedZipSelfTest
+import com.medos.mobile.data.packs.ImportPathwaysSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.data.packs.UserPackSelfTest
@@ -52,6 +53,10 @@ fun main(args: Array<String>) {
     if (args.contains("--user-pack-selftest")) {
         val rest = args.drop(args.indexOf("--user-pack-selftest") + 1).takeWhile { !it.startsWith("--") }
         println(UserPackSelfTest.run(rest.getOrNull(0), rest.drop(1)))
+        return
+    }
+    if (args.contains("--import-pathways-selftest")) {
+        println(ImportPathwaysSelfTest.run())
         return
     }
     if (args.contains("--utd-selftest")) {

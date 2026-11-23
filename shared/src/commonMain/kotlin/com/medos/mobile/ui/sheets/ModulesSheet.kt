@@ -130,7 +130,7 @@ fun ModulesSheet(
                 if (!import.canImport) {
                     Muted("Packs are not reachable on this platform.")
                 } else {
-                    Muted("Prefer the picker above — it imports exactly one file. Scanning this folder only lists what is here; nothing is imported until you choose a file or press Import all.")
+                    Muted("Zips found here are listed below — press Import all to bring them in. Folders you already unzipped are adopted automatically on scan. External packs are normalized on import.")
                     Text(
                         import.importFolder,
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
@@ -143,7 +143,9 @@ fun ModulesSheet(
                             Text("Rescan")
                         }
                         if (import.found.isNotEmpty()) {
-                            OutlinedButton(onClick = { import.importAll() }, enabled = !import.running) {
+                            FilledTonalButton(onClick = { import.importAll() }, enabled = !import.running) {
+                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text("Import all ${import.found.size} waiting")
                             }
                         }

@@ -314,6 +314,142 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }
 
+    // ───────────── pathway 2: already-extracted folders ─────────────
+
+    /**
+     * The user may unzip a module by hand instead of using the importer. Such a folder already has
+     * a manifest, so there is nothing to convert: verify its files against the manifest and adopt
+     * it as an installed pack. Scanning is automatic — only folders with a readable manifest are
+     * considered, and anything inside the installed store or user data is never touched.
+     */
+    override fun importUncompressedFolders(
+        folder: String,
+        progress: (ImportProgress) -> Unit,
+    ): List<PackImportResult> {
+        val results = mutableListOf<PackImportResult>()
+        for (dir in findPackFolders(folder)) {
+            importUncompressedFolder(dir, progress)?.let { results += it }
+        }
+        return results
+    }
+
+    /** Pack-shaped directories under [folder], shallow first; the installed store is excluded. */
+    private fun findPackFolders(folder: String): List<File> {
+        val root = File(folder)
+        if (!root.isDirectory) return emptyList()
+        val storeRoot = runCatching { File(store.root).canonicalFile }.getOrNull()
+        val skipAtTop = setOf("packs", "userdata", "inbox")
+        val out = ArrayList<File>()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 3 || out.size >= 100) return
+            val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+            for (f in children.sortedBy { it.name }) {
+                if (out.size >= 100) return
+                if (!f.isDirectory || f.name.startsWith(".")) continue
+                if (depth == 0 && f.name.lowercase() in skipAtTop) continue
+                val canonical = runCatching { f.canonicalFile }.getOrNull() ?: continue
+                if (storeRoot != null && (canonical.path == storeRoot.path || canonical.path.startsWith(storeRoot.path + File.separator))) continue
+                if (File(f, PackJson.MANIFEST).isFile) out += f else walk(f, depth + 1)
+            }
+        }
+        walk(root, 0)
+        return out
+    }
+
+    private fun importUncompressedFolder(dir: File, progress: (ImportProgress) -> Unit): PackImportResult? {
+        val manifestFile = File(dir, PackJson.MANIFEST)
+        if (!manifestFile.isFile) return null
+        val text = runCatching { manifestFile.readText() }.getOrNull() ?: return null
+        val manifest = parsePackManifest(text) ?: return null
+        val id = manifest.id
+        if (id.isBlank() || !JvmPackStore.validId(id)) {
+            return PackImportResult(id, false, "Invalid pack id in ${dir.name}: $id")
+        }
+        val title = manifest.title.ifBlank { id }
+        val version = manifest.version
+        // A manually extracted v3 zip keeps the archive's top-level files/ folder; the store keeps
+        // files at their stripped paths (data/...). Flatten that one level while adopting it.
+        val filesDir = File(dir, "files")
+        val contentRoot = if (filesDir.isDirectory) filesDir else dir
+        val expected = manifest.entries.associateBy { it.path }
+        if (expected.isEmpty()) return PackImportResult(id, false, "${dir.name} declares no files")
+
+        progress(ImportProgress(dir.name, "verifying extracted pack", 0, expected.size, 0, 0))
+        val actual = HashMap<String, Pair<Long, String>>()
+        contentRoot.walkTopDown().filter { it.isFile }.forEach { f ->
+            val rel = contentRoot.toPath().relativize(f.toPath()).toString().replace(File.separatorChar, '/')
+            if (rel == PackJson.MANIFEST || rel.startsWith(".")) return@forEach
+            actual[rel] = hashFile(f)
+        }
+        val bad = expected.values.firstOrNull { info ->
+            if (info.isLazy) false else {
+                val got = actual[info.path]
+                got == null || got.first != info.bytes || !got.second.equals(info.sha256, true)
+            }
+        }
+        if (bad != null) {
+            return PackImportResult(id, false, "${dir.name} does not match its manifest (${bad.path})")
+        }
+
+        // The manifest bytes identify this extracted copy. Reusing the install-meta hash field means
+        // a later automatic scan skips it instead of recopying gigabytes every 45 seconds.
+        val fingerprint = shaHex(text.toByteArray(Charsets.UTF_8)) + ":" + expected.size
+        skipIfSame(id, version, fingerprint, dir.name)?.let { return it }
+
+        val root = File(store.root).apply { mkdirs() }
+        val needed = manifest.installBytes + (manifest.installBytes / 10)
+        if (root.usableSpace in 1 until needed) {
+            return PackImportResult(id, false, "Not enough space: ${gb(needed)} needed, ${gb(root.usableSpace)} free")
+        }
+        val tmp = File(root, ".import-$id-${System.nanoTime()}")
+        var copied = 0
+        var bytes = 0L
+        try {
+            val totalBytes = if (manifest.installBytes > 0) manifest.installBytes else expected.values.sumOf { it.bytes }
+            progress(ImportProgress(dir.name, "adopting extracted pack", 0, expected.size, 0, totalBytes))
+            for ((rel, info) in expected) {
+                val src = File(contentRoot, rel)
+                if (!src.isFile) continue // lazy media is fetched on first access
+                val out = File(tmp, rel)
+                out.parentFile?.mkdirs()
+                src.copyTo(out, overwrite = true)
+                copied++
+                bytes += info.bytes
+                if (copied % 32 == 0 || copied == expected.size) {
+                    progress(ImportProgress(dir.name, "adopting extracted pack", copied, expected.size, bytes, totalBytes))
+                }
+            }
+            // Keep the original manifest for forward compatibility, exactly like a zip import.
+            File(tmp, PackJson.MANIFEST).writeText(text)
+            val prev = store.find(id)
+            writeInstallMeta(tmp, InstallMeta(zipSha256 = fingerprint, version = version, id = id, sourceName = dir.name, installedAt = java.time.Instant.now().toString()))
+            val moved = moveIntoPlace(tmp, id)
+            if (moved != null) return moved
+            val verb = if (prev != null) "Updated" else "Installed"
+            return PackImportResult(id, true, "$verb $title (uncompressed folder)", bytes, copied)
+        } finally {
+            if (tmp.exists()) tmp.deleteRecursively()
+        }
+    }
+
+    private fun hashFile(file: File): Pair<Long, String> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        java.io.FileInputStream(file).use { input ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+                size += n
+            }
+        }
+        return size to digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+    }
+
+    private fun shaHex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(bytes).joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+
     /** Route raw user data through the converter so no desktop step is ever required. */
     private fun convertOnDevice(file: File, progress: (ImportProgress) -> Unit, secret: String?): PackImportResult {
         val outcome = DeviceConverter(store).convert(file.absolutePath, { p ->
@@ -507,16 +643,37 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val json = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(manifestText).jsonObject }.getOrNull()
             ?: return PackImportResult("", false, "Unsupported pack manifest in ${zipFile.name}")
         fun jstr(key: String): String = json[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val type = jstr("type").ifBlank { jstr("packType") }.ifBlank { jstr("adapter") }.lowercase()
-        val idRaw = jstr("id").ifBlank { jstr("name") }.ifBlank { zipFile.nameWithoutExtension }
-        val id = slugId(idRaw)
-        if (!JvmPackStore.validId(id)) return PackImportResult(id, false, "The pack id $id is not valid")
-        val title = jstr("title").ifBlank { jstr("name") }.ifBlank { id }
-        val version = jstr("version").ifBlank { databaseVersion(zipFile) }
-        val vendor = jstr("vendor").ifBlank { jstr("publisher") }.ifBlank { jstr("source") }
-        val desc = jstr("description").ifBlank { jstr("summary") }
-        progress(ImportProgress(zipFile.name, "checking", 0, 0, 0, 0))
         val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
+        val hints = inferFromFilename(zipFile.nameWithoutExtension)
+        val genericIds = setOf(
+            "qbank", "qbanks", "pack", "data", "import", "db", "deck", "flashcard", "cards",
+            "articles", "docs", "content", "medos", "external", "ext", "resource", "resources",
+            "bank", "questions", "library", "sqlite", "export",
+        )
+        val type = jstr("type").ifBlank { jstr("packType") }.ifBlank { jstr("adapter") }.lowercase()
+        val manifestId = jstr("id").ifBlank { jstr("name") }
+        // A subject zip ("amboss step 1 physiology") often carries a generic manifest id such as
+        // "qbank". Reusing it verbatim would make every subject overwrite the same installed pack,
+        // so derive identity from the filename whenever the declared id is generic or missing.
+        val idRaw = if (manifestId.isBlank() || manifestId.lowercase() in genericIds) hints.idHint else manifestId
+        var id = slugId(idRaw)
+        if (id.isBlank() || id in genericIds) id = slugId("$idRaw-${incomingSha.take(8)}")
+        if (!JvmPackStore.validId(id)) return PackImportResult(id, false, "The pack id $id is not valid")
+        val genericTitles = setOf(
+            "qbank", "q banks", "bank", "generic bank", "questions", "data", "pack", "import",
+            "untitled", "database", "sqlite", "export", "content",
+        )
+        val manifestTitle = jstr("title").ifBlank { jstr("name") }
+        // A subject zip often names every manifest "Generic Bank". When the manifest title is that
+        // vague but the filename says exactly what it is, prefer the specific filename title.
+        val resolvedTitle = if (manifestTitle.isBlank() ||
+            (manifestTitle.lowercase() in genericTitles && hints.title.isNotBlank())
+        ) hints.title else manifestTitle
+        val title = resolvedTitle.ifBlank { id }
+        val version = jstr("version").ifBlank { databaseVersion(zipFile) }
+        val vendor = jstr("vendor").ifBlank { jstr("publisher") }.ifBlank { jstr("source") }.ifBlank { hints.vendor }
+        val desc = jstr("description").ifBlank { jstr("summary") }.ifBlank { hints.description }
+        progress(ImportProgress(zipFile.name, "checking", 0, 0, 0, 0))
         skipIfSame(id, version, incomingSha, zipFile.name)?.let { return it }
 
         val root = File(store.root).apply { mkdirs() }
@@ -550,14 +707,20 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 v3Files += ResourceFileV3(path = "files/$safe", bytes = size, sha256 = sha, method = "deflate", role = role)
                 if (role == "db") {
                     val tables = runCatching { inspectDbTables(out) }.getOrDefault(emptyMap())
-                    val schemaKind = detectSchemaKind(tables, safe)
+                    // A subject zip may hold several databases of different shapes (questions,
+                    // flashcards, drugs…). Each is classified on its own tables; the declared type
+                    // is only a hint, so "all types" in one archive are all reported.
+                    val schemaKind = detectSchemaKind(tables, safe, type)
                     v3Dbs += ResourceDbV3(path = "files/$safe", role = schemaKind.first, schemaKind = schemaKind.second, tables = tables)
                 }
                 files++; bytes += size
                 if (files % 32 == 0 || files == totalFiles) progress(ImportProgress(zipFile.name, "verifying", files, totalFiles, bytes, 0))
             }
             if (v3Files.isEmpty()) return PackImportResult(id, false, "No files found in ${zipFile.name}")
-            val cap = if (type.isNotBlank()) listOf(type) else v3Dbs.map { it.role }.distinct().filter { it.isNotBlank() }.ifEmpty { listOf("unknown") }
+            // Include the declared type AND every detected database role, so a subject zip with a
+            // mixed set of tables advertises all of its capabilities rather than just one label.
+            val dbRoles = v3Dbs.map { it.role }.distinct().filter { it.isNotBlank() }
+            val cap = (listOf(type).filter { it.isNotBlank() } + dbRoles).distinct().ifEmpty { listOf("unknown") }
             val manifest = ResourceManifestV3(
                 schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
                 id = id, type = type.ifBlank { cap.firstOrNull().orEmpty().ifBlank { "unknown" } },
@@ -585,6 +748,67 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         return if (slug.isNotBlank() && JvmPackStore.validId(slug)) slug else "ext-" + slug.take(40).ifEmpty { "pack" }
     }
 
+    /** Metadata guessed from a filename such as "amboss step 1 physiology" — a hint, never content. */
+    private data class FilenameHints(
+        val idHint: String, val title: String, val vendor: String, val description: String,
+    )
+
+    /**
+     * Read vendor, exam and subject out of an external zip's name. This is only ever used to fill
+     * blanks left by the manifest: the manifest stays the source of truth. It gives subject-based
+     * packs ("amboss step 1 physiology", "uworld step 2 ck pharmacology") distinct ids and readable
+     * titles instead of a wall of identical "qbank" modules.
+     */
+    private fun inferFromFilename(name: String): FilenameHints {
+        val words = name.replace('_', ' ').replace('-', ' ').replace('.', ' ')
+            .split(Regex("\\s+")).filter { it.isNotBlank() }
+        fun has(vararg options: String) = options.any { o -> words.any { it.equals(o, true) } }
+        fun hasAll(vararg options: String) = options.all { o -> words.any { it.equals(o, true) } }
+        fun titleCase(s: String) = s.replaceFirstChar { it.uppercase() }
+
+        val vendor = when {
+            has("amboss") -> "AMBOSS"
+            has("uworld") || (has("u") && has("world")) -> "UWorld"
+            has("uptodate", "utd") -> "UpToDate"
+            has("visualdx") -> "VisualDX"
+            has("kaplan") -> "Kaplan"
+            has("nbme") -> "NBME"
+            has("pathoma") -> "Pathoma"
+            has("sketchy") -> "Sketchy"
+            has("anki") -> "Anki"
+            else -> ""
+        }
+        val exam = when {
+            hasAll("step", "1") || has("step1") -> "Step 1"
+            hasAll("step", "2") && has("ck") -> "Step 2 CK"
+            has("step2ck") -> "Step 2 CK"
+            hasAll("step", "2") -> "Step 2"
+            hasAll("step", "3") || has("step3") -> "Step 3"
+            has("abim") -> "ABIM"
+            has("usmle") -> "USMLE"
+            else -> ""
+        }
+        val subjects = listOf(
+            "physiology", "anatomy", "biochemistry", "pharmacology", "pathology", "microbiology",
+            "immunology", "genetics", "histology", "embryology", "behavioral", "epidemiology",
+            "biostatistics", "ethics", "cardiovascular", "renal", "respiratory", "gastroenterology",
+            "hematology", "endocrinology", "neurology", "musculoskeletal", "dermatology", "psychiatry",
+            "pediatrics", "obstetrics", "gynecology", "surgery", "medicine", "radiology", "nutrition",
+        )
+        val subject = words.firstOrNull { w -> subjects.any { it.equals(w, true) } }
+            ?.let { titleCase(it) }.orEmpty()
+
+        val parts = listOf(vendor, exam, subject).filter { it.isNotBlank() }
+        val title = parts.joinToString(" ").ifBlank {
+            words.joinToString(" ") { titleCase(it) }.ifBlank { name }
+        }
+        val description = if (parts.size >= 2) "External study pack · $title" else ""
+        val idHint = (listOf(vendor, exam.replace(" ", ""), subject).filter { it.isNotBlank() })
+            .joinToString("-").lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            .ifBlank { slugId(name) }
+        return FilenameHints(idHint, title, vendor, description)
+    }
+
     private fun inspectDbTables(file: File): Map<String, Int> {
         if (!file.isFile) return emptyMap()
         return runCatching {
@@ -609,17 +833,26 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }.getOrDefault(emptyMap())
     }
 
-    private fun detectSchemaKind(tables: Map<String, Int>, path: String): Pair<String,String> {
-        val names = tables.keys
+    private fun detectSchemaKind(tables: Map<String, Int>, path: String, typeHint: String = ""): Pair<String,String> {
+        val names = tables.keys.map { it.lowercase() }.toSet()
         val lower = path.lowercase()
+        val hint = typeHint.lowercase()
         return when {
-            "Questions" in names && "Answers" in names -> "qbank" to "qbank.v1"
-            "Docs" in names && "TOC" in names && ("Graphics" in names || "utd" in lower) -> "uptodate" to "uptodate.v1"
-            "Docs" in names && "TOC" in names -> "article" to "article.v1"
+            hint in setOf("flashcard", "flashcards") || "flashcards" in names || "cards" in names ->
+                "flashcard" to "flashcard.v1"
+            "questions" in names && "answers" in names -> "qbank" to "qbank.v1"
+            "docs" in names && "toc" in names && ("graphics" in names || "utd" in lower) -> "uptodate" to "uptodate.v1"
+            "docs" in names && "toc" in names -> "article" to "article.v1"
             "document" in names && "field" in names -> "lexi-drugs" to "lexidocs.v1"
             "drugs" in names || "drug_dosing_rules" in names -> "drugs" to "drugs.v1"
             "glossary" in names -> "glossary" to "glossary.v1"
             "diseases" in names -> "disease" to "disease.v1"
+            ("conditions" in names && ("images" in names || "image" in names)) ||
+                hint == "visualdx" || "visualdx" in lower -> "visualdx" to "visualdx.v1"
+            hint in setOf("search", "search-index", "searchindex", "index") ||
+                "idx-global" in lower || "searchindex" in lower -> "search-index" to "search-index.v1"
+            // A question-shaped deck with no separate Answers table is a flashcard set.
+            "questions" in names -> "flashcard" to "flashcard.v1"
             else -> "sqlite" to "sqlite.generic"
         }
     }
