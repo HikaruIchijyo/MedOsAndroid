@@ -79,12 +79,12 @@ object ModuleGroupsSelfTest {
         val index = classify(mixed, mixedDbs)
 
         // Group count and completeness (a–c of the plan's test list).
-        check("~39 mixed packs yield 5 main modules", mixed.size == 39 && index.groups.size == 5,
+        check("~39 mixed packs yield 6 main modules", mixed.size == 39 && index.groups.size == 6,
             "${mixed.size} packs, ${index.groups.size} groups")
-        check("all five expected groups are present",
+        check("all six expected groups are present",
             index.groups.map { it.kind }.toSet() == setOf(
-                ModuleGroupKind.QUIZ_BANKS, ModuleGroupKind.LIBRARIES, ModuleGroupKind.TOOLS,
-                ModuleGroupKind.REFERENCE, ModuleGroupKind.OTHER,
+                ModuleGroupKind.QUIZ_BANKS, ModuleGroupKind.LIBRARIES, ModuleGroupKind.DRUGS,
+                ModuleGroupKind.TOOLS, ModuleGroupKind.REFERENCE, ModuleGroupKind.OTHER,
             ), index.groups.map { it.kind.title }.joinToString())
         check("mainModuleCount equals the visible group count", index.mainModuleCount == index.groups.size)
         check("search-only packs land in hidden", searchPacks.all { p -> index.hidden.flatMap { it.packs }.contains(p) })
@@ -113,6 +113,11 @@ object ModuleGroupsSelfTest {
         check("article capability → Libraries & Reading", classify(listOf(article), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.LIBRARIES)
         val tocPack = pack("toc-pack", entries = listOf("data/t.sqlite"), tables = mapOf("t.sqlite" to listOf("TOC", "Docs")))
         check("TOC + Docs tables → Libraries & Reading", classify(listOf(tocPack), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.LIBRARIES)
+        check("DRUGS-family pack → Drugs",
+            classify(listOf(pack("medos-drugs", title = "Drug reference")), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.DRUGS)
+        check("lexi-drugs type pack → Drugs",
+            classify(listOf(pack("lexi-type", type = "lexi-drugs", entries = listOf("data/lexi/l.sqlite"))), emptyList())
+                .groups.singleOrNull()?.kind == ModuleGroupKind.DRUGS)
         val mediaOnly = pack("media-only", entries = listOf("models/heart.glb", "models/heart.png"))
         check("no-DB media/model pack → Tools", classify(listOf(mediaOnly), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.TOOLS)
         check("DB pack with no known token → Reference & Data",
@@ -154,21 +159,72 @@ object ModuleGroupsSelfTest {
         check("concept-graph feed hidden by its tables",
             reportIndex.hidden.flatMap { g -> g.dbs }.contains(conceptFeedDb) && reportIndex.groups.isEmpty())
 
-        // The four generic-DB-only user-facing references must stay visible in the Databases section.
+        // Generic DBs are routed by their own table/path evidence, not all dumped into Reference.
+        val routedDbs = listOf(
+            db("lexi-drugs", "data/lexi-drugs/lexi.sqlite", "document", "field"),
+            db("sanford", "data/sanford/sanford.sqlite", "Drugs"),
+            db("openfda", "data/openfda/labels.sqlite", "Drugs", "Labels"),
+            db("drug-core", "data/drugs/core.sqlite", "drugs", "drug_dosing_rules"),
+            db("qbank-db", "data/qbank/bank.sqlite", "Questions", "Answers"),
+            db("library-db", "data/library/books.sqlite", "TOC", "Docs"),
+            db("topics-db", "data/topics/topics.sqlite", "topic_asset"),
+            db("tool-ao-db", "data/tool-ao/assets.sqlite", "Assets", "Models"),
+            db("glossary-db", "data/glossary/glossary.sqlite", "glossary", "glossary_fts"),
+            db("diseases-db", "data/cliniccons/diseases.sqlite", "diseases", "aliases", "disease_algorithms"),
+            db("search-feed-db", "data/idx-global/search.sqlite", "entries", "entries_fts"),
+            db("plain-db", "data/misc/plain.sqlite", "Facts", "Notes"),
+        )
+        val expectedDbKinds = mapOf(
+            "lexi-drugs" to ModuleGroupKind.DRUGS,
+            "sanford" to ModuleGroupKind.DRUGS,
+            "openfda" to ModuleGroupKind.DRUGS,
+            "drug-core" to ModuleGroupKind.DRUGS,
+            "qbank-db" to ModuleGroupKind.QUIZ_BANKS,
+            "library-db" to ModuleGroupKind.LIBRARIES,
+            "topics-db" to ModuleGroupKind.LIBRARIES,
+            "tool-ao-db" to ModuleGroupKind.TOOLS,
+            "glossary-db" to ModuleGroupKind.GLOSSARY,
+            "diseases-db" to ModuleGroupKind.REFERENCE,
+            "search-feed-db" to ModuleGroupKind.SEARCH_FEEDS,
+            "plain-db" to ModuleGroupKind.REFERENCE,
+        )
+        val routedIndex = classify(emptyList(), routedDbs)
+        check("every synthetic DB lands in exactly one bucket",
+            (routedIndex.groups + routedIndex.hidden).flatMap { it.dbs }.toSet() == routedDbs.toSet())
+        routedDbs.forEach { d ->
+            val expected = expectedDbKinds.getValue(d.packId)
+            val actual = (routedIndex.groups + routedIndex.hidden).firstOrNull { d in it.dbs }?.kind
+            check("DB ${d.packId} → ${expected.title}", actual == expected, "got ${actual?.title ?: "none"}")
+        }
+
+        // The four generic-DB-only user-facing references must stay visible with the right section.
         val visibleOnlyDbs = listOf(
             db("tool-ao", "data/tool-ao/assets.sqlite", "Assets", "Models"),
             db("ref-uptodate-ddx", "data/ref-uptodate-ddx/ddx.sqlite", "Ddx", "Nodes"),
             db("ref-sanford", "data/ref-sanford/sanford.sqlite", "Drugs"),
             db("ref-openfda", "data/ref-openfda/fda.sqlite", "Drugs", "Labels"),
         )
+        val expectedVisibleKinds = mapOf(
+            "tool-ao" to ModuleGroupKind.TOOLS,
+            "ref-uptodate-ddx" to ModuleGroupKind.LIBRARIES,
+            "ref-sanford" to ModuleGroupKind.DRUGS,
+            "ref-openfda" to ModuleGroupKind.DRUGS,
+        )
         val visibleIndex = classify(emptyList(), visibleOnlyDbs)
         check("4 generic-DB user-facing references stay visible",
             visibleOnlyDbs.all { it in visibleIndex.groups.flatMap { g -> g.dbs } } && visibleIndex.hidden.isEmpty(),
             visibleIndex.groups.flatMap { g -> g.dbs }.map { it.relPath }.joinToString())
+        visibleOnlyDbs.forEach { d ->
+            val expected = expectedVisibleKinds.getValue(d.packId)
+            val actual = visibleIndex.groups.firstOrNull { d in it.dbs }?.kind
+            check("generic DB ${d.packId} → ${expected.title}", actual == expected, "got ${actual?.title ?: "none"}")
+        }
 
         // Deterministic and side-effect free.
         check("classify is deterministic", classify(mixed, mixedDbs) == index)
-        check("classify does not mutate its inputs", mixed.map { it.manifest.title } == titlesBefore && mixedDbs.size == 2)
+        check("classify is deterministic for routed DBs", classify(emptyList(), routedDbs) == routedIndex)
+        check("classify does not mutate its inputs",
+            mixed.map { it.manifest.title } == titlesBefore && mixedDbs.size == 2 && routedDbs.size == 12)
 
         val header = if (failures == 0) "ModuleGroups OK · $checks checks"
         else "ModuleGroups FAILED · $failures of $checks checks"

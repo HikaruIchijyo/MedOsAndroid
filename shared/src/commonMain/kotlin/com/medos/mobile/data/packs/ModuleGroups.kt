@@ -9,12 +9,16 @@ import com.medos.mobile.data.GenericDbRef
  *
  * This file is deliberately pure: it reads only the two snapshots handed to [classify], has no
  * Compose imports, does no disk I/O and never writes app/settings/import state. It is shared by the
- * phone and desktop UIs so both report the same module count.
+ * phone and desktop UIs so both report the same module count. Installed packs are grouped by their
+ * manifest evidence; each generic DB is routed separately by its own table/path evidence (qbank,
+ * drug, library, glossary, tool), so DBs are not all lumped into Reference & Data.
  */
 enum class ModuleGroupKind(val title: String) {
     QUIZ_BANKS("Question Banks"),
     LIBRARIES("Libraries & Reading"),
+    DRUGS("Drugs"),
     TOOLS("Tools"),
+    GLOSSARY("Glossary"),
     REFERENCE("Reference & Data"),
     OTHER("Other modules"),
     SEARCH_FEEDS("Search data"),
@@ -57,8 +61,25 @@ private val READER_TOKENS = setOf(
     "tool", "anatomy", "visualdx", "ddx", "lexi-drugs",
 )
 private val QUIZ_TOKENS = setOf("qbank", "flashcard", "flashcards")
-private val LIBRARY_TOKENS = setOf("article", "uptodate", "lexi-drugs", "drugs")
+// lexicomp/drug tokens are drug references, not reading material; they now route to DRUGS.
+private val LIBRARY_TOKENS = setOf("article", "uptodate")
 private val TOOL_TOKENS = setOf("tool", "model", "anatomy", "3d")
+// A generic DB has only table/path evidence: route each one to the section it actually backs.
+private val DRUG_TOKENS = setOf(
+    "lexi", "lexidocs", "drug", "drugs", "sanford", "openfda",
+    "rxnorm", "formulary", "martindale", "trissel",
+)
+private val DRUG_TABLES = setOf(
+    "document", "field", "drugs", "drug_dosing_rules", "openfda_labels", "rxnorm_labels",
+)
+private val LIBRARY_DB_TOKENS = setOf(
+    "library", "book", "article", "uptodate", "utd", "clinical", "firstaid", "ddx",
+)
+private val LIBRARY_TABLES = setOf("ddx", "topics", "topic_asset")
+private val GLOSSARY_TOKENS = setOf("glossary", "abbreviation", "definition")
+private val GLOSSARY_TABLES = setOf("glossary", "glossary_fts")
+private val DISEASE_TABLES = setOf("diseases", "aliases", "disease_algorithms")
+private val TOOL_DB_TOKENS = setOf("tool", "model", "anatomy", "3d", "assets")
 // Data Integrity report: every confirmed internal feed path carries `idx-` (idx-global-search,
 // idx-book-chapters, idx-firstaid, idx-rxnorm, idx-umls-lite, idx-umls) or a search token;
 // ref-concepts is identified by its concept-graph tables instead.
@@ -78,19 +99,27 @@ private val MEDIA_MODEL_EXT = setOf(
 // Mirrors SqliteMedRepository.isInternalTable(): SQLite bookkeeping and FTS shadow tables.
 private val FTS_SHADOW_SUFFIXES = listOf("_data", "_idx", "_content", "_docsize", "_config", "_segments", "_segdir", "_stat")
 
-/** Capabilities plus type, split on separators so compound values like `search-index.v1` still match. */
-private fun tokens(m: PackManifest): Set<String> {
+/** Split capability/type/path strings into lowercase tokens so compound values still match. */
+private fun tokenize(vararg values: String?): Set<String> {
     val out = LinkedHashSet<String>()
-    (m.capabilities + m.type).forEach { raw ->
-        val v = raw.trim().lowercase()
+    values.forEach { raw ->
+        val v = raw?.trim()?.lowercase() ?: return@forEach
         if (v.isBlank()) return@forEach
         out += v
-        v.split('.', '-', '_').filter { it.isNotBlank() }.forEach { out += it }
+        v.split(Regex("[./_\\-\\s]+")).filter { it.isNotBlank() }.forEach { out += it }
     }
     return out
 }
 
+/** Pack capabilities plus type; compound values like `search-index.v1` still match. */
+private fun tokens(m: PackManifest): Set<String> = tokenize(*(m.capabilities + m.type).toTypedArray())
+
+/** A generic DB is identified only by its own metadata, never by a filename whitelist. */
+private fun dbTokens(db: GenericDbRef): Set<String> = tokenize(db.packId, db.packTitle, db.relPath)
+
 private fun hasAny(hay: Set<String>, vocabulary: Set<String>) = hay.any { it in vocabulary }
+
+private fun hasAnyTable(names: Set<String>, vocabulary: Set<String>) = names.any { it in vocabulary }
 
 private fun tableNames(m: PackManifest): Set<String> =
     m.tables.values.flatten().map { it.name.lowercase() }.toSet()
@@ -127,17 +156,22 @@ private fun kindOf(pack: InstalledPack): ModuleGroupKind {
     if (family == ModuleFamily.QBANK || hasAny(tok, QUIZ_TOKENS) || hasTables(tables, "questions", "answers"))
         return ModuleGroupKind.QUIZ_BANKS
 
-    // 3. Libraries, readers and drug references.
-    if (family == ModuleFamily.UPTODATE || family == ModuleFamily.LIBRARY || family == ModuleFamily.DRUGS ||
+    // 3. Drug references co-locate with their DBs under Drugs, not Libraries.
+    if (family == ModuleFamily.DRUGS || hasAny(tok, DRUG_TOKENS) ||
+        hasAnyTable(tables, DRUG_TABLES) || tables.any { it.startsWith("sanford_") }
+    ) return ModuleGroupKind.DRUGS
+
+    // 4. Libraries, readers and clinical DDx.
+    if (family == ModuleFamily.UPTODATE || family == ModuleFamily.LIBRARY ||
         hasAny(tok, LIBRARY_TOKENS) || hasTables(tables, "toc", "docs")
     ) return ModuleGroupKind.LIBRARIES
 
-    // 4. Vendor/content-type tools and no-database media/model packs.
+    // 5. Vendor/content-type tools and no-database media/model packs.
     val mediaOnly = m.entries.isNotEmpty() && m.databasePaths.isEmpty() &&
         m.entries.all { it.path.substringAfterLast('.', "").lowercase() in MEDIA_MODEL_EXT }
     if (hasAny(tok, TOOL_TOKENS) || mediaOnly) return ModuleGroupKind.TOOLS
 
-    // 5. Everything with a database is reference data; the rest is genuinely unclassified.
+    // 6. Everything with a database is reference data; the rest is genuinely unclassified.
     return if (m.databasePaths.isNotEmpty() || tables.isNotEmpty())
         ModuleGroupKind.REFERENCE else ModuleGroupKind.OTHER
 }
@@ -146,6 +180,51 @@ private fun dbIsSearchOnly(db: GenericDbRef): Boolean {
     val names = db.tables.map { it.name.lowercase() }.toSet()
     val path = db.relPath.lowercase()
     return isSearchOnlyTables(names) || SEARCH_PATH_TOKENS.any { it in path }
+}
+
+/**
+ * Route one generic DB by its own table/path evidence, first match wins. Reads only metadata that
+ * is already in memory — no disk I/O, no filename whitelist, no state writes. Search feeds are
+ * still gated out first, so `search()` and `indexes()` remain their only consumer.
+ */
+private fun kindOfDb(db: GenericDbRef): ModuleGroupKind {
+    if (dbIsSearchOnly(db)) return ModuleGroupKind.SEARCH_FEEDS
+
+    val names = db.tables.map { it.name.lowercase() }.toSet()
+    val tok = dbTokens(db)
+    val family = ModuleFamily.ofPath(db.relPath)
+
+    // Question banks.
+    if (hasTables(names, "questions", "answers") || hasAny(tok, QUIZ_TOKENS) ||
+        family == ModuleFamily.QBANK
+    ) return ModuleGroupKind.QUIZ_BANKS
+
+    // Drug references: Lexicomp documents, dosing rules, Sanford, openFDA, RxNorm.
+    if (hasAnyTable(names, DRUG_TABLES) || names.any { it.startsWith("sanford_") } ||
+        hasAny(tok, DRUG_TOKENS) || family == ModuleFamily.DRUGS
+    ) return ModuleGroupKind.DRUGS
+
+    // Glossary is more specific than the LIBRARY family fallback (ModuleFamilies maps glossary
+    // paths to LIBRARY), so it is checked first.
+    if (hasAnyTable(names, GLOSSARY_TABLES) || hasAny(tok, GLOSSARY_TOKENS))
+        return ModuleGroupKind.GLOSSARY
+
+    // Diseases live in the shared clinical snapshot, not a separate store. Check them ahead of the
+    // family fallback (ModuleFamilies maps cliniccons to LIBRARY) so they stay in Reference.
+    if (hasAnyTable(names, DISEASE_TABLES)) return ModuleGroupKind.REFERENCE
+
+    // Readers and reading/clinical content.
+    if (hasTables(names, "toc", "docs") || hasAnyTable(names, LIBRARY_TABLES) ||
+        names.any { it.startsWith("ddx_") } || hasAny(tok, LIBRARY_DB_TOKENS) ||
+        family == ModuleFamily.LIBRARY || family == ModuleFamily.UPTODATE
+    ) return ModuleGroupKind.LIBRARIES
+
+    // Vendor/model/asset tooling.
+    if (hasAny(tok, TOOL_DB_TOKENS) || "tool" in tok || "anatomy" in tok)
+        return ModuleGroupKind.TOOLS
+
+    // Unrecognized DBs stay reference data, with their own titles untouched.
+    return ModuleGroupKind.REFERENCE
 }
 
 /**
@@ -160,12 +239,14 @@ fun classify(installed: List<InstalledPack>, genericDbs: List<GenericDbRef>): Mo
     fun dbs(kind: ModuleGroupKind) = dbBuckets.getOrPut(kind) { ArrayList() }
 
     installed.forEach { packs(kindOf(it)).add(it) }
-    genericDbs.forEach { dbs(if (dbIsSearchOnly(it)) ModuleGroupKind.SEARCH_FEEDS else ModuleGroupKind.REFERENCE).add(it) }
+    genericDbs.forEach { dbs(kindOfDb(it)).add(it) }
 
     val visibleKinds = listOf(
         ModuleGroupKind.QUIZ_BANKS,
         ModuleGroupKind.LIBRARIES,
+        ModuleGroupKind.DRUGS,
         ModuleGroupKind.TOOLS,
+        ModuleGroupKind.GLOSSARY,
         ModuleGroupKind.REFERENCE,
         ModuleGroupKind.OTHER,
     )

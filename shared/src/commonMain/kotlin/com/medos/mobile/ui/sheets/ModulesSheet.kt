@@ -44,7 +44,9 @@ private fun GroupIcon(kind: ModuleGroupKind, size: Dp) {
     val (icon, tone) = when (kind) {
         ModuleGroupKind.QUIZ_BANKS -> Icons.Rounded.Quiz to x.rose
         ModuleGroupKind.LIBRARIES -> Icons.Rounded.MenuBook to x.amber
+        ModuleGroupKind.DRUGS -> Icons.Rounded.Medication to x.green
         ModuleGroupKind.TOOLS -> Icons.Rounded.Build to x.violet
+        ModuleGroupKind.GLOSSARY -> Icons.Rounded.Spellcheck to x.teal
         ModuleGroupKind.REFERENCE -> Icons.Rounded.Storage to x.blue
         ModuleGroupKind.OTHER -> Icons.Rounded.Inventory2 to x.blue
         ModuleGroupKind.SEARCH_FEEDS -> Icons.Rounded.Search to x.teal
