@@ -19,7 +19,7 @@ import com.medos.mobile.ui.theme.Med
 /** Everything not pinned to the bottom bar lives here. Items open full screens WITHOUT the nav bar. */
 @Composable
 fun MoreSheet(
-    unpinned: List<Feature>, installedModules: Int, logCount: Int,
+    unpinned: List<Feature>, mainModules: Int, searchFeeds: Int, logCount: Int,
     canPin: Boolean, onTogglePin: (String) -> Unit,
     onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit, onClose: () -> Unit,
 ) {
@@ -52,10 +52,11 @@ fun MoreSheet(
         Section("Data") {
             ItemCard(
                 Icons.Rounded.Folder, x.blue, "Modules",
-                when (installedModules) {
-                    0 -> "No content installed"
-                    1 -> "1 content pack installed"
-                    else -> "$installedModules content packs installed"
+                when {
+                    mainModules == 0 && searchFeeds == 0 -> "No content installed"
+                    mainModules == 0 -> "$searchFeeds search feeds"
+                    searchFeeds == 0 -> "$mainModules main modules"
+                    else -> "$mainModules main modules · $searchFeeds search feeds"
                 },
                 { onOpenPage(SheetPage.Modules()) },
             )

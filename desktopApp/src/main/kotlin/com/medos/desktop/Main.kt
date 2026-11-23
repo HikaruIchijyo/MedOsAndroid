@@ -15,6 +15,7 @@ import com.medos.mobile.data.CalcSelfTest
 import com.medos.mobile.data.PdfExportSelfTest
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.GlbSelfTest
+import com.medos.mobile.data.ModuleGroupsSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
 import com.medos.mobile.data.QuizProgressSelfTest
 import com.medos.mobile.data.RepositorySelfTest
@@ -53,6 +54,7 @@ private fun ciSelfTests() {
         "search-ui" to { SearchUiSelfTest.run() },
         "appdata-restore" to { com.medos.mobile.data.AppDataRestoreSelfTest.run() },
         "quiz-progress" to { QuizProgressSelfTest.run() },
+        "module-groups" to { ModuleGroupsSelfTest.run() },
     )
     val failures = ArrayList<String>()
     for ((name, test) in tests) {

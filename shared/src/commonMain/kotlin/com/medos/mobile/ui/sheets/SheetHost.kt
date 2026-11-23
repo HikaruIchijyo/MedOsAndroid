@@ -15,6 +15,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.ModuleGroup
+import com.medos.mobile.data.packs.classify
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.ImportController
@@ -35,6 +37,11 @@ sealed interface SheetPage {
      * the "can't close the database" loop cannot be reached from a module tap.
      */
     data class ModuleDetails(val packs: List<InstalledPack>, val back: Boolean = true) : SheetPage
+    /**
+     * The members of one group from the main-module classifier. Like ModuleDetails this is a sheet
+     * page, not a browser route — no `data:`/`table:`/`file:` deep link can reach it.
+     */
+    data class ModuleGroupDetail(val group: ModuleGroup, val back: Boolean = true) : SheetPage
     /**
      * Metadata-only view of one discovered SQLite file. No route is registered for it: it lives on
      * the sheet stack only, so no `data:`/`table:`/`file:` browser can be reached by a deep link.
@@ -101,16 +108,22 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
     val openNewTab = LocalOpenNewTab.current
     val clipboard = LocalClipboardManager.current
+    // Pure, in-memory grouping of the already-loaded snapshots: no disk read, repository call or
+    // state write in composition. Recomputes only when the installed packs or generic DBs change.
+    val installed = env.import.installed
+    val genericDbs = LocalRepoData.current.genericDbIndex
+    val moduleIndex = remember(installed, genericDbs) { classify(installed, genericDbs) }
     when (p) {
         SheetPage.More -> MoreSheet(
-            env.unpinned, env.import.installed.size, data.logs.size,
+            env.unpinned, moduleIndex.mainModuleCount, moduleIndex.hidden.sumOf { it.count }, data.logs.size,
             canPin = env.settings.pinnedFeatures().size < MaxPinned,
             onTogglePin = { route -> env.vm.togglePin(route) },
             onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose,
         )
         is SheetPage.Modules -> ModulesSheet(
-            env.import, p.back,
+            env.import, moduleIndex, p.back,
             onBack = { if (p.back) env.onPage(SheetPage.More) else env.onClose() },
+            onOpenGroup = { group -> env.onPage(SheetPage.ModuleGroupDetail(group, p.back)) },
             // A module tap never navigates to a DB route — it pushes a metadata-only sheet on this
             // same sheet stack. Back returns to Modules; close dismisses everything.
             onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
@@ -121,6 +134,13 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             p.packs,
             onBack = { env.onPage(SheetPage.Modules(p.back)) },
             onClose = env.onClose,
+        )
+        is SheetPage.ModuleGroupDetail -> ModuleGroupDetailSheet(
+            env.import, p.group,
+            onBack = { env.onPage(SheetPage.Modules(p.back)) },
+            onClose = env.onClose,
+            onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
+            onOpenDb = { db -> env.onPage(SheetPage.GenericDb(db, p.back)) },
         )
         is SheetPage.GenericDb -> GenericDbDetailSheet(
             p.db,

@@ -1,7 +1,6 @@
 package com.medos.mobile.ui.sheets
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,11 +16,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
+import com.medos.mobile.data.packs.ModuleGroup
+import com.medos.mobile.data.packs.ModuleGroupKind
+import com.medos.mobile.data.packs.ModuleIndex
 import com.medos.mobile.data.packs.PackFileKind
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
@@ -34,18 +37,35 @@ import com.medos.mobile.ui.theme.Med
 private fun Muted(t: String, m: Modifier = Modifier) =
     Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+/** One consistent icon + colour per main-module container, parallel to familyVisual. */
+@Composable
+private fun GroupIcon(kind: ModuleGroupKind, size: Dp) {
+    val x = Med.extras
+    val (icon, tone) = when (kind) {
+        ModuleGroupKind.QUIZ_BANKS -> Icons.Rounded.Quiz to x.rose
+        ModuleGroupKind.LIBRARIES -> Icons.Rounded.MenuBook to x.amber
+        ModuleGroupKind.TOOLS -> Icons.Rounded.Build to x.violet
+        ModuleGroupKind.REFERENCE -> Icons.Rounded.Storage to x.blue
+        ModuleGroupKind.OTHER -> Icons.Rounded.Inventory2 to x.blue
+        ModuleGroupKind.SEARCH_FEEDS -> Icons.Rounded.Search to x.teal
+    }
+    IconChip(icon, tone, size, kind.title)
+}
+
 /**
  * Modules: everything about the content on this device in one place — what is installed, what is
  * waiting to be imported, and the checks over it. The app ships no data, so this is the only way
- * content gets in. Installed packs are presented as one card per [ModuleFamily], so ten NBME forms
- * read as a single "Question Banks" module instead of a wall of near-identical rows.
+ * content gets in. Installed packs are presented as one card per [ModuleGroup], so ten NBME forms
+ * read as a single "Question Banks" module instead of a wall of near-identical rows. Search-only
+ * feeds are kept out of the tiles and shown in a collapsed "Search data" disclosure.
  *
- * It reads from [ImportController] and the shared snapshot; nothing here touches the disk during
- * composition.
+ * It reads from [ImportController] and the [moduleIndex] snapshot computed by the host; nothing
+ * here touches the disk during composition.
  */
 @Composable
 fun ModulesSheet(
-    import: ImportController, back: Boolean, onBack: () -> Unit,
+    import: ImportController, moduleIndex: ModuleIndex, back: Boolean, onBack: () -> Unit,
+    onOpenGroup: (ModuleGroup) -> Unit,
     onOpenPack: (List<InstalledPack>) -> Unit, onOpenDb: (GenericDbRef) -> Unit, onClose: () -> Unit,
 ) {
     val x = Med.extras
@@ -53,20 +73,24 @@ fun ModulesSheet(
     // folder full of archives can never be bulk-imported by accident.
     val pickFile = rememberFilePicker { path -> import.importPath(path) }
     val status = LocalRepoData.current.status
-    val genericDbs = LocalRepoData.current.genericDbIndex
     val installed = import.installed
     val failed = status.tests.count { !it.passed }
     val total = status.tests.size
     val allGood = total > 0 && failed == 0
     val bytes = installed.sumOf { it.bytesOnDisk }
-    val grouped = installed.groupBy { ModuleFamily.ofPack(it.id, it.title, it.manifest.source) }
+    val groups = moduleIndex.groups
+    val hidden = moduleIndex.hidden
+    val mainModuleCount = moduleIndex.mainModuleCount
+    val visibleDbs = groups.flatMap { it.dbs }
+    val hiddenCount = hidden.sumOf { it.count }
 
     SheetColumn {
         SheetHeader(
             "Modules",
             when {
-                installed.isEmpty() -> "No content installed"
-                else -> "${grouped.size} module${if (grouped.size == 1) "" else "s"} · ${sizeLabel(bytes)}"
+                mainModuleCount == 0 && hiddenCount == 0 -> "No content installed"
+                mainModuleCount == 0 -> "Search data only"
+                else -> "$mainModuleCount module${if (mainModuleCount == 1) "" else "s"} · ${sizeLabel(bytes)}"
             },
             onBack.takeIf { back },
         ) {
@@ -95,8 +119,9 @@ fun ModulesSheet(
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
-                                installed.isEmpty() -> "No content installed"
-                                allGood -> "${grouped.size} module${if (grouped.size == 1) "" else "s"} ready"
+                                mainModuleCount == 0 && hiddenCount == 0 -> "No content installed"
+                                mainModuleCount == 0 -> "Search data only"
+                                allGood -> "$mainModuleCount module${if (mainModuleCount == 1) "" else "s"} ready"
                                 else -> "$failed of $total checks failed"
                             },
                             style = MaterialTheme.typography.titleMedium,
@@ -159,26 +184,20 @@ fun ModulesSheet(
             }
         }
 
-        // ── Installed, one card per family ──
-        if (grouped.isNotEmpty()) {
+        // ── Installed, one card per main-module group (search feeds excluded) ──
+        if (groups.isNotEmpty()) {
             SectionLabel("Installed modules")
-            grouped.forEach { (family, packs) ->
-                ModuleGroupCard(
-                    family, packs,
-                    onOpen = onOpenPack,
-                    onRemove = { import.removing = it },
-                )
-            }
+            groups.forEach { group -> ModuleGroupCard(group, onOpen = onOpenGroup) }
         }
 
-        // ── Every installed SQLite file, including nested/unknown-schema ones ──
+        // ── Every non-search SQLite file, including nested/unknown-schema ones ──
         // Unknown-schema DBs (e.g. a nested vendor DB with its own manifest) are listed here because
         // no content reader handles them; the detail sheet shows metadata only, never a row browser.
-        if (genericDbs.isNotEmpty()) {
-            SectionLabel("Databases · ${genericDbs.size}")
+        if (visibleDbs.isNotEmpty()) {
+            SectionLabel("Databases · ${visibleDbs.size}")
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    genericDbs.forEach { db ->
+                    visibleDbs.forEach { db ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenDb(db) }
                                 .padding(vertical = 8.dp),
@@ -192,6 +211,52 @@ fun ModulesSheet(
                             }
                             if (db.knownSchema) StatusBadge("Reader", x.teal.fg, x.teal.bg)
                             else StatusBadge("Metadata", x.amber.fg, x.amber.bg)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Search-only feeds: collapsed, informational, never standalone tiles ──
+        if (hidden.isNotEmpty()) {
+            var searchExpanded by remember { mutableStateOf(false) }
+            SectionLabel("Search data")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable { searchExpanded = !searchExpanded }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Search, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Search data ($hiddenCount)", style = MaterialTheme.typography.labelLarge)
+                            Muted("Used by Search · tap to expand")
+                        }
+                        Icon(
+                            if (searchExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AnimatedVisibility(searchExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            hidden.forEach { group ->
+                                group.dbs.forEach { db ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(18.dp))
+                                        Text(db.fileName, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
+                                    }
+                                }
+                                group.packs.forEach { pack ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                                        Text(pack.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -259,6 +324,16 @@ fun ModulesSheet(
         }
     }
 
+    PackRemoveConfirmation(import)
+}
+
+/**
+ * The single removal confirmation, shared by the Modules list and the group drill-down. Member rows
+ * only set [ImportController.removing] inside a click handler; this dialog is the sole caller of
+ * [ImportController.remove]. No state is written during composition.
+ */
+@Composable
+internal fun PackRemoveConfirmation(import: ImportController) {
     val target = import.removing
     if (target != null) {
         AlertDialog(
@@ -273,80 +348,24 @@ fun ModulesSheet(
 
 @Composable
 private fun ModuleGroupCard(
-    family: ModuleFamily?,
-    packs: List<InstalledPack>,
-    onOpen: (List<InstalledPack>) -> Unit,
-    onRemove: (InstalledPack) -> Unit,
+    group: ModuleGroup,
+    onOpen: (ModuleGroup) -> Unit,
 ) {
-    val bytes = packs.sumOf { it.bytesOnDisk }
-    val databases = packs.sumOf { p ->
-        p.manifest.entries.count { e ->
-            e.path.endsWith(".db", true) || e.path.endsWith(".sqlite", true) || e.path.endsWith(".sqlite3", true)
-        }
-    }
-    val firstPack = packs.firstOrNull()
-    // A generic pack whose path carries a real family token ("FCPS_Ethics") must not be labelled
-    // "Medical Databases". Known families are unchanged.
-    val title = if (family == null || family == ModuleFamily.OTHER) {
-        firstPack?.let { ModuleFamily.familyLabel(it.id, it.title, it.manifest.source, it.manifest.family) }
-            ?: family?.title ?: "Module"
-    } else family.title
-    val single = packs.size == 1
-    var expanded by remember { mutableStateOf(false) }
-
+    val count = group.count
     MedCard {
         Row(
-            // Every module card opens the metadata sheet — never a database browser. For a family
-            // with several packs this shows the family's combined metadata; the chevron below only
-            // reveals the individual packs so each can be inspected on its own.
-            Modifier.fillMaxWidth().clickable { onOpen(packs) }
-                .padding(14.dp),
+            // The whole card (and its chevron) drills into the group's member list. Each member then
+            // opens an existing metadata-only detail sheet — never a database browser.
+            Modifier.fillMaxWidth().clickable { onOpen(group) }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FamilyIcon(family, size = 44.dp)
+            GroupIcon(group.kind, 44.dp)
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Muted(
-                    buildString {
-                        if (databases > 0) { append(databases); append(if (databases == 1) " database" else " databases") }
-                        if (databases > 0 && packs.size > 1) append(" · ")
-                        if (packs.size > 1) { append(packs.size); append(" packs") }
-                        if ((databases > 0 || packs.size > 1)) append(" · ")
-                        append(sizeLabel(bytes))
-                    },
-                )
+                Text(group.kind.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Muted("$count ${if (count == 1) "item" else "items"} · ${sizeLabel(group.bytes)}")
             }
-            if (single) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                IconButton(onClick = { expanded = !expanded }) {
-                    Icon(
-                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        AnimatedVisibility(expanded && !single) {
-            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                packs.forEach { pack ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(listOf(pack)) }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(pack.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Muted("${sizeLabel(pack.bytesOnDisk)} · ${pack.manifest.entries.size} files")
-                        }
-                        TextButton({ onRemove(pack) }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -523,6 +542,92 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
 
         Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
     }
+}
+
+/**
+ * Members of one main-module group. Every row opens an existing metadata-only detail sheet, so no
+ * SQLite browser (and no `data:`/`table:`/`file:` route) is reachable from here.
+ */
+@Composable
+fun ModuleGroupDetailSheet(
+    import: ImportController,
+    group: ModuleGroup, onBack: () -> Unit, onClose: () -> Unit,
+    onOpenPack: (List<InstalledPack>) -> Unit, onOpenDb: (GenericDbRef) -> Unit,
+) {
+    val x = Med.extras
+    SheetColumn {
+        SheetHeader(
+            group.kind.title,
+            "${group.count} ${if (group.count == 1) "item" else "items"} · ${sizeLabel(group.bytes)} · metadata only",
+            onBack,
+        ) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+
+        if (group.kind == ModuleGroupKind.SEARCH_FEEDS) {
+            MedCard {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Search, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                    Muted("These feeds are used by Search only. They are not standalone modules and are not shown as tiles.")
+                }
+            }
+        }
+
+        if (group.packs.isNotEmpty()) {
+            SectionLabel("Packs · ${group.packs.size}")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    group.packs.forEach { pack ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable { onOpenPack(listOf(pack)) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(pack.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Muted("${sizeLabel(pack.bytesOnDisk)} · ${pack.manifest.entries.size} files")
+                            }
+                            TextButton({ import.removing = pack }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (group.dbs.isNotEmpty()) {
+            SectionLabel("Databases · ${group.dbs.size}")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    group.dbs.forEach { db ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable { onOpenDb(db) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        MedCard {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                Muted("Metadata only. This screen never opens a database; content is read from the app's own study screens.")
+            }
+        }
+
+        Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
+    }
+    PackRemoveConfirmation(import)
 }
 
 /**
