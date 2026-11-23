@@ -9,17 +9,20 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/docs/multiplatform.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**One shared UI. Android first. Desktop from the same code. Zero bundled medical data.**
+**One shared UI. Android first. Desktop from the same code. Bring your own data — zero bundled
+medical data.**
 
 </div>
 
 ---
 
-> ## 🔒 Nothing is invented
-> MedOS ships **no topics, drugs, questions or patient data**. Every row you see comes from a
-> content pack **you** import, verified file-by-file against its manifest before use. Packs are
-> verbatim, traceable copies of the source databases — never summaries or samples written by hand.
-> See [📦 Packs](docs/PACKS.md).
+> ## 🔒 Nothing is invented — bring your own data
+> MedOS is a **viewer**: this repository and the app contain **no medical data**, and none is stored
+> here. Every row you see comes from a content pack **you** import, verified file-by-file against its
+> manifest before use. Packs are verbatim, traceable copies of the source databases — never
+> summaries or samples written by hand.
+> See [📐 Data schemas](docs/SCHEMAS.md) to write your own packs, and [📦 Packs](docs/PACKS.md) to
+> install them.
 
 ---
 
@@ -27,6 +30,7 @@
 
 | | Feature | What it does |
 |:--:|---|---|
+| 🧾 | **Bring your own data** | A viewer for packs you supply — this repo and the APK store no medical data. [📐 Data schemas](docs/SCHEMAS.md) show how to write Q-Bank, drug, glossary and other packs. |
 | 🔎 | **Global search** | FTS5 across every installed pack, with a `LIKE` fallback — only results the app can actually open. |
 | 📖 | **Reader & library** | Full UpToDate topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
 | 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
@@ -100,7 +104,7 @@ Android builds need the local AAPT2 override:
 ## 🚀 Get started
 
 1. Install the current APK from [Releases](https://github.com/HikaruIchijyo/MedOsApp/releases).
-2. Copy your `.zip` packs to **`/sdcard/MedOs/upload/`** (anywhere under `/sdcard/MedOs` works — the scan recurses; `~/MedOs` on desktop).
+2. **Bring your own data:** copy your `.zip` packs to **`/sdcard/MedOs/upload/`** (anywhere under `/sdcard/MedOs` works — the scan recurses; `~/MedOs` on desktop). To author packs yourself, start with [📐 Data schemas](docs/SCHEMAS.md).
 3. Open **Settings → Modules** (or let the launch import find them) and grant file access if asked.
 4. Pick a pack — content appears as soon as verification finishes. Import logs go to `/sdcard/MedOs/import.log`.
 5. **Settings → Backup & restore** saves your progress to a real file, and restores from any saved file.
