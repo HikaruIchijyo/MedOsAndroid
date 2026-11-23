@@ -20,6 +20,7 @@ import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.EncryptedZipSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
+import com.medos.mobile.data.packs.UserPackSelfTest
 import com.medos.mobile.data.packs.V3PackSelfTest
 import com.medos.mobile.ui.HighlightSelfTest
 import com.medos.mobile.ui.MedApp
@@ -46,6 +47,11 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--search-ui-selftest")) {
         println(SearchUiSelfTest.run())
+        return
+    }
+    if (args.contains("--user-pack-selftest")) {
+        val rest = args.drop(args.indexOf("--user-pack-selftest") + 1).takeWhile { !it.startsWith("--") }
+        println(UserPackSelfTest.run(rest.getOrNull(0), rest.drop(1)))
         return
     }
     if (args.contains("--utd-selftest")) {

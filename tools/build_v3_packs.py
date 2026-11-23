@@ -362,6 +362,14 @@ def detect_db_role(path: str, tables: dict[str, int]) -> tuple[str, str]:
     lower = os.path.basename(path).lower()
     if {"Questions", "Answers"}.issubset(names):
         return "qbank", "qbank.v1"
+    # A deck without the Q-Bank answer table is still real content: store and verify it as a
+    # flashcard resource instead of labelling it a generic SQLite file.
+    if "Questions" in names and "Subjects" in names:
+        return "flashcard", "flashcard.v1"
+    if {"images", "conditions"}.issubset(names) or "visualdx" in lower:
+        return "visualdx", "visualdx.v1"
+    if {"entries", "entries_fts"}.issubset(names):
+        return "search-index", "search.v1"
     if {"Docs", "TOC"}.issubset(names):
         if "Graphics" in names or "utd" in lower or "uptodate" in lower:
             return "uptodate", "uptodate.v1"

@@ -1,0 +1,99 @@
+# Publishing MedOS v3 modules
+
+This is the contract for shipping data to a phone. It is intentionally boring: ordinary
+`.zip` files, one module each, plus two small text files that let a user verify what they
+downloaded before importing it.
+
+## One module = one `.zip`
+
+Every module is published as its **own** `.zip` file. There is no combined "all data" archive —
+a user installs only the modules they need, and a single corrupt or missing module never blocks
+the rest. Modules are grouped by folder for browsing; the folders are cosmetic, the importer
+recurses into them.
+
+```
+medos-packs-v2/
+├── packs.json                 # catalog of every module
+├── SHA256SUMS.txt             # sha256 of every zip, for offline verification
+├── qbanks/  qbank-uworld-step1.zip  qbank-amboss-step1.zip  …
+├── refs/    ref-drugs.zip  ref-disease.zip  ref-glossary.zip  …
+├── indexes/ idx-global-search.zip  idx-book-chapters.zip  …
+├── library/ …
+└── tools/   tool-acls.zip  tool-anatomy.zip …
+```
+
+Each zip follows [PACK-SPEC.md](PACK-SPEC.md): `manifest.json` at the root, the whole content
+folder under `files/` with original relative paths, and a SHA-256 + byte size for every file.
+Build them with `tools/build_v3_packs.py`, or a user-made folder with `tools/build_user_pack.py`:
+
+```sh
+python3 tools/build_v3_packs.py --archive <universal-desktop.zip> --out medos-packs-v2
+python3 tools/build_user_pack.py --folder ./my-bank --id my-bank --type qbank \
+        --title "My Bank" --out medos-packs-v2/qbanks
+python3 tools/build_user_pack.py --verify medos-packs-v2/qbanks/my-bank.zip
+```
+
+The builder writes to `<zip>.part` and renames only when complete, so an interrupted build never
+leaves a half-written module in the catalog.
+
+## `packs.json`
+
+The catalog is what a picker or update checker reads without opening every zip. It lists each
+module's stable `id`, capability `type`, `title`/`vendor`, `version`, the `zip` path relative to
+the catalog, its byte size and its SHA-256 (the same value as in `SHA256SUMS.txt`):
+
+```json
+{
+  "schema": "medos.packs.v1",
+  "generated": "2026-11-22",
+  "packs": [
+    {
+      "id": "qbank-uworld-step1", "type": "qbank",
+      "title": "UWorld Step 1", "vendor": "UWorld", "version": "2026.11.22",
+      "capabilities": ["qbank"],
+      "zip": "qbanks/qbank-uworld-step1.zip",
+      "zipBytes": 41773888, "installBytes": 56311336, "files": 534,
+      "sha256": "4e0c6b…f7094052f"
+    }
+  ]
+}
+```
+
+`id` is the install identity: the same id with a new version/hash updates in place; an identical
+zip SHA-256 is skipped instantly; a different id is a separate module. Nothing is keyed by folder.
+
+## `SHA256SUMS.txt`
+
+One `sha256  relative/path.zip` line per module, in standard `sha256sum` format. It exists so a
+download can be checked offline, before the app ever opens it:
+
+```sh
+cd medos-packs-v2
+sha256sum -c SHA256SUMS.txt            # "qbanks/qbank-uworld-step1.zip: OK" for each
+```
+
+The app does the same check internally as it extracts: a size or hash mismatch fails that module's
+import and leaves any previously installed copy untouched.
+
+## Installing on the phone
+
+1. Copy the whole `medos-packs-v2/` tree to the phone's shared storage as
+   `/sdcard/MedOs/modules/` (keep the group folders — discovery recurses into them). A zip may
+   also be dropped anywhere under `/sdcard/MedOs/`.
+2. Open MedOS → **Settings › Modules › Scan folder**. New and changed zips are listed; already
+   installed identical zips are not.
+3. Tap **Import**. Unpacking, hashing and verification run off the main thread with a live log;
+   progress is in real files and bytes. Closing the log does not cancel the import.
+4. Installed modules appear in **Settings › Modules**. Tap one for its manifest metadata. Search
+   only shows hits whose source module is actually installed, so a missing module never leaves a
+   "ghost" result that opens an empty reader.
+
+The same zips work on desktop (`~/MedOs/`) with the same layout. Nothing is copied into app-private
+storage, so uninstalling the app does not throw away a multi-gigabyte download, and re-importing an
+unchanged module is a no-op.
+
+## What is not published
+
+PDF/book modules are intentionally out of this release. They are excluded from the phone set and
+from the catalog; a missing module simply has no shelf in the app, which states that instead of
+showing invented content.

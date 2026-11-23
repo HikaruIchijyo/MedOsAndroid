@@ -37,7 +37,7 @@ MedOS v3 is the canonical format. External/third-party pack formats are supporte
 - Accept external ZIP/folder as-is.
 - Preserve attribution: display name, description, publisher, version, tags, icon.
 - Copy whole folder into installed resource `files/`.
-- Generate MedOS `resource.json` with sha256 for every file.
+- Generate a canonical MedOS v3 `manifest.json` with a SHA-256 and byte size for every file.
 - Missing hashes in source are fine; installed resource becomes verified.
 - Unsupported capability: import/store/verify, mark `unsupported-reader`, do not fake.
 

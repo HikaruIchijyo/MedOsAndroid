@@ -95,7 +95,7 @@ MedOS importer accepts:
 
 Minimum to be installable:
 1. `.zip` containing `manifest.json` and `files/...`
-2. Valid `schema/schemeVersion/id/type/title/version/files`
+2. Valid `schema/schemaVersion/id/type/title/version/files`
 3. SHA-256 for every file
 4. No path traversal (`..`, absolute paths, backslash tricks normalized)
 

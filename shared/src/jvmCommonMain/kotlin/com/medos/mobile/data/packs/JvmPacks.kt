@@ -11,6 +11,21 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /**
+ * Read any manifest the builders emit into the single view the app consumes. A v3 resource uses an
+ * object `source` and `files`/`dbs` arrays, which do NOT decode into the legacy `PackManifest`
+ * (`source` is a String there): without this branch [JvmPackInstaller.readManifest] silently
+ * returns null for every real built pack and the importer misroutes it to compat import. Shared by
+ * the store and the installer so discovery, pending and install agree on what a pack is.
+ */
+internal fun parsePackManifest(text: String): PackManifest? {
+    if (text.contains("\"medos.resource.v3\"") || text.contains("\"schemaVersion\":3") || text.contains("\"schemaVersion\": 3")) {
+        val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(text) }.getOrNull()
+        if (v3 != null && v3.id.isNotBlank()) return v3.toPackManifest()
+    }
+    return runCatching { PackJson.format.decodeFromString<PackManifest>(text) }.getOrNull()
+}
+
+/**
  * Packs on disk, one directory per pack:
  *
  *     <root>/<id>/manifest.json
@@ -180,17 +195,12 @@ class JvmPackStore(override val root: String) : PackStore {
         return pack
     }
 
-    private fun parseManifest(text: String): PackManifest? {
-        // v3
-        if (text.contains("\"medos.resource.v3\"") || text.contains("\"schemaVersion\":3") || text.contains("\"schemaVersion\": 3")) {
-            val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(text) }.getOrNull()
-            if (v3 != null && v3.id.isNotBlank()) return v3.toPackManifest()
-        }
-        return runCatching { PackJson.format.decodeFromString<PackManifest>(text) }.getOrNull()
-    }
+    private fun parseManifest(text: String): PackManifest? = parsePackManifest(text)
 
     companion object {
-        private val ID_RE = Regex("[a-z0-9][a-z0-9-]{0,63}")
+        // Matches the documented v3 id rule in PACK-SPEC.md. Dots and underscores are safe in a
+        // directory name; traversal (`..`) cannot match because the first character is alnum.
+        private val ID_RE = Regex("[a-z0-9][a-z0-9._-]{0,63}")
         fun validId(id: String) = ID_RE.matches(id)
     }
 }
@@ -263,9 +273,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     fun readManifest(zipPath: String): PackManifest? = runCatching {
         java.util.zip.ZipFile(File(zipPath)).use { zip ->
             val entry = zip.getEntry(PackJson.MANIFEST) ?: return@runCatching null
-            PackJson.format.decodeFromString<PackManifest>(
-                zip.getInputStream(entry).readBytes().decodeToString(),
-            )
+            parsePackManifest(zip.getInputStream(entry).readBytes().decodeToString())
         }
     }.getOrNull() ?: readManifestViaCentralDirectory(zipPath)
 
@@ -273,7 +281,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     private fun readManifestViaCentralDirectory(zipPath: String): PackManifest? = runCatching {
         val entry = ZipCrypto.entries(zipPath) { it == PackJson.MANIFEST }.firstOrNull() ?: return@runCatching null
         ZipCrypto.open(zipPath, entry, ZipCrypto.Keys(0, 0, 0)).use { input ->
-            PackJson.format.decodeFromString<PackManifest>(input.readBytes().decodeToString())
+            parsePackManifest(input.readBytes().decodeToString())
         }
     }.getOrNull()
 
