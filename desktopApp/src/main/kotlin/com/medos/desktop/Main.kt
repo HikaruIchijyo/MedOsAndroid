@@ -24,6 +24,7 @@ import com.medos.mobile.data.packs.V3PackSelfTest
 import com.medos.mobile.ui.HighlightSelfTest
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
+import com.medos.mobile.ui.SearchUiSelfTest
 import java.io.File
 
 fun main(args: Array<String>) {
@@ -41,6 +42,10 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--search-health-selftest")) {
         println(RepositorySelfTest.runSearchSourceHealth())
+        return
+    }
+    if (args.contains("--search-ui-selftest")) {
+        println(SearchUiSelfTest.run())
         return
     }
     if (args.contains("--utd-selftest")) {

@@ -2,6 +2,8 @@ package com.medos.mobile.ui.sheets
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -12,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -24,6 +28,8 @@ import com.medos.mobile.ui.ImportForeground
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sizeLabel
 import com.medos.mobile.ui.theme.Med
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
 
 @Composable
@@ -192,18 +198,39 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                import.log.take(120).forEach { line ->
-                    Text(
-                        line,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                CopyableLogLines(import.log.take(120))
             }
         }
 
         if (!import.running) {
             Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
+        }
+    }
+}
+
+/** Long-press any log line to copy exactly that line — the same gesture the app-wide Logs use. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CopyableLogLines(lines: List<String>) {
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var copiedIndex by remember { mutableStateOf(-1) }
+    lines.forEachIndexed { index, line ->
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = {
+                clipboard.setText(AnnotatedString(line))
+                copiedIndex = index
+                scope.launch { delay(1200); if (copiedIndex == index) copiedIndex = -1 }
+            }).padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                line,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (copiedIndex == index) Text("Copied", style = MaterialTheme.typography.labelSmall, color = Med.extras.green.fg)
         }
     }
 }

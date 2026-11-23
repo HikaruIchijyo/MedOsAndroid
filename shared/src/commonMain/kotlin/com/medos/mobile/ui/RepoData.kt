@@ -172,5 +172,29 @@ fun RepoData.localSearchHits(query: String): List<SearchHit> {
             )
         }
     }
+    // Conditions and library articles live in the document list, not the cross-source index. Without
+    // these hits "unified search" silently missed two whole installed capabilities. UpToDate is
+    // already indexed globally, so it is deliberately not repeated here.
+    out += documentSearchHits(documents, query)
     return out.take(40)
+}
+
+/** Searchable hits for installed content that has no row in the cross-source index. */
+internal fun documentSearchHits(documents: List<ReaderDocument>, query: String): List<SearchHit> {
+    val terms = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (terms.isEmpty()) return emptyList()
+    fun matches(vararg fields: String) = terms.all { t -> fields.any { it.contains(t, true) } }
+    val out = ArrayList<SearchHit>()
+    documents.forEach { d ->
+        val disease = d.id.startsWith("disease:")
+        if (!disease && !d.id.startsWith("lib:")) return@forEach
+        if (matches(d.title, d.subtitle)) out += SearchHit(
+            title = d.title,
+            kind = if (disease) "Condition · disease reference" else "Library topic",
+            summary = d.subtitle,
+            source = Source.Library,
+            route = "reader:${d.id}",
+        )
+    }
+    return out
 }
