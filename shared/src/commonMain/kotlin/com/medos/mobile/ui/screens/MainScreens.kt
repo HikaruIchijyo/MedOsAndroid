@@ -286,6 +286,23 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                 }
             } else if (results.isEmpty()) {
                 item { MedCard { Text("No results for “$query”.", Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium) } }
+                // Source health: say which available sources were searched, so an empty result is
+                // explained by missing packs rather than looking like a broken search.
+                item {
+                    val health = repo.searchSourceHealth()
+                    if (health.isNotEmpty()) {
+                        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            health.forEach { (label, available) ->
+                                FilterChip(
+                                    selected = available,
+                                    onClick = {},
+                                    enabled = false,
+                                    label = { Text(if (available) "$label ✓" else "$label not installed") },
+                                )
+                            }
+                        }
+                    }
+                }
                 item { Muted("Try a different word, or import the pack that covers it in Settings › Modules.", Modifier.padding(16.dp)) }
             } else if (expandedSource == null) {
                 // Top hit: the single best row, with the exact query marked in its title.

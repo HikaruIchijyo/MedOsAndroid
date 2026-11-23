@@ -32,7 +32,43 @@ import com.medos.mobile.ui.PackSources
 import com.medos.mobile.ui.SearchUiSelfTest
 import java.io.File
 
+/** All self-tests that need no device, network or external fixture — one JVM, one CI step. */
+private fun ciSelfTests() {
+    val tests = listOf(
+        "converter" to { DeviceConverterSelfTest.run() },
+        "repository" to { RepositorySelfTest.run() },
+        "diseases" to { RepositorySelfTest.runDiseases() },
+        "search-health" to { RepositorySelfTest.runSearchSourceHealth() },
+        "user-pack" to { UserPackSelfTest.run(null, emptyList()) },
+        "v3-pack" to { V3PackSelfTest.run() },
+        "import-pathways" to { ImportPathwaysSelfTest.run() },
+        "encrypted-zip" to { EncryptedZipSelfTest.run() },
+        "calculators" to { CalcSelfTest.run() },
+        "backup" to { BackupSelfTest.run() },
+        "anki-export" to { AnkiExportSelfTest.run() },
+        "pdf-export" to { PdfExportSelfTest.run() },
+        "highlights" to { HighlightSelfTest.run() },
+        "search-ui" to { SearchUiSelfTest.run() },
+        "appdata-restore" to { com.medos.mobile.data.AppDataRestoreSelfTest.run() },
+    )
+    val failures = ArrayList<String>()
+    for ((name, test) in tests) {
+        val result = runCatching { test() }
+        val summary = result.getOrNull()?.lineSequence()?.first().orEmpty()
+        // Several legacy self-tests report failures in their summary string instead of throwing.
+        val failed = result.isFailure || summary.contains("FAILED", ignoreCase = true)
+        println("CI ${if (failed) "FAIL" else "PASS"} $name · $summary")
+        if (failed) failures += result.exceptionOrNull()?.let { "$name: ${it.message ?: it::class.simpleName}" }
+            ?: "$name: ${summary.take(200)}"
+    }
+    if (failures.isNotEmpty()) error("Self-tests failed: ${failures.joinToString("; ")}")
+}
+
 fun main(args: Array<String>) {
+    if (args.contains("--ci-selftests")) {
+        ciSelfTests()
+        return
+    }
     if (args.contains("--converter-selftest")) {
         println(DeviceConverterSelfTest.run())
         return

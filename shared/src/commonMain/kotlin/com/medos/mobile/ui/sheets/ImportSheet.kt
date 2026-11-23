@@ -182,6 +182,19 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            // Post-import trust: what the repository actually sees, not the zip's claim.
+                            r.report?.let { report ->
+                                if (report.summary.isNotBlank()) {
+                                    Text(report.summary, style = MaterialTheme.typography.labelSmall, color = x.teal.fg)
+                                }
+                                if (report.hasWarnings) {
+                                    Text(
+                                        report.warnings.joinToString(" · ").ifBlank { "${report.missingMedia} images missing from this pack" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = x.amber.fg,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

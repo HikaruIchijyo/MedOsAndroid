@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,6 +34,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var installer: JvmPackInstaller
     private lateinit var repo: SqliteMedRepository
     private var bootstrapped = false
+
+    /**
+     * A zip handed over by Open-with/Share-to, staged in app cache until storage access is granted.
+     * Nothing else in the import folder is ever touched by this path.
+     */
+    private var stagedIncoming: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -69,6 +76,15 @@ class MainActivity : ComponentActivity() {
         ) {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        // A rotation replays the same Intent; only a cold start stages it. A fresh intent while the
+        // activity is already up arrives through onNewIntent instead.
+        if (savedInstanceState == null) handleIncoming(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncoming(intent)
     }
 
     override fun onStart() {
@@ -80,6 +96,40 @@ class MainActivity : ComponentActivity() {
             bootstrapped = true
             Thread(::bootstrap, "pack-bootstrap").start()
         }
+        // A shared zip stays pending until access is granted, then goes straight to the importer.
+        if (stagedIncoming != null && hasStorageAccess()) publishIncoming()
+    }
+
+    /** Stage one shared zip (VIEW data Uri or SEND EXTRA_STREAM) and clear the intent so it is once. */
+    private fun handleIncoming(incoming: Intent) {
+        @Suppress("DEPRECATION")
+        val hasFile = incoming.data != null || incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) != null
+        if (!hasFile) return
+        stageIncomingPack(applicationContext, incoming) { result ->
+            runOnUiThread {
+                when {
+                    result.error != null -> {
+                        Toast.makeText(this, result.error, Toast.LENGTH_LONG).show()
+                        StartupImport.incomingError = result.error
+                    }
+                    result.path != null -> {
+                        stagedIncoming = result.path
+                        if (hasStorageAccess()) publishIncoming()
+                        else AndroidEnv.requestStorageAccess?.invoke()
+                    }
+                }
+                // Consume the Uri: a rotation or a repeated onNewIntent must not import it twice.
+                incoming.data = null
+                incoming.removeExtra(Intent.EXTRA_STREAM)
+                setIntent(incoming)
+            }
+        }
+    }
+
+    private fun publishIncoming() {
+        val path = stagedIncoming ?: return
+        stagedIncoming = null
+        StartupImport.incomingPath = path
     }
 
     /**

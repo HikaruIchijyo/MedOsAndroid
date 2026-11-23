@@ -12,6 +12,7 @@ import com.medos.mobile.data.LogLevel
 import com.medos.mobile.data.MedRepository
 import com.medos.mobile.data.pad2
 import com.medos.mobile.data.packs.ImportProgress
+import com.medos.mobile.data.packs.ImportReport
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.PackImportFailure
 import com.medos.mobile.data.packs.PackFile
@@ -361,13 +362,21 @@ class ImportController(
         progress = ImportProgress(file.name, "starting", 0, 0, 0, file.bytes)
         updateImportForeground(file.name, "starting", 0, file.bytes)
         line("${file.name} · ${sizeLabel(file.bytes)}")
-        val result = withContext(Dispatchers.IO) {
+        val imported = withContext(Dispatchers.IO) {
             p.installer.importFile(file.path, { pr ->
                 progress = pr
                 updateImportForeground(pr.fileName, pr.stage, pr.doneBytes, pr.totalBytes)
             }, secret = archiveSecret)
         }
+        // Post-import trust report: read back what the repository actually sees, rather than
+        // trusting the zip's own name or the "installed" message. A bounded sample of questions
+        // detects media refs the pack did not ship, which the UI shows as an inline placeholder.
+        val result = if (imported.ok) imported.copy(report = buildReport(p, imported.packId)) else imported
         results = results + result
+        result.report?.let { r ->
+            if (r.summary.isNotBlank()) line("   · ${r.summary}")
+            r.warnings.forEach { line("   · Warning: $it") }
+        }
         when (result.failure) {
             PackImportFailure.Encrypted -> {
                 passwordRequest = file.name
@@ -391,6 +400,42 @@ class ImportController(
         // shift under the user's finger and could send the next tap to the wrong file. The visible
         // list is recomputed once, after the entire batch, in drain().
         installed = withContext(Dispatchers.IO) { p.store.installed() }
+    }
+
+    /**
+     * Read back a freshly installed pack through the same repository the screens use. Nothing is
+     * invented: if the pack shipped no question banks the report is null and no row is shown.
+     * Only a small sample of questions is opened, so a 3,659-question bank stays fast to import.
+     */
+    private suspend fun buildReport(p: PackSources, packId: String): ImportReport? {
+        if (packId.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                repo.invalidate()
+                val banks = repo.quizBanks().filter { it.packId == packId }
+                if (banks.isEmpty()) return@runCatching null
+                var missing = 0
+                var opened = 0
+                for (bank in banks.take(4)) {
+                    val questions = repo.quizQuestions(bank.id, limit = 5)
+                    opened += questions.size
+                    missing += questions.sumOf { it.missingMedia }
+                }
+                val warnings = ArrayList<String>()
+                if (missing > 0) warnings += "$missing image${if (missing == 1) "" else "s"} referenced by $opened sampled question${if (opened == 1) "" else "s"} are not in this pack"
+                if (banks.any { b -> b.subjects.any { s -> s.sourceCount > s.questionCount } }) {
+                    warnings += "Some subjects contain fewer questions than the source declares"
+                }
+                val title = withContext(Dispatchers.IO) { p.store.find(packId) }?.title ?: banks.first().name
+                ImportReport(
+                    bankName = title,
+                    banks = banks.map { it.name },
+                    questionCount = banks.sumOf { it.questionCount },
+                    missingMedia = missing,
+                    warnings = warnings,
+                )
+            }.getOrNull()
+        }
     }
 
     /** Delete an installed pack from disk. The caller confirms first. */

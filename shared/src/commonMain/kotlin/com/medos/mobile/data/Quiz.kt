@@ -67,6 +67,8 @@ data class QuizQuestion(
     val promptImages: List<String> = emptyList(),
     /** Resolved absolute image paths referenced by the explanation HTML, in source order. */
     val explanationImages: List<String> = emptyList(),
+    /** Image refs in this question whose files are not present in the installed pack. */
+    val missingMedia: Int = 0,
 )
 
 /**

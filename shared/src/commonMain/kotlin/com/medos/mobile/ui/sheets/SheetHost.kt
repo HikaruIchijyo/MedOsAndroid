@@ -115,7 +115,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.logs.clear() },
             onCopy = { clipboard.setText(AnnotatedString(data.logsAsText())) },
         )
-        SheetPage.UserData -> UserDataSheet(onBack = { env.onPage(SheetPage.More) }, onClose = env.onClose)
+        SheetPage.UserData -> UserDataSheet(data, onBack = { env.onPage(SheetPage.More) }, onClose = env.onClose)
         SheetPage.OpenTabs -> OpenTabsSheet(
             data.openTabs, data.activeTabId,
             onSelect = { t -> data.activateTab(t.id); env.onNavigate(t.route) },

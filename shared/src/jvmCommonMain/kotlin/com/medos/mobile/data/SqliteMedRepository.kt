@@ -540,6 +540,13 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return out
     }
 
+    override fun searchSourceHealth(): List<Pair<String, Boolean>> = listOf(
+        "Global index" to (indexes() != null),
+        "UpToDate" to (utd() != null),
+        "Drug Reference" to (drugsDb() != null),
+        "Glossary" to (glossaryDb() != null),
+    )
+
     override fun search(query: String): List<SearchHit> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
@@ -942,11 +949,16 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private val IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
+    /** Resolved image paths plus how many refs could not be found in the installed pack. */
+    private data class ImageRefs(val paths: List<String>, val missing: Int)
+
     /** Resolve media refs from HTML against the installed DB's sibling files, never the network. */
-    private fun resolveImagePaths(refs: List<String>, dbPath: String?): List<String> {
-        if (refs.isEmpty() || dbPath.isNullOrBlank()) return emptyList()
-        val dir = java.io.File(dbPath).parentFile ?: return emptyList()
+    private fun resolveImagePaths(refs: List<String>, dbPath: String?): ImageRefs {
+        if (refs.isEmpty()) return ImageRefs(emptyList(), 0)
+        if (dbPath.isNullOrBlank()) return ImageRefs(emptyList(), refs.size)
+        val dir = java.io.File(dbPath).parentFile ?: return ImageRefs(emptyList(), refs.size)
         val out = ArrayList<String>(refs.size)
+        var missing = 0
         for (src in refs) {
             val clean = src.substringBefore('?').substringBefore('#')
             if (clean.isBlank()) continue
@@ -955,19 +967,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             else {
                 // Some packs store media under a sibling media/media-E folder with just the file name.
                 val name = clean.substringAfterLast('/')
-                if (name.isNotBlank()) {
-                    val hit = dir.listFiles()?.firstOrNull { it.isDirectory }?.let { sub ->
+                val hit = if (name.isNotBlank()) {
+                    dir.listFiles()?.firstOrNull { it.isDirectory }?.let { sub ->
                         java.io.File(sub, name).takeIf { it.isFile }
                     } ?: dir.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name.equals(name, true) }
-                    if (hit != null) out += hit.absolutePath
-                }
+                } else null
+                if (hit != null) out += hit.absolutePath else missing++
             }
         }
-        return out.distinct()
+        return ImageRefs(out.distinct(), missing)
     }
 
-    private fun quizImagePaths(raw: String?, dbPath: String?): List<String> {
-        if (raw.isNullOrBlank()) return emptyList()
+    private fun quizImagePaths(raw: String?, dbPath: String?): ImageRefs {
+        if (raw.isNullOrBlank()) return ImageRefs(emptyList(), 0)
         val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
         val refs = IMG_SRC_RE.findAll(markup)
             .map { it.groupValues[1].trim() }
@@ -977,7 +989,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     private fun resolveSectionImages(sections: List<ReaderSection>, dbPath: String?): List<ReaderSection> =
-        sections.map { s -> if (s.images.isEmpty()) s else s.copy(images = resolveImagePaths(s.images, dbPath)) }
+        sections.map { s -> if (s.images.isEmpty()) s else s.copy(images = resolveImagePaths(s.images, dbPath).paths) }
 
     override fun quizQuestions(
         bankId: Int, subjectId: Int?, systemId: Int?, limit: Int,
@@ -1104,6 +1116,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             schemes += q.scheme
             schemes += e.scheme
             val sub = r.subId?.substringBefore(',')?.trim()?.toIntOrNull()
+            val promptImgs = quizImagePaths(q.text, dbPath)
+            val explImgs = quizImagePaths(e.text, dbPath)
             QuizQuestion(
                 id = r.id.toInt(),
                 subjectId = sub ?: subjectId ?: 0,
@@ -1121,8 +1135,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     QBankCrypto.Scheme.Legacy in schemes -> "legacy"
                     else -> "plain"
                 },
-                promptImages = quizImagePaths(q.text, dbPath),
-                explanationImages = quizImagePaths(e.text, dbPath),
+                promptImages = promptImgs.paths,
+                explanationImages = explImgs.paths,
+                missingMedia = promptImgs.missing + explImgs.missing,
             )
         }
         synchronized(quizQuestionsCache) { cacheQuizQuestions(cacheKey, result) }

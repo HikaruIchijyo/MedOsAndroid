@@ -94,6 +94,27 @@ data class InstalledPack(
 /** Why an import stopped, so the UI can react (ask for a secret again) without parsing a message. */
 enum class PackImportFailure { None, Encrypted, BadSecret }
 
+/** What was actually found inside a pack after it was installed, shown in the import log. */
+data class ImportReport(
+    /** The installed pack's own title, never derived from the filename. */
+    val bankName: String,
+    /** Question banks found, with the source's own question counts. */
+    val banks: List<String> = emptyList(),
+    val questionCount: Int = 0,
+    /** Number of image refs in a sample of questions that the pack did not ship. */
+    val missingMedia: Int = 0,
+    /** e.g. "2 images referenced by questions are not in this pack". */
+    val warnings: List<String> = emptyList(),
+) {
+    val hasWarnings: Boolean get() = warnings.isNotEmpty() || missingMedia > 0
+    /** One compact line for the log card. */
+    val summary: String get() = listOfNotNull(
+        bankName.ifBlank { null },
+        if (questionCount > 0) "$questionCount questions" else null,
+        if (banks.size > 1) "${banks.size} banks" else null,
+    ).joinToString(" · ")
+}
+
 /** Result of importing one `.zip`. [message] is written for the user, never a stack trace. */
 data class PackImportResult(
     val packId: String,
@@ -102,6 +123,8 @@ data class PackImportResult(
     val bytes: Long = 0,
     val files: Int = 0,
     val failure: PackImportFailure = PackImportFailure.None,
+    /** Present after a successful install: what the repo actually sees, not what the zip claimed. */
+    val report: ImportReport? = null,
 )
 
 /**

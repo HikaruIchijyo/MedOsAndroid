@@ -19,6 +19,8 @@ enum class Feature(
     Search("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search, "Find anything"),
     Library("library", "Library", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "Reference content from your packs"),
     QBank("qbank", "Q-Bank", Icons.Rounded.Quiz, Icons.Outlined.Quiz, "Questions by bank and subject, with explanations"),
+    Flashcards("flashcards", "Flashcards", Icons.Rounded.Layers, Icons.Outlined.Layers, "Spaced-repetition review of your wrong answers"),
+    Stats("stats", "Study stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart, "Accuracy, streaks and progress by bank"),
     Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
     Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),
     Calculators("calculators", "Calculators", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "Scores and dosing calculators", barLabel = "Calc"),
@@ -60,7 +62,7 @@ fun availableFeatures(): List<Feature> {
             // A bare-bone install still has a calculator: it needs no data pack.
             Feature.Home, Feature.Search, Feature.Calculators, Feature.Dose -> true
             Feature.Library -> hasDocuments
-            Feature.QBank -> hasBanks
+            Feature.QBank, Feature.Flashcards, Feature.Stats -> hasBanks
             Feature.Clinical, Feature.Diseases -> hasClinical
             Feature.Drugs -> hasDrugs
             Feature.Glossary -> hasGlossary

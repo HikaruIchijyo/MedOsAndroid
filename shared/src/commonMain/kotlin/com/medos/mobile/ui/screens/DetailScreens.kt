@@ -53,6 +53,45 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 @Composable
 private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bottomBar = bottomBar)
 
+/**
+ * Figures a question references, resolved against files inside the installed pack. When the source
+ * HTML names an image the pack did not ship, say so inline rather than showing a silent blank — the
+ * user can then tell a missing asset from a broken download. Nothing is fetched from the network.
+ */
+@Composable
+private fun QuestionFigures(images: List<String>, missing: Int = 0) {
+    val shown = images.distinct().take(4)
+    if (shown.isEmpty() && missing == 0) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.forEach { path ->
+            val bitmap = remember(path) { loadPackImageScaled(path, 1200) }
+            if (bitmap != null) {
+                Image(
+                    bitmap, contentDescription = "Figure from this question",
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
+        if (missing > 0) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.ImageNotSupported, null, Modifier.size(18.dp), tint = Med.extras.amber.fg)
+                Text(
+                    "$missing image${if (missing == 1) "" else "s"} referenced by this question " +
+                        "${if (missing == 1) "is" else "are"} not included in this pack.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Med.extras.amber.fg,
+                )
+            }
+        }
+    }
+}
+
 // ───────── Q-Bank question ─────────
 /** Question player over the verbatim questions of the imported Q-bank packs. */
 @Composable
@@ -244,6 +283,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                             )
                         }
                     }
+                    item { QuestionFigures(q.promptImages, q.missingMedia) }
                     // Peek shows one short definition from the installed glossary for this topic.
                     // With no glossary hit there is no button: nothing is invented for a peek.
                     val hasPeek = !peekDefinition.isNullOrBlank()
@@ -314,6 +354,9 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                                             style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                                             locator = qlocator,
                                         )
+                                        if (q.explanationImages.isNotEmpty()) {
+                                            QuestionFigures(q.explanationImages)
+                                        }
                                     }
                                 }
                             }

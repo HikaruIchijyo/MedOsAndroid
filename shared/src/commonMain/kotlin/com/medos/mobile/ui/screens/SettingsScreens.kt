@@ -82,6 +82,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
             Section("Your data") {
                 ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
                 ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
+                ItemCard(Icons.Rounded.Build, x.blue, "Convert data packs", "Turn readable databases in a folder into MedOS packs", { onOpen("convert") })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
                 ItemCard(Icons.Rounded.DeleteForever, x.rose, "Delete all data", "Packs, logs, notes, settings and progress", { onOpen("settings/data") })
             }
@@ -662,7 +663,10 @@ fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
     val x = Med.extras
     SubScreen("Home and feedback", "Recent items and haptics", onBack) {
         item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show recent content on Home", "Quick links to recently opened content", settings.showRecents, vm::setRecents) } }
-        item { Section("Feedback") { SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics) } }
+        item { Section("Feedback") {
+            SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics)
+            SwitchCard(Icons.Rounded.VolumeUp, x.blue, "Sound effects", "Quiet UI sounds; turn off for a fully silent app", settings.sound, vm::setSound)
+        } }
     }
 }
 

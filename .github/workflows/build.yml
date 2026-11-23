@@ -1,7 +1,7 @@
 name: build
 
-# One pre-release per build, tagged v0.1.<run number>. Every push to `dev` (development) or
-# `kate` (stable) is checked first; only a green check builds the APK. Mobile is the only shipped
+# One pre-release per build, tagged v0.1.<run number>. Every push to `dev`, the data-core rewrite
+# or `kate` (stable) is checked first; only a green check builds the APK. Mobile is the only shipped
 # target in this phase — the desktop/other platform jobs are enabled in Phase 7, once the shared
 # code is stable.
 on:
@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - dev
+      - rewrite/data-core
       - kate
 
 permissions:
@@ -33,6 +34,9 @@ jobs:
           set -eu
           bad=0
           for f in $(git ls-files); do
+            # Synthetic cross-tool test fixture: placeholder rows and stub media, no medical data.
+            # The user-pack importer self-test needs it to catch builder/importer format drift.
+            [ "$f" = "tools/testdata/user-deck-fixture.zip" ] && continue
             case "$f" in
               *.db|*.sqlite|*.sqlite3|*.zip|*.part|*.keystore|*.jks|*.pem|*.p12|.env|*.env|.env.*|.archive_keys|local.properties)
                 echo "::error file=$f::Data, pack or secret file must never be committed"
@@ -56,9 +60,13 @@ jobs:
       # setup-gradle is intentionally omitted: a stale cache restored from the pre-wipe history
       # left POMs without their JARs and broke dependency resolution.
 
-      # Compiles every shared screen plus the desktop host without needing the Android SDK.
-      - name: Compile shared code
-        run: ./gradlew :shared:compileKotlinDesktop --no-daemon
+      # Compiles every shared screen plus the desktop host without needing the Android SDK, then
+      # runs the offline self-tests in one JVM (importer, packs, calculators, backups, exports,
+      # search and highlights). Failing self-tests fail the build before an APK is produced.
+      - name: Compile shared code and run self-tests
+        run: |
+          ./gradlew :shared:compileKotlinDesktop :desktopApp:compileKotlin --no-daemon
+          ./gradlew :desktopApp:run --args="--ci-selftests" --no-daemon
 
   android:
     name: Android APK

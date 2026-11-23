@@ -80,6 +80,8 @@ fun CalcCategory.icon(): ImageVector = when (this) {
         Feature.Home, Feature.Search, Feature.Clinical, Feature.Calculators -> it.teal
         Feature.Library, Feature.Diseases, Feature.Anatomy3D -> it.blue
         Feature.QBank -> it.amber
+        Feature.Flashcards -> it.violet
+        Feature.Stats -> it.blue
         Feature.Acls -> it.rose
         Feature.Drugs, Feature.Dose -> it.violet
         Feature.Glossary -> it.green

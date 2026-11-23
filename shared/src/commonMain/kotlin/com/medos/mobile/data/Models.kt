@@ -94,6 +94,8 @@ data class SavedHighlight(
     val source: String,
     val anchor: String,
     val note: String = "",
+    /** User-owned notebook this passage was filed under; empty means ungrouped. */
+    val notebook: String = "",
     val color: Long = 0x55FFC107L,
     val locator: String = "",
     val coords: String = "",

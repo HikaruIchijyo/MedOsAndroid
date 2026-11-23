@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.listMedOsBackups
 import com.medos.mobile.readMedOsBackup
+import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.rememberShareAction
 import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalDataRestored
@@ -481,7 +482,7 @@ fun ReaderToolsSheet(
  * imported state takes effect immediately without an app restart.
  */
 @Composable
-fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
+fun UserDataSheet(data: AppData, onBack: () -> Unit, onClose: () -> Unit) {
     val store = LocalUserDataStore.current
     val dataRestored = LocalDataRestored.current
     val share = rememberShareAction()
@@ -493,6 +494,20 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<UserDataBackup?>(null) }
+    var confirmResetProgress by remember { mutableStateOf(false) }
+    val pickProgress = rememberFilePicker { path ->
+        scope.launch {
+            val text = withContext(Dispatchers.IO) { readMedOsBackup(path) }
+            if (!text.isNullOrBlank() && data.quizProgress.importText(text)) {
+                note = "Study progress imported from ${path.substringAfterLast('/')}"
+                error = null
+                data.log(LogLevel.Info, "Progress", "Imported Q-Bank progress from a file")
+            } else {
+                error = "That file is not a MedOS study-progress export."
+                note = null
+            }
+        }
+    }
 
     fun buildExport(): String {
         val text = UserDataBackup.encode(store?.snapshot().orEmpty())
@@ -555,6 +570,22 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
                 }
             }
         }
+        Section("Study progress") {
+            Muted("Answers, due-card schedules and streaks can be saved on their own, without the rest of your settings and bookmarks.")
+            MedButton("Save progress to MedOs folder", {
+                val text = data.quizProgress.exportText()
+                scope.launch {
+                    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+                    val p = { n: Int -> n.toString().padStart(2, '0') }
+                    val stamp = "${now.year}${p(now.monthNumber)}${p(now.dayOfMonth)}-${p(now.hour)}${p(now.minute)}"
+                    val path = withContext(Dispatchers.IO) { saveMedOsFile("MedOS-progress-$stamp.txt", text) }
+                    if (path != null) { note = "Saved to $path"; error = null }
+                    else error = "Could not write to the MedOs folder. Grant storage access and try again."
+                }
+            }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Save)
+            MedButton("Import progress from a file", pickProgress, Modifier.fillMaxWidth(), icon = Icons.Rounded.Restore)
+            MedButton("Reset study progress", { confirmResetProgress = true }, Modifier.fillMaxWidth(), icon = Icons.Rounded.DeleteOutline)
+        }
         Section("Restore from MedOs folder") {
             if (backups.isEmpty()) {
                 MedCard {
@@ -579,6 +610,24 @@ fun UserDataSheet(onBack: () -> Unit, onClose: () -> Unit) {
         }
         error?.let { Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall) }
         note?.let { Text(it, color = cs.primary, style = MaterialTheme.typography.bodyMedium) }
+    }
+
+    if (confirmResetProgress) {
+        AlertDialog(
+            onDismissRequest = { confirmResetProgress = false },
+            title = { Text("Reset study progress?") },
+            text = { Text("Deletes every recorded answer, due-card schedule and streak. Your packs, bookmarks, notes and settings are untouched. This cannot be undone.") },
+            confirmButton = {
+                TextButton({
+                    data.quizProgress.reset()
+                    confirmResetProgress = false
+                    note = "Study progress reset"
+                    error = null
+                    data.log(LogLevel.Warn, "Progress", "Study progress reset")
+                }) { Text("Reset") }
+            },
+            dismissButton = { TextButton({ confirmResetProgress = false }) { Text("Cancel") } },
+        )
     }
 
     pending?.let { backup ->

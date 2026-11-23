@@ -245,10 +245,11 @@ class AppData(private val storage: SettingsStorage? = null) {
         if (highlights.remove(h)) { saveHighlights(); log(LogLevel.Info, "Highlights", "Removed a highlight") }
     }
 
-    fun setHighlightNote(h: SavedHighlight, note: String) {
+    fun setHighlightNote(h: SavedHighlight, note: String, notebook: String? = null) {
         val i = highlights.indexOfFirst { it.id == h.id }
         if (i < 0) return
-        highlights[i] = h.copy(note = note.trim())
+        highlights[i] = if (notebook == null) h.copy(note = note.trim())
+            else h.copy(note = note.trim(), notebook = notebook.trim())
         saveHighlights()
     }
 

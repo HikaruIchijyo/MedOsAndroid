@@ -123,6 +123,20 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         }
     }
 
+    // Open-with / Share-to (e.g. a qbank.zip tapped in Telegram): import exactly the staged file.
+    // This lives at the app root so a zip opened while locked or during onboarding is still handled;
+    // clearing the one-shot signal before the call makes a replay harmless.
+    LaunchedEffect(StartupImport.incomingPath) {
+        val path = StartupImport.incomingPath ?: return@LaunchedEffect
+        StartupImport.incomingPath = null
+        import.importPath(path)
+    }
+    LaunchedEffect(StartupImport.incomingError) {
+        val error = StartupImport.incomingError ?: return@LaunchedEffect
+        StartupImport.incomingError = null
+        data.log(LogLevel.Error, "Import", error)
+    }
+
     // Android cannot watch a folder, so while the app is open we quietly check for packs the user
     // copied in. A changed pack list reloads the content; an unchanged one costs a manifest read and
     // writes nothing, so this is safe to leave running for the whole session.
@@ -415,6 +429,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         ReaderScreen(data, settings, vm, repo, onSheet, open, back)
                     }
                     r == "incorrect" -> IncorrectQuestionsScreen(repo, data, open, back)
+                    r == "flashcards" -> FlashcardsScreen(repo, data, open, backIfDetail(r) ?: back)
+                    r == "stats" -> StatsScreen(data, open, backIfDetail(r) ?: back)
                     r == "question" -> QuestionScreen(repo, data, back)
                     r.startsWith("question:") -> {
                         // question:<bankId>:<subjectId>:<questionId>
@@ -445,6 +461,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         val spec = CalcSpec.find(r.removePrefix("calc:"))
                         if (spec != null) GenericCalcScreen(spec, data, back) else CalculatorsScreen(data, open, back)
                     }
+                    r == "convert" -> ConverterScreen(import.packsRoot, import.importFolder, backIfDetail(r) ?: back)
                     r == "logs" -> LogsScreen(data, back)
                     r == "bookmarks" -> BookmarksScreen(data, open, back)
                     r == "notes" -> NotesScreen(data, back)

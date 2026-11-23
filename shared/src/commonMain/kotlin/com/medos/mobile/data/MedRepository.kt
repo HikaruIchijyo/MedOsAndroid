@@ -137,6 +137,13 @@ interface MedRepository {
     /** Drugs with verbatim dosing rules from the installed drug pack. */
     fun realDrugs(): List<RealDrug>
 
+    /**
+     * Which search sources are installed AND readable on this device. Search itself hides
+     * unopenable sources so it never shows ghost hits; this exposes the same gate to the UI, which
+     * can then say *why* a term found nothing instead of leaving the user guessing.
+     */
+    fun searchSourceHealth(): List<Pair<String, Boolean>> = emptyList()
+
     /** Cross-content search over imported content. */
     fun search(query: String): List<SearchHit>
 
@@ -247,6 +254,7 @@ object EmptyMedRepository : MedRepository {
     override fun clinicalArticles(): List<ClinicalArticle> = emptyList()
     override fun glossaryDefinition(term: String): String? = null
     override fun realDrugs(): List<RealDrug> = emptyList()
+    override fun searchSourceHealth(): List<Pair<String, Boolean>> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()
     override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?, limit: Int): List<QuizQuestion> = emptyList()

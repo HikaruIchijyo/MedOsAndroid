@@ -11,4 +11,16 @@ import androidx.compose.runtime.setValue
  */
 object StartupImport {
     var requested by mutableStateOf(false)
+
+    /**
+     * A single zip staged by an Open-with/Share-to intent (Telegram, Files, Gmail). The platform
+     * shell copies the content-URI stream to app-private cache and sets this; [MedApp] clears it
+     * before calling `ImportController.importPath`, so one tap imports exactly one file. It is
+     * deliberately independent of [requested]: that flag only triggers a folder *scan*, which must
+     * never bulk-import other archives lying beside the one the user opened.
+     */
+    var incomingPath: String? by mutableStateOf(null)
+
+    /** A staging failure (unreadable URI, not a zip, too large), logged once by [MedApp]. */
+    var incomingError: String? by mutableStateOf(null)
 }

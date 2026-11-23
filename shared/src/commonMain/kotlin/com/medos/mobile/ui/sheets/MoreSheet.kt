@@ -35,6 +35,10 @@ fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onO
             ItemCard(Icons.Rounded.Highlight, x.amber, "Highlights", "Saved passages from every screen", { onNavigate("highlights") })
             ItemCard(Icons.Rounded.StickyNote2, x.green, "Notes", "Your own notes", { onNavigate("notes") })
         }
+        Section("Learning") {
+            ItemCard(Icons.Rounded.Layers, x.violet, "Flashcards", "Spaced-repetition review of due cards", { onNavigate("flashcards") })
+            ItemCard(Icons.Rounded.BarChart, x.blue, "Study stats", "Accuracy, streaks and progress by bank", { onNavigate("stats") })
+        }
         Section("Data") {
             ItemCard(
                 Icons.Rounded.Folder, x.blue, "Modules",

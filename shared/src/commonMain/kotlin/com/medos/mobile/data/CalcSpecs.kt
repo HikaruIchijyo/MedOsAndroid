@@ -1276,29 +1276,16 @@ private fun CalcSpec.copyMeta(c: Calculator): CalcSpec = CalcSpec(
     fields = fields, usesSex = usesSex, id = c.id, status = c.status, nativeId = c.nativeId, nativeName = c.nativeName, run = run,
 )
 
-/** Every runnable spec available (specific + generated for catalog). */
-internal fun allCalcSpecs(): List<CalcSpec> {
-    val byId = LinkedHashMap<String, CalcSpec>()
-    // Seed specifics/scores
-    (CalcSpec.formulaSpecsList + scoreSpecs() + specialSpecs).forEach { s ->
-        val key = specKey(s)
-        if (key.isNotBlank()) byId[key] = s
-    }
-    // Ensure every catalog entry resolves to a runnable spec (may reuse specific by title/id/nativeId)
-    auditCatalog.forEach { c ->
-        val s = specForCalculator(c)
-        byId[c.id] = s
-        if (s.title.isNotBlank()) byId[normalize(s.title)] = s
-    }
-    // Return one per catalog id plus any extras not in catalog
-    val result = LinkedHashMap<String, CalcSpec>()
-    auditCatalog.forEach { c -> specForCalculator(c).let { result[c.id] = it } }
-    (CalcSpec.formulaSpecsList + scoreSpecs() + specialSpecs).forEach { s ->
-        val id = s.id.ifBlank { specKey(s) }
-        if (id.isNotBlank() && result.values.none { it.id == s.id && s.id.isNotBlank() || it.title == s.title }) result[id] = s
-    }
-    return result.values.distinctBy { it.id.ifBlank { it.title } }
-}
+/**
+ * Every runnable spec the catalog actually exposes — one per catalog entry.
+ *
+ * The catalog is the source of truth for what a user can open. Raw inline specs are the
+ * implementations behind it: `specForCalculator` maps a catalogue row onto one of them (and copies
+ * the catalog's title/id onto it). Returning the raw specs as well made this list disagree with the
+ * catalog — the same calculator appeared twice under two titles — and broke the audit self-test.
+ * Routes still find raw specs through `CalcSpec.find`, which searches the inline lists first.
+ */
+internal fun allCalcSpecs(): List<CalcSpec> = auditCatalog.map { specForCalculator(it) }
 
 /** The catalog shown in calculator screens and search (full audit parity). */
 fun calculatorCatalog(): List<Calculator> = auditCatalog
