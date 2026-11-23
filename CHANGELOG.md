@@ -24,7 +24,7 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 - **ScreenCoverage contract** — a static destination→module table plus self-test, so a new screen
   cannot ship without a backing module (or an explicit data-independent marker) and honest install
   guidance. The four Q-Bank-derived screens share one install hint.
-- **Vendor scrub** — all `fcps`/`mingming` identifiers in source, fixtures and docs replaced with
+- **Vendor scrub** — all former vendor identifiers in source, fixtures and docs replaced with
   `SampleVendor`/`samplevendor`; the case-insensitive grep gate is zero in the tree. Commit
   `f9d8b77` in history is disclosed, not rewritten.
 

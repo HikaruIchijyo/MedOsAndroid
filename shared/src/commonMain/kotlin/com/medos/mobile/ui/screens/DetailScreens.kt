@@ -34,6 +34,7 @@ import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.hasSanfordEvidence
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.components.*
@@ -1046,6 +1047,11 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     var q by remember { mutableStateOf("") }
     val rd = LocalRepoData.current
     val drugs = rd.drugs
+    // The Sanford filter is offered only when a real `sanford_topics` table is installed.
+    val hasSanford = hasSanfordEvidence(rd.genericDbIndex)
+    val tabs = if (hasSanford) listOf("Monographs", "Sanford") else listOf("Monographs")
+    var drugTab by remember { mutableStateOf(tabs.first()) }
+    var sanford by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
         if (drugs.isEmpty()) {
@@ -1054,10 +1060,33 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
             data.log(LogLevel.Info, "Drugs", "Opened · ${drugs.size} drugs · ${drugs.sumOf { it.rules.size }} dosing rules")
         }
     }
+    LaunchedEffect(q, drugTab, repo) {
+        if (drugTab != "Sanford") {
+            sanford = emptyList()
+            return@LaunchedEffect
+        }
+        delay(160)
+        sanford = withContext(Dispatchers.IO) { repo.sanfordTopics(q) }
+    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) { TabBadge() } }
-        item { SearchField(q, { q = it }, "Search drugs") }
-        if (!rd.loaded && drugs.isEmpty()) {
+        if (hasSanford) item { Segmented(tabs, drugTab, { it }, { drugTab = it }) }
+        item { SearchField(q, { q = it }, if (drugTab == "Sanford") "Search Sanford topics" else "Search drugs") }
+        if (drugTab == "Sanford") {
+            items(sanford, key = { it.id }) { topic ->
+                ItemCard(Icons.Rounded.MenuBook, Med.extras.violet, topic.title, topic.subtitle) {
+                    data.activeDocumentId = topic.id
+                    onOpen("reader")
+                }
+            }
+            if (sanford.isEmpty()) item {
+                Muted(
+                    if (q.isBlank()) "No Sanford topics were found in the installed drug pack."
+                    else "No Sanford topic matches “${q.trim()}”.",
+                    Modifier.padding(16.dp),
+                )
+            }
+        } else if (!rd.loaded && drugs.isEmpty()) {
             item { SkeletonList(3) }
         } else {
             items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }
@@ -1231,6 +1260,8 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
     val x = Med.extras
     val manuals = rememberAclsManuals(repo)
     var liveMode by rememberSaveable { mutableStateOf(false) }
+    // 0 = all provider manuals; 1..3 = the three algorithm tabs from the desktop's ?algo= leaves.
+    var algoTab by rememberSaveable { mutableIntStateOf(0) }
 
     // Code time comes from the wall clock, so backgrounding the app does not freeze the clock.
     val startedAt = rememberSaveable { Clock.System.now().toEpochMilliseconds() }
@@ -1262,21 +1293,58 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                         }
                     }
                 }
-                if (manuals.isEmpty()) {
-                    item {
-                        ItemCard(Icons.Rounded.FolderOff, x.amber, "No ACLS/BLS manuals found",
-                            "Copy the AHA ACLS and BLS PDFs into the MedOs › books folder, then reopen this screen")
+                item {
+                    Segmented(listOf(0, 1, 2, 3), algoTab,
+                        { if (it == 0) "Manuals" else AclsAlgorithm.entries[it - 1].label },
+                        { algoTab = it })
+                }
+                if (algoTab == 0) {
+                    if (manuals.isEmpty()) {
+                        item {
+                            ItemCard(Icons.Rounded.FolderOff, x.amber, "No ACLS/BLS manuals found",
+                                "Copy the AHA ACLS and BLS PDFs into the MedOs › books folder, then reopen this screen")
+                        }
+                    } else {
+                        items(manuals, key = { it.path }) { b ->
+                            val label = if (b.name.contains("bls", true)) "BLS" else "ACLS"
+                            LongPressItemCard(
+                                if (b.kind == PackEntryKind.Pdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.MenuBook,
+                                if (label == "BLS") x.blue else x.rose,
+                                b.name,
+                                listOfNotNull(label, b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
+                                onClick = { data.selectBook(b); onOpen("pdf") },
+                            )
+                        }
                     }
                 } else {
-                    items(manuals, key = { it.path }) { b ->
-                        val label = if (b.name.contains("bls", true)) "BLS" else "ACLS"
-                        LongPressItemCard(
-                            if (b.kind == PackEntryKind.Pdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.MenuBook,
-                            if (label == "BLS") x.blue else x.rose,
-                            b.name,
-                            listOfNotNull(label, b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
-                            onClick = { data.selectBook(b); onOpen("pdf") },
-                        )
+                    val algorithm = AclsAlgorithm.entries[algoTab - 1]
+                    val pdfs = aclsAlgorithmPdfs(manuals, algorithm)
+                    item {
+                        MedCard {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(algorithm.label, style = MaterialTheme.typography.titleMedium)
+                                Muted(algorithm.subtitle)
+                                Muted("Only PDFs already installed on this device are listed; no algorithm is generated here.")
+                            }
+                        }
+                    }
+                    if (pdfs.isEmpty()) {
+                        item {
+                            ItemCard(
+                                Icons.Rounded.FolderOff, x.amber, "No ${algorithm.label} PDF found",
+                                "Copy an AHA PDF whose filename contains " +
+                                    algorithm.filenameTokens.joinToString(" / ") +
+                                    " into the MedOs › books folder, or import an ACLS pack, then reopen this screen",
+                            )
+                        }
+                    } else {
+                        items(pdfs, key = { it.path }) { b ->
+                            LongPressItemCard(
+                                Icons.Rounded.PictureAsPdf, x.rose, b.name,
+                                listOfNotNull("ACLS", b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
+                                onClick = { data.selectBook(b); onOpen("pdf") },
+                            )
+                        }
                     }
                 }
                 item {
@@ -1383,6 +1451,61 @@ fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
             )
         }
     }
+}
+
+/**
+ * Shared list for the two new readers. Every row is a real topic from an installed database; a
+ * device without that database is gated out of the feature and, if opened by an old link, simply
+ * sees the honest empty state. Bodies are read through [MedRepository.document] when tapped.
+ */
+@Composable
+private fun TopicReaderList(
+    title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone,
+    searchHint: String, emptyHint: String, sourceKey: Any,
+    source: (String) -> List<ReaderDocument>,
+    data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit,
+) {
+    var q by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
+    LaunchedEffect(q, sourceKey) {
+        delay(160)
+        entries = withContext(Dispatchers.IO) { source(q) }
+    }
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { ScreenHeader(title, subtitle, onBack) }
+        item { SearchField(q, { q = it }, searchHint) }
+        items(entries, key = { it.id }) { d ->
+            ItemCard(icon, tone, d.title, d.subtitle) {
+                data.activeDocumentId = d.id
+                onOpen("reader")
+            }
+        }
+        if (entries.isEmpty()) item {
+            Muted(if (q.isBlank()) emptyHint else "No topic matches “${q.trim()}”.", Modifier.padding(16.dp))
+        }
+    }
+}
+
+/** DDx topics from an installed `ddx.v1` pack, with no locally authored differentials. */
+@Composable
+fun DdxScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    TopicReaderList(
+        title = "DDx", subtitle = "Differentials from your installed packs",
+        icon = Icons.Rounded.Science, tone = Med.extras.blue,
+        searchHint = "Search differentials", emptyHint = "No DDx pack is installed. Import a DDx library pack in Settings › Modules.",
+        sourceKey = repo, source = { repo.ddxTopics(it) }, data = data, onOpen = onOpen, onBack = onBack,
+    )
+}
+
+/** Pathway topics from an installed pathways database, read verbatim with its own graph JSON. */
+@Composable
+fun PathwaysScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    TopicReaderList(
+        title = "Pathways", subtitle = "Pathways from your installed packs",
+        icon = Icons.Rounded.AccountTree, tone = Med.extras.blue,
+        searchHint = "Search pathways", emptyHint = "No pathways database is installed. Import a pathways library pack in Settings › Modules.",
+        sourceKey = repo, source = { repo.pathwayTopics(it) }, data = data, onOpen = onOpen, onBack = onBack,
+    )
 }
 
 @Composable

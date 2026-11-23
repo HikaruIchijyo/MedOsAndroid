@@ -196,6 +196,13 @@ class CalcSpec(
                 CalcOutput(g.fmt(1), "mmHg",
                     if (g < 15) "Normal on room air" else "Elevated — consider V/Q mismatch, diffusion impairment or shunt")
             },
+            CalcSpec("Winter's Formula", "Expected respiratory compensation in metabolic acidosis: 0.7 × HCO₃ + 20 ± 2", CalcCategory.AcidBaseElectrolytes,
+                listOf(num("hco3", "HCO₃ (mEq/L)", "24")),
+                id = "winters", status = "native", nativeId = "winters", nativeName = "Winter's Formula") { v, _ ->
+                val expected = 0.7 * v["hco3"]!! + 20
+                CalcOutput(expected.fmt(1), "mmHg",
+                    "Expected PaCO₂ ${(expected - 2).fmt(1)}–${(expected + 2).fmt(1)} mmHg (±2)")
+            },
             CalcSpec("Bicarbonate Deficit", "Estimated bicarbonate replacement deficit", CalcCategory.AcidBaseElectrolytes,
                 listOf(num("weight", "Weight (kg)", "70"), num("current", "Current bicarbonate (mEq/L)", "18"),
                     num("target", "Target bicarbonate (mEq/L)", "24", optional = true),
@@ -1057,6 +1064,7 @@ private val auditCatalog: List<Calculator> = listOf(
     Calculator("5277165", "Gentamicin Level Prediction", CalcCategory.Pharmacokinetics, "Supports aminoglycoside dosing, interval adjustment, or serum level interpretation.", "generated-executable-template", "lexi_5277165", "generated-pk-form"),
     Calculator("5277168", "Gestational Age", CalcCategory.ObstetricsNeonatology, "Estimates gestational age from pregnancy dating inputs.", "generated-executable-template", "lexi_5277168", "generated-executable-worksheet"),
     Calculator("5277177", "Glasgow Coma Scale", CalcCategory.Toxicology, "Scores level of consciousness using eye, verbal, and motor responses.", "exact-native-form", "gcs", "Glasgow Coma Scale"),
+    Calculator("glasgow_blatchford", "Glasgow-Blatchford Score", CalcCategory.GastroHepatology, "Upper gastrointestinal bleeding score from blood urea, haemoglobin, blood pressure, pulse, presentation, liver disease and heart failure.", "exact-native-form", "glasgow_blatchford", "Glasgow-Blatchford Score"),
     Calculator("5287762", "Glomerular Filtration Rate by Bedside Schwartz", CalcCategory.PediatricsGrowth, "Estimates glomerular filtration rate using the selected renal function equation.", "exact-generated-formula", "lexi_5287762", "exact-schwartz"),
     Calculator("7246238", "Glomerular Filtration Rate by CKD-EPI (2021)", CalcCategory.Renal, "Estimates glomerular filtration rate using the selected renal function equation.", "exact-generated-formula", "lexi_7246238", "exact-ckd-epi"),
     Calculator("7492896", "Glomerular Filtration Rate by CKD-EPI - Cystatin C (2012)", CalcCategory.Renal, "Estimates glomerular filtration rate using the selected renal function equation.", "exact-generated-formula", "lexi_7492896", "exact-ckd-epi-cystatin"),
@@ -1153,6 +1161,7 @@ private val auditCatalog: List<Calculator> = listOf(
     Calculator("5277230", "WHO Length for Age (<24 months)", CalcCategory.PediatricsGrowth, "Calculates pediatric growth percentiles from age, sex, and anthropometric measurements.", "generated-executable-template", "lexi_5277230", "generated-growth-worksheet"),
     Calculator("5277231", "WHO Weight for Age (<24 months)", CalcCategory.PediatricsGrowth, "Calculates pediatric growth percentiles from age, sex, and anthropometric measurements.", "generated-executable-template", "lexi_5277231", "generated-growth-worksheet"),
     Calculator("5277232", "WHO Weight for Length (<24 months)", CalcCategory.PediatricsGrowth, "Calculates pediatric growth percentiles from age, sex, and anthropometric measurements.", "generated-executable-template", "lexi_5277232", "generated-growth-worksheet"),
+    Calculator("winters", "Winter's Formula", CalcCategory.AcidBaseElectrolytes, "Expected PaCO₂ for metabolic acidosis: 0.7 × HCO₃ + 20 ± 2 mmHg.", "exact-native-form", "winters", "Winter's Formula"),
     Calculator("lung_blast", "Lung blast injury", CalcCategory.CriticalCareEmergency, "Primary blast lung injury severity grading from oxygenation and associated findings.", "exact-generated-formula", "lung_blast", "Lung blast injury"),
 )
 

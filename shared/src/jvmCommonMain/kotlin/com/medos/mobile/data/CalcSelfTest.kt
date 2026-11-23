@@ -65,6 +65,22 @@ object CalcSelfTest {
             "anion gap without albumin must not invent one",
         )
 
+        // New native/published formulas: numeric answer and the ±2 compensation band.
+        check(result("Winter's Formula", mapOf("hco3" to 24.0)) == "36.8", "Winter's formula numeric answer")
+        check(
+            CalcSpec.find("Winter's Formula")?.run(mapOf("hco3" to 24.0), false)?.label?.contains("34.8–38.8") == true,
+            "Winter's formula ±2 range label",
+        )
+        // Published Glasgow-Blatchford case: urea 3, male Hb 100 g/L 3, SBP 95 1, pulse >100 1,
+        // melaena 1, liver disease 2, no heart failure 0 → 11 points.
+        check(
+            result("Glasgow-Blatchford Score", mapOf(
+                "bun" to 3.0, "sex" to 1.0, "hb" to 100.0, "sbp" to 1.0,
+                "pulse" to 1.0, "presentation" to 1.0, "liver" to 2.0, "heart" to 0.0,
+            )) == "11",
+            "Glasgow-Blatchford published case total",
+        )
+
         // Two-way converters: same-to-same is identity and A→B→A returns the original dose.
         fun converter(title: String): CalcSpec = CalcSpec.find(title)
             ?: error("missing converter '$title'")

@@ -61,9 +61,15 @@ object ScreenCoverageSelfTest {
         }
         check("Library supplied by Libraries", supplies("Library") == setOf(ModuleGroupKind.LIBRARIES))
         check("Clinical supplied by Libraries", supplies("Clinical") == setOf(ModuleGroupKind.LIBRARIES))
+        listOf("Ddx", "Pathways").forEach { key ->
+            check("$key supplied by Libraries", supplies(key) == setOf(ModuleGroupKind.LIBRARIES))
+        }
         listOf("Drugs", "Dose").forEach { key ->
             check("$key supplied by Drugs", supplies(key) == setOf(ModuleGroupKind.DRUGS))
         }
+        check("Drugs coverage allows the Sanford tab",
+            row("Drugs")?.installHint?.contains("Sanford", ignoreCase = true) == true,
+            row("Drugs")?.installHint.orEmpty())
         check("Glossary supplied by Glossary", supplies("Glossary") == setOf(ModuleGroupKind.GLOSSARY))
         check("Diseases supplied by Reference", supplies("Diseases") == setOf(ModuleGroupKind.REFERENCE))
         listOf("Acls", "Anatomy3D", "Tools").forEach { key ->

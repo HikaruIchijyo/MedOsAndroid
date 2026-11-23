@@ -218,12 +218,228 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return when {
             parts.size == 2 && parts[0] == "utd" -> utdTopic(parts[1].toLongOrNull() ?: return null)
             parts.size == 2 && parts[0] == "disease" -> diseaseTopic(parts[1].toLongOrNull() ?: return null)
+            parts.size == 2 && parts[0] == "ddx" -> ddxTopic(parts[1])
+            parts.size == 2 && parts[0] == "pathway" -> pathwayTopic(parts[1])
+            parts.size == 2 && parts[0] == "sanford" -> sanfordTopic(parts[1])
             parts.size == 3 && parts[0] == "lib" -> {
                 val lib = libraryDb(parts[1]) ?: return null
                 libraryDocument(lib, parts[2].toLongOrNull() ?: return null)
             }
             else -> null
         }
+    }
+
+    // ───────────── DDx / Pathways / Sanford topic readers ─────────────
+
+    /** Quote a schema-derived identifier; the name itself is never used as SQL text. */
+    private fun String.quoted(): String = "\"${replace("\"", "\"\"")}\""
+
+    /** Column names come from the database's own PRAGMA, never from a hard-coded projection. */
+    private fun SQLiteConnection.columnNames(table: String): List<String> {
+        val out = ArrayList<String>()
+        rows("PRAGMA table_info(${table.quoted()})") { st ->
+            while (st.step()) out += st.getText(1)
+        }
+        return out
+    }
+
+    private fun List<String>.pick(vararg candidates: String): String? =
+        firstOrNull { name -> candidates.any { it.equals(name, ignoreCase = true) } }
+
+    private fun SQLiteStatement.cell(i: Int, limit: Int = 8000): String =
+        textOrNull(i)?.trim()?.take(limit).orEmpty()
+
+    private fun ddxDb(): SQLiteConnection? = dbWithTables("ddx", hint = "ddx")
+        ?: dbWithTables("ddx_topics", hint = "ddx")
+        ?: dbWithTables("ddx_differentials", hint = "ddx")
+        ?: dbWithTables("diagnoses", hint = "ddx")
+
+    private fun pathwayDb(): SQLiteConnection? = dbWithTables("pathways", hint = "pathway")
+        ?: dbWithTables("pathway_graph", hint = "pathway")
+
+    private fun sanfordDb(): SQLiteConnection? = dbWithTables("sanford_topics", hint = "sanford")
+        ?: dbWithTables("sanford_topics")
+
+    override fun ddxTopics(query: String): List<ReaderDocument> {
+        val conn = ddxDb() ?: return emptyList()
+        val q = query.trim()
+        val out = ArrayList<ReaderDocument>()
+        val cols = conn.columnNames("diagnoses")
+        if (cols.isNotEmpty()) {
+            val idCol = cols.pick("id", "diagnosis_id", "diagnosisid", "document_id") ?: cols.first()
+            val titleCol = cols.pick("diagnosisname", "diagnosis_name", "name", "title") ?: cols.getOrNull(1) ?: idCol
+            val where = if (q.isEmpty()) "" else " WHERE ${titleCol.quoted()} LIKE ?"
+            val sql = "SELECT ${idCol.quoted()}, ${titleCol.quoted()} FROM \"diagnoses\"$where" +
+                " ORDER BY ${titleCol.quoted()} COLLATE NOCASE LIMIT 500"
+            conn.rows(sql, if (q.isEmpty()) emptyList() else listOf("%$q%")) { st ->
+                while (st.step()) {
+                    val id = st.cell(0, 200)
+                    if (id.isNotBlank()) {
+                        val title = st.cell(1).ifBlank { "Diagnosis $id" }
+                        out += ReaderDocument("ddx:$id", title, "DDx", emptyList())
+                    }
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            // Older DDx packs ship only the pair table; its own name columns are still real content.
+            val pairCols = conn.columnNames("ddx")
+            val idCol = pairCols.pick("id", "id1", "rowid")
+            val aCol = pairCols.pick("id1diagnosis", "diagnosis1", "diagnosis_name")
+            val bCol = pairCols.pick("id2diagnosis", "diagnosis2", "differential")
+            if (idCol != null && (aCol != null || bCol != null)) {
+                val projection = listOfNotNull(idCol, aCol, bCol).joinToString { it.quoted() }
+                conn.rows("SELECT $projection FROM \"ddx\" LIMIT 500") { st ->
+                    while (st.step()) {
+                        val id = st.cell(0, 200)
+                        val names = listOfNotNull(aCol, bCol).mapIndexedNotNull { i, _ -> st.cell(i + 1).takeIf { it.isNotBlank() } }
+                        if (id.isNotBlank() && names.isNotEmpty()) {
+                            out += ReaderDocument("ddx:$id", names.joinToString(" vs "), "DDx", emptyList())
+                        }
+                    }
+                }
+            }
+        }
+        return out.distinctBy { it.id }
+    }
+
+    private fun ddxTopic(id: String): ReaderDocument? {
+        val conn = ddxDb() ?: return null
+        val cols = conn.columnNames("diagnoses")
+        val idCol = cols.pick("id", "diagnosis_id", "diagnosisid", "document_id") ?: return null
+        val base = conn.rows(
+            "SELECT * FROM \"diagnoses\" WHERE CAST(${idCol.quoted()} AS TEXT) = ? LIMIT 1", listOf(id),
+        ) { st ->
+            if (!st.step()) return@rows null
+            cols.mapIndexedNotNull { i, name -> st.cell(i).takeIf { it.isNotBlank() }?.let { name to it } }
+        } ?: return null
+        val titleCol = cols.pick("diagnosisname", "diagnosis_name", "name", "title") ?: idCol
+        val title = base.firstOrNull { it.first == titleCol }?.second ?: "DDx $id"
+        val sections = ArrayList<ReaderSection>()
+        base.forEach { (name, value) -> sections += ReaderSection(name, value) }
+        val pairCols = conn.columnNames("ddx")
+        if (pairCols.isNotEmpty()) {
+            val id1 = pairCols.pick("id1", "diagnosis_id_1", "diagnosisid1")
+            val id2 = pairCols.pick("id2", "diagnosis_id_2", "diagnosisid2")
+            val where = when {
+                id1 != null && id2 != null -> " WHERE CAST(${id1.quoted()} AS TEXT) = ? OR CAST(${id2.quoted()} AS TEXT) = ?"
+                id1 != null -> " WHERE CAST(${id1.quoted()} AS TEXT) = ?"
+                else -> ""
+            }
+            val args = when {
+                id1 != null && id2 != null -> listOf(id, id)
+                id1 != null -> listOf(id)
+                else -> emptyList()
+            }
+            conn.rows("SELECT * FROM \"ddx\"$where LIMIT 50", args) { st ->
+                while (st.step()) {
+                    val values = pairCols.mapIndexedNotNull { i, name -> st.cell(i).takeIf { it.isNotBlank() }?.let { name to it } }
+                    if (values.isNotEmpty()) {
+                        val heading = listOfNotNull(
+                            pairCols.pick("id1diagnosis", "diagnosis1")?.let { name -> values.firstOrNull { it.first == name }?.second },
+                            pairCols.pick("id2diagnosis", "diagnosis2")?.let { name -> values.firstOrNull { it.first == name }?.second },
+                        ).joinToString(" vs ").ifBlank { "DDx pair" }
+                        sections += ReaderSection(heading, values.joinToString("\n") { "${it.first}: ${it.second}" })
+                    }
+                }
+            }
+        }
+        return ReaderDocument("ddx:$id", title, "DDx", sections)
+    }
+
+    override fun pathwayTopics(query: String): List<ReaderDocument> {
+        val conn = pathwayDb() ?: return emptyList()
+        val cols = conn.columnNames("pathways")
+        if (cols.isEmpty()) return emptyList()
+        val idCol = cols.pick("id", "pathway_id", "pathwayid", "document_id") ?: cols.first()
+        val titleCol = cols.pick("title", "name", "pathway_name", "label") ?: cols.getOrNull(1) ?: idCol
+        val subCol = cols.pick("specialty", "specialty_name", "source", "category")
+        val q = query.trim()
+        val where = if (q.isEmpty()) "" else " WHERE ${titleCol.quoted()} LIKE ?"
+        val projection = listOfNotNull(idCol, titleCol, subCol).joinToString { it.quoted() }
+        val out = ArrayList<ReaderDocument>()
+        conn.rows("SELECT $projection FROM \"pathways\"$where ORDER BY ${titleCol.quoted()} COLLATE NOCASE LIMIT 500",
+            if (q.isEmpty()) emptyList() else listOf("%$q%")) { st ->
+            while (st.step()) {
+                val id = st.cell(0, 200)
+                if (id.isNotBlank()) {
+                    val subtitle = listOfNotNull("Pathways", subCol?.let { st.cell(2) }.takeUnless { it.isNullOrBlank() })
+                        .joinToString(" · ")
+                    out += ReaderDocument("pathway:$id", st.cell(1).ifBlank { "Pathway $id" }, subtitle, emptyList())
+                }
+            }
+        }
+        return out.distinctBy { it.id }
+    }
+
+    private fun pathwayTopic(id: String): ReaderDocument? {
+        val conn = pathwayDb() ?: return null
+        val cols = conn.columnNames("pathways")
+        val idCol = cols.pick("id", "pathway_id", "pathwayid", "document_id") ?: return null
+        val values = conn.rows("SELECT * FROM \"pathways\" WHERE CAST(${idCol.quoted()} AS TEXT) = ? LIMIT 1", listOf(id)) { st ->
+            if (!st.step()) return@rows null
+            cols.mapIndexedNotNull { i, name -> st.cell(i).takeIf { it.isNotBlank() }?.let { name to it } }
+        } ?: return null
+        val titleCol = cols.pick("title", "name", "pathway_name", "label") ?: idCol
+        val title = values.firstOrNull { it.first == titleCol }?.second ?: "Pathway $id"
+        val sections = ArrayList<ReaderSection>()
+        values.forEach { (name, value) -> sections += ReaderSection(name, value) }
+        val graphCols = conn.columnNames("pathway_graph")
+        if (graphCols.isNotEmpty()) {
+            val graphId = graphCols.pick("pathway_id", "pathwayid", "id")
+            val graphJson = graphCols.pick("graph_json", "graph", "json", "payload", "data")
+            if (graphId != null && graphJson != null) {
+                conn.rows(
+                    "SELECT ${graphJson.quoted()} FROM \"pathway_graph\" WHERE CAST(${graphId.quoted()} AS TEXT) = ? LIMIT 1",
+                    listOf(id),
+                ) { st ->
+                    if (st.step()) st.cell(0, 20_000).takeIf { it.isNotBlank() }?.let {
+                        sections += ReaderSection(graphJson, it)
+                    }
+                }
+            }
+        }
+        return ReaderDocument("pathway:$id", title, "Pathways", sections)
+    }
+
+    override fun sanfordTopics(query: String): List<ReaderDocument> {
+        val conn = sanfordDb() ?: return emptyList()
+        val cols = conn.columnNames("sanford_topics")
+        if (cols.isEmpty()) return emptyList()
+        val idCol = cols.pick("id", "topic_id", "topicid", "document_id") ?: cols.first()
+        val titleCol = cols.pick("title", "name", "topic", "topic_name") ?: cols.getOrNull(1) ?: idCol
+        val subCol = cols.pick("source", "category", "section", "drug")
+        val q = query.trim()
+        val where = if (q.isEmpty()) "" else " WHERE ${titleCol.quoted()} LIKE ?"
+        val projection = listOfNotNull(idCol, titleCol, subCol).joinToString { it.quoted() }
+        val out = ArrayList<ReaderDocument>()
+        conn.rows("SELECT $projection FROM \"sanford_topics\"$where ORDER BY ${titleCol.quoted()} COLLATE NOCASE LIMIT 500",
+            if (q.isEmpty()) emptyList() else listOf("%$q%")) { st ->
+            while (st.step()) {
+                val id = st.cell(0, 200)
+                if (id.isNotBlank()) {
+                    out += ReaderDocument(
+                        "sanford:$id", st.cell(1).ifBlank { "Sanford topic $id" },
+                        subCol?.let { st.cell(2) }.takeUnless { it.isNullOrBlank() }?.let { "Sanford · $it" } ?: "Sanford",
+                        emptyList(),
+                    )
+                }
+            }
+        }
+        return out.distinctBy { it.id }
+    }
+
+    private fun sanfordTopic(id: String): ReaderDocument? {
+        val conn = sanfordDb() ?: return null
+        val cols = conn.columnNames("sanford_topics")
+        val idCol = cols.pick("id", "topic_id", "topicid", "document_id") ?: return null
+        val values = conn.rows("SELECT * FROM \"sanford_topics\" WHERE CAST(${idCol.quoted()} AS TEXT) = ? LIMIT 1", listOf(id)) { st ->
+            if (!st.step()) return@rows null
+            cols.mapIndexedNotNull { i, name -> st.cell(i, 20_000).takeIf { it.isNotBlank() }?.let { name to it } }
+        } ?: return null
+        val titleCol = cols.pick("title", "name", "topic", "topic_name") ?: idCol
+        val title = values.firstOrNull { it.first == titleCol }?.second ?: "Sanford topic $id"
+        return ReaderDocument("sanford:$id", title, "Sanford", values.map { (name, value) -> ReaderSection(name, value) })
     }
 
     // ───────────── disease reference (plan B2) ─────────────

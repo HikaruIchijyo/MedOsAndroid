@@ -66,6 +66,10 @@ val SCREEN_COVERAGE: List<ScreenCoverage> = listOf(
         "Import a library or reader pack in Settings › Modules to see topics here."),
     ScreenCoverage("Clinical", Feature.Clinical.route, Feature.Clinical, setOf(ModuleGroupKind.LIBRARIES), false,
         "Import a clinical topics pack in Settings › Modules to see topics here."),
+    ScreenCoverage("Ddx", Feature.Ddx.route, Feature.Ddx, setOf(ModuleGroupKind.LIBRARIES), false,
+        "Import a DDx library pack in Settings › Modules to see differentials here."),
+    ScreenCoverage("Pathways", Feature.Pathways.route, Feature.Pathways, setOf(ModuleGroupKind.LIBRARIES), false,
+        "Import a pathways library pack in Settings › Modules to see pathways here."),
     ScreenCoverage("Diseases", Feature.Diseases.route, Feature.Diseases, setOf(ModuleGroupKind.REFERENCE), false,
         "Import a clinical reference pack in Settings › Modules to see conditions here."),
     ScreenCoverage("Glossary", Feature.Glossary.route, Feature.Glossary, setOf(ModuleGroupKind.GLOSSARY), false,
@@ -73,7 +77,7 @@ val SCREEN_COVERAGE: List<ScreenCoverage> = listOf(
 
     // Drug destinations.
     ScreenCoverage("Drugs", Feature.Drugs.route, Feature.Drugs, setOf(ModuleGroupKind.DRUGS), false,
-        "Import a drug reference pack in Settings › Modules to see monographs here."),
+        "Import a drug reference pack in Settings › Modules to see monographs and, when present, Sanford topics here."),
     ScreenCoverage("Dose", Feature.Dose.route, Feature.Dose, setOf(ModuleGroupKind.DRUGS), false,
         "Import a drug reference pack in Settings › Modules for dosing data."),
 

@@ -249,6 +249,33 @@ internal fun scoreSpecs(): List<CalcSpec> = listOf(
             choices("encephalopathy", "Encephalopathy", 1.0 to "None", 2.0 to "Grade I–II", 3.0 to "Grade III–IV"))) { s ->
         when { s < 7 -> "Class A — well compensated"; s < 10 -> "Class B — significant dysfunction"; else -> "Class C — decompensated disease" }
     },
+    // Published Glasgow-Blatchford components. Haemoglobin bands are sex-specific, so the score is
+    // built explicitly rather than by the plain summing helper; the sex field itself carries 0.
+    CalcSpec("Glasgow-Blatchford Score", "Upper GI bleeding · need for intervention", CalcCategory.GastroHepatology,
+        listOf(
+            choices("bun", "Blood urea", 0.0 to "<6.5 mmol/L (<18.2 mg/dL)", 2.0 to "6.5–7.9 (18.2–22.4)",
+                3.0 to "8.0–9.9 (22.4–28.0)", 4.0 to "10.0–17.9 (28.0–50.4)", 6.0 to "≥18.0 (≥50.4)"),
+            choices("sex", "Sex (haemoglobin bands)", 0.0 to "Female", 1.0 to "Male"),
+            CalcField("hb", "Haemoglobin (g/L)", "130"),
+            choices("sbp", "Systolic BP", 0.0 to "≥100 mmHg", 1.0 to "90–99 mmHg", 2.0 to "<90 mmHg"),
+            choices("pulse", "Pulse", 0.0 to "≤100/min", 1.0 to ">100/min"),
+            choices("presentation", "Presentation", 0.0 to "Haematemesis / none", 1.0 to "Melaena", 2.0 to "Syncope"),
+            yesNo("liver", "Liver failure / hepatic disease", 2.0),
+            yesNo("heart", "Heart failure", 2.0),
+        )) { v, _ ->
+        val hb = v["hb"]!!
+        val hbPts = when {
+            v["sex"] == 1.0 -> when { hb >= 130 -> 0.0; hb >= 120 -> 1.0; hb >= 100 -> 3.0; else -> 6.0 }
+            else -> when { hb >= 120 -> 0.0; hb >= 110 -> 1.0; hb >= 90 -> 3.0; else -> 6.0 }
+        }
+        val total = hbPts + v["bun"]!! + v["sbp"]!! + v["pulse"]!! + v["presentation"]!! +
+            v["liver"]!! + v["heart"]!!
+        CalcOutput(total.pts(), "points", when {
+            total <= 0 -> "0 — lowest published GBS band"
+            total < 6 -> "1–5 — published intermediate band"
+            else -> "≥6 — published higher band"
+        })
+    },
 
     // ── Toxicology ──────────────────────────────────────────────────────────────────────────────
     score("CAGE Questions", "Alcohol use disorder screening questions", CalcCategory.Toxicology,

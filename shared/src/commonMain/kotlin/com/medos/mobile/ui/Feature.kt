@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.AppFlags
 import com.medos.mobile.data.AppSettings
+import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.packs.ModuleGroupKind
 import com.medos.mobile.data.packs.classify
 
@@ -24,6 +25,8 @@ enum class Feature(
     Flashcards("flashcards", "Flashcards", Icons.Rounded.Layers, Icons.Outlined.Layers, "Spaced-repetition review of your wrong answers"),
     Stats("stats", "Study stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart, "Accuracy, streaks and progress by bank"),
     Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
+    Ddx("ddx", "DDx", Icons.Rounded.Science, Icons.Outlined.Science, "Differentials from your installed packs"),
+    Pathways("pathways", "Pathways", Icons.Rounded.AccountTree, Icons.Outlined.AccountTree, "Pathways from your installed packs"),
     Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),
     Calculators("calculators", "Calculators", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "Scores and dosing calculators", barLabel = "Calc"),
     Acls("acls", "ACLS", Icons.Rounded.Emergency, Icons.Outlined.Emergency, "Resuscitation algorithms and live code mode"),
@@ -45,6 +48,28 @@ enum class Feature(
 fun AppSettings.pinnedFeatures(): List<Feature> = pinnedRoutes.mapNotNull(Feature::fromRoute)
 
 /**
+ * Pure, in-memory evidence for the two new readers. A screen is offered only when at least one
+ * installed database actually carries its tables; nothing here opens a file or writes state during
+ * composition. The `diagnoses`-only DDx case also needs a DDx token in the pack's own metadata so an
+ * unrelated table with that generic name cannot open the screen.
+ */
+fun hasDdxEvidence(dbs: List<GenericDbRef>): Boolean = dbs.any { db ->
+    val names = db.tables.map { it.name.lowercase() }
+    val ddxTables = names.any { it == "ddx" || it.startsWith("ddx_") }
+    val genericDiagnoses = "diagnoses" in names &&
+        (db.relPath + " " + db.packId + " " + db.packTitle).contains("ddx", ignoreCase = true)
+    ddxTables || genericDiagnoses
+}
+
+fun hasPathwayEvidence(dbs: List<GenericDbRef>): Boolean = dbs.any { db ->
+    db.tables.any { it.name.equals("pathways", true) || it.name.equals("pathway_graph", true) }
+}
+
+fun hasSanfordEvidence(dbs: List<GenericDbRef>): Boolean = dbs.any { db ->
+    db.tables.any { it.name.equals("sanford_topics", true) }
+}
+
+/**
  * Destinations that have something to show on this device. A screen whose database or pack is not
  * installed is hidden rather than offered as an empty shell. While the first content scan is still
  * running we keep the full list for one frame, so the bar does not flash empty and then refill.
@@ -61,6 +86,8 @@ fun availableFeatures(): List<Feature> {
     val hasDrugs = rd.drugs.isNotEmpty()
     val hasBanks = rd.quizBanks.isNotEmpty()
     val hasGlossary = rd.glossaryCount > 0
+    val hasDdx = hasDdxEvidence(rd.genericDbIndex)
+    val hasPathways = hasPathwayEvidence(rd.genericDbIndex)
     return Feature.visible.filter { f ->
         when (f) {
             // A bare-bone install still has a calculator: it needs no data pack.
@@ -68,6 +95,8 @@ fun availableFeatures(): List<Feature> {
             Feature.Library -> hasDocuments
             Feature.QBank, Feature.Flashcards, Feature.Stats -> hasBanks
             Feature.Clinical, Feature.Diseases -> hasClinical
+            Feature.Ddx -> hasDdx
+            Feature.Pathways -> hasPathways
             Feature.Drugs -> hasDrugs
             Feature.Glossary -> hasGlossary
             Feature.Acls -> installed.any { it == "acls" || it.contains("acls") }

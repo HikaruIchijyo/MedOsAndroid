@@ -126,6 +126,18 @@ interface MedRepository {
      */
     fun diseaseDocuments(query: String = ""): List<ReaderDocument> = emptyList()
 
+    /**
+     * DDx topics from an installed `ddx.v1` pack. Bodies come from the same database, on demand, via
+     * [document]. A device without that pack gets an empty list — no differentials are invented.
+     */
+    fun ddxTopics(query: String = ""): List<ReaderDocument> = emptyList()
+
+    /** UpToDate pathways from an installed `pathways`/`pathway_graph` database. */
+    fun pathwayTopics(query: String = ""): List<ReaderDocument> = emptyList()
+
+    /** Sanford topics from an installed drug database that really has a `sanford_topics` table. */
+    fun sanfordTopics(query: String = ""): List<ReaderDocument> = emptyList()
+
     /** Every reader document available from the installed packs. */
     fun allDocuments(): List<ReaderDocument>
 
