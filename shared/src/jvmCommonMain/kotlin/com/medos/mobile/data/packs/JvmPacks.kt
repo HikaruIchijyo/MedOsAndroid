@@ -45,25 +45,42 @@ class JvmPackStore(override val root: String) : PackStore {
 
     private val byDir = HashMap<String, Cached>()
     private var all: List<InstalledPack>? = null
+    /** Nested manifest folders found under installed packs, keyed by their stable path id. */
+    private val nested = HashMap<String, File>()
+    /** Cached manifests for nested DBs that had no manifest of their own. */
+    private val nestedSynthetic = HashMap<String, InstalledPack>()
 
     override fun installed(): List<InstalledPack> = synchronized(lock) {
         all?.let { return it }
         val dirs = rootDir().listFiles() ?: run { all = emptyList(); return emptyList() }
-        val list = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
+        val top = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
             .mapNotNull { dir -> read(dir) }
-            .sortedBy { it.title.lowercase() }
+        nested.clear()
+        nestedSynthetic.clear()
+        // Generic discovery: a pack may contain nested `data/<name>/` folders with their own
+        // manifest (e.g. a vendor database copied in verbatim), or loose SQLite files that no pack
+        // manifest declares. Register both in place — no special case, no re-import, no copy.
+        val discovered = top.flatMap { pack -> discoverNested(pack) }
+        val list = (top + discovered).distinctBy { it.id }.sortedBy { it.title.lowercase() }
         all = list
         list
     }
 
     override fun find(id: String): InstalledPack? {
         if (!validId(id)) return null
-        return synchronized(lock) { read(File(rootDir(), id)) }
+        return installed().firstOrNull { it.id == id }
+    }
+
+    /** Canonical directory of a registered pack, top-level or nested. */
+    private fun packDir(id: String): File? {
+        val top = File(rootDir(), id)
+        if (top.isDirectory) return top.canonicalFile
+        return nested[id]?.canonicalFile
     }
 
     override fun file(id: String, relPath: String): String? {
         if (!validId(id)) return null
-        val base = File(rootDir(), id)
+        val base = packDir(id) ?: return null
         val target = File(base, relPath)
         val canonicalBase = base.canonicalFile
         val canonicalTarget = target.canonicalFile
@@ -131,7 +148,7 @@ class JvmPackStore(override val root: String) : PackStore {
         var wrongSize = 0
         var unrepairable = 0
         for (pack in installed()) {
-            val base = File(rootDir(), pack.id).canonicalFile
+            val base = packDir(pack.id) ?: continue
             for (info in pack.manifest.entries) {
                 checked++
                 val target = File(base, info.path)
@@ -155,16 +172,106 @@ class JvmPackStore(override val root: String) : PackStore {
 
     override fun remove(id: String): Boolean {
         if (!validId(id)) return false
-        val dir = File(rootDir(), id)
+        val pack = find(id) ?: return false
+        // A discovered nested DB lives inside another pack: deleting it would silently destroy that
+        // pack's data. Removal is only allowed for a canonical <root>/<id> pack folder.
+        if (pack.directory != File(rootDir(), id).absolutePath) return false
+        val dir = File(pack.directory)
         val ok = dir.isDirectory && dir.deleteRecursively()
         invalidate()
         return ok
     }
 
+    override fun isNested(id: String): Boolean {
+        val pack = find(id) ?: return false
+        return pack.directory != File(rootDir(), id).absolutePath
+    }
+
     override fun invalidate() = synchronized(lock) {
         byDir.clear()
+        nested.clear()
+        nestedSynthetic.clear()
         all = null
     }
+
+    /**
+     * Find SQLite resources below one installed pack that its own manifest does not already cover.
+     * Nested manifests are read in place with the normal parser; a loose DB gets a minimal manifest
+     * generated from the file itself (its name and its own table names — never invented content).
+     * Bounded to a few thousand files so a media-heavy pack cannot stall the Modules screen.
+     */
+    private fun discoverNested(pack: InstalledPack): List<InstalledPack> {
+        val packDir = File(pack.directory)
+        val files = runCatching { packDir.walkTopDown().maxDepth(5).take(6000).toList() }
+            .getOrDefault(emptyList())
+        val root = rootDir().canonicalFile
+        fun stableId(file: File): String {
+            val rel = runCatching { root.toPath().relativize(file.canonicalFile.toPath()).toString() }
+                .getOrDefault(file.name).replace('\\', '/')
+            val slug = rel.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                .replace(Regex("-+"), "-").take(54).trim('-')
+            return "nested-" + slug.ifEmpty { "db" }
+        }
+        val covered = HashSet<String>()
+        for (entry in pack.manifest.entries) covered += File(packDir, entry.path).canonicalFile.path
+        val out = ArrayList<InstalledPack>()
+
+        // 1) Nested manifests — e.g. data/micromedex-pediatrics-2024/manifest.json — registered in place.
+        for (mf in files.filter { it.name == PackJson.MANIFEST && it.parentFile != packDir }) {
+            val dir = mf.parentFile ?: continue
+            if (nested.values.any { it.canonicalFile.path == dir.canonicalFile.path }) continue
+            val text = runCatching { mf.readText() }.getOrNull() ?: continue
+            val manifest = parseManifest(text) ?: continue
+            val id = stableId(dir)
+            if (!validId(id)) continue
+            nested[id] = dir
+            val m = manifest.copy(
+                id = id,
+                title = manifest.title.ifBlank { titleForLocal(dir.name) },
+                sourcePath = manifest.sourcePath.ifBlank { pack.manifest.sourcePath },
+            )
+            val bytes = if (m.installBytes > 0) m.installBytes
+            else runCatching { dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
+            out += InstalledPack(m, dir.absolutePath, bytes)
+            for (entry in m.entries) covered += File(dir, entry.path).canonicalFile.path
+        }
+
+        // 2) Loose SQLite files no manifest declares. Unreadable databases get no screen.
+        for (db in files.filter { it.isFile && isDbName(it.name) }) {
+            if (db.canonicalFile.path in covered) continue
+            val id = stableId(db)
+            if (!validId(id) || out.any { it.id == id }) continue
+            val rel = runCatching { packDir.toPath().relativize(db.toPath()).toString() }
+                .getOrDefault(db.name).replace('\\', '/')
+            val tables = runCatching { JvmPackInstaller(this).tableNames(db) }.getOrDefault(emptyList())
+            if (tables.isEmpty()) continue
+            val manifest = PackManifest(
+                schemaVersion = PackJson.SCHEMA_VERSION,
+                id = id, title = titleForLocal(db.name.substringBeforeLast('.')),
+                summary = "SQLite database found inside ${pack.title}",
+                source = pack.manifest.source, installBytes = db.length(),
+                entries = listOf(PackEntryInfo(rel, db.length(), "", "stored")),
+                tables = mapOf(rel to tables),
+            )
+            // The manifest's `rel` is relative to the owner pack root, so resolve `file()` there.
+            nested[id] = packDir
+            val item = InstalledPack(manifest, db.parentFile?.absolutePath ?: pack.directory, db.length())
+            nestedSynthetic[id] = item
+            out += item
+        }
+        return out
+    }
+
+    private fun isDbName(name: String): Boolean {
+        val n = name.lowercase()
+        return n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3")
+    }
+
+    private fun titleForLocal(name: String): String = name
+        .replace('_', ' ').replace('-', ' ')
+        .split(Regex("\\s+")).filter { it.isNotBlank() }
+        .joinToString(" ") { it.replaceFirstChar { c -> c.uppercaseChar() } }
+        .ifBlank { name }
 
     private fun read(dir: File): InstalledPack? {
         val manifestFile = File(dir, PackJson.MANIFEST)
@@ -645,6 +752,17 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         fun jstr(key: String): String = json[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
         val hints = inferFromFilename(zipFile.nameWithoutExtension)
+        // The zip name is often generic ("qbank.zip"); the real family/subject live on the paths of
+        // the databases inside it. Read those tokens once, up front, so identity and labels use them.
+        val dbPaths = zip.entries().asSequence().map { it.name }.filter { n ->
+            !n.endsWith("/") && run {
+                val l = n.lowercase()
+                l.endsWith(".db") || l.endsWith(".sqlite") || l.endsWith(".sqlite3")
+            }
+        }.toList()
+        val pathMeta = dbPaths.mapNotNull { ModuleFamily.subjectTokens(it) }
+        val primaryFamily = pathMeta.firstOrNull()?.first?.ifBlank { hints.family } ?: hints.family
+        val primarySubject = pathMeta.firstOrNull()?.second?.ifBlank { hints.subject } ?: hints.subject
         val genericIds = setOf(
             "qbank", "qbanks", "pack", "data", "import", "db", "deck", "flashcard", "cards",
             "articles", "docs", "content", "medos", "external", "ext", "resource", "resources",
@@ -655,7 +773,11 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         // A subject zip ("amboss step 1 physiology") often carries a generic manifest id such as
         // "qbank". Reusing it verbatim would make every subject overwrite the same installed pack,
         // so derive identity from the filename whenever the declared id is generic or missing.
-        val idRaw = if (manifestId.isBlank() || manifestId.lowercase() in genericIds) hints.idHint else manifestId
+        val derivedHint = if (primaryFamily.isNotBlank() && primarySubject.isNotBlank())
+            slugId("$primaryFamily-$primarySubject") else ""
+        val idRaw = if (manifestId.isBlank() || manifestId.lowercase() in genericIds) {
+            if (hints.idHint.isBlank() || hints.idHint.lowercase() in genericIds) derivedHint else hints.idHint
+        } else manifestId
         var id = slugId(idRaw)
         if (id.isBlank() || id in genericIds) id = slugId("$idRaw-${incomingSha.take(8)}")
         if (!JvmPackStore.validId(id)) return PackImportResult(id, false, "The pack id $id is not valid")
@@ -666,12 +788,15 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val manifestTitle = jstr("title").ifBlank { jstr("name") }
         // A subject zip often names every manifest "Generic Bank". When the manifest title is that
         // vague but the filename says exactly what it is, prefer the specific filename title.
+        val pathTitle = listOf(primaryFamily, primarySubject).filter { it.isNotBlank() }.joinToString(" ")
         val resolvedTitle = if (manifestTitle.isBlank() ||
             (manifestTitle.lowercase() in genericTitles && hints.title.isNotBlank())
         ) hints.title else manifestTitle
-        val title = resolvedTitle.ifBlank { id }
+        val titled = resolvedTitle.ifBlank { pathTitle.ifBlank { id } }
+        val title = if (titled.lowercase() in genericTitles && pathTitle.isNotBlank()) pathTitle else titled
         val version = jstr("version").ifBlank { databaseVersion(zipFile) }
-        val vendor = jstr("vendor").ifBlank { jstr("publisher") }.ifBlank { jstr("source") }.ifBlank { hints.vendor }
+        val vendor = jstr("vendor").ifBlank { jstr("publisher") }.ifBlank { jstr("source") }
+            .ifBlank { hints.vendor }.ifBlank { primaryFamily }
         val desc = jstr("description").ifBlank { jstr("summary") }.ifBlank { hints.description }
         progress(ImportProgress(zipFile.name, "checking", 0, 0, 0, 0))
         skipIfSame(id, version, incomingSha, zipFile.name)?.let { return it }
@@ -711,7 +836,11 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     // flashcards, drugs…). Each is classified on its own tables; the declared type
                     // is only a hint, so "all types" in one archive are all reported.
                     val schemaKind = detectSchemaKind(tables, safe, type)
-                    v3Dbs += ResourceDbV3(path = "files/$safe", role = schemaKind.first, schemaKind = schemaKind.second, tables = tables)
+                    val meta = ModuleFamily.subjectTokens(safe)
+                    v3Dbs += ResourceDbV3(
+                        path = "files/$safe", role = schemaKind.first, schemaKind = schemaKind.second,
+                        tables = tables, family = meta?.first.orEmpty(), subject = meta?.second.orEmpty(),
+                    )
                 }
                 files++; bytes += size
                 if (files % 32 == 0 || files == totalFiles) progress(ImportProgress(zipFile.name, "verifying", files, totalFiles, bytes, 0))
@@ -724,7 +853,8 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             val manifest = ResourceManifestV3(
                 schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
                 id = id, type = type.ifBlank { cap.firstOrNull().orEmpty().ifBlank { "unknown" } },
-                title = title, vendor = vendor, version = version, description = desc,
+                title = title, vendor = vendor, family = primaryFamily, subject = primarySubject,
+                version = version, description = desc,
                 license = jstr("license"), icon = "", capabilities = cap,
                 files = v3Files, dbs = v3Dbs,
                 source = ResourceSourceV3(archive = zipFile.name, builtAt = java.time.LocalDate.now().toString(), builder = "medos-compat-import"),
@@ -751,6 +881,8 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     /** Metadata guessed from a filename such as "amboss step 1 physiology" — a hint, never content. */
     private data class FilenameHints(
         val idHint: String, val title: String, val vendor: String, val description: String,
+        /** Path-derived family/subject when the fixed keyword lists have no match. */
+        val family: String = "", val subject: String = "",
     )
 
     /**
@@ -795,18 +927,24 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             "hematology", "endocrinology", "neurology", "musculoskeletal", "dermatology", "psychiatry",
             "pediatrics", "obstetrics", "gynecology", "surgery", "medicine", "radiology", "nutrition",
         )
-        val subject = words.firstOrNull { w -> subjects.any { it.equals(w, true) } }
+        val keywordSubject = words.firstOrNull { w -> subjects.any { it.equals(w, true) } }
             ?.let { titleCase(it) }.orEmpty()
+        // subjectTokens() reads a full archive path (folder + file); `name` here is a bare zip
+        // filename, so it can never yield tokens. Vendor and the keyword list above already fill
+        // these fields — for an unknown vendor they stay blank rather than guessing a label from
+        // the filename (which would invent a family/subject the source never declared).
+        val family = vendor
+        val subject = keywordSubject
 
-        val parts = listOf(vendor, exam, subject).filter { it.isNotBlank() }
+        val parts = listOf(family, exam, subject).filter { it.isNotBlank() }
         val title = parts.joinToString(" ").ifBlank {
             words.joinToString(" ") { titleCase(it) }.ifBlank { name }
         }
         val description = if (parts.size >= 2) "External study pack · $title" else ""
-        val idHint = (listOf(vendor, exam.replace(" ", ""), subject).filter { it.isNotBlank() })
+        val idHint = (listOf(family, exam.replace(" ", ""), subject).filter { it.isNotBlank() })
             .joinToString("-").lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
             .ifBlank { slugId(name) }
-        return FilenameHints(idHint, title, vendor, description)
+        return FilenameHints(idHint, title, vendor, description, family, subject)
     }
 
     private fun inspectDbTables(file: File): Map<String, Int> {

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.ui.Feature
+import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
@@ -34,6 +35,11 @@ sealed interface SheetPage {
      * the "can't close the database" loop cannot be reached from a module tap.
      */
     data class ModuleDetails(val packs: List<InstalledPack>, val back: Boolean = true) : SheetPage
+    /**
+     * Metadata-only view of one discovered SQLite file. No route is registered for it: it lives on
+     * the sheet stack only, so no `data:`/`table:`/`file:` browser can be reached by a deep link.
+     */
+    data class GenericDb(val db: GenericDbRef, val back: Boolean = true) : SheetPage
     data class Import(val back: Boolean = true) : SheetPage
     data class Logs(val back: Boolean = true) : SheetPage
     data object OpenTabs : SheetPage
@@ -96,17 +102,28 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val openNewTab = LocalOpenNewTab.current
     val clipboard = LocalClipboardManager.current
     when (p) {
-        SheetPage.More -> MoreSheet(env.unpinned, env.import.installed.size, data.logs.size, onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose)
+        SheetPage.More -> MoreSheet(
+            env.unpinned, env.import.installed.size, data.logs.size,
+            canPin = env.settings.pinnedFeatures().size < MaxPinned,
+            onTogglePin = { route -> env.vm.togglePin(route) },
+            onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose,
+        )
         is SheetPage.Modules -> ModulesSheet(
             env.import, p.back,
             onBack = { if (p.back) env.onPage(SheetPage.More) else env.onClose() },
             // A module tap never navigates to a DB route — it pushes a metadata-only sheet on this
             // same sheet stack. Back returns to Modules; close dismisses everything.
             onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
+            onOpenDb = { db -> env.onPage(SheetPage.GenericDb(db, p.back)) },
             onClose = env.onClose,
         )
         is SheetPage.ModuleDetails -> ModuleDetailsSheet(
             p.packs,
+            onBack = { env.onPage(SheetPage.Modules(p.back)) },
+            onClose = env.onClose,
+        )
+        is SheetPage.GenericDb -> GenericDbDetailSheet(
+            p.db,
             onBack = { env.onPage(SheetPage.Modules(p.back)) },
             onClose = env.onClose,
         )

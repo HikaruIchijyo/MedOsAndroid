@@ -19,6 +19,14 @@ data class ResourceDbV3(
     val role: String = "",
     val schemaKind: String = "",
     val tables: Map<String, Int> = emptyMap(),
+    /**
+     * Optional, path-derived naming metadata for this database (vendored token + subject token,
+     * verbatim from the source path). Filled during compat normalization so a bank whose zip
+     * carries a generic manifest still shows its real family/subject. Blank when the path holds no
+     * usable subject token — nothing is invented. Older manifests leave these at their defaults.
+     */
+    val family: String = "",
+    val subject: String = "",
 )
 
 @Serializable
@@ -50,6 +58,10 @@ data class ResourceManifestV3(
     val type: String = "",
     val title: String = "",
     val vendor: String = "",
+    /** Optional path-derived family (vendor/content family); blank when the source has no such token. */
+    val family: String = "",
+    /** Optional path-derived subject/subcategory; blank when the source has no such token. */
+    val subject: String = "",
     val version: String = "",
     val description: String = "",
     val publisher: String = "",
@@ -89,6 +101,11 @@ data class ResourceManifestV3(
         },
         type = type,
         vendor = vendor,
+        family = family,
+        subject = subject,
+        dbMeta = dbs.associate { db ->
+            db.path.removePrefix("files/") to PackContentMeta(db.family, db.subject)
+        },
         capabilities = capabilities,
         healthWarnings = health.warnings.map { w ->
             listOfNotNull(w.kind.takeIf { it.isNotBlank() }, w.reason.takeIf { it.isNotBlank() }, w.path.takeIf { it.isNotBlank() }?.let { "path=$it" })

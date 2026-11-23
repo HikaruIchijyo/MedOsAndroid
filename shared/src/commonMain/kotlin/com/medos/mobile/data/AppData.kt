@@ -100,6 +100,8 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeQuizBankId by mutableStateOf<Int?>(null)
     var activeQuizSubjectId by mutableStateOf<Int?>(null)
     var activeQuizQuestionId by mutableStateOf<Int?>(null)
+    /** Set when a stale Q-Bank recent falls back to the picker, to preselect its family once. */
+    var activeQuizFamily by mutableStateOf<String?>(null)
     /** Optional system filter for the next block; null = the whole subject. */
     var activeQuizSystemId by mutableStateOf<Int?>(null)
     /** Q-Bank block size: -1 = all, otherwise max questions in the block. */
@@ -336,12 +338,16 @@ class AppData(private val storage: SettingsStorage? = null) {
     /** Note that the user opened this content; the same item moves back to the front. */
     fun addRecent(item: ContentItem) {
         if (item.title.isBlank()) return
-        fun keyOf(i: ContentItem) = i.route.ifBlank { "${i.source.label}:${i.title}" }
-        val key = keyOf(item)
-        recentItems.removeAll { keyOf(it) == key }
+        val key = recentKeyOf(item)
+        recentItems.removeAll { recentKeyOf(it) == key }
         recentItems.add(0, item)
         while (recentItems.size > MaxRecentItems) recentItems.removeAt(recentItems.lastIndex)
         saveRecentItems()
+    }
+
+    /** Drop one stale recent (e.g. a Q-Bank whose bank/subject no longer exists). */
+    fun removeRecent(item: ContentItem) {
+        if (recentItems.remove(item)) saveRecentItems()
     }
 
     fun clearRecentItems() {
@@ -356,7 +362,7 @@ class AppData(private val storage: SettingsStorage? = null) {
         // Only content the user actually opened belongs here. Older builds auto-added built-in
         // calculators, and a restored backup can carry them; drop them once, on load.
         val visited = restored.filter { it.title.isNotBlank() && it.source != Source.Calculators }
-            .distinctBy { it.route.ifBlank { "${it.source.label}:${it.title}" } }
+            .distinctBy { recentKeyOf(it) }
             .take(MaxRecentItems)
         recentItems.clear()
         recentItems.addAll(visited)
@@ -494,6 +500,10 @@ class AppData(private val storage: SettingsStorage? = null) {
     init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights(); restoreQuizSession() }
 
     private companion object {
+        /** Stable identity for dedupe: the path-derived key wins over the stale numeric route. */
+        fun recentKeyOf(i: ContentItem) =
+            i.targetKey.ifBlank { i.route.ifBlank { "${i.source.label}:${i.title}" } }
+
         /** Enough for a session's reading; older tabs drop off the front. */
         const val MaxTabs = 12
         const val TabsKey = "open_tabs"

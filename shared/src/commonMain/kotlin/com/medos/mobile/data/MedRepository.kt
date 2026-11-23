@@ -1,5 +1,6 @@
 package com.medos.mobile.data
 
+import com.medos.mobile.data.packs.PackTableInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -174,6 +175,13 @@ interface MedRepository {
      */
     fun packTables(packId: String): List<PackTableRef>
 
+    /**
+     * Every SQLite file discovered in installed packs, with its own table names and row counts.
+     * Metadata only: this index is what lets a database whose schema we do not have a reader for
+     * still be found and inspected, without any `data:`/`table:`/`file:` row browser.
+     */
+    fun genericDbIndex(): List<GenericDbRef> = emptyList()
+
     /** One page of rows from a pack table, read verbatim. Null when the pack or table is gone. */
     fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage?
 
@@ -201,6 +209,19 @@ data class PackTableRef(
     val packId: String, val packTitle: String,
     val relPath: String, val table: String, val rows: Int?,
 )
+
+/**
+ * Metadata for one database found in an installed pack. [tables] and [bytes] come from the pack's
+ * own manifest when it has them, otherwise from a bounded read of the file's `sqlite_master`.
+ * [knownSchema] is true only when its tables genuinely match a reader we already ship.
+ */
+data class GenericDbRef(
+    val packId: String, val packTitle: String, val relPath: String,
+    val bytes: Long, val tables: List<PackTableInfo>,
+    val knownSchema: Boolean = false,
+) {
+    val fileName: String get() = relPath.substringAfterLast('/')
+}
 
 /** What a file in a pack is, from its extension: enough to pick an icon and an opener. */
 enum class PackEntryKind { Database, Image, Pdf, Epub, Audio, Video, Model, Text, Data, Archive, Other }

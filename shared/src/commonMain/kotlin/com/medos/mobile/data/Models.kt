@@ -4,7 +4,18 @@ import kotlinx.serialization.Serializable
 
 enum class Source(val label: String) { UpToDate("UpToDate"), Drugs("Drugs"), Calculators("Calculators"), QBank("QBank"), Glossary("Glossary"), Library("Library") }
 @Serializable
-data class ContentItem(val title: String, val source: Source, val kind: String, val summary: String = "", val facts: List<String> = emptyList(), /** Route that reopens this exact item; blank when the source has no detail screen. */ val route: String = "")
+data class ContentItem(
+    val title: String, val source: Source, val kind: String, val summary: String = "",
+    val facts: List<String> = emptyList(),
+    /** Route that reopens this exact item; blank when the source has no detail screen. */
+    val route: String = "",
+    /**
+     * Stable identity for Q-Bank recents (path-derived, survives a re-import that changes numeric
+     * ids). Empty for legacy items and for content whose [route] is already stable. Defaults keep
+     * older serialized recents decoding unchanged.
+     */
+    val targetKey: String = "",
+)
 
 /** Calculator categories matching the Lexicomp/Lexi-Calc audit taxonomy. */
 enum class CalcCategory(val label: String) {

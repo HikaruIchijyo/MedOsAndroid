@@ -18,14 +18,24 @@ import com.medos.mobile.ui.theme.Med
 
 /** Everything not pinned to the bottom bar lives here. Items open full screens WITHOUT the nav bar. */
 @Composable
-fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit, onClose: () -> Unit) {
+fun MoreSheet(
+    unpinned: List<Feature>, installedModules: Int, logCount: Int,
+    canPin: Boolean, onTogglePin: (String) -> Unit,
+    onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit, onClose: () -> Unit,
+) {
     val x = Med.extras
     SheetColumn {
         SheetHeader("More") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
         if (unpinned.isNotEmpty()) Section("Tools and browse") {
             unpinned.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { f -> FeatureTile(f, Modifier.weight(1f)) { onNavigate(f.route) } }
+                    pair.forEach { f ->
+                        FeatureTile(
+                            f, Modifier.weight(1f), canPin,
+                            onPin = { onTogglePin(f.route) },
+                            onClick = { onNavigate(f.route) },
+                        )
+                    }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
@@ -55,17 +65,28 @@ fun MoreSheet(unpinned: List<Feature>, installedModules: Int, logCount: Int, onO
         }
         Section("App") {
             ItemCard(Icons.Rounded.Settings, x.violet, "Settings", "Appearance, navigation and app info", { onNavigate("settings") })
+            // Single source of truth: reuse NavigationSettings instead of duplicating pin logic.
+            ItemCard(Icons.Rounded.DashboardCustomize, x.blue, "Edit navigation", "Pin, unpin and reorder the bottom bar", { onNavigate("settings/navigation") })
             ItemCard(Icons.Rounded.HelpOutline, x.teal, "Help and feedback", "Guides, report a problem", { onNavigate("help") })
         }
     }
 }
 
 @Composable
-private fun FeatureTile(f: Feature, modifier: Modifier, onClick: () -> Unit) {
+private fun FeatureTile(
+    f: Feature, modifier: Modifier, canPin: Boolean,
+    onPin: () -> Unit, onClick: () -> Unit,
+) {
     MedCard(modifier, onClick) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconChip(f.icon, f.tone(), size = 36.dp)
-            Text(f.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        Box(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconChip(f.icon, f.tone(), size = 36.dp)
+                Text(f.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.weight(1f).padding(end = 20.dp))
+            }
+            // Pin the same pinnedRoutes state NavigationSettings uses; the nav bar updates at once.
+            IconButton(onPin, enabled = canPin, modifier = Modifier.align(Alignment.TopEnd).size(28.dp)) {
+                Icon(Icons.Rounded.PushPin, "Pin ${f.label} to the bottom bar", Modifier.size(16.dp))
+            }
         }
     }
 }

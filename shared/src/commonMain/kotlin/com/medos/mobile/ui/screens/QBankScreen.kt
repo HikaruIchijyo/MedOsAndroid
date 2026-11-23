@@ -89,6 +89,14 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     var family by rememberSaveable { mutableStateOf<String?>(null) }
     val families = remember(banks) { banks.map { it.family }.filter { it.isNotBlank() }.distinct().sorted() }
 
+    // A stale recent falls back here with a preselected family; consume that one-shot hint.
+    LaunchedEffect(Unit) {
+        data.activeQuizFamily?.let { hint ->
+            if (family == null) family = hint
+            data.activeQuizFamily = null
+        }
+    }
+
     LaunchedEffect(families) {
         if (family != null && family !in families) family = null
     }
@@ -177,6 +185,8 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                         kind = "Question block",
                         summary = "$take questions · ${if (data.activeQuizTutor) "tutor" else "timed"}",
                         route = "question:${bank.id}:${subject.id}",
+                        // Path-derived identity survives a re-import that renumbers banks/subjects.
+                        targetKey = QuizRecent.key(bank, subject, bank.family),
                     ),
                 )
                 onOpen("question")

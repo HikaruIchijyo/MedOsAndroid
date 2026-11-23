@@ -42,6 +42,8 @@
 | 💾 | **Backup & restore** | One readable JSON file in `/sdcard/MedOs` — restore by tapping it in the app. |
 | 🎨 | **Material You** | 8 accents in Light, Dark and AMOLED; system back and swipe-from-edge back. |
 | 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw PC-data zips import directly**, installing every readable database inside. Old FTS3/FTS4/FTS5 files work as-is; no re-download or desktop step. |
+| 🗃 | **Every database discoverable** | Installed SQLite files — including nested vendor databases such as Micromedex — appear in Modules with file, size, tables and row counts. A real family/subcategory name is derived from the source path, never invented. No generic row browser (Phase 9 invariant). |
+| 📥 | **Open-with / Share-to import** | Share a pack from Files or Telegram: the Import sheet opens with progress and a visible result; nothing fails silently. Q-Bank recents survive a re-import that renumbers banks. |
 
 <details>
 <summary><b>📲 What works on the phone today</b></summary>
@@ -64,7 +66,7 @@
 <details>
 <summary><b>🖥 Same screens on desktop</b></summary>
 
-The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. What works on the phone is compiled and checked on the desktop target in CI. Self-tests cover the converter, PC-data zip import, FTS modules, GLB parsing, calculators, backup and the Q-Bank.
+The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. Source packs use the MedOS v3 manifest (`schema: medos.resource.v3`), normalised on import into the installed v2-shape manifest; legacy v2 packs still import. What works on the phone is compiled and checked on the desktop target in CI. The offline `./gradlew :desktopApp:run --args='--ci-selftests'` runs 16 self-tests covering the converter, PC-data zip import, FTS modules, GLB parsing, calculators, backup, highlights, search UI, app-data restore and Q-Bank progress.
 
 </details>
 
@@ -72,6 +74,7 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 <summary><b>🧪 Self-tests</b></summary>
 
 ```sh
+./gradlew :desktopApp:run --args='--ci-selftests'           # all 16 offline self-tests (CI gate)
 ./gradlew :desktopApp:run --args='--calc-selftest'          # every formula runs
 ./gradlew :desktopApp:run --args='--backup-selftest'        # save → list → read → decode → restore
 ./gradlew :desktopApp:run --args='--converter-selftest'     # build a real pack and verify it
@@ -81,6 +84,9 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 ./gradlew :desktopApp:run --args='--glb-selftest'           # parse a synthetic GLB
 ./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/qbank.db'
 ```
+
+Android builds need the local AAPT2 override:
+`./gradlew :androidApp:assembleDebug --offline -Pandroid.aapt2FromMavenOverride=/usr/bin/aapt2`.
 
 </details>
 
@@ -155,7 +161,8 @@ Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.
 | 6 | Content packs: import and readers | ✅ |
 | 7 | Decryption, library, calculators, backup, tabs polish | ✅ |
 | 8 | Direct PC-data ZIP import & full polish | ✅ |
-| 9 | Next platform (desktop first, then iOS/web) | ⏳ |
+| 9 | Metadata-only modules (no DB browser) + desktop shell | ✅ |
+| 10 | Next platform (iOS, then web) | ⏳ |
 
 </details>
 

@@ -1,0 +1,156 @@
+package com.medos.mobile.data
+
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.medos.mobile.data.packs.JvmPackInstaller
+import com.medos.mobile.data.packs.JvmPackStore
+import com.medos.mobile.data.packs.ModuleFamily
+import com.medos.mobile.data.packs.PackEntryInfo
+import com.medos.mobile.data.packs.PackJson
+import com.medos.mobile.data.packs.PackManifest
+import com.medos.mobile.data.packs.PackTableInfo
+import com.medos.mobile.data.packs.ResourceDbV3
+import com.medos.mobile.data.packs.ResourceManifestV3
+import com.medos.mobile.data.packs.ResourceV3Json
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+/**
+ * Task-specific coverage for the rewrite/data-core bug-fix pass: Item 1 (path-derived naming),
+ * Item 4b (generic nested/loose DB discovery + metadata index) and Item 2 (stable recents).
+ * Synthetic ids, paths and hand-built SQLite files only — no medical data, no device.
+ *
+ * Standalone by design (`--bugfix-selftest`) so the CI gate stays at exactly 16 self-tests.
+ */
+object BugfixSelfTest {
+
+    fun run(): String {
+        val lines = ArrayList<String>()
+        var failures = 0
+        fun check(label: String, ok: Boolean, detail: String = "") {
+            lines += "${if (ok) "PASS" else "FAIL"} $label${if (ok) "" else " — $detail"}"
+            if (!ok) failures++
+        }
+
+        // ── Item 1 · naming: path-derived family/subject, no invention ──
+        val tokens = ModuleFamily.subjectTokens("data/FCPS_Ethics/Ethics.db")
+        check("naming · path tokens", tokens?.first == "FCPS" && tokens?.second == "Ethics", "$tokens")
+        check("naming · generic folder skipped",
+            ModuleFamily.subjectTokens("data/qbank/step1/uworld.db") == null)
+        check("naming · family metadata wins over fallback",
+            ModuleFamily.familyLabel("qbank-fcps", "", "", "Fcps") == "Fcps")
+        check("naming · known family unchanged",
+            ModuleFamily.familyLabel("medos-uworld", "", "", "") == "UWorld")
+        val mapped = ResourceManifestV3(
+            schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
+            id = "fcps", title = "FCPS", family = "Fcps", subject = "Ethics",
+            dbs = listOf(ResourceDbV3(path = "files/data/Ethics.db", family = "Fcps", subject = "Ethics")),
+        ).toPackManifest()
+        check("naming · v3 metadata survives compat map",
+            mapped.family == "Fcps" && mapped.subject == "Ethics" &&
+                mapped.dbMeta["data/Ethics.db"]?.family == "Fcps",
+            "${mapped.family}/${mapped.subject} · ${mapped.dbMeta}")
+
+        // ── Item 2 · recents: path key resolves against current ids; legacy route migrates ──
+        val subject = QuizSubject(id = 101, name = "Ethics", sourceCount = 10, questionCount = 10, bankId = 11)
+        val oldBank = QuizBank(
+            id = 11, name = "Ethics", packId = "p", questionCount = 10, rel = "data/Ethics.db",
+            subjectToken = "Ethics", family = "Fcps", subjects = listOf(subject),
+        )
+        val key = QuizRecent.key(oldBank, subject, "Fcps")
+        check("recents · stable key shape", key == "qb|p|data/Ethics.db|Ethics|Ethics|Fcps", key)
+        check("recents · family from key", QuizRecent.familyOf(key) == "Fcps")
+        // A re-import renumbers both bank and subject; the path key still resolves.
+        val newBank = oldBank.copy(
+            id = 77,
+            subjects = listOf(subject.copy(id = 909)),
+        )
+        val resolved = listOf(newBank).resolveQuizRecent(key)
+        check("recents · survives re-import renumbering",
+            resolved?.bankId == 77 && resolved.subjectId == 909 &&
+                resolved.family == "Fcps" && resolved.subjectName == "Ethics",
+            "$resolved")
+        check("recents · legacy route resolves while ids live",
+            listOf(oldBank).resolveLegacyQuestionRoute("question:11:101")?.subjectId == 101)
+        check("recents · stale legacy route rejected after re-import",
+            listOf(newBank).resolveLegacyQuestionRoute("question:11:101") == null)
+        check("recents · unrelated key does not resolve",
+            listOf(newBank).resolveQuizRecent("qb|other|data/Other.db|Other|Other|Other") == null)
+
+        // ── Item 4b · discovery: nested manifest + loose DB registered in place, metadata index ──
+        val work = createTempDirectory("medos-bugfix-selftest").toFile()
+        try {
+            val root = File(work, "packs").apply { mkdirs() }
+            val store = JvmPackStore(root.absolutePath)
+            val owner = File(root, "owner").apply { mkdirs() }
+
+            fun writeDb(file: File, rows: Int) {
+                file.parentFile?.mkdirs()
+                BundledSQLiteDriver().open(file.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE drugs(id INTEGER PRIMARY KEY, name TEXT)").use { it.step() }
+                    conn.prepare("CREATE TABLE notes(id INTEGER PRIMARY KEY, text TEXT)").use { it.step() }
+                    repeat(rows) { i ->
+                        conn.prepare("INSERT INTO drugs(id,name) VALUES($i,'d$i')").use { it.step() }
+                    }
+                }
+            }
+            fun v2Manifest(id: String, title: String, rel: String, rows: Int) =
+                PackJson.format.encodeToString(PackManifest.serializer(), PackManifest(
+                    schemaVersion = PackJson.SCHEMA_VERSION, id = id, title = title,
+                    installBytes = 4096,
+                    entries = listOf(PackEntryInfo(rel, 4096, "", "stored")),
+                    tables = mapOf(rel to listOf(PackTableInfo("drugs", rows.toLong()), PackTableInfo("notes", 0L))),
+                ))
+
+            // A nested vendor DB with its own manifest (the Micromedex shape), registered in place.
+            val nestedDir = File(owner, "data/micromedex-pediatrics-2024").apply { mkdirs() }
+            File(nestedDir, PackJson.MANIFEST).writeText(v2Manifest("generic", "Micromedex Pediatrics 2024", "peds.sqlite", 2))
+            writeDb(File(nestedDir, "peds.sqlite"), rows = 2)
+            // A loose SQLite file no manifest declares.
+            val loose = File(owner, "data/loose.sqlite")
+            writeDb(loose, rows = 1)
+
+            // A corrupt/encrypted DB declared by a pack used to throw from step() and crash reload.
+            // Discovery must skip just that file and still index the good ones (no fabricated rows).
+            val badPack = File(root, "corrupt").apply { mkdirs() }
+            File(badPack, PackJson.MANIFEST).writeText(v2Manifest("corrupt", "Corrupt Pack", "corrupt.sqlite", 5))
+            File(badPack, "corrupt.sqlite").writeBytes(ByteArray(4096) { (it * 37).toByte() })
+
+            // The owner pack itself.
+            File(owner, PackJson.MANIFEST).writeText(PackJson.format.encodeToString(
+                PackManifest.serializer(),
+                PackManifest(schemaVersion = PackJson.SCHEMA_VERSION, id = "owner", title = "Owner", installBytes = 1),
+            ))
+
+            val installed = store.installed()
+            val nestedPack = installed.firstOrNull { it.title == "Micromedex Pediatrics 2024" }
+            val loosePack = installed.firstOrNull { it.id == "nested-owner-data-loose-sqlite" }
+            check("discovery · nested manifest registered in place", nestedPack != null &&
+                nestedPack.id.startsWith("nested-") && store.isNested(nestedPack.id), "$nestedPack")
+            check("discovery · loose DB registered", loosePack != null && store.isNested(loosePack.id))
+            check("discovery · nested DB cannot be removed",
+                nestedPack != null && !store.remove(nestedPack.id))
+            check("discovery · nested file resolves", nestedPack != null &&
+                store.file(nestedPack.id, "peds.sqlite")?.let { File(it).isFile } == true)
+            check("discovery · loose file resolves at owner root",
+                loosePack != null && store.file(loosePack.id, "data/loose.sqlite")?.let { File(it).isFile } == true)
+
+            val index = SqliteMedRepository(store).genericDbIndex()
+            val peds = index.firstOrNull { it.relPath == "peds.sqlite" }
+            val looseRef = index.firstOrNull { it.relPath == "data/loose.sqlite" }
+            check("discovery · good DBs indexed, corrupt DB skipped",
+                peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" },
+                "${index.map { it.relPath }}")
+            check("discovery · row counts from sqlite_master",
+                peds?.tables?.firstOrNull { it.name == "drugs" }?.rows == 2L &&
+                    looseRef?.tables?.firstOrNull { it.name == "drugs" }?.rows == 1L,
+                "peds=${peds?.tables} loose=${looseRef?.tables}")
+            check("discovery · no row-browser route", index.all { it.tables.isNotEmpty() })
+        } finally {
+            work.deleteRecursively()
+        }
+
+        lines += if (failures == 0) "BUGFIX SELFTEST OK · ${lines.size} checks"
+        else "BUGFIX SELFTEST FAILED · $failures of ${lines.size}"
+        return lines.joinToString("\n")
+    }
+}

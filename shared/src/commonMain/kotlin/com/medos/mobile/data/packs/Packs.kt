@@ -37,6 +37,14 @@ data class PackEntryInfo(
 @Serializable
 data class PackTableInfo(val name: String, val rows: Long? = null)
 
+/**
+ * Path-derived naming metadata for one database inside a pack, keyed by its pack-relative path in
+ * [PackManifest.dbMeta]. Both tokens are copied verbatim from the source path; blank means "no usable
+ * token, keep today's naming". Present with defaults so every older manifest still decodes.
+ */
+@Serializable
+data class PackContentMeta(val family: String = "", val subject: String = "")
+
 @Serializable
 data class PackProvenance(val source: String = "", val files: Int = 0, val bytes: Long = 0)
 
@@ -63,6 +71,11 @@ data class PackManifest(
     /** v3/catalog metadata (optional; empty for legacy packs). */
     val type: String = "",
     val vendor: String = "",
+    /** Path-derived family/subject naming metadata; blank for legacy packs and paths with no token. */
+    val family: String = "",
+    val subject: String = "",
+    /** Per-database naming metadata, keyed by the DB's pack-relative path. */
+    val dbMeta: Map<String, PackContentMeta> = emptyMap(),
     val capabilities: List<String> = emptyList(),
     @SerialName("health_warnings") val healthWarnings: List<String> = emptyList(),
     @SerialName("zip_sha256") val zipSha256: String = "",
@@ -154,6 +167,13 @@ interface PackStore {
     fun file(id: String, relPath: String): String?
 
     fun remove(id: String): Boolean
+
+    /**
+     * True for a database discovered inside another installed pack. It can be inspected but not
+     * removed here: deleting it would destroy part of its owner pack. Stores without nested
+     * discovery always return false.
+     */
+    fun isNested(id: String): Boolean = false
 
     /**
      * Drop whatever this store cached about the packs on disk. Called after a pack is installed or

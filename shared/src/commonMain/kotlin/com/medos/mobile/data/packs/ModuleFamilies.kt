@@ -83,5 +83,39 @@ enum class ModuleFamily(val id: String, val title: String) {
             if (id.startsWith("qbank-") || id.contains("-qbank")) return QBANK
             return ofPath(text)
         }
+
+        /**
+         * Split an archive-relative database path such as `data/FCPS_Ethics/Ethics.db` into the
+         * source's own family and subject tokens. Both are preserved verbatim (only separators are
+         * normalized and words title-cased for display) — nothing is invented. The folder directly
+         * above the file must carry at least two tokens (a family and a subject); generic storage
+         * folders are skipped so `data/qbank/step1/uworld.db` never becomes family "Step1".
+         */
+        fun subjectTokens(path: String): Pair<String, String>? {
+            val parts = path.replace('\\', '/').split('/').filter { it.isNotBlank() }
+            if (parts.size < 2) return null
+            val folder = parts[parts.size - 2].trim()
+            if (folder.length < 3 || folder.startsWith(".")) return null
+            if (folder.equals("data", true) || folder.equals("files", true) ||
+                folder.equals("media", true) || folder.equals("qbank", true) ||
+                folder.equals("databases", true) || folder.equals("sqlite", true)) return null
+            val tokens = folder.replace('_', ' ').replace('-', ' ').split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+            if (tokens.size < 2) return null
+            fun pretty(s: String) = s.replaceFirstChar { it.uppercaseChar() }
+            return pretty(tokens.first()) to pretty(tokens.drop(1).joinToString(" "))
+        }
+
+        /**
+         * Display family label for an installed pack. A known family wins (so AMBOSS/UWorld/NBME
+         * naming is unchanged), then path-derived metadata, then the legacy enum fallback with
+         * OTHER ("Medical Databases") only as a last resort.
+         */
+        fun familyLabel(id: String, title: String, source: String, familyMeta: String = ""): String {
+            entries.firstOrNull { it.id == id }?.let { return it.title }
+            if (familyMeta.isNotBlank()) return familyMeta
+            if (id.startsWith("qbank-") || id.contains("-qbank")) return QBANK.title
+            return ofPack(id, title, source)?.title ?: OTHER.title
+        }
     }
 }

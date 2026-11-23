@@ -77,6 +77,17 @@ class ImportController(
     /** True while the import log sheet should be on screen (opened automatically by an import). */
     var sheetOpen by mutableStateOf(false)
 
+    /**
+     * A one-shot, user-visible failure from a file opened via intent/picker that could not be
+     * imported. Unlike the log, this is shown as a dialog even when no sheet is open, so an
+     * Open-with/Share-to import is never a silent no-op.
+     */
+    var visibleError by mutableStateOf<String?>(null)
+        private set
+
+    fun reportVisibleError(message: String) { visibleError = message }
+    fun dismissVisibleError() { visibleError = null }
+
     /** A pack the user asked to remove, waiting for the confirm dialog. */
     var removing by mutableStateOf<InstalledPack?>(null)
 
@@ -259,7 +270,8 @@ class ImportController(
     fun importPath(path: String) {
         val file = java.io.File(path)
         if (!file.isFile) {
-            line("FAILED · ${file.name} is not a file")
+            val msg = "FAILED · ${file.name} is not a file"
+            line(msg); reportVisibleError(msg)
             return
         }
         val kind = when {
@@ -269,7 +281,8 @@ class ImportController(
             else -> null
         }
         if (kind == null) {
-            line("FAILED · ${file.name} is not a pack .zip or SQLite database")
+            val msg = "FAILED · ${file.name} is not a pack .zip or SQLite database"
+            line(msg); reportVisibleError(msg)
             return
         }
         importOne(PackFile(file.absolutePath, file.name, file.length(), kind))

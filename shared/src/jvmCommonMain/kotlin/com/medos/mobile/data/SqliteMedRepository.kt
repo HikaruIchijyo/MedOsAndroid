@@ -6,8 +6,10 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
+import com.medos.mobile.data.packs.PackContentMeta
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackStore
+import com.medos.mobile.data.packs.PackTableInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.jsonObject
@@ -741,7 +743,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private data class QuizDb(
         val pack: String, val rel: String, val name: String, val id: Int,
-        val family: String, val iconPath: String?,
+        val family: String, val iconPath: String?, val subject: String = "",
     )
 
     private var quizDbs: List<QuizDb>? = null
@@ -863,18 +865,28 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             // "Question Banks", …); only loose/official packs need the first-word fallback.
             // Within a generic pack (e.g. the phone's data/qbank/step1/ UWorld banks) the vendor
             // word in each database name wins, so those banks are not all labelled "Question Banks".
-            val packFamily = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)?.title
-                ?: bankFamily(pack.title, pack.manifest.source)
+            val packFamilyEnum = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)
+            val packFamily = packFamilyEnum?.title ?: bankFamily(pack.title, pack.manifest.source)
+            val genericPack = packFamilyEnum == null || packFamilyEnum == ModuleFamily.OTHER
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
                     .removePrefix("medos-")
-                val family = vendorLabel(rel) ?: packFamily
-                val name = bankName(pack.title, pack.id, file, rels.size > 1, rel)
+                // Path-derived naming metadata (stored at compat import). For generic packs built
+                // before the field existed, parse the path live so an existing install benefits too.
+                // Known vendors keep their byte-for-byte names: they never use these tokens.
+                val meta = pack.manifest.dbMeta[rel]?.takeIf { it.family.isNotBlank() || it.subject.isNotBlank() }
+                    ?: if (genericPack) ModuleFamily.subjectTokens(rel)?.let { PackContentMeta(it.first, it.second) }
+                    else null
+                val subjectToken = meta?.subject.orEmpty()
+                val vendor = vendorLabel(rel)
+                val family = vendor ?: meta?.family?.takeIf { it.isNotBlank() } ?: packFamily
+                val name = if (genericPack && vendor == null && subjectToken.isNotBlank()) subjectToken
+                    else bankName(pack.title, pack.id, file, rels.size > 1, rel)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
-                out += QuizDb(pack.id, rel, name, id, family, iconPath)
+                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken)
             }
         }
         val sorted = out.sortedBy { it.name.lowercase() }
@@ -933,7 +945,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 subjects.clear()
                 subjects += QuizSubject(-1, "All questions", total, total, qdb.id)
             }
-            QuizBank(qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family, qdb.iconPath)
+            QuizBank(
+                qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family,
+                rel = qdb.rel, subjectToken = qdb.subject, iconPath = qdb.iconPath,
+            )
         }
         quizBanksCache = banks
         return banks
@@ -1152,6 +1167,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         docsCache = null
         clinicalCache = null
         libraryDbs = null
+        genericDbIndexCache = null
         synchronized(queryLock) {
             synchronized(connections) {
                 connections.values.forEach { runCatching { it.close() } }
@@ -1241,6 +1257,92 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             .any { n.endsWith(it) }
     }
 
+    private var genericDbIndexCache: List<GenericDbRef>? = null
+
+    /**
+     * Metadata for every SQLite file in installed packs, including nested/unknown-schema ones that
+     * no reader handles. Table names come from a bounded read of the file's own `sqlite_master`;
+     * row counts reuse the manifest's known values when present, otherwise a bounded count(*).
+     * Nothing is invented, and an unreadable file is skipped with a warning. This is the only path
+     * by which an unknown DB becomes visible in the UI; it opens
+     * no row browser and exposes no `data:`/`table:`/`file:` route (Phase 9 invariant).
+     */
+    override fun genericDbIndex(): List<GenericDbRef> {
+        genericDbIndexCache?.let { return it }
+        val out = ArrayList<GenericDbRef>()
+        var seen = 0
+        for (pack in store.installed()) {
+            if (seen >= MAX_GENERIC_DBS) break
+            for ((rel, declared) in pack.manifest.tables) {
+                if (seen >= MAX_GENERIC_DBS) break
+                // A corrupt/encrypted/unknown DB can throw from sqlite_master or count(*) at step()
+                // time — rows() only guards prepare(), so the exception used to escape reload() and
+                // crash the app. Guard the whole per-file read and skip just that file: one bad DB
+                // must never stop the other packs from being indexed (BUGFIX).
+                val ref = runCatching { genericDbRef(pack, rel, declared) }
+                    .onFailure { warnGenericDb("${pack.id}:$rel", it) }
+                    .getOrNull() ?: continue
+                out += ref
+                seen++
+            }
+        }
+        // Unknown-schema databases first: those are the ones with no other way to be discovered.
+        val sorted = out.sortedWith(compareBy<GenericDbRef> { it.knownSchema }
+            .thenBy { it.packTitle.lowercase() }.thenBy { it.fileName.lowercase() })
+        genericDbIndexCache = sorted
+        return sorted
+    }
+
+    /** Read one DB's own metadata. Any failure is caught by [genericDbIndex] so only this file is skipped. */
+    private fun genericDbRef(pack: InstalledPack, rel: String, declared: List<PackTableInfo>): GenericDbRef? {
+        val conn = db(pack.id, rel)
+        val names: List<String> = if (conn == null) emptyList() else conn.rows(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name COLLATE NOCASE"
+        ) { st ->
+            val found = ArrayList<String>()
+            while (st.step()) {
+                val name = st.textOrNull(0) ?: continue
+                if (!isInternalTable(name)) found += name
+                if (found.size >= MAX_GENERIC_TABLES) break
+            }
+            found
+        } ?: throw IllegalStateException("sqlite_master unreadable")
+        val tables = if (names.isNotEmpty()) names.map { name ->
+            // Reuse the manifest's already-known count when present; only count files that don't
+            // carry one. This avoids a full count(*) per table on every reload.
+            val known = declared.firstOrNull { it.name.equals(name, true) }?.rows
+            val n = known ?: conn?.rows("SELECT count(*) FROM \"${name.replace("\"", "\"\"")}\"") { st ->
+                if (st.step()) st.getLong(0) else null
+            }
+            PackTableInfo(name, n)
+        } else declared.filterNot { isInternalTable(it.name) }.take(MAX_GENERIC_TABLES)
+        if (tables.isEmpty()) return null
+        val bytes = pack.manifest.entries.firstOrNull { it.path == rel }?.bytes
+            ?: runCatching { store.file(pack.id, rel)?.let { java.io.File(it).length() } }.getOrNull()
+            ?: 0L
+        return GenericDbRef(
+            packId = pack.id, packTitle = pack.title, relPath = rel, bytes = bytes,
+            tables = tables, knownSchema = knownSchema(tables.map { it.name }),
+        )
+    }
+
+    /** Warn to stdout (logcat on Android): a skipped DB is reported, never fabricated into data. */
+    private fun warnGenericDb(where: String, error: Throwable) {
+        println("MedOS WARN: skipped unreadable database $where — ${error.message ?: error::class.simpleName}")
+    }
+
+    /** True only when a DB's tables genuinely match a reader we already ship. */
+    private fun knownSchema(names: List<String>): Boolean {
+        val s = names.map { it.lowercase() }.toSet()
+        return "questions" in s ||
+            ("toc" in s && "docs" in s) ||
+            "topics" in s || "topic_asset" in s ||
+            "glossary" in s ||
+            ("drugs" in s && "drug_dosing_rules" in s) ||
+            ("diseases" in s && "aliases" in s) ||
+            "entries" in s
+    }
+
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? {
         val conn = db(packId, relPath) ?: return null
         val safeTable = table.replace("\"", "\"\"")
@@ -1307,6 +1409,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private fun gb(n: Long) = "%.1f GB".format(n / 1e9)
 
     companion object {
+        /** Bounds for the metadata-only DB index: no corrupt/encrypted file can stall the UI. */
+        private const val MAX_GENERIC_DBS = 120
+        private const val MAX_GENERIC_TABLES = 60
+
         /**
          * FTS5 input from a person, not SQL: every token is quoted so a stray `-`, `*` or `"` is a
          * character to search for, and the last token is a prefix match while typing.

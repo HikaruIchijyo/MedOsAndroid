@@ -7,6 +7,29 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ## Unreleased
 
+### 🗃 Naming, discovery & recents (rewrite/data-core)
+
+- **Real bank/subject names** — Q-Bank packs and databases now surface their vendor family and
+  subject/subcategory (e.g. `fcps / ethics`) from path-derived metadata stored at import time,
+  instead of a generic "Medical Databases" label. Legacy packs without the metadata fall back to
+  the path tokens already on disk; nothing is invented.
+- **Every installed database is discoverable** — SQLite files below a pack root, including nested
+  vendor databases with their own manifest (e.g. Micromedex), are registered in place with stable
+  path-derived ids and listed under **Modules › Databases**. Unknown-schema files show first. Each
+  opens a **metadata-only** sheet (file, size, tables, row counts); there is still no `data:` /
+  `table:` / `file:` row browser (Phase 9 invariant).
+- **Q-Bank recents survive re-imports** — recents carry a stable path-derived key and resolve to
+  the *current* numeric bank/subject at tap time. A stale entry prunes itself and lands on the
+  Q-Bank picker with its family preselected instead of showing "No question is available".
+- **Open-with / Share-to is visible** — sharing a pack from Files or a chat opens the Import sheet
+  at once with progress and a final result; a file that cannot be staged or imported is reported
+  in a dialog instead of failing silently.
+- **More can pin** — each unpinned feature tile has a pin action backed by the same navigation
+  settings state, plus an "Edit navigation" row; pinning updates the bottom bar immediately and
+  survives restart.
+- **Installed content first** — the Modules sheet lists installed modules above a separate
+  *Pending import · N* section.
+
 ### ⚡ Fixed
 
 - **Onboarding import opens the picker directly** — "Import full app data (.zip)" now launches the

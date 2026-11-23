@@ -53,6 +53,23 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
     val docs = rd.documents
     val banks = rd.quizBanks
     val drugs = rd.drugs
+    // A path-derived recent must only be judged against the *live* bank list. `loaded` can be set
+    // from the cached snapshot before reload() finishes, and on a cold start the first composition
+    // sees no banks at all — pruning there deleted every Q-Bank recent before the packs were read.
+    val banksLive = rd.revision > 0
+    // Prune genuinely stale Q-Bank recents in a coroutine after the live snapshot has loaded, never
+    // during composition. Empty banks mean "not loaded / nothing installed yet", never "stale".
+    LaunchedEffect(rd.revision) {
+        if (rd.revision == 0 || rd.quizBanks.isEmpty()) return@LaunchedEffect
+        val stale = data.recentItems.filter { r ->
+            r.source == Source.QBank &&
+                (r.targetKey.isNotBlank() || r.route.startsWith("question:")) &&
+                if (r.targetKey.isNotBlank())
+                    rd.quizBanks.resolveQuizRecent(r.targetKey) == null
+                else rd.quizBanks.resolveLegacyQuestionRoute(r.route) == null
+        }
+        stale.forEach { data.removeRecent(it) }
+    }
     // Log what content is actually on this device, so the Logs screen always shows the truth.
     // The integrity scan lands after the lists, so wait for it before saying "no content".
     LaunchedEffect(rd.statusLoaded) {
@@ -96,8 +113,23 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                         TextButton({ data.clearRecentItems() }) { Text("Clear") }
                     }
                 }
-                items(recents.take(4), key = { it.route.ifBlank { "${it.source.label}:${it.title}" } }) { r ->
-                    val route = r.route.ifBlank { if (r.source == Source.Drugs) "drug" else if (r.source == Source.Calculators) "calculators" else "reader" }
+                items(recents.take(4), key = { it.targetKey.ifBlank { it.route.ifBlank { "${it.source.label}:${it.title}" } } }) { r ->
+                    // Q-Bank recents carry path-derived ids, never trust their stored numeric route:
+                    // re-import can renumber banks/subjects and leave a stale "no question" screen.
+                    // Derive the route as a pure read; all state writes (activeQuiz, removeRecent,
+                    // family preselection) happen in the effect above or in the destination's own
+                    // validation — never during composition (BUGFIX).
+                    val route = if (r.source == Source.QBank && banksLive &&
+                        (r.targetKey.isNotBlank() || r.route.startsWith("question:"))
+                    ) {
+                        val resolved = if (r.targetKey.isNotBlank())
+                            banks.resolveQuizRecent(r.targetKey)
+                        else banks.resolveLegacyQuestionRoute(r.route)
+                        if (resolved != null) "question:${resolved.bankId}:${resolved.subjectId}" else "qbank"
+                    } else r.route.ifBlank {
+                        if (r.source == Source.Drugs) "drug"
+                        else if (r.source == Source.Calculators) "calculators" else "reader"
+                    }
                     LongPressItemCard(
                         r.source.icon(), r.source.tone(), r.title,
                         listOfNotNull(r.source.label, r.kind.takeIf { it.isNotBlank() }, r.summary.takeIf { it.isNotBlank() })

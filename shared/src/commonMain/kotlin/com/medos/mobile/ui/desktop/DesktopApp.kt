@@ -91,16 +91,32 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     var forceTabNext by remember { mutableStateOf(false) }
     var searchSeed by remember { mutableStateOf("") }
     val calc = data.calc
+    val repoData = LocalRepoData.current
 
     // An import opens its log in the drawer, like the phone opens its sheet.
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) drawer = SheetPage.Import() }
     val closeDrawer: (SheetPage?) -> Unit = { import.sheetOpen = false; drawer = it }
 
+    // Same resolution as the phone: numeric ids first, then the owning recent's path key so a
+    // re-import that renumbers ids still opens the right bank instead of an empty screen.
+    val questionResolves: (String) -> QuizRecentResolution? = { r ->
+        val banks = repoData.quizBanks
+        banks.resolveLegacyQuestionRoute(r)
+            ?: data.recentItems.firstOrNull { it.route == r }?.targetKey?.takeIf { it.isNotBlank() }
+                ?.let { banks.resolveQuizRecent(it) }
+    }
+
     val go: (String) -> Unit = { raw ->
+        // Validate a question block before opening it: ids can be stale after a re-import or come
+        // from a restored tab. Mirror the phone's validation so no empty "no question" screen opens.
+        val qParts = if (raw.startsWith("question:")) raw.removePrefix("question:").split(":") else null
+        val qResolved = if (raw.startsWith("question:")) questionResolves(raw) else null
+        val qValid = qResolved != null
         // Detail-style routes still land on their section; the ids/query are set below.
         val dest = when {
             raw.startsWith("qbank:") -> "qbank"
             raw.startsWith("search:") -> "search"
+            raw.startsWith("question:") && !qValid -> "qbank"
             else -> raw
         }
         // Focusing an open tab always registers it; a fresh open follows the setting, so desktop
@@ -120,17 +136,29 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                     data.activeQuizSystemId = null
                     data.activeQuizQuestionId = null
                 }
-                raw.startsWith("question:") -> {
-                    val parts = raw.removePrefix("question:").split(":")
-                    parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
-                    data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
-                    data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
+                raw.startsWith("question:") && qValid -> {
+                    data.activeQuizBankId = qResolved!!.bankId
+                    data.activeQuizSubjectId = qResolved!!.subjectId
+                    data.activeQuizQuestionId = qParts?.getOrNull(2)?.toIntOrNull()
                 }
                 raw.startsWith("search:") -> searchSeed = raw.removePrefix("search:")
             }
             if (!isContentRoute(dest) && dest !in open) open.add(dest)
             current = dest
             closeDrawer(null)
+        }
+    }
+    // A restored question tab is placed in `current` directly and never passes through go(). Validate
+    // it once the live banks have loaded so a stale id lands on the picker, not the empty state.
+    LaunchedEffect(current, repoData.revision > 0) {
+        if (!current.startsWith("question:") || repoData.revision == 0) return@LaunchedEffect
+        val resolved = questionResolves(current)
+        if (resolved != null) {
+            data.activeQuizBankId = resolved.bankId
+            data.activeQuizSubjectId = resolved.subjectId
+            data.activeQuizQuestionId = current.removePrefix("question:").split(":").getOrNull(2)?.toIntOrNull()
+        } else {
+            go("qbank")
         }
     }
     val selectTab: (String) -> Unit = { id ->

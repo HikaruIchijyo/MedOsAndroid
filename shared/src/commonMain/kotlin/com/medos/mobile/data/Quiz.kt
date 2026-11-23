@@ -20,6 +20,10 @@ data class QuizBank(
      * the first picker level so many per-exam banks group under one source. Never hard-coded.
      */
     val family: String = "",
+    /** Pack-relative path of this bank's database — the stable part of a recents identity. */
+    val rel: String = "",
+    /** Path-derived subject/subcategory token, verbatim from the source path; blank when none. */
+    val subjectToken: String = "",
     /** Pack-relative path of a pack-supplied icon image beside this bank's database, when present. */
     val iconPath: String? = null,
 ) {
@@ -42,6 +46,71 @@ data class QuizSubject(
 
 /** An organ system / exam section inside a bank, used as an optional block filter. */
 data class QuizSystem(val id: Int, val name: String, val questionCount: Int)
+
+/**
+ * The stable identity of a Q-Bank recent, resolved to the *current* numeric ids at tap time. A
+ * re-import can renumber banks and subjects; the path-derived key cannot, so recents survive it.
+ */
+data class QuizRecentResolution(
+    val bankId: Int, val subjectId: Int,
+    val family: String, val bankName: String, val subjectName: String,
+)
+
+/** Build and resolve path-derived keys for Q-Bank recents (see `AppData.addRecent`). */
+object QuizRecent {
+    const val PREFIX = "qb|"
+    private const val SEP = "|"
+
+    /** PREFIX + pack id + source path + subject token + subject name + family, all from the source. */
+    fun key(bank: QuizBank, subject: QuizSubject?, family: String): String =
+        PREFIX + listOf(bank.packId, bank.rel, bank.subjectToken, subject?.name.orEmpty(), family)
+            .joinToString(SEP)
+
+    private fun parts(key: String): List<String> =
+        if (key.startsWith(PREFIX)) key.removePrefix(PREFIX).split(SEP) else emptyList()
+
+    /** Family token carried by a key, usable for preselection even when the bank itself is gone. */
+    fun familyOf(key: String): String = parts(key).getOrNull(4).orEmpty()
+
+    fun isQuizKey(key: String): Boolean = key.startsWith(PREFIX)
+}
+
+/**
+ * Resolve a path-derived recent key against the banks that are installed *now*. Scoring prefers an
+ * exact pack/path match but tolerates a re-import that changed the pack id, as long as the source
+ * path and subject still line up. Never returns a subject with zero questions.
+ */
+fun List<QuizBank>.resolveQuizRecent(key: String): QuizRecentResolution? {
+    val p = if (key.startsWith(QuizRecent.PREFIX)) key.removePrefix(QuizRecent.PREFIX).split("|") else return null
+    if (p.size < 5) return null
+    val (packId, rel, subjectToken, subjectName, family) = p
+    val ranked = map { bank ->
+        var score = 0
+        if (bank.packId == packId) score += 4
+        if (rel.isNotBlank() && bank.rel == rel) score += 4
+        else if (rel.isNotBlank() && bank.rel.substringAfterLast('/') == rel.substringAfterLast('/')) score += 2
+        if (subjectToken.isNotBlank() && bank.subjectToken.equals(subjectToken, true)) score += 2
+        if (family.isNotBlank() && bank.family.equals(family, true)) score += 1
+        bank to score
+    }.filter { it.second >= 4 }.sortedByDescending { it.second }
+    for ((bank, _) in ranked) {
+        val subject = bank.usableSubjects.firstOrNull { it.name == subjectName }
+            ?: bank.usableSubjects.firstOrNull { it.name.equals(subjectName, true) }
+            ?: continue
+        return QuizRecentResolution(bank.id, subject.id, bank.family.ifBlank { family }, bank.name, subject.name)
+    }
+    return null
+}
+
+/** Resolve a legacy `question:<bankId>:<subjectId>` route whose ids still exist. */
+fun List<QuizBank>.resolveLegacyQuestionRoute(route: String): QuizRecentResolution? {
+    val p = route.removePrefix("question:").split(":")
+    val bankId = p.getOrNull(0)?.toIntOrNull() ?: return null
+    val subjectId = p.getOrNull(1)?.toIntOrNull() ?: return null
+    val bank = firstOrNull { it.id == bankId } ?: return null
+    val subject = bank.usableSubjects.firstOrNull { it.id == subjectId } ?: return null
+    return QuizRecentResolution(bank.id, subject.id, bank.family, bank.name, subject.name)
+}
 
 data class QuizAnswer(val answerId: Int, val text: String, val correctPercentage: Int?)
 

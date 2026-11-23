@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
@@ -45,13 +46,14 @@ private fun Muted(t: String, m: Modifier = Modifier) =
 @Composable
 fun ModulesSheet(
     import: ImportController, back: Boolean, onBack: () -> Unit,
-    onOpenPack: (List<InstalledPack>) -> Unit, onClose: () -> Unit,
+    onOpenPack: (List<InstalledPack>) -> Unit, onOpenDb: (GenericDbRef) -> Unit, onClose: () -> Unit,
 ) {
     val x = Med.extras
     // The single-file picker is the primary import action: one tap picks exactly one file, so a
     // folder full of archives can never be bulk-imported by accident.
     val pickFile = rememberFilePicker { path -> import.importPath(path) }
     val status = LocalRepoData.current.status
+    val genericDbs = LocalRepoData.current.genericDbIndex
     val installed = import.installed
     val failed = status.tests.count { !it.passed }
     val total = status.tests.size
@@ -153,19 +155,6 @@ fun ModulesSheet(
                     if (import.scanned && import.found.isEmpty() && !import.running) {
                         Muted("No new packs waiting.")
                     }
-                    import.found.forEach { f ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(
-                                if (f.kind == PackFileKind.Database) Icons.Rounded.Storage else Icons.Rounded.FolderZip,
-                                null, tint = x.teal.fg, modifier = Modifier.size(20.dp),
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Muted(sizeLabel(f.bytes) + if (f.kind == PackFileKind.Database) " · SQLite database" else " · pack")
-                            }
-                            TextButton(onClick = { import.importOne(f) }, enabled = !import.running) { Text("Import") }
-                        }
-                    }
                 }
             }
         }
@@ -179,6 +168,33 @@ fun ModulesSheet(
                     onOpen = onOpenPack,
                     onRemove = { import.removing = it },
                 )
+            }
+        }
+
+        // ── Every installed SQLite file, including nested/unknown-schema ones ──
+        // Unknown-schema DBs (e.g. a nested vendor DB with its own manifest) are listed here because
+        // no content reader handles them; the detail sheet shows metadata only, never a row browser.
+        if (genericDbs.isNotEmpty()) {
+            SectionLabel("Databases · ${genericDbs.size}")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    genericDbs.forEach { db ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenDb(db) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
+                            }
+                            if (db.knownSchema) StatusBadge("Reader", x.teal.fg, x.teal.bg)
+                            else StatusBadge("Metadata", x.amber.fg, x.amber.bg)
+                        }
+                    }
+                }
             }
         }
 
@@ -209,6 +225,28 @@ fun ModulesSheet(
                     }
                     TextButton({ showAll = !showAll }) {
                         Text(if (showAll) "Show only failures" else "Show all $total checks")
+                    }
+                }
+            }
+        }
+
+        // ── Pending imports, deliberately last: installed content is what the user came to see. ──
+        if (import.found.isNotEmpty()) {
+            SectionLabel("Pending import · ${import.found.size}")
+            MedCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    import.found.forEach { f ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(
+                                if (f.kind == PackFileKind.Database) Icons.Rounded.Storage else Icons.Rounded.FolderZip,
+                                null, tint = x.teal.fg, modifier = Modifier.size(20.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Muted(sizeLabel(f.bytes) + if (f.kind == PackFileKind.Database) " · SQLite database" else " · pack")
+                            }
+                            TextButton(onClick = { import.importOne(f) }, enabled = !import.running) { Text("Import") }
+                        }
                     }
                 }
             }
@@ -246,7 +284,13 @@ private fun ModuleGroupCard(
             e.path.endsWith(".db", true) || e.path.endsWith(".sqlite", true) || e.path.endsWith(".sqlite3", true)
         }
     }
-    val title = family?.title ?: packs.firstOrNull()?.title ?: "Module"
+    val firstPack = packs.firstOrNull()
+    // A generic pack whose path carries a real family token ("FCPS_Ethics") must not be labelled
+    // "Medical Databases". Known families are unchanged.
+    val title = if (family == null || family == ModuleFamily.OTHER) {
+        firstPack?.let { ModuleFamily.familyLabel(it.id, it.title, it.manifest.source, it.manifest.family) }
+            ?: family?.title ?: "Module"
+    } else family.title
     val single = packs.size == 1
     var expanded by remember { mutableStateOf(false) }
 
@@ -337,7 +381,9 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
             return@SheetColumn
         }
         val family = ModuleFamily.ofPack(first.id, first.title, first.manifest.source)
-        val title = family?.title ?: first.title
+        val title = if (family == null || family == ModuleFamily.OTHER)
+            ModuleFamily.familyLabel(first.id, first.title, first.manifest.source, first.manifest.family)
+        else family.title
         val diskBytes = packs.sumOf { it.bytesOnDisk }
         val installBytes = packs.sumOf { it.manifest.installBytes }
         val fileCount = packs.sumOf { it.manifest.entries.size }
@@ -472,6 +518,76 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
                 Muted("Metadata only. This screen never opens a database; content is read from the app's own study screens.")
+            }
+        }
+
+        Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
+    }
+}
+
+/**
+ * Metadata-only view of one installed SQLite file (including nested/unknown-schema DBs such as a
+ * vendor database with its own manifest). Everything shown comes from the repository's bounded
+ * `sqlite_master` index — file name, size, table names and row counts. It intentionally opens no
+ * database and exposes no `data:`/`table:`/`file:` row browser (Phase 9 invariant).
+ */
+@Composable
+fun GenericDbDetailSheet(db: GenericDbRef, onBack: () -> Unit, onClose: () -> Unit) {
+    val x = Med.extras
+    val rows = db.tables.sumOf { it.rows ?: 0L }
+    SheetColumn {
+        SheetHeader(db.fileName, "Installed database · metadata only", onBack) {
+            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+        }
+
+        MedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    IconChip(Icons.Rounded.Storage, x.blue, size = 44.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(db.fileName, style = MaterialTheme.typography.titleMedium)
+                        Muted(db.packTitle)
+                    }
+                    StatusBadge(
+                        if (db.knownSchema) "Reader available" else "Metadata only",
+                        if (db.knownSchema) x.teal.fg else x.amber.fg,
+                        if (db.knownSchema) x.teal.bg else x.amber.bg,
+                    )
+                }
+            }
+        }
+
+        SectionLabel("At a glance")
+        MedCard {
+            Column(Modifier.padding(16.dp)) {
+                DetailStat(Icons.Rounded.FolderZip, "Pack", db.packTitle, x.teal.fg)
+                DetailStat(Icons.Rounded.InsertDriveFile, "File", db.relPath, x.blue.fg)
+                DetailStat(Icons.Rounded.Storage, "Size", sizeLabel(db.bytes), x.teal.fg)
+                DetailStat(Icons.Rounded.TableRows, "Tables", "${db.tables.size}", x.violet.fg)
+                DetailStat(Icons.Rounded.DataUsage, "Rows (lines)", "$rows", x.green.fg)
+            }
+        }
+
+        SectionLabel("Tables & row counts")
+        MedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                db.tables.forEach { t ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Muted(if (t.rows == null) "—" else "${t.rows} rows")
+                    }
+                }
+            }
+        }
+
+        MedCard {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                Muted(
+                    if (db.knownSchema)
+                        "This database matches a study reader the app already ships; open it from its Q-Bank, library or reference screen."
+                    else "Metadata only. This screen never opens the database — its content is not part of the app's supported readers."
+                )
             }
         }
 

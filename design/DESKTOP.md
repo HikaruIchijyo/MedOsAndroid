@@ -4,9 +4,10 @@
 and switched on automatically by `MedApp.kt` when the window is >= 840dp wide (Android tablets, foldables,
 ChromeOS, split-screen). Open `design/desktop-preview.html` in a browser for the interactive visual reference.
 
-What is real vs placeholder: shell, sidebar (icons/labels), top tabs, contextual dock, drawer, settings,
-live eGFR calculator (CKD-EPI 2021), reader with text size + bookmark. Everything marked `TODO(agent)` is
-content/actions still to wire. Ctrl+K opens search (needs keyboard focus on the root; on Android needs a hardware keyboard).
+What is implemented: shell, sidebar (icons/labels), top tabs, contextual dock, drawer, settings,
+live eGFR calculator (CKD-EPI 2021), reader with text size + bookmark. The listed screens are the
+same `commonMain` screens the phone uses; no placeholder/`TODO(agent)` markers remain in the code.
+Ctrl+K opens search (needs keyboard focus on the root; on Android needs a hardware keyboard).
 
 The Compose Multiplatform migration is done: `shared`, `androidApp`, `desktopApp`.
 

@@ -3,8 +3,12 @@
 Living plan. Phases 5.1–5.6 are done and pushed; Phase 6.0 (the converter) is
 built and validated on two real packs. Phase 9 replaces the database browser
 with a metadata-only module sheet to remove the "can't close the database"
-infinite loop at its source.
-Date: 2026-11-21
+infinite loop at its source. Source packs are **MedOS v3** (`schema:
+medos.resource.v3`), compat-normalised on import into the installed v2-shape
+`PackManifest`; there is no generic row browser. The naming/discovery/recents,
+import-visibility, More pin and installed-first fixes from `docs/BUGFIX_PLAN.md`
+ship on `rewrite/data-core`.
+Date: 2026-11-23
 
 ---
 
@@ -122,10 +126,13 @@ Nothing is dropped. This is the full inventory measured from the archive itself
 
 ## 3. Pack layout (everything ships, split so it can be imported)
 
-The APK carries **no data**. Each pack is a `.zip` with manifest v2
-(`manifest.json` written last, plus a sibling `<id>.manifest.json`):
-per-entry SHA256 + size + method, table row counts, source and licence,
-provenance. Packs are rooted at `data/...` (the archive's `MedOS/` prefix is
+The APK carries **no data**. Each pack is a `.zip` with a canonical **MedOS v3**
+`manifest.json` (`schema: "medos.resource.v3"`, `schemaVersion: 3`, `files`, `dbs`,
+optional path-derived `family`/`subject`): per-entry SHA-256 + size + method,
+table row counts, source and licence, provenance and health warnings. The importer
+normalises it into the installed v2-shape `PackManifest` (`entries`, `tables`,
+`dbMeta`) the readers use; legacy v2 packs are accepted directly. Packs are rooted
+at `files/...` in v3 (legacy v2 uses `data/...`; the archive's `MedOS/` prefix is
 stripped), so every path in a pack matches the path the app expects.
 
 | # | Pack | Contents | Install size | Core |
@@ -348,8 +355,8 @@ build keeps them in.
 | 6.3 | `uworld-step1/2/3/internal`, `nbme`, `mehlman`, `boardvitals`, `mksap19` | packs **done** |
 | 6.4 | `lexi`, `drug-core`, `rxnorm`, `umls`/`umls-lite`, `acls`, `ao`, `anatomy` | `drug-core`/`rxnorm`/`lexi` **done**, rest building |
 | 6.5 | `indexes` pack, global search over imported packs only | **done** (111 MB pack, search reads it) |
-| 6.6 | Import UI: `.db`/`.zip`, storage picker, streaming, progress, SHA256 + schema check, pack list with size and delete | **done**: `.zip` verified per file, bare `.db` wrapped on device, pending list, delete, pack table browser, `/sdcard/MedOs/import.log` |
-| 6.7 | Readers: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, monographs, Q-bank runner with explanations | **done** for topic, monographs and Q-Bank; TOC/DDx polish and the generic table browser done |
+| 6.6 | Import UI: `.db`/`.zip`, storage picker, streaming, progress, SHA256 + schema check, pack list with size and delete | **done**: `.zip` verified per file, bare `.db` wrapped on device, pending list, delete, metadata-only module sheet, `/sdcard/MedOs/import.log`; Open-with/Share-to now opens the Import sheet with a visible result |
+| 6.7 | Readers: UpToDate topic + TOC + DDx + graphics, AMBOSS doc, monographs, Q-bank runner with explanations | **done** for topic, monographs and Q-Bank; TOC/DDx polish done. The generic table browser was removed in Phase 9 — unknown/nested DBs are now metadata-only (§8b) |
 | 6.8 | `books` + `anki` (28.8 GB, last: they need the most free space) | **blocked**: needs the 39 GB encrypted archive; cannot be generated from repo content alone |
 | 6.9 | Speed: one off-thread snapshot of all content, imports that never touch the UI thread, one **Modules** screen (installed packs + import + checks + log) | **done** |
 | 7.1–7.5 | On-device converter screen, foreground service, output to `/sdcard/MedOs/packs` | **done** (already-readable `.db`/`.zip` sources: VACUUM INTO, DELETE journal, SHA256 manifest built from the DB, atomic `.part` install, cancel cleanup, progress notification + wake lock). Decryption is deliberately out of scope — see 7.9. |

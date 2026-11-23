@@ -142,6 +142,13 @@ Until those are settled, the safe, honest work is this plan plus any platform-ag
 
 - The app ships **no medical data, keys or placeholder content**; every row is traceable to a
   verified pack. Empty states say so rather than inventing content.
-- The same pack format and SHA-256 verification contract on every platform (`docs/PACKS.md`).
+- The same pack format and SHA-256 verification contract on every platform (`docs/PACKS.md`):
+  canonical **MedOS v3** source manifests (`schema: medos.resource.v3`) normalised on import to
+  the installed v2-shape `PackManifest`, with legacy v2 packs still accepted. Naming metadata
+  (family/subject) is path-derived, never invented.
+- **Phase 9 invariant:** a module tap opens a metadata-only sheet; there is no generic
+  `data:`/`table:`/`file:` database row browser. Unknown/nested SQLite files are discoverable as
+  metadata only. A new platform must not reintroduce a DB-opening route.
 - `commonMain` stays free of JVM-only APIs, so adding a target never forces UI rewrites.
-- CI green before every push; one focused commit per slice.
+- CI green before every push (16 offline self-tests via `:desktopApp:run --args=--ci-selftests`);
+  one focused commit per slice.

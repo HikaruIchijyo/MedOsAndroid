@@ -96,7 +96,8 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
     same file are reported as **already installed** and skipped — no redundant conversion.
 25. A database larger than 1 GB is copied verbatim into its pack (no `VACUUM INTO`) and its table list
     is shown without row counts. Open the installed pack and confirm its large database still lists
-    tables and its rows are browsable. Re-importing the same ZIP is fast and does not crash.
+    tables on the **metadata-only** sheet (file, size, tables, row counts) — there is no generic row
+    browser (Phase 9). Re-importing the same ZIP is fast and does not crash.
 
 ## Filters and tab history
 26. On **Search**, pick a source filter, open a result, then come back — the same source filter is
@@ -107,3 +108,32 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
 ## Regression sanity
 28. Back navigation out of a question block still asks before leaving; browser tabs, bookmarks,
     notes, highlights and the Library still work; backups still export and restore.
+
+## Device gate — Open-with / Share-to, discovery & navigation (pending)
+
+> Requires a real device and a source app (Files, Telegram). **Never use real medical data** —
+> use only the synthetic `tools/testdata/user-deck-fixture.zip` and throwaway packs. This is a
+> pending acceptance gate, not a blocker for the code merge.
+
+29. **Share-to / Open-with** — from Files, tap the synthetic `tools/testdata/user-deck-fixture.zip`
+    and choose MedOS as the open-with target. The **Import sheet opens by itself**, shows progress,
+    and ends with a visible success line in the log. Repeat from Telegram's share sheet with the
+    same file: same result, imported once (no duplicate).
+30. **Visible failure** — share a file MedOS cannot import (e.g. a plain `.txt`). An **Import failed**
+    dialog appears with the reason; dismissing it leaves the app usable. No silent no-op.
+31. **Unknown DB discovery** — with an installed pack that contains a nested vendor database with
+    its own manifest (e.g. Micromedex at `data/micromedex-pediatrics-2024/`), open **Modules**.
+    The database appears under **Databases · N** (unknown-schema ones first), and tapping it opens a
+    **metadata-only** screen showing file, size, tables and row counts — never a row browser. The
+    family/subject label comes from the source path, never invented.
+32. **Q-Bank recent opens populated** — start a block in a bank/subject, leave, then tap the **Recent**
+    entry from Home. It opens that subject with questions, not "No question is available".
+    Re-import the bank so ids change (or restore a backup with the old numeric route) and tap the
+    recent again: it still resolves to the right subject, or prunes itself and lands on the Q-Bank
+    picker with the family preselected.
+33. **More pin persists** — in **More**, pin an unpinned tile with its pin icon; the bottom bar updates
+    immediately. Restart the app: the pin persists. "Edit navigation" opens the existing Navigation
+    settings screen; unpinning there returns the tile to More.
+34. **Installed-first ordering** — with both installed and pending packs present, **Modules** lists
+    installed modules first and a separate **Pending import · N** section at the bottom; counts and
+    empty states are correct and tapping behaviour is unchanged.

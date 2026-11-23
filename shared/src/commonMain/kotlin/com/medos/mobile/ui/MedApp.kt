@@ -129,12 +129,17 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     LaunchedEffect(StartupImport.incomingPath) {
         val path = StartupImport.incomingPath ?: return@LaunchedEffect
         StartupImport.incomingPath = null
+        // Open the Import sheet at once so the whole import — progress and final result — is
+        // visible; the same effect the shells use turns this flag into the sheet/drawer.
+        import.sheetOpen = true
         import.importPath(path)
     }
     LaunchedEffect(StartupImport.incomingError) {
         val error = StartupImport.incomingError ?: return@LaunchedEffect
         StartupImport.incomingError = null
         data.log(LogLevel.Error, "Import", error)
+        // Staging failed before any import began: show it even though no sheet is open.
+        import.reportVisibleError(error)
     }
 
     // Android cannot watch a folder, so while the app is open we quietly check for packs the user
@@ -179,6 +184,15 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
                             else PhoneApp(settings, vm, data, repo, import)
                         }
                     }
+                }
+                // An intent-opened file that could not be staged/imported is never silent.
+                import.visibleError?.let { message ->
+                    AlertDialog(
+                        onDismissRequest = { import.dismissVisibleError() },
+                        title = { Text("Import failed") },
+                        text = { Text(message) },
+                        confirmButton = { TextButton({ import.dismissVisibleError() }) { Text("OK") } },
+                    )
                 }
             }
         }
@@ -254,6 +268,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     var confirmExit by remember { mutableStateOf(false) }
     var confirmLeaveQuiz by remember { mutableStateOf(false) }
     val route = router.route
+    val repoData = LocalRepoData.current
     val available = availableFeatures()
     val availableRoutes = available.map { it.route }.toSet()
     val pinned = settings.pinnedFeatures().filter { it.route in availableRoutes }
@@ -285,6 +300,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val previousSheet: (SheetPage) -> SheetPage? = { p ->
         when (p) {
             is SheetPage.ModuleDetails -> SheetPage.Modules(p.back)
+            is SheetPage.GenericDb -> SheetPage.Modules(p.back)
             is SheetPage.Modules -> if (p.back) SheetPage.More else null
             is SheetPage.Logs -> SheetPage.More
             SheetPage.UserData -> SheetPage.More
@@ -325,6 +341,36 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             route.startsWith("glb:")
         if (!content) data.clearActiveTab()
     }
+
+    // Resolve a question route against the live banks, falling back to the path key of the recent
+    // that owns it. A re-import renumbers numeric ids but not the path key, so a restored/tapped
+    // route with stale ids still opens the right bank instead of pruning a valid recent (BUGFIX).
+    val questionResolves: (String) -> QuizRecentResolution? = { r ->
+        val banks = repoData.quizBanks
+        banks.resolveLegacyQuestionRoute(r)
+            ?: data.recentItems.firstOrNull { it.route == r }?.targetKey?.takeIf { it.isNotBlank() }
+                ?.let { banks.resolveQuizRecent(it) }
+    }
+
+    // Validate a tapped or restored `question:` route only after the live bank list has loaded.
+    // Every state write for this route — activeQuiz ids, family preselection, stale-recent removal —
+    // happens here in a coroutine, never during composition, where an empty cold-start bank list
+    // used to prune valid recents before the packs were read (BUGFIX).
+    LaunchedEffect(route, repoData.revision > 0) {
+        if (!route.startsWith("question:") || repoData.revision == 0) return@LaunchedEffect
+        val resolved = questionResolves(route)
+        if (resolved != null) {
+            data.activeQuizBankId = resolved.bankId
+            data.activeQuizSubjectId = resolved.subjectId
+            data.activeQuizQuestionId = route.removePrefix("question:").split(":").getOrNull(2)?.toIntOrNull()
+        } else if (repoData.quizBanks.isNotEmpty()) {
+            // Genuinely stale: live banks loaded and no match. Preselect its family and drop it.
+            val stale = data.recentItems.firstOrNull { it.route == route }
+            data.activeQuizFamily = stale?.targetKey?.let(QuizRecent::familyOf).orEmpty().ifBlank { null }
+            if (stale != null) data.removeRecent(stale)
+        }
+    }
+
     val tabHost = remember(data) { TabHost({ data.openTabs.size }, { sheet = SheetPage.OpenTabs }) }
     // With browser tabs disabled there is no multi-tab switcher to show on the headers.
     val visibleTabHost = if (settings.browserTabs) tabHost else null
@@ -433,12 +479,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "stats" -> StatsScreen(data, open, backIfDetail(r) ?: back)
                     r == "question" -> QuestionScreen(repo, data, back)
                     r.startsWith("question:") -> {
-                        // question:<bankId>:<subjectId>:<questionId>
-                        val parts = r.removePrefix("question:").split(":")
-                        parts.getOrNull(0)?.toIntOrNull()?.let { data.activeQuizBankId = it }
-                        data.activeQuizSubjectId = parts.getOrNull(1)?.toIntOrNull()
-                        data.activeQuizQuestionId = parts.getOrNull(2)?.toIntOrNull()
-                        QuestionScreen(repo, data, back)
+                        // question:<bankId>:<subjectId>:<questionId>. Validation and all state writes
+                        // for this route live in the LaunchedEffect above; composition only chooses
+                        // the screen from the current snapshot, so a cold start can't prune recents.
+                        if (questionResolves(r) != null) QuestionScreen(repo, data, back)
+                        else QBankScreen(repo, data, open, backIfDetail(r))
                     }
                     r.startsWith("glb:") -> {
                         // glb:<display name>|<absolute path>; '|' keeps Windows drive colons intact.

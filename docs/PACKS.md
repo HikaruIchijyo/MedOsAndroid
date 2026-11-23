@@ -6,17 +6,24 @@ by `tools/prepare_packs.py` on a computer.
 
 This document is the contract between the builder, the installer and the readers.
 
+> **Format status.** The canonical source format is **MedOS v3** (`manifest.json` with
+> `schema: "medos.resource.v3"`, `schemaVersion: 3`). On import it is normalised once into
+> the installed v2-compatibility `PackManifest` the readers use; legacy v2 packs are still
+> accepted as-is. A module tap **never** opens a database browser (Phase 9 invariant) — it
+> opens a metadata-only sheet. Unknown/nested databases are discoverable, but only as
+> metadata, never as a `data:`/`table:`/`file:` row browser.
+
 ---
 
 ## 1. What a pack is
 
-A pack is an ordinary zip file:
+A pack is an ordinary zip file (v3 layout shown; legacy v2 packs use `data/` instead of `files/`):
 
 ```
 drug-core.zip
-├── data/drug_reference.sqlite        # verbatim source database, FTS5
-├── data/...                          # any number of files
-└── manifest.json                     # last entry: hashes, sizes, row counts
+├── files/drug_reference.sqlite       # verbatim source database, FTS5
+├── files/...                         # any number of files
+└── manifest.json                     # medos.resource.v3: hashes, sizes, table row counts
 ```
 
 Rules the builder follows, and the installer enforces:
@@ -33,35 +40,47 @@ Rules the builder follows, and the installer enforces:
 - **Self-describing.** `manifest.json` lists every file with its SHA-256 and byte size,
   the row count of every table, and where the content came from.
 
-### manifest.json
+### manifest.json (MedOS v3)
 
 ```json
 {
-  "schema_version": 2,
+  "schema": "medos.resource.v3",
+  "schemaVersion": 3,
   "id": "drug-core",
+  "type": "reference",
   "title": "Drug reference",
-  "summary": "…",
-  "source": "…",
-  "licence": "personal use",
+  "vendor": "Lexicomp",
+  "family": "drugs",
+  "subject": "",
   "version": "2026.11",
-  "generated": "2026-11-18",
-  "install_bytes": 210000000,
-  "entries": [
-    {"path": "data/drug_reference.sqlite", "bytes": 209000000,
+  "description": "…",
+  "license": "personal use",
+  "installBytes": 210000000,
+  "files": [
+    {"path": "files/drug_reference.sqlite", "role": "db", "bytes": 209000000,
      "sha256": "…", "method": "deflate"}
   ],
-  "tables": {
-    "data/drug_reference.sqlite": [
-      {"name": "drugs", "rows": 2663},
-      {"name": "drug_dosing_rules", "rows": 35773}
-    ]
-  },
-  "provenance": {"…": "where each file came from"}
+  "dbs": [
+    {"path": "files/drug_reference.sqlite", "tables": {"drugs": 2663,
+      "drug_dosing_rules": 35773}, "family": "drugs", "subject": ""}
+  ],
+  "source": {"archive": "…", "builtAt": "2026-11-18"},
+  "health": {"warnings": []}
 }
 ```
 
-`schema_version` must equal `PackJson.SCHEMA_VERSION` in the app; anything else is
-refused with a clear message instead of being half-read.
+`schema` and `schemaVersion` must equal `ResourceV3Json.SCHEMA` / `SCHEMA_VERSION` in the
+app; anything else is refused with a clear message instead of being half-read. `family`
+and `subject` are **path-derived** naming metadata (vendor/content family and subcategory,
+verbatim from the source path); they are blank when the source carries no such token —
+the app never invents one. `dbs[].family` / `dbs[].subject` do the same per database, so a
+generic manifest still surfaces a real bank name such as `fcps / ethics`.
+
+**Compat import.** The importer reads this v3 manifest and writes the installed
+`manifest.json` in the v2-compatibility shape (`schemaVersion: 2`, `entries`, `tables`,
+`provenance`) that the readers and the on-device converter already use. Legacy v2 packs
+(`schema_version: 2`, `entries`, `tables`) are imported directly. Family/subject metadata
+is preserved through the conversion in `dbMeta`.
 
 ---
 
@@ -114,8 +133,9 @@ wrapped in a pack on the spot.
 - Table names and row counts are read from the file itself; if it has no tables the import is
   refused as "not a SQLite database".
 - A raw database keeps whatever full-text tables it has — only packs we build convert FTS4 to
-  FTS5. Its rows are always readable through the pack browser, and its tables are searchable by
-  the app only where a screen knows the schema.
+  FTS5. It is searchable by the app only where a screen knows the schema; otherwise it shows in
+  the Modules **Databases** list as metadata (file, size, tables, row counts) only. There is no
+  generic row browser (Phase 9 invariant).
 
 The same rules apply: temp folder, then a rename; a failed import leaves the installed pack alone.
 
@@ -138,9 +158,21 @@ dispatcher, never on the main thread:
 
 The same flow is available by hand in **Settings › Modules**: *Scan folder* lists
 what is waiting, *Import* installs it with a progress line, and each installed pack can
-be removed again to free the space. Tapping an installed pack opens its **table browser**:
-every table the pack declares, read row by row, so content without a dedicated screen is
-still reachable.
+be removed again to free the space. Installed modules render above a separate
+**Pending import · N** section so what is already available comes first.
+
+An Open-with / Share-to intent (a `.zip` shared from Files or Telegram) stages one file,
+opens the Import sheet immediately and shows progress plus a final result — a failed
+import is reported in a visible dialog, never a silent no-op.
+
+Tapping an installed pack opens a **metadata-only** detail sheet built from the manifest
+already in memory — file, size, table names and their manifest row counts. It never opens
+SQLite, so the old "can't close the database" loop is unreachable (Phase 9 invariant).
+SQLite files below a pack root — including nested `data/<name>/` folders with their own
+manifest, such as a vendor database like Micromedex — are discovered generically and listed
+in the Modules **Databases · N** section, each opening the same metadata-only sheet.
+Unknown-schema databases are listed first; no `data:` / `table:` / `file:` row-browser
+route exists.
 
 ### Permissions
 
@@ -193,12 +225,14 @@ MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
 | `indexes` | Search (cross-source `entries_fts`), Glossary |
 | `drug-core` | Drugs list, monograph, dosing rules, interactions, renal adjustments |
 | `mksap19`, `nbme`, `uworld-*`, `mehlman`, `boardvitals`, `amboss-qbank` | Q-Bank: subjects, questions, answers, explanations, references |
-| `sanford`, `lexi`, `rxnorm`, `umls`, `umls-lite` | tables in the pack browser (their own screens land as they are wired) |
-| `acls`, `ao`, `anatomy` | files in the pack browser: text previews in the app, PDF/EPUB/image/model opened with the app the user has |
+| `sanford`, `lexi`, `rxnorm`, `umls`, `umls-lite` | reference metadata in Modules (dedicated screens land as they are wired) |
+| `acls`, `ao`, `anatomy` | installed file databases; the relevant reader (3-D atlas, ACLS/BLS) opens them in-app |
 
-Every installed pack is also reachable as a whole: **Settings › Modules** → tap the pack →
-its tables (read row by row) and its files (text previewed, anything else handed to another app).
-A pack is never a black box, even before its dedicated screen exists.
+Every installed pack is also inspectable as a whole: **Settings › Modules** → tap the pack
+→ its metadata-only sheet (file, size, tables, manifest row counts). Reading rows is the job
+of a dedicated screen that knows the schema; there is no generic table/file browser.
+A pack is never a black box, even before its dedicated screen exists — its metadata and its
+discovered databases are always visible.
 
 A screen whose pack is missing shows an empty state that says so and points at
 **Settings › Modules** — it never falls back to bundled or invented content.

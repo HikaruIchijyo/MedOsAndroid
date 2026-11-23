@@ -8,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.medos.mobile.data.ClinicalArticle
 import com.medos.mobile.data.DataStatus
 import com.medos.mobile.data.EmptyMedRepository
+import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.MedRepository
 import com.medos.mobile.data.QuizBank
 import com.medos.mobile.data.QuizSubject
@@ -45,6 +46,9 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
     var quizBanks by mutableStateOf<List<QuizBank>>(emptyList())
         private set
     var drugs by mutableStateOf<List<RealDrug>>(emptyList())
+        private set
+    /** Metadata for every installed SQLite file, including unknown-schema ones (see [GenericDbRef]). */
+    var genericDbIndex by mutableStateOf<List<GenericDbRef>>(emptyList())
         private set
     var glossaryCount by mutableStateOf(0)
         private set
@@ -103,6 +107,7 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
             clinicalArticles = repo.clinicalArticles()
             quizBanks = repo.quizBanks()
             drugs = repo.realDrugs()
+            genericDbIndex = repo.genericDbIndex()
             glossaryCount = repo.glossaryCount()
         }
         loaded = true

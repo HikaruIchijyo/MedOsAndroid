@@ -10,11 +10,13 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.medos.mobile.data.AnkiExportSelfTest
 import com.medos.mobile.data.BackupSelfTest
+import com.medos.mobile.data.BugfixSelfTest
 import com.medos.mobile.data.CalcSelfTest
 import com.medos.mobile.data.PdfExportSelfTest
 import com.medos.mobile.data.DesktopSettingsStorage
 import com.medos.mobile.data.GlbSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
+import com.medos.mobile.data.QuizProgressSelfTest
 import com.medos.mobile.data.RepositorySelfTest
 import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
@@ -50,6 +52,7 @@ private fun ciSelfTests() {
         "highlights" to { HighlightSelfTest.run() },
         "search-ui" to { SearchUiSelfTest.run() },
         "appdata-restore" to { com.medos.mobile.data.AppDataRestoreSelfTest.run() },
+        "quiz-progress" to { QuizProgressSelfTest.run() },
     )
     val failures = ArrayList<String>()
     for ((name, test) in tests) {
@@ -67,6 +70,10 @@ private fun ciSelfTests() {
 fun main(args: Array<String>) {
     if (args.contains("--ci-selftests")) {
         ciSelfTests()
+        return
+    }
+    if (args.contains("--bugfix-selftest")) {
+        println(BugfixSelfTest.run())
         return
     }
     if (args.contains("--converter-selftest")) {
