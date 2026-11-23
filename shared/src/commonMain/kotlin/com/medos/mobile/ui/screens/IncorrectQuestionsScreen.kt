@@ -20,10 +20,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
+import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -47,6 +49,9 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
     val banks = rd.quizBanks
     var filterBank by rememberSaveable { mutableIntStateOf(-1) } // -1 = all banks
     var confirmClear by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportNote by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     // Read the live progress map on every composition. A `remember(banks, revision)` snapshot froze
     // the wrong-id list at first composition, so a newly marked answer never appeared here while
@@ -89,6 +94,33 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
     }
     val shown = if (filterBank == -1) entries else entries.filter { it.bank.id == filterBank }
 
+    fun exportWrong() {
+        exporting = true
+        scope.launch {
+            val message = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stamp = exportStamp() + "-wrong"
+                    var files = 0
+                    var cards = 0
+                    for ((bank, group) in shown.groupBy { it.bank }) {
+                        val questions = group.map { it.question }
+                        val deck = AnkiExport.build(bank.name, questions, stamp, onlyIds = questions.map { it.id }.toSet())
+                        if (deck.noteCount == 0) continue
+                        if (saveMedOsFile(deck.fileName, deck.text) != null) {
+                            files++
+                            cards += deck.noteCount
+                        }
+                    }
+                    if (files == 0) "Nothing was written. Check storage access for the MedOs folder."
+                    else "Saved $files wrong-answer deck${if (files == 1) "" else "s"} · $cards cards to the MedOs folder"
+                }.getOrElse { "Export failed: ${it.message ?: "unknown error"}" }
+            }
+            exportNote = message
+            data.log(LogLevel.Info, "Q-Bank", "Wrong-answer export · $message")
+            exporting = false
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding(),
@@ -106,11 +138,15 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                     onBack,
                 ) {
                     TabBadge()
+                    if (shown.isNotEmpty()) IconButton({ exportWrong() }, enabled = !exporting) {
+                        Icon(Icons.Rounded.Download, "Export these wrong answers to Anki", tint = x.green.fg)
+                    }
                     if (entries.isNotEmpty()) IconButton({ confirmClear = true }) {
                         Icon(Icons.Rounded.DeleteSweep, "Clear incorrect answers", tint = x.rose.fg)
                     }
                 }
             }
+            exportNote?.let { item { Muted(it, Modifier.padding(horizontal = 16.dp)) } }
             if (entries.isEmpty()) {
                 item {
                     MedCard {

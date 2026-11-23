@@ -417,7 +417,7 @@ private fun pdfQuestionBlock(q: QuizQuestion): String {
     }.joinToString("\n")
 }
 
-private fun exportStamp(): String {
+internal fun exportStamp(): String {
     val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
     val p = { n: Int -> n.toString().padStart(2, '0') }
     return "${now.year}${p(now.monthNumber)}${p(now.dayOfMonth)}-${p(now.hour)}${p(now.minute)}"

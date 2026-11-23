@@ -17,6 +17,9 @@ Front = prompt + numbered options; back = correct answer + source explanation + 
 tags = `medos`, the bank name and `wrong` for wrong-answer decks. Newlines inside a field become
 `<br>`, tabs become spaces, so every note is exactly one line.
 
+**Wrong answers only:** Q-Bank › Incorrect answers has a download button that exports the currently
+filtered misses as `wrong`-tagged decks, one per bank.
+
 **Import in Anki:** File › Import › select the file › Note type **Basic** › Separator **Tab** ›
 enable **Allow HTML** › Import.
 
