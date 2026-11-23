@@ -35,6 +35,8 @@ object QBankCrypto {
     private const val V2_SECRET = "YHYZYNVLBEKPQCGDWFNPDAAIO"
     private const val V2_PREFIX = "v2:"
     private const val MAX_HTML_BYTES = 4 * 1024 * 1024
+    private const val BASE64_CHARS =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
 
     private val PAYLOAD_IV = "1173696667686f6b6c7a787776626e6d"
         .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -54,9 +56,32 @@ object QBankCrypto {
             raw.startsWith(PLAIN_MARKER) -> return Result(raw.removePrefix(PLAIN_MARKER), Scheme.Plain)
             raw.startsWith(V2_PREFIX) -> return runCatching { decryptV2(qid, raw) }
                 .getOrDefault(Result(UNDECRYPTABLE_MARKER, Scheme.Failed))
-            else -> return runCatching { decryptLegacy(qid, raw) }
-                .getOrDefault(Result(UNDECRYPTABLE_MARKER, Scheme.Failed))
+            else -> {
+                // Our own generated/v2 vendor banks mark plain cells. Third-party qbanks imported
+                // through compat (MingMing/FCPS, and any vendor whose DB stores readable text)
+                // ship the same plain cells with NO marker. Legacy AES fails on them, so fall back
+                // to the literal cell — but only when it actually looks like readable text, so a
+                // genuinely corrupt encrypted cell still reports the friendly undecipherable marker
+                // instead of base64 junk.
+                val decoded = runCatching { decryptLegacy(qid, raw) }.getOrNull()
+                if (decoded != null && decoded.scheme != Scheme.Failed) return decoded
+                return if (looksLikePlainText(raw)) Result(raw, Scheme.Plain)
+                else Result(UNDECRYPTABLE_MARKER, Scheme.Failed)
+            }
         }
+    }
+
+    /**
+     * Cheap, conservative test: base64 ciphertext can only contain [A-Za-z0-9+/=] and its length is
+     * a multiple of four. Anything else (word spaces, HTML, sentence punctuation) is plain text that
+     * no AES cell could ever be. A short all-letter token with no base64 padding is a word answer.
+     */
+    private fun looksLikePlainText(raw: String): Boolean {
+        val s = raw.trim()
+        if (s.any { it !in BASE64_CHARS }) return true
+        if (s.length % 4 != 0) return true
+        if (s.length < 16 && s.none { it == '+' || it == '/' || it == '=' } && s.any { it.isLowerCase() }) return true
+        return false
     }
 
     private fun decryptV2(qid: Int, payload: String): Result {

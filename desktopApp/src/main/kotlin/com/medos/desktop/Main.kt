@@ -18,6 +18,7 @@ import com.medos.mobile.data.SqliteMedRepository
 import com.medos.mobile.data.SqliteUserDataStore
 import com.medos.mobile.data.packs.DeviceConverterSelfTest
 import com.medos.mobile.data.packs.EncryptedZipSelfTest
+import com.medos.mobile.data.packs.ExternalQbankSelfTest
 import com.medos.mobile.data.packs.ImportPathwaysSelfTest
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
@@ -57,6 +58,11 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--import-pathways-selftest")) {
         println(ImportPathwaysSelfTest.run())
+        return
+    }
+    if (args.contains("--external-qbank-check")) {
+        val i = args.indexOf("--external-qbank-check")
+        println(ExternalQbankSelfTest.run(args.getOrNull(i + 1).orEmpty()))
         return
     }
     if (args.contains("--utd-selftest")) {

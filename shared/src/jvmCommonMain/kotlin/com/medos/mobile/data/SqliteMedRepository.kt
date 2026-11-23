@@ -760,14 +760,34 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     /**
+     * A third-party qbank zip keeps its identity in the folder its DB was zipped under, for example
+     * `data/FCPS_Ethics/Ethics.db`. There is no vendor word for [vendorLabel] to match, so without
+     * this the bank shows the converter's generic "Medical Databases" title. Use the folder name as
+     * a readable fallback (never hard-coded to one vendor); generic storage folders are skipped.
+     */
+    private fun folderLabel(file: String): String? {
+        val parts = file.replace('\\', '/').split('/')
+        if (parts.size < 2) return null
+        val folder = parts[parts.size - 2].trim()
+        if (folder.length < 3 || folder.startsWith(".")) return null
+        if (folder.equals("data", true) || folder.equals("media", true) || folder.equals("qbank", true) ||
+            folder.equals("databases", true) || folder.equals("files", true)) return null
+        return folder.replace('_', ' ').replace('-', ' ').split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { it.replaceFirstChar { c -> c.uppercaseChar() } }
+            .takeIf { it.isNotBlank() }
+    }
+
+    /**
      * A friendly bank name. A pack with one question database is the bank; a pack that ships
      * several (AMBOSS per exam, NBME per form) shows the pack title plus the database's own name,
      * with a redundant pack prefix removed so "AMBOSS · USMLE Step 1 2025" does not become
      * "AMBOSS · ambossqb-USMLE Step 12025". A vendor word in the database name always wins over a
-     * generic pack title such as "Question Banks".
+     * generic pack title such as "Question Banks"; a third-party folder name wins over a generic
+     * converter title such as "Medical Databases".
      */
-    private fun bankName(packTitle: String, packId: String, file: String, multiple: Boolean): String {
-        val title = vendorLabel(file) ?: packTitle
+    private fun bankName(packTitle: String, packId: String, file: String, multiple: Boolean, rel: String = file): String {
+        val title = vendorLabel(rel) ?: folderLabel(rel) ?: packTitle
         if (file.isBlank()) return title
         if (!multiple) return title
         var label = file
@@ -843,7 +863,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
                     .removePrefix("medos-")
                 val family = vendorLabel(rel) ?: packFamily
-                val name = bankName(pack.title, pack.id, file, rels.size > 1)
+                val name = bankName(pack.title, pack.id, file, rels.size > 1, rel)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1

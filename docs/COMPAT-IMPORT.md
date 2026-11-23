@@ -55,6 +55,28 @@ atomic install — the difference is only where the content comes from.
 | `Refs.qId,refTitle,refLink,refType` | optional |
 | `Search` | optional; use if present, else derived index |
 
+## Plain-text question cells (MingMing / FCPS and similar)
+
+Vendor banks from the original app encrypt their HTML cells (`medos-plain:` / `v2:` / legacy AES).
+Some third-party qbanks — for example a MingMing `FCPS Ethics` zip — ship the **same schema** with
+readable question/answer/explanation text and **no marker**. `QBankCrypto.decrypt()` now tries legacy
+AES first and, only when that fails and the cell actually looks like readable text (word spaces,
+HTML, punctuation), returns the literal cell. Genuinely corrupt encrypted cells still show the
+friendly "could not be decrypted" message. The bank is titled from the DB's zip folder
+(`data/FCPS_Ethics/Ethics.db` → **FCPS Ethics**) when no known vendor word matches.
+
+Check any external qbank end-to-end (import → reader → real question text) with:
+
+```
+./gradlew :desktopApp:run --args="--external-qbank-check /path/to/bank.zip"
+```
+
+The original FCPS zip uses Windows `\` path separators and has no root `manifest.json`; it is
+installed by the raw-data converter. A normalized copy with forward slashes and a root manifest
+takes the compat-adapter path. **Both** import, and both now read 27 questions with real text.
+Caveat: the FCPS DB's `mediaName` values point to question images that are not in the zip, so those
+images render blank — a limitation of the source pack, not the importer.
+
 ## Import behavior
 
 - Accept external ZIP/folder as-is.
