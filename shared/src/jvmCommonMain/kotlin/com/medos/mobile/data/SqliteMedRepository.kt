@@ -491,7 +491,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             SELECT g.term, g.definition
               FROM glossary_fts f JOIN glossary g ON g.rowid = f.rowid
              WHERE glossary_fts MATCH ?
-             ORDER BY rank LIMIT 200
+             ORDER BY g.rowid LIMIT 200 -- stable order; FTS5 rank crashes the bundled driver
             """.trimIndent(), listOf(match),
         ) { st -> buildList { while (st.step()) add(GlossaryEntry(st.getText(0), st.getText(1))) } }
         if (!hits.isNullOrEmpty()) return hits
@@ -516,7 +516,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             SELECT g.definition
               FROM glossary_fts f JOIN glossary g ON g.rowid = f.rowid
              WHERE glossary_fts MATCH ?
-             ORDER BY rank LIMIT 1
+             ORDER BY g.rowid LIMIT 1
             """.trimIndent(), listOf(match),
         ) { st -> if (st.step()) st.textOrNull(0) else null }
         return shortDefinition(hit)
@@ -527,27 +527,47 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     // ───────────── cross-content search ─────────────
 
+    /**
+     * Sources whose content is actually installed *and readable*. The global index is a separate
+     * pack: it can hold thousands of UpToDate/drug entries while those content packs are missing.
+     * Without this gate a search shows confident hits that open an empty reader — the "ghost hit"
+     * the clinical screens already avoid by hiding empty shelves.
+     */
+    private fun readableSearchSources(): Set<String> {
+        val out = HashSet<String>()
+        if (utd() != null) out += "utd"
+        if (drugsDb() != null) out += "drugs"
+        return out
+    }
+
     override fun search(query: String): List<SearchHit> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
         val match = ftsQuery(q) ?: return emptyList()
         val out = ArrayList<SearchHit>()
 
-        // Cross-source index, restricted to sources the app can open: a result that leads nowhere
-        // is worse than none, and filtering afterwards would let unopenable hits hide the rest.
-        indexes()?.rows(
-            """
-            SELECT e.source, e.kind, e.external_id, e.title, e.subtitle
-              FROM entries_fts f JOIN entries e ON e.id = f.rowid
-             WHERE entries_fts MATCH ? AND e.source IN ('utd', 'drugs')
-             ORDER BY rank LIMIT 120
-            """.trimIndent(), listOf(match),
-        ) { st ->
-            while (st.step()) {
-                val source = st.getText(0)
-                val route = routeFor(source, st.getText(1), st.getText(2))
-                if (route.isNotBlank()) {
-                    out += SearchHit(st.getText(3), kindLabel(source, st.getText(1)), st.getText(4), sourceFor(source), route)
+        // Cross-source index, restricted to sources the app can actually open. A result that leads
+        // nowhere is worse than none; filtering before the query also stops unopenable hits from
+        // filling the LIMIT and hiding the good ones.
+        val sources = readableSearchSources()
+        if (sources.isNotEmpty()) {
+            val placeholders = sources.joinToString(",") { "?" }
+            val sql = """
+                SELECT e.source, e.kind, e.external_id, e.title, e.subtitle
+                  FROM entries_fts f JOIN entries e ON e.id = f.rowid
+                 WHERE entries_fts MATCH ? AND e.source IN ($placeholders)
+                 -- No FTS5 rank/bm25 ordering: the bundled SQLite driver can crash natively on it.
+                 ORDER BY e.id LIMIT 120
+            """.trimIndent()
+            indexes()?.rows(sql, listOf(match) + sources.sorted()) { st ->
+                while (st.step()) {
+                    val source = st.getText(0)
+                    val rowSource = source.lowercase()
+                    if (source !in sources && rowSource !in sources) continue
+                    val route = routeFor(rowSource, st.getText(1), st.getText(2))
+                    if (route.isNotBlank()) {
+                        out += SearchHit(st.getText(3), kindLabel(rowSource, st.getText(1)), st.getText(4), sourceFor(rowSource), route)
+                    }
                 }
             }
         }
@@ -558,7 +578,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             SELECT g.term, g.definition
               FROM glossary_fts f JOIN glossary g ON g.rowid = f.rowid
              WHERE glossary_fts MATCH ?
-             ORDER BY rank LIMIT 40
+             ORDER BY g.rowid LIMIT 40
             """.trimIndent(), listOf(match),
         ) { st ->
             while (st.step()) {

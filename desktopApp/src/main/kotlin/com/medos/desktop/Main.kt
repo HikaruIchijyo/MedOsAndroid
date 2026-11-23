@@ -39,6 +39,10 @@ fun main(args: Array<String>) {
         println(RepositorySelfTest.runDiseases())
         return
     }
+    if (args.contains("--search-health-selftest")) {
+        println(RepositorySelfTest.runSearchSourceHealth())
+        return
+    }
     if (args.contains("--utd-selftest")) {
         println(RepositorySelfTest.runUpToDate())
         return

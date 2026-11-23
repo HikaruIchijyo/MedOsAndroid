@@ -22,3 +22,6 @@ tools/build/
 # Whole-data export bundle
 MedOS-all-modules.zip
 medos-all-data.zip
+
+# JVM crash dumps from local self-test runs
+hs_err_pid*.log

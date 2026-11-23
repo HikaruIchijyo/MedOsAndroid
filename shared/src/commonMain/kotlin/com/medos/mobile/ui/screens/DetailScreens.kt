@@ -1363,7 +1363,13 @@ fun GlossaryScreen(repo: MedRepository, data: AppData, onBack: () -> Unit, initi
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { ScreenHeader("Glossary", "Abbreviations and definitions · $total terms", onBack) }
         item { SearchField(q, { q = it }, "Search terms") }
-        if (entries.isEmpty()) item { Muted("No terms match “${q.trim()}”.", Modifier.padding(16.dp)) }
+        if (entries.isEmpty()) item {
+            Muted(
+                if (total == 0 && q.isBlank()) "No glossary pack is installed. Import the glossary pack in Settings › Modules."
+                else "No terms match “${q.trim()}”.",
+                Modifier.padding(16.dp),
+            )
+        }
         groups.forEach { (letter, group) ->
             item { SectionLabel(letter.toString()) }
             item {

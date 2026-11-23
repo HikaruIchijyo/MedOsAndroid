@@ -209,4 +209,97 @@ object RepositorySelfTest {
             scratch.deleteRecursively()
         }
     }
+
+    /**
+     * The global index is its own pack, so it can outlive (or arrive before) the content packs it
+     * describes. Search must never surface an UpToDate or drug hit whose pack is not installed.
+     */
+    fun runSearchSourceHealth(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-search-health-selftest").toFile()
+        try {
+            val driver = BundledSQLiteDriver()
+
+            fun makePack(root: File, id: String, rel: String, ddl: List<String>, tables: List<PackTableInfo>) {
+                val dir = File(root, id).apply { mkdirs() }
+                val db = File(dir, rel).apply { parentFile?.mkdirs() }
+                driver.open(db.absolutePath).use { conn ->
+                    ddl.forEach { sql -> conn.prepare(sql).use { it.step() } }
+                }
+                val manifest = PackManifest(
+                    schemaVersion = PackJson.SCHEMA_VERSION, id = id, title = id, source = "self-test",
+                    installBytes = db.length(),
+                    entries = listOf(PackEntryInfo(rel, db.length(), "test", "stored")),
+                    tables = mapOf(rel to tables),
+                )
+                File(dir, PackJson.MANIFEST).writeText(PackJson.format.encodeToString(PackManifest.serializer(), manifest))
+            }
+
+            fun installIndex(root: File) = makePack(
+                root, "idx-global-search", "data/global_search.sqlite",
+                listOf(
+                    "CREATE TABLE entries(id INTEGER PRIMARY KEY, source TEXT, kind TEXT, external_id TEXT, title TEXT, subtitle TEXT)",
+                    "CREATE VIRTUAL TABLE entries_fts USING fts5(title, subtitle)",
+                    "INSERT INTO entries VALUES(1,'utd','topic','1','Acetaminophen poisoning','UpToDate')",
+                    "INSERT INTO entries_fts(rowid,title,subtitle) VALUES(1,'Acetaminophen poisoning','UpToDate')",
+                    "INSERT INTO entries VALUES(2,'drugs','drug','7','Acetaminophen','Drug monograph')",
+                    "INSERT INTO entries_fts(rowid,title,subtitle) VALUES(2,'Acetaminophen','Drug monograph')",
+                ),
+                listOf(PackTableInfo("entries", 2), PackTableInfo("entries_fts", 2)),
+            )
+
+            // Only the index is installed: every entry would lead to a missing reader.
+            val indexOnly = File(scratch, "index-only/packs").apply { mkdirs() }
+            installIndex(indexOnly)
+            val ghost = SqliteMedRepository(JvmPackStore(indexOnly.absolutePath)).search("acetaminophen")
+            check(ghost.isEmpty()) { "index-only pack produced ghost hits: ${ghost.map { it.title }}" }
+
+            // Bring the content packs online one at a time.
+            fun makeUtd(root: File) = makePack(
+                root, "medos-uptodate", "data/utd-topics.db",
+                listOf(
+                    "CREATE TABLE topics(id INTEGER PRIMARY KEY, title TEXT, html TEXT)",
+                    "INSERT INTO topics VALUES(1,'Acetaminophen poisoning','<p>body</p>')",
+                ),
+                listOf(PackTableInfo("topics", 1)),
+            )
+            fun makeDrugs(root: File) = makePack(
+                root, "ref-drugs", "data/drugs.sqlite",
+                listOf(
+                    "CREATE TABLE drugs(id INTEGER PRIMARY KEY, name TEXT)",
+                    "CREATE TABLE drug_dosing_rules(id INTEGER, drug_id INTEGER)",
+                    "INSERT INTO drugs VALUES(7,'Acetaminophen')",
+                ),
+                listOf(PackTableInfo("drugs", 1), PackTableInfo("drug_dosing_rules", 0)),
+            )
+            fun makeGlossary(root: File) = makePack(
+                root, "ref-glossary", "data/glossary.db",
+                listOf(
+                    "CREATE TABLE glossary(id INTEGER PRIMARY KEY, term TEXT, definition TEXT)",
+                    "CREATE VIRTUAL TABLE glossary_fts USING fts5(term, definition)",
+                    "INSERT INTO glossary VALUES(1,'APAP','Acetaminophen')",
+                    "INSERT INTO glossary_fts(rowid,term,definition) VALUES(1,'APAP','Acetaminophen')",
+                ),
+                listOf(PackTableInfo("glossary", 1), PackTableInfo("glossary_fts", 1)),
+            )
+
+            val withUtd = File(scratch, "with-utd/packs").apply { mkdirs() }
+            installIndex(withUtd); makeUtd(withUtd)
+            val utdHits = SqliteMedRepository(JvmPackStore(withUtd.absolutePath)).search("acetaminophen")
+            check(utdHits.size == 1 && utdHits[0].route == "reader:utd:1") {
+                "UpToDate pack installed but hit missing/wrong: ${utdHits.map { "${it.title} → ${it.route}" }}"
+            }
+
+            val withAll = File(scratch, "with-all/packs").apply { mkdirs() }
+            installIndex(withAll); makeUtd(withAll); makeDrugs(withAll); makeGlossary(withAll)
+            val repo = SqliteMedRepository(JvmPackStore(withAll.absolutePath))
+            val hits = repo.search("acetaminophen")
+            check(hits.any { it.route == "reader:utd:1" } && hits.any { it.route == "drug:7" }) {
+                "content hits missing after packs installed: ${hits.map { "${it.title} → ${it.route}" }}"
+            }
+            check(repo.glossaryCount() == 1 && repo.searchGlossary("APAP").isNotEmpty()) { "glossary pack unreadable" }
+            return "search source-health self-test OK · 0 ghost hits; ${hits.size} hits once packs installed"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
 }
