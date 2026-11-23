@@ -1,7 +1,7 @@
 # Drug data (`drug_reference.sqlite`)
 
 A deep dive into the drug database — the most complex source. 192 MB, 2,663 drugs. Built from
-Lexicomp/Micromedex (mm v3661), UpToDate, RxNorm, UMLS/MED-RT, Epocrates and openFDA. Build
+a drug reference, a clinical reference, terminology and regulatory labels. Build
 metadata lives in `build_meta` (e.g. `drug_count=2663`, `rxcui_match_rate=0.8840`,
 `structured_dosing_rate=0.9283`, `rx_ready_dosing_rate=0.0894`).
 
@@ -9,13 +9,13 @@ metadata lives in `build_meta` (e.g. `drug_count=2663`, `rxcui_match_rate=0.8840
 
 | Table | Rows | Role |
 |---|---|---|
-| `drugs` | 2,663 | Canonical drug: `drug_id`, `generic_name`, `drug_class`, links to mm/UTD/ref-entity ids, regulatory + black-box flags |
+| `drugs` | 2,663 | Canonical drug: `drug_id`, `generic_name`, `drug_class`, links to source/ref-entity ids, regulatory + black-box flags |
 | `drug_quick_info` | 2,668 | Denormalised card: `generic_name, brand_names, drug_class, dose_snippet, bbw_snippet, regulatory_status, search_text` — the primary read model for lists/cards |
-| `drug_aliases` | 13,543 | Names/synonyms with RxNorm `tty`, `matched_rxcui` |
+| `drug_aliases` | 13,543 | Names/synonyms with terminology `tty`, `matched_rxcui` |
 | `drug_brands` | 5,556 | Brand names (country) |
 | `drug_ingredients` / `drug_strengths` / `drug_dose_forms` / `drug_ndc` | 2,889 / 24,521 / 16,802 / 68,676 | Ingredients, strengths, forms/routes, NDC packages |
 | `drug_atc`, `drug_class_nodes`, `drug_class_membership`, `drug_class_tags` | 1,502 / 1,202 / 3,478 / 2,669 | ATC codes and therapeutic class hierarchy/tags |
-| `drug_umls_links`, `drug_id_aliases`, `rxnorm_dedupe_candidates` | 2,347 / 5 / 18 | UMLS/RxNorm linking, dedupe history |
+| `drug_terminology_links`, `drug_id_aliases`, `terminology_dedupe_candidates` | 2,347 / 5 / 18 | terminology linking, dedupe history |
 
 ## Clinical sections (the source text)
 
@@ -50,9 +50,9 @@ The core of the dose calculator. Columns:
 | `drug_interactions_quick` | 12,270 | `interacting_rxcui/name`, severity, mechanism, source section |
 | `drug_side_effects_quick` | 11,943 | effect text, frequency, confidence/review |
 | `drug_warnings_quick` | 4,982 | warning text, severity, confidence/review |
-| `drug_adverse_events` | 6,544 | UMLS adverse event CUIs, kind (e.g. contraindication), source MED-RT |
-| `drug_mechanism` | 6,865 | UMLS mechanism CUIs, kind class/drug |
-| `drug_indications_umls` | 5,757 | UMLS indication CUIs (`may_treat`) |
+| `drug_adverse_events` | 6,544 | terminology adverse event CUIs, kind (e.g. contraindication), source MED-RT |
+| `drug_mechanism` | 6,865 | terminology mechanism CUIs, kind class/drug |
+| `drug_indications_terminology` | 5,757 | terminology indication CUIs (`may_treat`) |
 | `drug_renal_adjust` | 5,388 | `crcl_min/max`, `adjustment_factor`, `adjustment_text` |
 | `drug_hepatic_adjust` | 3,366 | `child_pugh_class`, `adjustment_factor`, `adjustment_text` |
 

@@ -4,10 +4,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.AppFlags
 import com.medos.mobile.data.AppSettings
 import com.medos.mobile.data.GenericDbRef
+import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleGroupKind
 import com.medos.mobile.data.packs.classify
 
@@ -17,6 +20,8 @@ import com.medos.mobile.data.packs.classify
  */
 enum class Feature(
     val route: String, val label: String, val icon: ImageVector, val idleIcon: ImageVector, val blurb: String, val barLabel: String? = null,
+    /** False hides the tile from nav/More/pinned lists. Routes, deep links, search and data stay intact. */
+    val showTile: Boolean = true,
 ) {
     Home("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home, "Your overview"),
     Search("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search, "Find anything"),
@@ -25,15 +30,15 @@ enum class Feature(
     Flashcards("flashcards", "Flashcards", Icons.Rounded.Layers, Icons.Outlined.Layers, "Spaced-repetition review of your wrong answers"),
     Stats("stats", "Study stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart, "Accuracy, streaks and progress by bank"),
     Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
-    Ddx("ddx", "DDx", Icons.Rounded.Science, Icons.Outlined.Science, "Differentials from your installed packs"),
+    Ddx("ddx", "DDx", Icons.Rounded.Science, Icons.Outlined.Science, "Differentials from your installed packs", showTile = false),
     Pathways("pathways", "Pathways", Icons.Rounded.AccountTree, Icons.Outlined.AccountTree, "Pathways from your installed packs"),
     Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),
     Calculators("calculators", "Calculators", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "Scores and dosing calculators", barLabel = "Calc"),
     Acls("acls", "ACLS", Icons.Rounded.Emergency, Icons.Outlined.Emergency, "Resuscitation algorithms and live code mode"),
     Drugs("drugs", "Drugs", Icons.Rounded.Medication, Icons.Outlined.Medication, "Monographs, dosing and interactions"),
-    Glossary("glossary", "Glossary", Icons.Rounded.Spellcheck, Icons.Outlined.Spellcheck, "Abbreviations and definitions"),
-    Diseases("diseases", "Diseases", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "Clinical conditions and guidelines"),
-    Anatomy3D("anatomy3d", "Anatomy 3D", Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, "Every 3D model installed on this device"),
+    Glossary("glossary", "Glossary", Icons.Rounded.Spellcheck, Icons.Outlined.Spellcheck, "Abbreviations and definitions", showTile = false),
+    Diseases("diseases", "Diseases", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "Clinical conditions and guidelines", showTile = false),
+    Anatomy3D("anatomy3d", "Anatomy 3D", Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, "Every 3D model installed on this device", showTile = false),
     Tools("tools", "Tools", Icons.Rounded.Build, Icons.Outlined.Build, "Assets and models from installed tool packs");
 
     val shortLabel: String get() = barLabel ?: label
@@ -70,26 +75,43 @@ fun hasSanfordEvidence(dbs: List<GenericDbRef>): Boolean = dbs.any { db ->
 }
 
 /**
+ * The installed-pack snapshot, cached off the UI thread by [ImportController] and provided once by
+ * `MedApp`. Composition must never call `store.installed()`: that walks the packs folder and parses
+ * manifests, and doing it inside a composable blocked the first frame (and re-ran on every scroll).
+ * The empty default keeps previews and unprovided hosts working.
+ */
+val LocalInstalledPacks = staticCompositionLocalOf<List<InstalledPack>> { emptyList() }
+
+/**
  * Destinations that have something to show on this device. A screen whose database or pack is not
  * installed is hidden rather than offered as an empty shell. While the first content scan is still
  * running we keep the full list for one frame, so the bar does not flash empty and then refill.
+ *
+ * Tiles flagged [Feature.showTile] = false (Glossary, Diseases, DDx, Anatomy 3D) are never offered,
+ * but their enum entries, routes, deep links, search hits and data are untouched. 3-D models are
+ * reachable from the single Tools tile instead.
  */
 @Composable
 fun availableFeatures(): List<Feature> {
-    val installedPacks = LocalPacks.current?.store?.installed().orEmpty()
-    val installed = installedPacks.map { it.id.lowercase() }.toSet()
+    val installedPacks = LocalInstalledPacks.current
     val rd = LocalRepoData.current
     val loaded = rd.loaded
-    if (!loaded) return Feature.visible
+    val genericDbs = rd.genericDbIndex
+    // classify() is pure (two in-memory snapshots only); memoize it so a scroll never regroups.
+    val hasTools = remember(installedPacks, genericDbs) {
+        classify(installedPacks, genericDbs).groups.any { it.kind == ModuleGroupKind.TOOLS }
+    }
+    if (!loaded) return Feature.visible.filter { it.showTile }
+    val installed = installedPacks.map { it.id.lowercase() }.toSet()
     val hasDocuments = rd.documents.isNotEmpty()
     val hasClinical = rd.clinicalArticles.isNotEmpty()
     val hasDrugs = rd.drugs.isNotEmpty()
     val hasBanks = rd.quizBanks.isNotEmpty()
     val hasGlossary = rd.glossaryCount > 0
-    val hasDdx = hasDdxEvidence(rd.genericDbIndex)
-    val hasPathways = hasPathwayEvidence(rd.genericDbIndex)
+    val hasDdx = hasDdxEvidence(genericDbs)
+    val hasPathways = hasPathwayEvidence(genericDbs)
     return Feature.visible.filter { f ->
-        when (f) {
+        f.showTile && when (f) {
             // A bare-bone install still has a calculator: it needs no data pack.
             Feature.Home, Feature.Search, Feature.Calculators, Feature.Dose -> true
             Feature.Library -> hasDocuments
@@ -103,8 +125,7 @@ fun availableFeatures(): List<Feature> {
             Feature.Anatomy3D -> installed.any { it.contains("anatomy") }
             // A generic tool/model DB also qualifies; classify() is pure and reads only the two
             // in-memory snapshots, so gating never writes state during composition.
-            Feature.Tools -> classify(installedPacks, rd.genericDbIndex).groups
-                .any { it.kind == ModuleGroupKind.TOOLS }
+            Feature.Tools -> hasTools
         }
     }
 }

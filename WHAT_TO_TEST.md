@@ -27,10 +27,10 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
 ## Rendering
 6. Search for a name containing inline HTML (e.g. a title with `<i>…</i>`). Confirm the italic part
    renders italic even in a bold title, on both phone and desktop, and no literal `<i>` shows.
-7. Open a UWorld/UTD library item whose text contains `<script>`/`<style>`/HTML comments. Confirm no
+7. Open an installed clinical-reference library item whose text contains `<script>`/`<style>`/HTML comments. Confirm no
    raw JS/CSS/comment text appears — only the cleaned content. Encoded tags (`&lt;i&gt;`) and encoded
    `<style>` blocks are decoded before stripping, so no literal `<i>` or `.nowrap { … }` rule leaks
-   into UpToDate or Q-Bank text either.
+   into clinical reference or Q-Bank text either.
 
 ## Q-Bank: floating dock, presets, resume and incorrect answers
 8. Open **Q-Bank → any bank → a subject**. The tutor/timed switch, block presets, −/+ stepper and
@@ -75,8 +75,8 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
     onboarding, mounts the shell and opens the Import sheet. The same button appears at the top of
     Modules and opens the Import sheet there.
 
-## Encrypted PC-data ZIP import
-20. Import the encrypted universal PC-data ZIP from the Modules **Import** sheet (or put it in the
+## Encrypted source ZIP import
+20. Import the encrypted universal source ZIP from the Modules **Import** sheet (or put it in the
     inbox and tap Import). Instead of failing, the app asks for a **password**; enter it and the
     databases inside are decrypted, converted and installed one at a time. The secret stays in memory
     for that import only — it is never written to a log, a pack or settings, and the ~40 GB archive is
@@ -91,7 +91,7 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
     the field left blank.
 
 ## Large raw-data ZIP import (e.g. medos-phone-data.zip)
-24. Put an unencrypted PC-data ZIP containing several SQLite databases (one over 1 GB) in the inbox
+24. Put an unencrypted source ZIP containing several SQLite databases (one over 1 GB) in the inbox
     and import it. It completes without the app abruptly dying: databases already installed from that
     same file are reported as **already installed** and skipped — no redundant conversion.
 25. A database larger than 1 GB is copied verbatim into its pack (no `VACUUM INTO`) and its table list
@@ -121,8 +121,8 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
     same file: same result, imported once (no duplicate).
 30. **Visible failure** — share a file MedOS cannot import (e.g. a plain `.txt`). An **Import failed**
     dialog appears with the reason; dismissing it leaves the app usable. No silent no-op.
-31. **Unknown DB discovery** — with an installed pack that contains a nested vendor database with
-    its own manifest (e.g. Micromedex at `data/micromedex-pediatrics-2024/`), open **Modules**.
+31. **Unknown DB discovery** — with an installed pack that contains a nested database with
+    its own manifest (e.g. at `data/nested-vendor-db-pediatrics-2024/`), open **Modules**.
     The database appears under **Databases · N** (unknown-schema ones first), and tapping it opens a
     **metadata-only** screen showing file, size, tables and row counts — never a row browser. The
     family/subject label comes from the source path, never invented.

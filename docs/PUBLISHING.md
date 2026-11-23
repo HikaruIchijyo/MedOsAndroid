@@ -15,7 +15,7 @@ recurses into them.
 medos-packs-v2/
 ├── packs.json                 # catalog of every module
 ├── SHA256SUMS.txt             # sha256 of every zip, for offline verification
-├── qbanks/  qbank-uworld-step1.zip  qbank-amboss-step1.zip  …
+├── qbanks/  qbank-example-step1.zip  qbank-example-step2.zip  …
 ├── refs/    ref-drugs.zip  ref-disease.zip  ref-glossary.zip  …
 ├── indexes/ idx-global-search.zip  idx-book-chapters.zip  …
 ├── library/ …
@@ -27,7 +27,7 @@ folder under `files/` with original relative paths, and a SHA-256 + byte size fo
 Build them with `tools/build_v3_packs.py`, or a user-made folder with `tools/build_user_pack.py`:
 
 ```sh
-python3 tools/build_v3_packs.py --archive <universal-desktop.zip> --out medos-packs-v2
+python3 tools/build_v3_packs.py --archive <your-source-archive>.zip --out medos-packs-v2
 python3 tools/build_user_pack.py --folder ./my-bank --id my-bank --type qbank \
         --title "My Bank" --out medos-packs-v2/qbanks
 python3 tools/build_user_pack.py --verify medos-packs-v2/qbanks/my-bank.zip
@@ -48,10 +48,10 @@ the catalog, its byte size and its SHA-256 (the same value as in `SHA256SUMS.txt
   "generated": "2026-11-22",
   "packs": [
     {
-      "id": "qbank-uworld-step1", "type": "qbank",
-      "title": "UWorld Step 1", "vendor": "UWorld", "version": "2026.11.22",
+      "id": "qbank-example-step1", "type": "qbank",
+      "title": "Example Bank Step 1", "vendor": "Example Bank", "version": "2026.11.22",
       "capabilities": ["qbank"],
-      "zip": "qbanks/qbank-uworld-step1.zip",
+      "zip": "qbanks/qbank-example-step1.zip",
       "zipBytes": 41773888, "installBytes": 56311336, "files": 534,
       "sha256": "4e0c6b…f7094052f"
     }
@@ -69,7 +69,7 @@ download can be checked offline, before the app ever opens it:
 
 ```sh
 cd medos-packs-v2
-sha256sum -c SHA256SUMS.txt            # "qbanks/qbank-uworld-step1.zip: OK" for each
+sha256sum -c SHA256SUMS.txt            # "qbanks/qbank-installed-qbank-step1.zip: OK" for each
 ```
 
 The app does the same check internally as it extracts: a size or hash mismatch fails that module's
@@ -86,7 +86,7 @@ import and leaves any previously installed copy untouched.
    files and bytes. Closing the log does not cancel the import.
 3. If a module is already unzipped into a folder (with its `manifest.json`), there is nothing to
    import: the same scan adopts it automatically, verifies its files and installs it. No button.
-4. Third-party and subject-named zips (e.g. `amboss step 1 physiology.zip`) are normalized on
+4. Third-party and subject-named zips (e.g. `installed-qbank step 1 physiology.zip`) are normalized on
    import. A generic manifest id/title is replaced with one inferred from the filename, and every
    database shape in the archive is detected, so mixed-content subject packs get a distinct id and
    all of their capabilities. See [COMPAT-IMPORT.md](COMPAT-IMPORT.md).
@@ -111,7 +111,7 @@ refs-part1.zip   refs-part2.zip
 Each container is a STORE-mode zip with **no root `manifest.json`** holding whole original `.zip`
 packs as flat members (see [COMPAT-IMPORT.md](COMPAT-IMPORT.md)). The importer detects them by that
 structure — no marker file. Every part imports individually and in either order:
-`refs-part1.zip` installs `ref-uptodate`; `refs-part2.zip` installs its 9 refs. A successfully
+`refs-part1.zip` installs `ref-clinical`; `refs-part2.zip` installs its 9 refs. A successfully
 imported container leaves the waiting list, and re-importing it skips already-installed members.
 
 The supersized `library.zip` and `refs.zip` are **superseded and are not published**. If they exist

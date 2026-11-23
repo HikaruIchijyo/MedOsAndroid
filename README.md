@@ -32,10 +32,10 @@ medical data.**
 |:--:|---|---|
 | 🧾 | **Bring your own data** | A viewer for packs you supply — this repo and the APK store no medical data. [📐 Data schemas](docs/SCHEMAS.md) show how to write Q-Bank, drug, glossary and other packs. |
 | 🔎 | **Global search** | FTS5 across every installed pack, with a `LIKE` fallback — only results the app can actually open. |
-| 📖 | **Reader & library** | Full UpToDate topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
+| 📖 | **Reader & library** | Full clinical reference topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
 | 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
-| 🧮 | **191 calculators** | The full PC/Lexi catalog: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II → Fomepizole dosing → Lung blast injury and more. |
-| 📝 | **Q-Bank** | UWorld / AMBOSS / NBME questions decrypted **on device** with source answers, explanations and real hints; data-first families with subject counts. |
+| 🧮 | **191 calculators** | The full built-in catalog: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II → Fomepizole dosing → Lung blast injury and more. |
+| 📝 | **Q-Bank** | Installed question banks decrypted **on device** with source answers, explanations and real hints; data-first families with subject counts. |
 | 📚 | **Glossary** | 33k real terms with FTS5 search. |
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
 | 📄 | **PDF reader** | Read PDFs in-app with page navigation, pinch zoom, drag-to-highlight and notes saved on the device. |
@@ -45,8 +45,8 @@ medical data.**
 | 🔐 | **Profile & app lock** | First-run name setup and Android native biometric/device-credential lock. |
 | 💾 | **Backup & restore** | One readable JSON file in `/sdcard/MedOs` — restore by tapping it in the app. |
 | 🎨 | **Material You** | 8 accents in Light, Dark and AMOLED; system back and swipe-from-edge back. |
-| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw PC-data zips import directly**, installing every readable database inside. Old FTS3/FTS4/FTS5 files work as-is; no re-download or desktop step. |
-| 🗃 | **Every database discoverable** | Installed SQLite files — including nested vendor databases such as Micromedex — appear in Modules with file, size, tables and row counts. A real family/subcategory name is derived from the source path, never invented. No generic row browser (Phase 9 invariant). |
+| 🧩 | **On-device converter** | Turn source databases into verified packs without a computer — **raw source zips import directly**, installing every readable database inside. Old FTS3/FTS4/FTS5 files work as-is; no re-download or desktop step. |
+| 🗃 | **Every database discoverable** | Installed SQLite files — including databases nested deep inside a pack — appear in Modules with file, size, tables and row counts. A real family/subcategory name is derived from the source path, never invented. No generic row browser (Phase 9 invariant). |
 | 📥 | **Open-with / Share-to import** | Share a pack from Files or Telegram: the Import sheet opens with progress and a visible result; nothing fails silently. Q-Bank recents survive a re-import that renumbers banks. Newly imported packs are recognised in the same session — no restart or manual rescan. |
 | 🗃 | **Category-container import** | Structural detection of flat member-zip containers — no marker, no archive rebuild. Each refs/library part imports individually, in either order; one bad member never aborts the rest. The published set is exactly **25 files**: 18 original Q-bank zips + 7 containers. |
 | 🧰 | **Metadata-only Tools screen** | Lists installed TOOLS assets and generic TOOLS DBs by name / type / size / pack. Only real `.glb` rows open the existing viewer; every other row is informational — no `data:` / `file:` / `table:` browser. |
@@ -58,7 +58,7 @@ medical data.**
 - **Search** queries the `indexes` pack's `entries_fts` and the glossary's own index.
 - **Reader** loads a topic's title, outline, disclosure and full body on demand from the pack's SQLite file. Library books open from real files; the selected book is remembered.
 - **Drugs** lists every drug of `drug-core` with its verbatim dosing rules; unreviewed source doses are marked `UNCONFIRMED`.
-- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts UWorld (legacy PBKDF2 + AES-CBC), AMBOSS and NBME (AES-GCM) cells in the app. Questions with a real hint show a "Show hint" button; none is invented. The family → bank → subject picker derives titles from installed metadata/path (legacy aliases only for shipped vendors) and shows a total subject count per family.
+- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts installed question-bank cells (legacy PBKDF2 + AES-CBC and AES-GCM) in the app. Questions with a real hint show a "Show hint" button; none is invented. The family → bank → subject picker derives titles from installed metadata/path (legacy aliases only for shipped vendors) and shows a total subject count per family.
 - **PDF books** open in the in-app reader: navigate pages, pinch or use the toolbar to zoom, drag to highlight in four colours, and tap a highlight to add a note or remove it. Notes are kept in `/sdcard/MedOs/pdf-notes`; the PDF file is never modified.
 - **Long-press text** in a topic, question or glossary entry to copy it, search globally with **only the selected text**, highlight the exact selection or add a note. Saved highlights keep their source location and show in accent colour; in landscape the menu sits above the text.
 - **Anatomy** opens the installed GLB models in a dependency-free in-app viewer and shows the searchable `anatomy_defs.json` atlas in-app.
@@ -74,7 +74,7 @@ medical data.**
 <details>
 <summary><b>🖥 Same screens on desktop</b></summary>
 
-The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. Source packs use the MedOS v3 manifest (`schema: medos.resource.v3`), normalised on import into the installed v2-shape manifest; legacy v2 packs still import. What works on the phone is compiled and checked on the desktop target in CI. The offline `./gradlew :desktopApp:run --args='--ci-selftests'` runs 22 self-tests covering the converter, PC-data and category-container import, FTS modules, GLB parsing, calculators, backup, highlights, search UI, app-data restore, Q-Bank progress, module grouping, the schema registry, import rewiring, Q-Bank families and screen coverage.
+The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. Source packs use the MedOS v3 manifest (`schema: medos.resource.v3`), normalised on import into the installed v2-shape manifest; legacy v2 packs still import. What works on the phone is compiled and checked on the desktop target in CI. The offline `./gradlew :desktopApp:run --args='--ci-selftests'` runs 22 self-tests covering the converter, source and category-container import, FTS modules, GLB parsing, calculators, backup, highlights, search UI, app-data restore, Q-Bank progress, module grouping, the schema registry, import rewiring, Q-Bank families and screen coverage.
 
 </details>
 
@@ -86,7 +86,7 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 ./gradlew :desktopApp:run --args='--calc-selftest'          # every formula runs
 ./gradlew :desktopApp:run --args='--backup-selftest'        # save → list → read → decode → restore
 ./gradlew :desktopApp:run --args='--converter-selftest'     # build a real pack and verify it
-./gradlew :desktopApp:run --args='--rawzip-selftest'        # import a raw PC-data zip directly
+./gradlew :desktopApp:run --args='--rawzip-selftest'        # import a raw source zip directly
 ./gradlew :desktopApp:run --args='--container-import-selftest'  # structural category-container import
 ./gradlew :desktopApp:run --args='--rawzip-fts-selftest'    # old FTS4 zip keeps its search index
 ./gradlew :desktopApp:run --args='--fts-selftest'           # probe bundled FTS3/FTS4/spellfix1
@@ -104,7 +104,7 @@ Android builds need the local AAPT2 override:
 ## 🚀 Get started
 
 1. Install the current APK from [Releases](https://github.com/HikaruIchijyo/MedOsApp/releases).
-2. **Bring your own data:** copy your `.zip` packs to **`/sdcard/MedOs/upload/`** (anywhere under `/sdcard/MedOs` works — the scan recurses; `~/MedOs` on desktop). To author packs yourself, start with [📐 Data schemas](docs/SCHEMAS.md).
+2. **Bring your own data:** copy your `.zip` packs to **`/sdcard/MedOs/modules/`** (anywhere under `/sdcard/MedOs` works — the scan recurses; `~/MedOs` on desktop). To author packs yourself, start with [📐 Data schemas](docs/SCHEMAS.md).
 3. Open **Settings → Modules** (or let the launch import find them) and grant file access if asked.
 4. Pick a pack — content appears as soon as verification finishes. Import logs go to `/sdcard/MedOs/import.log`.
 5. **Settings → Backup & restore** saves your progress to a real file, and restores from any saved file.
@@ -113,25 +113,21 @@ Android builds need the local AAPT2 override:
 
 ### 🗂 Where the data lives
 
-Nothing medical is bundled in the APK. The content you install comes from the **fixed 25-file
-upload set** — 18 original Q-bank zips (imported verbatim) plus 7 category containers — placed in
-`/sdcard/MedOs/upload/`. A container is a plain STORE-mode zip with no root manifest; the importer
-detects it by structure and installs each member individually, in either order. The libraries you
-are likely to look for are **not** Q-banks:
+Nothing medical is bundled in the APK. The content you install comes from a **25-file set** —
+18 individual question-bank zips plus 7 category containers — placed in `/sdcard/MedOs/modules/`.
+A container is a plain STORE-mode zip with no root manifest; the importer detects it by structure
+and installs each member individually, in either order. One bad member never blocks the rest.
 
-| You want | Installed pack | Arrives in |
-|---|---|---|
-| Drugs | `ref-drugs.zip` | a `refs-part*.zip` container |
-| UpToDate | `ref-uptodate.zip` | `refs-part1.zip` |
-| Diseases | `ref-disease.zip` | a `refs-part*.zip` container |
-| AMBOSS **Library** (not the Q-Bank) | `lib-amboss.zip` | a `library-part*.zip` container |
-| UWorld Step 1 **Library** (not the Q-Bank) | `lib-uworld-step1.zip` | a `library-part*.zip` container |
+| Kind | Where it lands |
+|---|---|
+| Question banks | one installable zip per bank |
+| Clinical reference and drugs | a reference container |
+| Books and libraries | a library container |
+| Indexes and terminology | an index container |
+| Tools and assets | a tools container |
 
-The 7 containers are `indexes.zip`, `tools.zip`, `large-index.zip`, `library-part1.zip`,
-`library-part2.zip`, `refs-part1.zip` and `refs-part2.zip`. `refs-part1.zip` installs
-`ref-uptodate`; `refs-part2.zip` installs its 9 refs. The oversize `library.zip` and `refs.zip`
-are superseded — on a device they are stale copies, not import targets. See
-[📦 Publishing](docs/PUBLISHING.md) and the [import contract](docs/COMPAT-IMPORT.md).
+Every container imports on its own, in either order. See [📦 Publishing](docs/PUBLISHING.md) and
+the [import contract](docs/COMPAT-IMPORT.md) for the exact file list.
 
 ---
 
@@ -146,7 +142,7 @@ shared/
 androidApp/        MainActivity — permission, bootstrap import, wiring
 desktopApp/        Main.kt — wiring and self-test entry points
 tools/             pack preparation and source extraction
-docs/              PACKS · PACK-SPEC · PUBLISHING · COMPAT-IMPORT · ARCHITECTURE · SCHEMAS · DATABASES · DRUG_DATA · EXPORT · PC-1.1.5-PARITY-AUDIT · CROSS_PLATFORM
+docs/              PACKS · PACK-SPEC · PUBLISHING · COMPAT-IMPORT · ARCHITECTURE · SCHEMAS · DATABASES · DRUG_DATA · EXPORT · CROSS_PLATFORM
 .github/workflows  build.yml — checks, APK, pre-release
 ```
 
@@ -156,7 +152,7 @@ Everything user-facing is written once in `commonMain`. A new platform is a thin
 
 ## 📦 Builds & versions
 
-Every push to `rewrite/data-core` runs [`.github/workflows/build.yml`](.github/workflows/build.yml): checks compile the shared code and desktop host with JDK 17, then the Android APK is built and published as the single current pre-release.
+Builds of `rewrite/data-core` are **manual**: run [`.github/workflows/build.yml`](.github/workflows/build.yml) from the Actions tab. Checks compile the shared code and desktop host with JDK 17, then the Android APK is built and published as the single current pre-release.
 
 | | Value |
 |---|---|
@@ -191,7 +187,7 @@ Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.
 | 5 | Wire remaining screens to real data | ✅ |
 | 6 | Content packs: import and readers | ✅ |
 | 7 | Decryption, library, calculators, backup, tabs polish | ✅ |
-| 8 | Direct PC-data ZIP import & full polish | ✅ |
+| 8 | Direct source ZIP import & full polish | ✅ |
 | 9 | Metadata-only modules (no DB browser) + desktop shell | ✅ |
 | 10 | Next platform (iOS, then web) | ⏳ |
 
@@ -209,7 +205,6 @@ Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.
 - [📐 Data schemas](docs/SCHEMAS.md)
 - [🧱 Cross-platform plan](docs/CROSS_PLATFORM.md)
 - [📤 Anki / PDF export](docs/EXPORT.md)
-- [🔍 PC 1.1.5 parity audit](docs/PC-1.1.5-PARITY-AUDIT.md)
 - [🖥 Desktop shell spec](design/DESKTOP.md)
 
 </details>

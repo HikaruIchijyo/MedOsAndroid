@@ -30,14 +30,30 @@ object QuizProgressSelfTest {
         check("bank stats", p.bankStats().firstOrNull()?.first == 7)
         check("wrong ids", p.wrongIds(7) == listOf(2))
 
-        // due ordering: a wrong answer returns in ten minutes, a correct one no sooner than a day.
+        // due ordering: a wrong answer is due immediately, a correct one no sooner than a day.
         val wrongSrs = p.schedule(7, 2)!!
         val rightSrs = p.schedule(7, 1)!!
         check("schedule", wrongSrs.intervalDays == 0 && rightSrs.intervalDays >= 1 && wrongSrs.dueAt < rightSrs.dueAt)
         val now = Clock.System.now().toEpochMilliseconds()
-        check("not due yet", !p.dueIds(7, now).contains(1) && !p.dueIds(7, now).contains(2))
+        check("wrong due now", p.dueIds(7, now).contains(2) && p.allDueIds(now).contains(7 to 2))
+        check("correct not due yet", !p.dueIds(7, now).contains(1))
         check("due later", p.dueIds(7, now + 10 * Srs.Day).containsAll(listOf(1, 2)))
         check("all due", p.allDueIds(now + 10 * Srs.Day).size == 3)
+
+        // Flashcards "Got it" waits for the interval; "Again" requeues the card right away.
+        val review = QuizProgress(MemoryStorage())
+        review.record(11, 1, false)
+        val freshNow = Clock.System.now().toEpochMilliseconds()
+        check("player wrong due", review.allDueIds(freshNow).contains(11 to 1))
+        review.record(11, 1, true) // "Got it"
+        val gotIt = review.schedule(11, 1)!!
+        check("got it waits", gotIt.intervalDays >= 1 && gotIt.dueAt > freshNow &&
+            !review.allDueIds(freshNow).contains(11 to 1))
+        review.record(11, 2, false)
+        review.record(11, 2, false) // "Again"
+        val again = review.schedule(11, 2)!!
+        check("again requeued", again.attempts == 2 && again.intervalDays == 0 &&
+            review.allDueIds(Clock.System.now().toEpochMilliseconds()).contains(11 to 2))
 
         // persistence: a fresh instance over the same storage sees results and schedules.
         val reopened = QuizProgress(store)

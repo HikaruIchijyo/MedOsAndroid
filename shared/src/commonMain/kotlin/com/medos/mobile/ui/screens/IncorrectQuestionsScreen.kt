@@ -94,6 +94,21 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
         if (filterBank != -1 && wrongByBank.none { it.key.id == filterBank }) filterBank = -1
     }
     val shown = if (filterBank == -1) entries else entries.filter { it.bank.id == filterBank }
+    // Accuracy across the banks currently in scope, from the live progress counters.
+    val scopeBanks = if (filterBank == -1) banks else banks.filter { it.id == filterBank }
+    val answeredTotal = scopeBanks.sumOf { progress.answered(it.id) }
+    val correctTotal = scopeBanks.sumOf { progress.correct(it.id) }
+    val accuracy = if (answeredTotal == 0) 0 else correctTotal * 100 / answeredTotal
+
+    fun redoOne(entry: WrongEntry) {
+        data.activeQuizBankId = entry.bank.id
+        data.activeQuizSubjectId = null
+        data.activeQuizSystemId = null
+        data.activeQuizQuestionId = null
+        data.quizMixedSubjectIds = emptySet()
+        data.quizRedoIds = listOf(entry.question.id)
+        onOpen("question")
+    }
 
     fun exportWrong() {
         exporting = true
@@ -134,7 +149,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                     when {
                         loading -> "Reading saved answers…"
                         entries.isEmpty() -> "Nothing to review yet"
-                        else -> "${shown.size} question${if (shown.size == 1) "" else "s"} to review"
+                        else -> "${shown.size} question${if (shown.size == 1) "" else "s"} to review · $accuracy% accuracy"
                     },
                     onBack,
                 ) {
@@ -148,6 +163,36 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                 }
             }
             exportNote?.let { item { Muted(it, Modifier.padding(horizontal = 16.dp)) } }
+            if (answeredTotal > 0) {
+                item {
+                    MedCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Accuracy", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                Text("$accuracy%", style = MaterialTheme.typography.headlineSmall, color = x.green.fg, fontWeight = FontWeight.Bold)
+                            }
+                            MedProgress(accuracy / 100f, color = x.green.fg)
+                            Muted("$answeredTotal answered · $correctTotal correct · ${answeredTotal - correctTotal} wrong")
+                        }
+                    }
+                }
+            }
+            if (entries.isNotEmpty()) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton({ exportWrong() }, Modifier.weight(1f), enabled = !exporting) {
+                            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (exporting) "Exporting…" else "Export Anki")
+                        }
+                        OutlinedButton({ confirmClear = true }, Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.DeleteSweep, null, Modifier.size(18.dp), tint = x.rose.fg)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear wrong", color = x.rose.fg)
+                        }
+                    }
+                }
+            }
             if (entries.isEmpty()) {
                 item {
                     MedCard {
@@ -160,6 +205,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                             } else {
                                 Muted("Questions you answer incorrectly in any Q-Bank pack collect here with your answer, the correct one and the source explanation. $QBANK_INSTALL_HINT")
+                                MedButton("Browse Q-Bank", { onOpen("qbank") }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Quiz)
                             }
                         }
                     }
@@ -190,7 +236,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                         }
                     }
                 }
-                items(shown.size) { i -> WrongCard(shown[i], progress) }
+                items(shown.size) { i -> WrongCard(shown[i], progress) { redoOne(shown[i]) } }
             }
             if (orphaned > 0 && entries.isNotEmpty()) item {
                 Muted("$orphaned saved answer${if (orphaned == 1) "" else "s"} belong to a Q-bank pack that is no longer installed and cannot be shown here.")
@@ -200,7 +246,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
         if (shown.isNotEmpty()) {
             BottomActions(Modifier.align(Alignment.BottomCenter)) {
                 MedButton(
-                    "Redo only these",
+                    "Redo ${shown.size} wrong answer${if (shown.size == 1) "" else "s"} · ${if (filterBank == -1) "all banks" else banks.firstOrNull { it.id == filterBank }?.name ?: "bank"}",
                     {
                         val bankId = if (filterBank == -1) (shown.firstOrNull()?.bank?.id) else filterBank
                         if (bankId != null) {
@@ -208,6 +254,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                             data.activeQuizSubjectId = null
                             data.activeQuizSystemId = null
                             data.activeQuizQuestionId = null
+                            data.quizMixedSubjectIds = emptySet()
                             data.quizRedoIds = shown.filter { it.bank.id == bankId }.map { it.question.id }
                             onOpen("question")
                         }
@@ -239,10 +286,12 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
 }
 
 @Composable
-private fun WrongCard(entry: WrongEntry, progress: QuizProgress) {
+private fun WrongCard(entry: WrongEntry, progress: QuizProgress, onRedo: () -> Unit) {
     val x = Med.extras
     val cs = MaterialTheme.colorScheme
     val q = entry.question
+    var showExplanation by remember { mutableStateOf(false) }
+    var showRefs by remember { mutableStateOf(false) }
     val pickedId = progress.choice(entry.bank.id, q.id)
     val picked = pickedId?.let { id -> q.answers.firstOrNull { it.answerId == id }?.text }
     val correct = q.answers.firstOrNull { it.answerId == q.correctAnswerId }?.text.orEmpty()
@@ -259,15 +308,37 @@ private fun WrongCard(entry: WrongEntry, progress: QuizProgress) {
                 source = "Question", locator = locator)
             AnswerLine("Your answer", picked ?: "Not recorded", x.rose, cs)
             AnswerLine("Correct answer", correct, x.green, cs)
+            // Source explanation and references stay collapsed behind chips so one miss does not
+            // push every other card off screen. Nothing here is generated — both are verbatim rows.
             if (q.explanation.isNotBlank()) {
-                Text("Explanation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                LongPressText(q.explanation,
-                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
-                    source = "Explanation", locator = locator)
+                FilterChip(
+                    selected = showExplanation,
+                    onClick = { showExplanation = !showExplanation },
+                    label = { Text(if (showExplanation) "Hide explanation" else "Show explanation") },
+                    leadingIcon = { Icon(Icons.Rounded.Description, null, Modifier.size(16.dp)) },
+                )
+                if (showExplanation) {
+                    LongPressText(q.explanation,
+                        style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
+                        source = "Explanation", locator = locator)
+                }
             }
             if (q.refs.isNotEmpty()) {
-                Text("References: " + q.refs.joinToString { it.title }, style = MaterialTheme.typography.labelSmall,
-                    color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                FilterChip(
+                    selected = showRefs,
+                    onClick = { showRefs = !showRefs },
+                    label = { Text("References (${q.refs.size})") },
+                    leadingIcon = { Icon(Icons.Rounded.MenuBook, null, Modifier.size(16.dp)) },
+                )
+                if (showRefs) {
+                    Text(q.refs.joinToString("\n") { it.title }, style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant)
+                }
+            }
+            TextButton(onClick = onRedo, modifier = Modifier.padding(0.dp)) {
+                Icon(Icons.Rounded.Replay, null, Modifier.size(16.dp), tint = x.rose.fg)
+                Spacer(Modifier.width(6.dp))
+                Text("Redo this", color = x.rose.fg)
             }
         }
     }

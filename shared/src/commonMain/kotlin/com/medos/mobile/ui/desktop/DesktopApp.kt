@@ -261,7 +261,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         else -> if (current == "reader" || current.startsWith("reader:")) {
                             Centered { ReaderScreen(data, settings, vm, repo, { drawer = it }, go) { go("clinical") } }
                         } else if (current == "question" || current.startsWith("question:")) {
-                            Centered { QuestionScreen(repo, data) { go("qbank") } }
+                            Centered { QuestionScreen(repo, data, onBack = { go("qbank") }) }
                         } else if (current == "drug" || current.startsWith("drug:")) {
                             Centered {
                                 DrugScreen(repo, data, { go("drugs") }, { go("dose") }, { drawer = it }, current.removePrefix("drug:").toIntOrNull())

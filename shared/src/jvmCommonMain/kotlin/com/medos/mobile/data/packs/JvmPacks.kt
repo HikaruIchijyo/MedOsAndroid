@@ -18,11 +18,24 @@ import java.security.MessageDigest
  * the store and the installer so discovery, pending and install agree on what a pack is.
  */
 internal fun parsePackManifest(text: String): PackManifest? {
-    if (text.contains("\"medos.resource.v3\"") || text.contains("\"schemaVersion\":3") || text.contains("\"schemaVersion\": 3")) {
-        val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(text) }.getOrNull()
-        if (v3 != null && v3.id.isNotBlank()) return v3.toPackManifest()
-    }
-    return runCatching { PackJson.format.decodeFromString<PackManifest>(text) }.getOrNull()
+    // Both JSON formats are lenient and ignore unknown keys, so a *staging* manifest (schema
+    // "medos.telegram-staging.v3", top-level `qbanks`, no id) used to decode into a blank-id
+    // PackManifest. The importer then logged "Invalid pack id in modules:" every 45 seconds.
+    // Reject anything that is not a real pack BEFORE that error path, so discovery, pending and
+    // folder adoption all skip scratch manifests silently. Real v3 packs and valid legacy ids pass.
+    val obj = runCatching { PackJson.format.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+    val schema = runCatching { obj["schema"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
+    if (schema.isNotBlank() && schema.startsWith("medos.") && schema != ResourceV3Json.SCHEMA) return null
+    if (obj.containsKey("qbanks") && obj["id"] == null) return null
+
+    val v3 = if (schema == ResourceV3Json.SCHEMA ||
+        runCatching { obj["schemaVersion"]?.jsonPrimitive?.contentOrNull }.getOrNull() == "3"
+    ) {
+        runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(text) }.getOrNull()?.toPackManifest()
+    } else null
+    val manifest = v3 ?: runCatching { PackJson.format.decodeFromString<PackManifest>(text) }.getOrNull()
+        ?: return null
+    return manifest.takeIf { JvmPackStore.validId(it.id) }
 }
 
 /**

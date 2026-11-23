@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.PackEntryKind
 import com.medos.mobile.data.packEntryKind
+import com.medos.mobile.discoverModelFiles
 import com.medos.mobile.data.packs.ModuleGroupKind
 import com.medos.mobile.data.packs.classify
 import com.medos.mobile.ui.LocalPacks
@@ -87,6 +88,23 @@ fun ToolsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
                     path = "",
                 )
             }
+            // Anatomy 3D has no tile of its own: fold its real loose-model discovery into Tools as
+            // a labelled section. Only files that exist on the device are listed; the same glb:
+            // viewer route opens them, and the anatomy3d deep link stays intact.
+            val modelRoot = packs?.importFolder?.trimEnd('/').orEmpty()
+            if (modelRoot.isNotBlank()) {
+                discoverModelFiles(modelRoot)
+                    .filter { "/packs/" !in it.path }
+                    .forEach { m ->
+                        out += ToolRow(
+                            name = m.name,
+                            kind = PackEntryKind.Model,
+                            bytes = m.bytes,
+                            pack = m.source,
+                            path = m.path,
+                        )
+                    }
+            }
             out.distinctBy { it.path.ifBlank { "${it.pack}/${it.name}" } }
                 .sortedWith(compareBy({ it.name.lowercase() }, { it.pack }))
         }
@@ -98,6 +116,22 @@ fun ToolsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
         if (q.isBlank()) rows else rows.filter {
             it.name.contains(q, true) || it.pack.contains(q, true) || it.kindLabel.contains(q, true)
         }
+    }
+    // Models get their own labelled section (the old Anatomy 3D tile); everything else stays a
+    // metadata-only asset row. A null row is a section header.
+    val listed = remember(shown) {
+        val out = ArrayList<Pair<String?, ToolRow?>>()
+        val models = shown.filter { it.kind == PackEntryKind.Model && it.path.isNotBlank() }
+        val assets = shown.filter { it !in models }
+        if (models.isNotEmpty()) {
+            out += "3D models · ${models.size}" to null
+            models.forEach { out += null to it }
+        }
+        if (assets.isNotEmpty()) {
+            out += "Assets · ${assets.size}" to null
+            assets.forEach { out += null to it }
+        }
+        out
     }
 
     LazyColumn(
@@ -135,33 +169,36 @@ fun ToolsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
                 }
             }
         } else {
-            item { SectionLabel("Assets · ${shown.size}") }
-            if (shown.isEmpty()) {
+            if (listed.isEmpty()) {
                 item { Text("No asset matches “$query”.", style = MaterialTheme.typography.bodyMedium) }
             } else {
-                items(shown, key = { it.path.ifBlank { "${it.pack}/${it.name}" } }) { row ->
-                    val model = row.kind == PackEntryKind.Model && row.path.isNotBlank()
-                    MedCard(onClick = if (model) {{ onOpen("glb:${row.name}|${row.path}") }} else null) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Icon(
-                                if (model) Icons.Rounded.ViewInAr
-                                else if (row.kind == PackEntryKind.Database) Icons.Rounded.Build
-                                else Icons.Rounded.InsertDriveFile,
-                                null,
-                                tint = x.blue.fg,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(row.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                                Text(
-                                    listOf(row.kindLabel, sizeText(row.bytes), row.pack).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                items(listed, key = { it.second?.path?.ifBlank { "${it.second?.pack}/${it.second?.name}" } ?: "header:${it.first}" }) { (header, row) ->
+                    if (row == null) {
+                        if (header != null) SectionLabel(header)
+                    } else {
+                        val model = row.kind == PackEntryKind.Model && row.path.isNotBlank()
+                        MedCard(onClick = if (model) {{ onOpen("glb:${row.name}|${row.path}") }} else null) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Icon(
+                                    if (model) Icons.Rounded.ViewInAr
+                                    else if (row.kind == PackEntryKind.Database) Icons.Rounded.Build
+                                    else Icons.Rounded.InsertDriveFile,
+                                    null,
+                                    tint = x.blue.fg,
+                                    modifier = Modifier.size(28.dp),
                                 )
+                                Column(Modifier.weight(1f)) {
+                                    Text(row.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                                    Text(
+                                        listOf(row.kindLabel, sizeText(row.bytes), row.pack).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

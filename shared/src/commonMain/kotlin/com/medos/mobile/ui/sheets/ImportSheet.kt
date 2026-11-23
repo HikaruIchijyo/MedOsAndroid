@@ -201,7 +201,25 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
             }
         }
 
-        SectionLabel("Log")
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Log", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (import.log.isNotEmpty()) {
+                val clipboard = LocalClipboardManager.current
+                val scope = rememberCoroutineScope()
+                var copiedAll by remember { mutableStateOf(false) }
+                TextButton(onClick = {
+                    val all = import.logsAsText()
+                    if (all.isBlank()) return@TextButton
+                    clipboard.setText(AnnotatedString(all))
+                    copiedAll = true
+                    scope.launch { delay(1200); copiedAll = false }
+                }) { Text(if (copiedAll) "Copied" else "Copy all") }
+            }
+        }
         MedCard {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (import.log.isEmpty()) {

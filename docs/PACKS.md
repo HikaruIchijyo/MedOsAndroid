@@ -36,7 +36,7 @@ Rules the builder follows, and the installer enforces:
 - **FTS5 in authored packs.** Every full-text table the desktop CLI builds is FTS5. The one
   cross-source index, `entries_fts`, lives only in `global_search.sqlite`; a pack's own index
   uses its own name (`topics_fts`, `glossary_fts`, `drug_fts`, …). Packs converted from an old
-  PC-data zip keep their original FTS3/FTS4 index — the bundled SQLite reads those directly.
+  source zip keep their original FTS3/FTS4 index — the bundled SQLite reads those directly.
 - **Self-describing.** `manifest.json` lists every file with its SHA-256 and byte size,
   the row count of every table, and where the content came from.
 
@@ -49,7 +49,7 @@ Rules the builder follows, and the installer enforces:
   "id": "drug-core",
   "type": "reference",
   "title": "Drug reference",
-  "vendor": "Lexicomp",
+  "vendor": "drug reference",
   "family": "drugs",
   "subject": "",
   "version": "2026.11",
@@ -169,7 +169,7 @@ Tapping an installed pack opens a **metadata-only** detail sheet built from the 
 already in memory — file, size, table names and their manifest row counts. It never opens
 SQLite, so the old "can't close the database" loop is unreachable (Phase 9 invariant).
 SQLite files below a pack root — including nested `data/<name>/` folders with their own
-manifest, such as a vendor database like Micromedex — are discovered generically and listed
+manifest, such as a database nested deep inside a pack — are discovered generically and listed
 in the Modules **Databases · N** section, each opening the same metadata-only sheet.
 Unknown-schema databases are listed first; no `data:` / `table:` / `file:` row-browser
 route exists.
@@ -187,11 +187,11 @@ route exists.
 
 ```sh
 # one pack
-python3 tools/prepare_packs.py --archive medos-universal-desktop.zip \
+python3 tools/prepare_packs.py --archive <your-source-archive>.zip \
         --out ~/packs --pack drug-core
 
 # every pack that does not need the content password
-python3 tools/prepare_packs.py --archive medos-universal-desktop.zip \
+python3 tools/prepare_packs.py --archive <your-source-archive>.zip \
         --out ~/packs --all
 
 # check a zip before shipping it
@@ -208,11 +208,11 @@ repository; the decrypt step reads them from the environment or from a gitignore
 export MEDOS_ARCHIVE_KEYS='k1 k2 k3'        # or: printf '%s %s %s\n' k1 k2 k3 > tools/.archive_keys
 ```
 
-`--list` and `--verify` do not need them. Two packs (`uptodate` payload, `amboss`)
+`--list` and `--verify` do not need them. Two packs (`clinical` payload, `installed-qbank`)
 additionally need the content password, which is also never stored:
 
 ```sh
-MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
+MEDOS_CLINICAL_PASSWORD='…' python3 tools/prepare_packs.py … --pack clinical
 ```
 
 ---
@@ -221,11 +221,11 @@ MEDOS_UTD_PASSWORD='…' python3 tools/prepare_packs.py … --pack uptodate
 
 | Pack | Read by |
 |---|---|
-| `uptodate` | Reader (topics, outline, disclosure), Search, UpToDate source |
+| `clinical` | Reader (topics, outline, disclosure), Search, clinical reference source |
 | `indexes` | Search (cross-source `entries_fts`), Glossary |
 | `drug-core` | Drugs list, monograph, dosing rules, interactions, renal adjustments |
-| `mksap19`, `nbme`, `uworld-*`, `mehlman`, `boardvitals`, `amboss-qbank` | Q-Bank: subjects, questions, answers, explanations, references |
-| `sanford`, `lexi`, `rxnorm`, `umls`, `umls-lite` | reference metadata in Modules (dedicated screens land as they are wired) |
+| Installed question-bank packs | Q-Bank: subjects, questions, answers, explanations, references |
+| Drug and terminology metadata packs | reference metadata in Modules (dedicated screens land as they are wired) |
 | `acls`, `ao`, `anatomy` | installed file databases; the relevant reader (3-D atlas, ACLS/BLS) opens them in-app |
 
 Every installed pack is also inspectable as a whole: **Settings › Modules** → tap the pack

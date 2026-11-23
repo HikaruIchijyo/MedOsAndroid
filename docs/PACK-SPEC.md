@@ -13,7 +13,7 @@ Every distributable module is a **`.zip`** file. No `.pack`.
 
 - `manifest.json` is the authoritative metadata and integrity record.
 - `files/` contains the real content. Readers open files by path inside the installed resource.
-- Original relative paths are preserved under `files/` (e.g. `files/data/uworld/STEP-1-2026-march/media/L123.jpg`).
+- Original relative paths are preserved under `files/` (e.g. `files/data/installed-qbank/STEP-1-2026-march/media/L123.jpg`).
 
 ## Compression (smart, high)
 
@@ -29,24 +29,24 @@ Every distributable module is a **`.zip`** file. No `.pack`.
 {
   "schema": "medos.resource.v3",
   "schemaVersion": 3,
-  "id": "qbank-uworld-step1",
+  "id": "qbank-example-step1",
   "type": "qbank",
-  "title": "UWorld Step 1",
-  "vendor": "UWorld",
+  "title": "Example Bank Step 1",
+  "vendor": "Example Bank",
   "version": "2026.03",
-  "description": "UWorld Step 1 Q-Bank",
+  "description": "Example Bank Step 1 questions",
   "publisher": "",
   "license": "proprietary-subscription",
-  "icon": "files/data/uworld/STEP-1-2026-march/uworld.png",
+  "icon": "files/data/qbank/example/step1.png",
   "capabilities": ["qbank"],
   "files": [
-    {"path":"files/data/.../uworldSTEP1-2026-march.db","bytes":123,"sha256":"...","method":"deflate","role":"qbank-db"},
+    {"path":"files/data/.../installed-qbankSTEP1-2026-march.db","bytes":123,"sha256":"...","method":"deflate","role":"qbank-db"},
     {"path":"files/data/.../media/L123.jpg","bytes":456,"sha256":"...","method":"store","role":"media"}
   ],
   "dbs": [
-    {"path":"files/data/.../uworldSTEP1-2026-march.db","role":"qbank","schemaKind":"qbank.v1","tables":{"Questions":3800,"Answers":19000}}
+    {"path":"files/data/.../installed-qbankSTEP1-2026-march.db","role":"qbank","schemaKind":"qbank.v1","tables":{"Questions":3800,"Answers":19000}}
   ],
-  "source": {"archive":"medos-universal-desktop.zip","sourcePaths":["MedOS/data/uworld/STEP-1-2026-march/"],"builtAt":"2026-11-22","builder":"medos-build-v3"},
+  "source": {"archive":"<your-source-archive>.zip","sourcePaths":["MedOS/data/qbank/example/"],"builtAt":"2026-11-22","builder":"medos-build-v3"},
   "installBytes": 123456789,
   "health": {"warnings":[]}
 }
@@ -66,10 +66,10 @@ Every distributable module is a **`.zip`** file. No `.pack`.
 |---|---|
 | `qbank` | SQLite with `Questions, Answers, Subjects, Systems`; optional `Refs, Search`, `parentQId/questionType`, media |
 | `article` | SQLite with `Docs, TOC`; optional `Search, images` |
-| `uptodate` | `Docs, TOC, Search`; optional `Graphics, audience` |
+| `clinical` | `Docs, TOC, Search`; optional `Graphics, audience` |
 | `flashcard` | QBank-shaped deck: `Subjects, Questions(question,explanation)` |
 | `drugs` | Drug reference DB schema |
-| `lexi-drugs` | Lexicomp schema (`document/chapter/field/view/viewfield`) |
+| `drug-drugs` | drug reference schema (`document/chapter/field/view/viewfield`) |
 | `disease` | Disease reference DB |
 | `glossary` | Glossary DB |
 | `library` | PDFs/files + optional chapter index |

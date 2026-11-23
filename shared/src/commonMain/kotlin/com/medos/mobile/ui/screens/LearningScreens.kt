@@ -24,8 +24,9 @@ import kotlinx.coroutines.withContext
 /**
  * Flashcards are the spaced-repetition view of questions the user has already answered: due cards
  * come from [QuizProgress], never from a fabricated deck. A correct answer pushes the card out by
- * doubling its interval; "Again" brings it back in ten minutes. Marking is the same `record()` call
- * the Q-Bank player uses, so the two screens never disagree.
+ * doubling its interval; a wrong answer (including "Again") is due immediately, so it comes back
+ * on the next review. Marking is the same `record()` call the Q-Bank player uses, so the two screens
+ * never disagree.
  */
 @Composable
 fun FlashcardsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {

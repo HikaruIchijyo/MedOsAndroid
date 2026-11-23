@@ -144,11 +144,13 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
 
     // Android cannot watch a folder, so while the app is open we quietly check for packs the user
     // copied in. A changed pack list reloads the content; an unchanged one costs a manifest read and
-    // writes nothing, so this is safe to leave running for the whole session.
+    // writes nothing, so this is safe to leave running for the whole session. An in-flight import
+    // is never disturbed: the guard lives here too, so the timer does not even start a scan that
+    // would have to be dropped mid-flight (P0: the periodic check must not block or race an import).
     LaunchedEffect(import) {
         while (true) {
             delay(45_000)
-            import.rescan(silent = true)
+            if (!import.running) import.rescan(silent = true)
         }
     }
 
@@ -157,6 +159,9 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         CompositionLocalProvider(
             LocalAppIcon provides settings.appIcon,
             LocalPacks provides packs,
+            // The cached snapshot is the ONLY installed list composition reads. ImportController
+            // refreshes it off the IO thread; no composable walks the packs folder any more.
+            LocalInstalledPacks provides import.installed,
             LocalRepoData provides repoData,
             LocalUserDataStore provides userStore,
             LocalDataRestored provides { dataRevision++ },
@@ -267,7 +272,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // a swipe can be accidental, and a half-answered block should not vanish without asking.
     var confirmExit by remember { mutableStateOf(false) }
     var confirmLeaveQuiz by remember { mutableStateOf(false) }
+    // A finished block leaves freely (system/edge back and the header arrow both use navigateBack);
+    // only an in-progress block still asks before discarding the session.
+    var questionBlockFinished by remember { mutableStateOf(false) }
     val route = router.route
+    LaunchedEffect(route) { questionBlockFinished = false }
     val repoData = LocalRepoData.current
     val available = availableFeatures()
     val availableRoutes = available.map { it.route }.toSet()
@@ -311,7 +320,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         val openSheet = sheet
         when {
             openSheet != null -> closeSheet(previousSheet(openSheet))
-            inQuestionBlock -> confirmLeaveQuiz = true
+            inQuestionBlock && !questionBlockFinished -> confirmLeaveQuiz = true
             router.canGoBack -> router.back()
             atTabRoot -> {
                 data.openTabs.firstOrNull { it.route == route }?.let { data.closeTab(it.id) }
@@ -480,12 +489,12 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "incorrect" -> IncorrectQuestionsScreen(repo, data, open, back)
                     r == "flashcards" -> FlashcardsScreen(repo, data, open, backIfDetail(r) ?: back)
                     r == "stats" -> StatsScreen(data, open, backIfDetail(r) ?: back)
-                    r == "question" -> QuestionScreen(repo, data, back)
+                    r == "question" -> QuestionScreen(repo, data, back, { questionBlockFinished = it })
                     r.startsWith("question:") -> {
                         // question:<bankId>:<subjectId>:<questionId>. Validation and all state writes
                         // for this route live in the LaunchedEffect above; composition only chooses
                         // the screen from the current snapshot, so a cold start can't prune recents.
-                        if (questionResolves(r) != null) QuestionScreen(repo, data, back)
+                        if (questionResolves(r) != null) QuestionScreen(repo, data, back, { questionBlockFinished = it })
                         else QBankScreen(repo, data, open, backIfDetail(r))
                     }
                     r.startsWith("glb:") -> {

@@ -1,15 +1,15 @@
 name: build
 
-# One pre-release per build, tagged v0.1.<run number>. Every push to `dev`, the data-core rewrite
-# or `kate` (stable) is checked first; only a green check builds the APK. Mobile is the only shipped
-# target in this phase — the desktop/other platform jobs are enabled in Phase 7, once the shared
-# code is stable.
+# One pre-release per build, tagged v0.1.<run number>. Every push to `dev` or `kate` (stable) is
+# checked first; only a green check builds the APK. The data-core rewrite is verified on demand via
+# workflow_dispatch (manual run) so work-in-progress commits do not trigger a build. Mobile is the
+# only shipped target in this phase — the desktop/other platform jobs are enabled in Phase 7, once
+# the shared code is stable.
 on:
   workflow_dispatch:
   push:
     branches:
       - dev
-      - rewrite/data-core
       - kate
 
 permissions:

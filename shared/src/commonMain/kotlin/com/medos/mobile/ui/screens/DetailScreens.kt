@@ -95,14 +95,20 @@ private fun QuestionFigures(images: List<String>, missing: Int = 0) {
 
 // ───────── Q-Bank question ─────────
 /** Question player over the verbatim questions of the imported Q-bank packs. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
+fun QuestionScreen(
+    repo: MedRepository, data: AppData, onBack: () -> Unit,
+    onFinished: (Boolean) -> Unit = {},
+) {
     val x = Med.extras
     val tone = x.amber
     val rd = LocalRepoData.current
     val bankId = data.activeQuizBankId
     val subjectId = data.activeQuizSubjectId
     val systemId = data.activeQuizSystemId
+    val mixedIds = data.quizMixedSubjectIds
+    val mixed = mixedIds.isNotEmpty()
     val bank = rd.quizBanks.firstOrNull { it.id == bankId }
     val subjectName = bank?.subjects?.firstOrNull { it.id == subjectId }?.name
     val tutor = data.activeQuizTutor
@@ -116,13 +122,14 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     // exception: it must scan the whole bank to pick out just the ids that were answered wrongly.
     val redoIds = data.quizRedoIds
     val blockSize = data.activeQuizBlockSize
-    val questions by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId, blockSize, redoIds) {
+    val questions by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId, blockSize, redoIds, mixedIds) {
         value = withContext(Dispatchers.IO) {
             if (bankId == null) emptyList()
             else {
                 val loaded = repo.quizQuestions(
-                    bankId, subjectId, systemId,
+                    bankId, if (mixed) null else subjectId, systemId,
                     if (redoIds != null || blockSize == -1) Int.MAX_VALUE else blockSize,
+                    subjectIds = mixedIds.takeIf { it.isNotEmpty() },
                 )
                 if (redoIds == null) loaded
                 else {
@@ -152,8 +159,13 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
     val chosen = remember(questions) { mutableStateMapOf<Int, Int>() }
     val submitted = remember(questions) { mutableStateMapOf<Int, Boolean>() }
     var finished by remember(questions) { mutableStateOf(false) }
+    // Let the host know whether leaving is still "in progress". A completed block navigates back
+    // without the leave-confirmation prompt; an unfinished one still asks.
+    LaunchedEffect(finished) { onFinished(finished) }
     val flagged = remember(questions) { mutableStateMapOf<Int, Boolean>() }
     val showHint = remember(questions) { mutableStateMapOf<Int, Boolean>() }
+    val explanationOpen = remember(questions) { mutableStateMapOf<Int, Boolean>() }
+    var showNavigator by remember(questions) { mutableStateOf(false) }
 
     val q = questions.getOrNull(idx)
     // Peek is a real glossary definition for the question's own topic, never a generated guess.
@@ -197,12 +209,16 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
             item {
                 ScreenHeader(
                     when {
-                        finished -> "Block complete"
+                        finished -> if (mixed) "Mixed · block complete" else "Block complete"
                         redoIds != null -> "Incorrect answers · redo"
                         total == 0 -> "Question"
+                        mixed -> "Mixed · ${idx + 1}/$total"
                         else -> "Question ${idx + 1} of $total"
                     },
-                    listOfNotNull(bank?.name, subjectName, if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId,
+                    listOfNotNull(bank?.name,
+                        if (mixed) "Mixed · ${mixedIds.size} ${if (mixedIds.size == 1) "subject" else "subjects"}"
+                        else subjectName,
+                        if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId,
                         q?.let { "text: ${it.scheme}" })
                         .joinToString(" · "),
                     onBack,
@@ -210,6 +226,15 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                     TabBadge()
                     if (!finished) {
                         StatusBadge("${pad2(secs / 60)}:${pad2(secs % 60)}", tone.fg, tone.bg)
+                        // Tappable position opens the in-screen navigator sheet — no new route.
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .clickable { showNavigator = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text("${idx + 1}/$total", style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        }
                         IconButton({ q?.let { flagged[it.id] = flagged[it.id] != true } }) {
                             val on = q?.let { flagged[it.id] == true } == true
                             Icon(if (on) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag, "Flag question",
@@ -235,7 +260,7 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                         }
                     }
                 }
-                item { SectionLabel("Review") }
+                item { SectionLabel(if (mixed) "Review · Mixed · ${mixedIds.size} subjects" else "Review") }
                 itemsIndexed(questions) { i, question ->
                     val picked = chosen[question.id]
                     val right = picked == question.correctAnswerId
@@ -265,7 +290,21 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                     }
                 }
             } else {
-                item { MedProgress(if (total == 0) 0f else (idx + 1) / total.toFloat(), color = tone.fg) }
+                item {
+                    val segments = minOf(total.coerceAtLeast(1), 40)
+                    val filled = if (total == 0) 0 else ((idx + 1) * segments) / total
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(segments) { i ->
+                            Box(
+                                Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
+                                    .background(if (i < filled) tone.fg else MaterialTheme.colorScheme.outlineVariant),
+                            )
+                        }
+                    }
+                }
+                if (q?.sourceId?.isNotBlank() == true) item {
+                    StatusBadge(q.sourceId.orEmpty(), tone.fg, tone.bg)
+                }
                 if (q == null) {
                     item {
                         MedCard {
@@ -339,24 +378,32 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                     }
                     if (isSubmitted) {
                         if (tutor) {
+                            // Wrong answers open their explanation; correct ones stay collapsed until
+                            // asked for. The choice is per question and never changes source content.
+                            val open = explanationOpen[q.id] ?: (sel != correct)
                             item {
                                 MedCard {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(if (sel == correct) "Correct" else "Incorrect",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = if (sel == correct) x.green.fg else x.rose.fg)
-                                        LongPressText(
-                                            highlightSaved(
-                                                if (q.explanation.isNotBlank()) q.explanation
-                                                else "This question has no explanation in the installed pack.",
-                                                savedHighlights(data, qlocator), tone.fg,
-                                            ),
-                                            source = "Explanation",
-                                            style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-                                            locator = qlocator,
-                                        )
-                                        if (q.explanationImages.isNotEmpty()) {
-                                            QuestionFigures(q.explanationImages)
+                                        TextButton(onClick = { explanationOpen[q.id] = !open }, modifier = Modifier.padding(0.dp)) {
+                                            Text(if (open) "Hide explanation" else "Show explanation")
+                                        }
+                                        if (open) {
+                                            LongPressText(
+                                                highlightSaved(
+                                                    if (q.explanation.isNotBlank()) q.explanation
+                                                    else "This question has no explanation in the installed pack.",
+                                                    savedHighlights(data, qlocator), tone.fg,
+                                                ),
+                                                source = "Explanation",
+                                                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                                                locator = qlocator,
+                                            )
+                                            if (q.explanationImages.isNotEmpty()) {
+                                                QuestionFigures(q.explanationImages)
+                                            }
                                         }
                                     }
                                 }
@@ -408,13 +455,72 @@ fun QuestionScreen(repo: MedRepository, data: AppData, onBack: () -> Unit) {
                     }, Modifier.weight(2f), primary = true, enabled = sel != null)
                 } else {
                     MedButton(
-                        if (last) "Finish block" else "Next question",
+                        if (last) "Finish block" else "Next (${idx + 2}/$total)",
                         { if (last) finished = true else idx++ },
                         Modifier.weight(2f), primary = true,
                     )
                 }
             }
         }
+        // In-screen question navigator. A tap jumps straight to a question; its number is tinted by
+        // that question's state. This is a sheet inside the same route, never a new screen/feature.
+        if (showNavigator) {
+            ModalBottomSheet(
+                onDismissRequest = { showNavigator = false },
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text("Questions", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LegendDot(x.green.fg, "Correct")
+                        LegendDot(x.rose.fg, "Incorrect")
+                        LegendDot(x.amber.fg, "Flagged")
+                        LegendDot(MaterialTheme.colorScheme.outline, "Unanswered")
+                    }
+                    questions.mapIndexed { i, question -> i to question }.chunked(6).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { (i, question) ->
+                                val picked = chosen[question.id]
+                                val submittedQ = submitted[question.id] == true
+                                val isCorrect = submittedQ && picked == question.correctAnswerId
+                                val isWrong = submittedQ && picked != null && picked != question.correctAnswerId
+                                val isFlagged = flagged[question.id] == true
+                                val bg = when {
+                                    i == idx -> tone.fg
+                                    isCorrect -> x.green.fg
+                                    isWrong -> x.rose.fg
+                                    isFlagged -> x.amber.fg
+                                    else -> Color.Transparent
+                                }
+                                val fg = if (bg == Color.Transparent) MaterialTheme.colorScheme.onSurface
+                                    else if (bg.luminance() > 0.5f) Color(0xFF0B1214) else Color.White
+                                Box(
+                                    Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(bg)
+                                        .border(1.dp, if (i == idx) tone.fg else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                        .clickable { idx = i; showNavigator = false },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = fg, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -439,6 +545,10 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, per
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
         if (percentage != null) {
             Text("$percentage%", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        }
+        when (state) {
+            2 -> Icon(Icons.Rounded.CheckCircle, "Correct answer", Modifier.size(20.dp), tint = x.green.fg)
+            3 -> Icon(Icons.Rounded.Cancel, "Incorrect answer", Modifier.size(20.dp), tint = x.rose.fg)
         }
     }
 }
@@ -662,8 +772,10 @@ fun ClinicalScreen(
     val rd = LocalRepoData.current
     val all = rd.clinicalArticles
     val bySource = remember(all) { all.groupBy { it.source } }
-    // Every shelf comes from an installed pack; no fixed vendor list decides what exists.
-    val available = remember(bySource) { bySource.keys.sortedBy { it.label.lowercase() } }
+    // Every shelf comes from an installed pack; no fixed vendor list decides what exists. Duplicate
+    // derived shelves (e.g. "UpToDate P") are hidden from tabs at derivation time in the repository
+    // (`visibleTab`); their articles, search hits and deep links remain in [all].
+    val available = remember(bySource) { bySource.keys.filter { it.visibleTab }.sortedBy { it.label.lowercase() } }
     val tab = available.firstOrNull { it.key == tabKey } ?: available.firstOrNull()
     LaunchedEffect(available, tabKey) {
         if (tab == null || tab.key != tabKey) tabKey = tab?.key
@@ -686,17 +798,21 @@ fun ClinicalScreen(
     }
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
         val twoPane = maxWidth >= 600.dp
+        // List first: never auto-paint the first article. An article is shown only after the user
+        // picks one (or a deep link sets the reader route directly), so Back returns to the list
+        // with its query/system/selection intact instead of falling straight through to exit.
         val selected = when {
-            twoPane -> shown.firstOrNull { it.id == articleId } ?: shown.firstOrNull()
-            narrowOpen -> shown.firstOrNull { it.id == articleId } ?: shown.firstOrNull()
+            twoPane -> shown.firstOrNull { it.id == articleId }
+            narrowOpen -> shown.firstOrNull { it.id == articleId }
             else -> null
         }
         val tone = clinicalTone(tab)
 
-        PlatformBackHandler(enabled = system != null || narrowOpen) {
+        PlatformBackHandler(enabled = narrowOpen || system != null || (twoPane && articleId != null)) {
             when {
                 narrowOpen -> narrowOpen = false
-                system != null -> { system = null; articleId = null }
+                articleId != null -> articleId = null
+                system != null -> system = null
                 else -> onBack?.invoke()
             }
         }
@@ -1264,7 +1380,8 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
     var algoTab by rememberSaveable { mutableIntStateOf(0) }
 
     // Code time comes from the wall clock, so backgrounding the app does not freeze the clock.
-    val startedAt = rememberSaveable { Clock.System.now().toEpochMilliseconds() }
+    // Mutable so End can zero the clock as well as the counters before the next code.
+    var startedAt by rememberSaveable { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
     var sec by remember { mutableIntStateOf(0) }
     // 0 = not chosen, 1 = shockable, 2 = non-shockable; kept as an Int so it survives rotation.
     var rhythm by rememberSaveable { mutableIntStateOf(0) }
@@ -1273,6 +1390,21 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
     var amioCount by rememberSaveable { mutableIntStateOf(0) }
     var shocks by rememberSaveable { mutableIntStateOf(0) }
     val shockable: Boolean? = when (rhythm) { 1 -> true; 2 -> false; else -> null }
+
+    // End (and "Back to manuals") reset the whole simulation and return to the manuals list inside
+    // ACLS — they never leave the screen. Re-entering live mode therefore starts a fresh code with
+    // a fresh clock, rhythm and drug/shock counts, not the previous run's state.
+    fun resetSim() {
+        liveMode = false
+        algoTab = 0
+        startedAt = Clock.System.now().toEpochMilliseconds()
+        sec = 0
+        rhythm = 0
+        epiAt = -1
+        epiCount = 0
+        amioCount = 0
+        shocks = 0
+    }
     LaunchedEffect(startedAt, liveMode) {
         while (liveMode) {
             sec = ((Clock.System.now().toEpochMilliseconds() - startedAt) / 1000).toInt().coerceAtLeast(0)
@@ -1397,14 +1529,14 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                     }
                     ItemCard(icon, tone, a.title, a.sub, act)
                 }
-                item { TextButton({ liveMode = false }) { Text("Back to manuals") } }
+                item { TextButton(::resetSim) { Text("Back to manuals") } }
             }
         }
         if (liveMode) {
             BottomActions(Modifier.align(Alignment.BottomCenter)) {
                 MedButton("Epi · $epiCount", { epiAt = sec; epiCount++ }, Modifier.weight(1f), icon = Icons.Rounded.Vaccines)
                 MedButton("Shock · $shocks", { shocks++ }, Modifier.weight(1f), icon = Icons.Rounded.Bolt)
-                MedButton("End", { liveMode = false }, Modifier.weight(0.7f))
+                MedButton("End", ::resetSim, Modifier.weight(0.7f))
             }
         }
     }
@@ -1465,13 +1597,29 @@ private fun TopicReaderList(
     source: (String) -> List<ReaderDocument>,
     data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit,
 ) {
-    var q by remember { mutableStateOf("") }
+    // Keep the search and scroll position when a topic is opened and Back returns here. The reader
+    // route is separate; the selection lives in data.activeDocumentId, so the list itself only has
+    // to remember its own view state. Deep links still open a topic directly via the reader route.
+    var q by rememberSaveable(sourceKey) { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
+    val listState = rememberLazyListState()
+    var firstVisible by rememberSaveable(sourceKey) { mutableIntStateOf(0) }
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(listState.firstVisibleItemIndex) { firstVisible = listState.firstVisibleItemIndex }
     LaunchedEffect(q, sourceKey) {
         delay(160)
         entries = withContext(Dispatchers.IO) { source(q) }
     }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LaunchedEffect(entries.size) {
+        if (!restored && entries.isNotEmpty() && firstVisible > 0) {
+            listState.scrollToItem(firstVisible)
+            restored = true
+        }
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(), state = listState,
+        contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         item { ScreenHeader(title, subtitle, onBack) }
         item { SearchField(q, { q = it }, searchHint) }
         items(entries, key = { it.id }) { d ->

@@ -73,13 +73,15 @@ class QuizProgress(private val storage: SettingsStorage?) {
         val key = "$bankId:$questionId"
         val now = Clock.System.now().toEpochMilliseconds()
         val prev = srs[key] ?: Srs()
-        // A correct answer doubles the gap (min one day); a wrong one comes back in ten minutes.
+        // A correct answer doubles the gap (min one day). A wrong answer — whether it came from
+        // the Q-Bank player or from the Flashcards "Again" button — is due immediately, so the
+        // card shows up in the review list right away instead of seeming never to be created.
         // Nothing is prefilled and no date is guessed — these are only schedules for cards answered.
         srs[key] = if (correct) {
             val days = maxOf(1, if (prev.intervalDays == 0) 1 else prev.intervalDays * 2)
             Srs(prev.attempts + 1, now, now + days * Srs.Day, days, minOf(3.0, prev.ease + 0.1))
         } else {
-            Srs(prev.attempts + 1, now, now + 10 * 60_000L, 0, maxOf(1.3, prev.ease - 0.2))
+            Srs(prev.attempts + 1, now, now, 0, maxOf(1.3, prev.ease - 0.2))
         }
         results[key] = correct
         if (choiceId != null) choices[key] = choiceId else choices.remove(key)

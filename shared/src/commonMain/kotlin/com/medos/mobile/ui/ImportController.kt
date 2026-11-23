@@ -128,12 +128,20 @@ class ImportController(
 
     // ───────────── reading the device ─────────────
 
+    /**
+     * Read the installed list on IO and publish it as one atomic snapshot. Composition reads only
+     * [installed] (via LocalInstalledPacks), so a single assignment keeps every viewer on the same
+     * view of the device; no screen ever calls store.installed() itself.
+     */
+    private suspend fun publishInstalled(p: PackSources) {
+        val snapshot = withContext(Dispatchers.IO) { p.store.installed() }
+        installed = snapshot
+    }
+
     /** Re-read the installed list. Cheap: the store caches manifests until they change. */
     fun refresh() {
         val p = packs ?: return
-        scope.launch {
-            installed = withContext(Dispatchers.IO) { p.store.installed() }
-        }
+        scope.launch { publishInstalled(p) }
     }
 
     /**
@@ -414,7 +422,7 @@ class ImportController(
         // Do not mutate `found` here: removing a row after each file made a list of several ZIPs
         // shift under the user's finger and could send the next tap to the wrong file. The visible
         // list is recomputed once, after the entire batch, in drain().
-        installed = withContext(Dispatchers.IO) { p.store.installed() }
+        publishInstalled(p)
     }
 
     /**
@@ -464,9 +472,15 @@ class ImportController(
             line(if (ok) "OK · $message" else "FAILED · $message")
             data.log(if (ok) LogLevel.Info else LogLevel.Warn, "Packs", message)
             repo.invalidate()
-            installed = withContext(Dispatchers.IO) { p.store.installed() }
+            publishInstalled(p)
         }
     }
+
+    /**
+     * Every import-log line in one clipboard-ready string, newest first — the same shape the app's
+     * own Logs sheet offers. Empty when nothing has been logged, so the copy action is a no-op.
+     */
+    fun logsAsText(): String = if (log.isEmpty()) "" else log.joinToString("\n")
 
     /** One line in the sheet and in `import.log`, stamped like the app's own log. */
     fun line(text: String) {

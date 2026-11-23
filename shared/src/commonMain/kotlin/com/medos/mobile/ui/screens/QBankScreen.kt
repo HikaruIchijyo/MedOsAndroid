@@ -115,6 +115,8 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         data.activeQuizBankId = null
         data.activeQuizSubjectId = null
         data.activeQuizSystemId = null
+        data.quizMixedSubjectIds = emptySet()
+        data.quizCountNote = null
         subjectQuery = ""
     }
 
@@ -134,6 +136,10 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                     data.activeQuizSubjectId = saved.subjectId
                     data.activeQuizQuestionId = saved.questionId
                     data.activeQuizSystemId = null
+                    // Restore the mixed set too: a mixed block must resume across subjects, not
+                    // silently become a single-subject block. Old saves carry an empty set.
+                    data.quizMixedSubjectIds = saved.mixedSubjectIds
+                    data.quizCountNote = null
                     data.activeQuizTutor = saved.tutor
                     data.activeQuizBlockSize = saved.blockSize
                     data.quizRedoIds = null
@@ -153,6 +159,8 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                     data.activeQuizBankId = picked.id
                     data.activeQuizSubjectId = null
                     data.activeQuizSystemId = null
+                    data.quizMixedSubjectIds = emptySet()
+                    data.quizCountNote = null
                     query = ""
                     data.log(LogLevel.Info, "Q-Bank", "Bank · ${picked.name} · ${picked.usableSubjects.size} subjects · ${picked.questionCount} questions")
                 },
@@ -162,35 +170,50 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         SubjectPicker(
             bank = bank, data = data, query = subjectQuery, onQuery = { subjectQuery = it },
             onBack = leaveBank,
-            onStart = { subject, systemId ->
-                data.activeQuizSubjectId = subject.id
-                data.activeQuizSystemId = systemId
-                data.activeQuizQuestionId = null
-                data.quizRedoIds = null
-                data.rememberQuizSession(bank.id, subject.id)
-                // With a system chosen the block is that system's questions, not the whole subject's.
-                val system = systemId?.let { id -> bank.systems.firstOrNull { it.id == id } }
-                val available = system?.questionCount ?: subject.questionCount
-                val take = if (data.activeQuizBlockSize == -1) available
-                else data.activeQuizBlockSize.coerceAtMost(available)
-                data.log(
-                    LogLevel.Info, "Q-Bank",
-                    "Started $take questions · ${bank.name} · ${subject.name}" +
-                        (system?.let { " · ${it.name}" } ?: "") +
-                        " · ${if (data.activeQuizTutor) "tutor" else "timed"}",
-                )
-                data.addRecent(
-                    ContentItem(
-                        title = listOfNotNull(bank.name, subject.name, system?.name).joinToString(" · "),
-                        source = Source.QBank,
-                        kind = "Question block",
-                        summary = "$take questions · ${if (data.activeQuizTutor) "tutor" else "timed"}",
-                        route = "question:${bank.id}:${subject.id}",
-                        // Path-derived identity survives a re-import that renumbers banks/subjects.
-                        targetKey = QuizRecent.key(bank, subject, bank.family),
-                    ),
-                )
-                onOpen("question")
+            onStart = {
+                val mixedIds = data.quizMixedSubjectIds
+                val chosen = if (mixedIds.isNotEmpty()) bank.usableSubjects.filter { it.id in mixedIds }
+                else listOfNotNull(bank.usableSubjects.firstOrNull { it.id == data.activeQuizSubjectId })
+                val subject = chosen.firstOrNull()
+                if (subject == null) {
+                    data.quizCountNote = "Choose subjects to begin"
+                } else {
+                    // A mixed block spans subjects; the bank-wide system filter cannot be applied
+                    // per subject, so it is cleared rather than reporting a count it cannot honour.
+                    val systemId = if (mixedIds.isEmpty()) data.activeQuizSystemId else null
+                    data.activeQuizSubjectId = subject.id
+                    data.activeQuizSystemId = systemId
+                    data.activeQuizQuestionId = null
+                    data.quizRedoIds = null
+                    data.rememberQuizSession(bank.id, subject.id)
+                    // With a system chosen the block is that system's questions, not the whole subject's.
+                    val system = systemId?.let { id -> bank.systems.firstOrNull { it.id == id } }
+                    val available = if (mixedIds.isNotEmpty()) chosen.sumOf { it.questionCount }
+                    else system?.questionCount ?: subject.questionCount
+                    val take = if (data.activeQuizBlockSize == -1) available
+                    else data.activeQuizBlockSize.coerceIn(1, available.coerceAtLeast(1))
+                    data.log(
+                        LogLevel.Info, "Q-Bank",
+                        "Started $take questions · ${bank.name} · " +
+                            (if (mixedIds.isNotEmpty()) "${chosen.size} mixed subjects" else subject.name) +
+                            (system?.let { " · ${it.name}" } ?: "") +
+                            " · ${if (data.activeQuizTutor) "tutor" else "timed"}",
+                    )
+                    data.addRecent(
+                        ContentItem(
+                            title = listOfNotNull(bank.name,
+                                if (mixedIds.isNotEmpty()) "${chosen.size} mixed subjects" else subject.name,
+                                system?.name).joinToString(" · "),
+                            source = Source.QBank,
+                            kind = "Question block",
+                            summary = "$take questions · ${if (data.activeQuizTutor) "tutor" else "timed"}",
+                            route = "question:${bank.id}:${subject.id}",
+                            // Path-derived identity survives a re-import that renumbers banks/subjects.
+                            targetKey = QuizRecent.key(bank, subject, bank.family),
+                        ),
+                    )
+                    onOpen("question")
+                }
             },
         )
     }
@@ -249,6 +272,28 @@ private fun FamilyPicker(
             f.contains(needle, true) || banks.any { it.family == f && it.name.contains(needle, true) }
         }
     }
+    // PC-style Step headers only when the installed banks really carry that token. Families with no
+    // Step token are listed with no header at all — no invented "Providers" group label.
+    val grouped = remember(shown, banks) {
+        val out = ArrayList<Pair<String?, String>>()
+        val steps = linkedMapOf<String, MutableList<String>>()
+        val plain = ArrayList<String>()
+        shown.forEach { f ->
+            val label = when {
+                f.contains("step 1", true) || banks.any { it.family == f && it.name.contains("step 1", true) } -> "Step 1"
+                f.contains("step 2", true) || banks.any { it.family == f && it.name.contains("step 2", true) } -> "Step 2 CK"
+                f.contains("step 3", true) || banks.any { it.family == f && it.name.contains("step 3", true) } -> "Step 3"
+                else -> null
+            }
+            if (label == null) plain += f else steps.getOrPut(label) { ArrayList() }.add(f)
+        }
+        steps.forEach { (label, fs) ->
+            out += label to ""
+            fs.forEach { out += null to it }
+        }
+        plain.forEach { out += null to it }
+        out
+    }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
     // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
@@ -290,9 +335,11 @@ private fun FamilyPicker(
                 MedCard(onClick = onIncorrect) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            IconChip(Icons.Rounded.ErrorOutline, x.rose, size = 40.dp)
+                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(x.rose.bg), contentAlignment = Alignment.Center) {
+                                Text("$wrong", style = MaterialTheme.typography.titleMedium, color = x.rose.fg, fontWeight = FontWeight.Bold)
+                            }
                             Column(Modifier.weight(1f)) {
-                                Text("Incorrect answers", style = MaterialTheme.typography.titleMedium)
+                                Text("Review incorrect answers", style = MaterialTheme.typography.titleMedium)
                                 Muted("$wrong to review · see your answer and redo just these")
                             }
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -314,11 +361,16 @@ private fun FamilyPicker(
             }
         } else {
             item { SearchField(query, onQuery, "Search sources and banks") }
+            if (needle.isNotEmpty()) item {
+                Muted("${shown.size} of ${families.size} sources match “$needle”.", Modifier.padding(horizontal = 16.dp))
+            }
             if (shown.isEmpty()) {
                 item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
             }
-            items(shown, key = { it }) { f ->
-                FamilyCard(f, banks.filter { it.family == f }, progress) { onPick(f) }
+            items(grouped, key = { it.second.ifEmpty { "header:${it.first}" } }) { (header, f) ->
+                if (f.isEmpty()) {
+                    if (header != null) SectionLabel(header)
+                } else FamilyCard(f, banks.filter { it.family == f }, progress) { onPick(f) }
             }
         }
         item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
@@ -342,14 +394,16 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
                 )
                 Column(Modifier.weight(1f)) {
                     Text(family, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Muted("${banks.size} banks · $subjects subjects · $total questions")
+                    Muted("${banks.size} banks · $subjects subjects · ${thousands(total)} questions")
                 }
+                Text("${answered * 100 / total.coerceAtLeast(1)}%", style = MaterialTheme.typography.labelLarge, color = tone.fg)
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (answered > 0) {
-                MedProgress(answered.toFloat() / total.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
-                Muted("$answered answered · $correct correct (${(correct * 100 / answered.coerceAtLeast(1))}%)")
-            }
+            MedProgress(answered.toFloat() / total.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
+            Muted(
+                if (answered == 0) "Not started · $total questions"
+                else "$answered answered · $correct correct (${(correct * 100 / answered.coerceAtLeast(1))}%)",
+            )
         }
     }
 }
@@ -383,7 +437,7 @@ private fun BankPicker(
             ScreenHeader(
                 family,
                 if (banks.isEmpty()) "Questions from your imported packs"
-                else "${banks.size} banks · $totalQuestions questions",
+                else "$family › ${banks.size} banks · ${thousands(totalQuestions)} questions",
                 onBack,
             ) {
                 TabBadge()
@@ -403,6 +457,9 @@ private fun BankPicker(
             }
         } else {
             item { SearchField(query, onQuery, "Search banks and subjects") }
+            if (needle.isNotEmpty()) item {
+                Muted("${shown.size} of ${banks.size} banks match “$needle”.", Modifier.padding(horizontal = 16.dp))
+            }
             if (shown.isEmpty()) {
                 item { Muted("No bank or subject matches “$needle”.", Modifier.padding(16.dp)) }
             }
@@ -448,7 +505,7 @@ private fun ExportCard(repo: MedRepository, data: AppData, banks: List<QuizBank>
     val count = banks.size
     MedCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Export questions", style = MaterialTheme.typography.titleMedium)
+            Text("Export / Print (PDF)", style = MaterialTheme.typography.titleMedium)
             Muted("One file per bank in the MedOs folder. Anki: File › Import, note type Basic, Tab separator, Allow HTML. PDFs open in any reader.")
 
             fun runExport(kind: String, export: (QuizBank, List<QuizQuestion>, String) -> Pair<String, String>?) {
@@ -510,14 +567,16 @@ private fun BankCard(bank: QuizBank, progress: QuizProgress, onClick: () -> Unit
                 BankIcon(bank.packId, bank.iconPath, Icons.Rounded.Quiz, tone)
                 Column(Modifier.weight(1f)) {
                     Text(bank.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Muted("${bank.usableSubjects.size} subjects · ${bank.questionCount} questions")
+                    Muted("${bank.usableSubjects.size} subjects · ${thousands(bank.questionCount)} questions")
                 }
+                Text("${answered * 100 / bank.questionCount.coerceAtLeast(1)}%", style = MaterialTheme.typography.labelLarge, color = tone.fg)
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (answered > 0) {
-                MedProgress(answered.toFloat() / bank.questionCount.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
-                Muted("$answered answered · $correct correct (${(correct * 100 / answered.coerceAtLeast(1))}%)")
-            }
+            MedProgress(answered.toFloat() / bank.questionCount.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
+            Muted(
+                if (answered == 0) "Not started · ${bank.questionCount} questions"
+                else "$answered answered · $correct correct (${(correct * 100 / answered.coerceAtLeast(1))}%)",
+            )
         }
     }
 }
@@ -527,7 +586,7 @@ private fun BankCard(bank: QuizBank, progress: QuizProgress, onClick: () -> Unit
 @Composable
 private fun SubjectPicker(
     bank: QuizBank, data: AppData, query: String, onQuery: (String) -> Unit,
-    onBack: () -> Unit, onStart: (QuizSubject, Int?) -> Unit,
+    onBack: () -> Unit, onStart: () -> Unit,
 ) {
     val x = Med.extras
     val tone = x.amber
@@ -537,19 +596,60 @@ private fun SubjectPicker(
         val usable = bank.usableSubjects
         if (needle.isEmpty()) usable else usable.filter { it.name.contains(needle, true) }
     }
-    val selected = bank.usableSubjects.firstOrNull { it.id == data.activeQuizSubjectId }
-    val systemId = data.activeQuizSystemId
+    val mixedIds = data.quizMixedSubjectIds
+    var mixed by remember(bank) { mutableStateOf(mixedIds.isNotEmpty()) }
+    val chosen = bank.usableSubjects.filter { it.id in mixedIds }
+    val selected = if (mixed) chosen.firstOrNull() else bank.usableSubjects.firstOrNull { it.id == data.activeQuizSubjectId }
+    val systemId = if (mixed) null else data.activeQuizSystemId
     val answered = data.quizProgress.answered(bank.id)
     val correct = data.quizProgress.correct(bank.id)
     val block = data.activeQuizBlockSize
     val tutor = data.activeQuizTutor
-    val startCount = selected?.let { s ->
-        // The system narrows the block, so count its questions, not the whole subject's.
-        val available = systemId?.let { id -> systems.firstOrNull { it.id == id }?.questionCount } ?: s.questionCount
-        if (block == -1) available else block.coerceAtMost(available)
-    } ?: 0
+    // The ceiling is the real number of questions the chosen pool can supply — never a guess.
+    val available = when {
+        mixed && chosen.isNotEmpty() -> chosen.sumOf { it.questionCount }
+        selected != null -> systemId?.let { id -> systems.firstOrNull { it.id == id }?.questionCount }
+            ?: selected.questionCount
+        else -> 0
+    }
+    val startCount = if (available == 0) 0 else if (block == -1) available else block.coerceIn(1, available)
     var showCount by remember { mutableStateOf(false) }
     var countInput by remember { mutableStateOf("") }
+
+    fun applyCount(requested: Int) {
+        if (requested <= 0) {
+            data.activeQuizBlockSize = -1
+            data.quizCountNote = null
+            return
+        }
+        if (available > 0 && requested > available) {
+            data.activeQuizBlockSize = available
+            data.quizCountNote = "Only ${thousands(available)} questions available — showing ${thousands(available)}"
+        } else {
+            data.activeQuizBlockSize = requested
+            data.quizCountNote = null
+        }
+    }
+
+    fun toggleSubject(id: Int) {
+        if (mixed) {
+            // Derive from the NEW set, not the stale captured one: deselecting the last mixed
+            // subject falls back to a single-subject selection instead of leaving nothing chosen.
+            val next = if (id in mixedIds) mixedIds - id else mixedIds + id
+            if (next.isEmpty()) {
+                mixed = false
+                data.quizMixedSubjectIds = emptySet()
+                data.activeQuizSubjectId = id
+            } else {
+                data.quizMixedSubjectIds = next
+            }
+            data.activeQuizQuestionId = null
+        } else {
+            data.activeQuizSubjectId = id
+            data.activeQuizQuestionId = null
+        }
+        data.quizCountNote = null
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -560,16 +660,20 @@ private fun SubjectPicker(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         item {
-            ScreenHeader(bank.name, "${bank.usableSubjects.size} subjects · ${bank.questionCount} questions", onBack) { TabBadge() }
+            ScreenHeader(
+                bank.name,
+                "${bank.family} › ${bank.usableSubjects.size} subjects · ${thousands(bank.questionCount)} questions",
+                onBack,
+            ) { TabBadge() }
         }
         item {
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Progress", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("Bank progress", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (answered == 0) "Not started" else "$answered / ${bank.questionCount}",
-                            style = MaterialTheme.typography.labelLarge, color = tone.fg,
+                            "${answered * 100 / bank.questionCount.coerceAtLeast(1)}%",
+                            style = MaterialTheme.typography.headlineSmall, color = tone.fg, fontWeight = FontWeight.Bold,
                         )
                     }
                     MedProgress(answered.toFloat() / bank.questionCount.coerceAtLeast(1), color = tone.fg)
@@ -580,7 +684,7 @@ private fun SubjectPicker(
                 }
             }
         }
-        if (systems.size > 1) {
+        if (systems.size > 1 && !mixed) {
             item { SectionLabel("System") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -594,16 +698,51 @@ private fun SubjectPicker(
             }
         }
         item { SearchField(query, onQuery, "Search subjects") }
-        item { SectionLabel("Subjects") }
+        if (needle.isNotEmpty()) item {
+            Muted("${subjects.size} of ${bank.usableSubjects.size} subjects match “$needle”.", Modifier.padding(horizontal = 16.dp))
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Subjects", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
+                FilterChip(
+                    selected = mixed,
+                    onClick = {
+                        mixed = !mixed
+                        data.quizMixedSubjectIds = if (mixed) {
+                            data.activeQuizSubjectId?.let { setOf(it) } ?: emptySet()
+                        } else emptySet()
+                        data.quizCountNote = null
+                    },
+                    label = { Text("Mix subjects") },
+                    leadingIcon = { Icon(Icons.Rounded.Layers, null, Modifier.size(16.dp)) },
+                )
+            }
+        }
+        if (mixed) {
+            if (chosen.isEmpty()) {
+                item { Muted("Choose subjects to begin — their question counts add up below.", Modifier.padding(horizontal = 16.dp)) }
+            } else {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(chosen, key = { it.id }) { s ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { toggleSubject(s.id) },
+                                label = { Text("${s.name} · ${thousands(s.questionCount)}") },
+                                trailingIcon = { Icon(Icons.Rounded.Close, "Remove ${s.name}", Modifier.size(16.dp)) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (subjects.isEmpty()) {
             item { Muted("No subject matches “$needle”.", Modifier.padding(16.dp)) }
         }
         items(subjects, key = { it.id }) { s ->
-            val on = s.id == data.activeQuizSubjectId
-            SubjectCard(s, on) {
-                data.activeQuizSubjectId = s.id
-                data.activeQuizQuestionId = null
-            }
+            val on = if (mixed) s.id in mixedIds else s.id == data.activeQuizSubjectId
+            SubjectCard(s, on) { toggleSubject(s.id) }
         }
         }
         // A floating dock keeps the block setup in reach while the subject list scrolls.
@@ -616,15 +755,19 @@ private fun SubjectPicker(
             QBankStartBar(
                 tutor = tutor, onTutor = { data.activeQuizTutor = true },
                 onTimed = { data.activeQuizTutor = false },
-                count = block.coerceAtLeast(-1), onCount = { data.activeQuizBlockSize = it },
+                count = block, onCount = { applyCount(it) },
                 onTypeCount = {
                     countInput = if (block == -1) "" else block.toString()
                     showCount = true
                 },
-                canMinus = block > 10, canPlus = true,
+                canMinus = startCount > 1,
+                canPlus = available > 0 && startCount < available,
                 selected = selected,
                 startCount = startCount,
-                onStart = { selected?.let { onStart(it, systemId) } },
+                onStart = onStart,
+                available = available,
+                mixedCount = if (mixed) chosen.size else 0,
+                note = data.quizCountNote,
             )
         }
     }
@@ -647,7 +790,7 @@ private fun SubjectPicker(
         confirmButton = {
             TextButton(onClick = {
                 val n = countInput.trim().toIntOrNull()
-                data.activeQuizBlockSize = if (n == null || n <= 0) -1 else n
+                applyCount(n ?: 0)
                 showCount = false
             }) { Text("Set") }
         },
@@ -662,22 +805,32 @@ fun thousands(n: Int): String {
 }
 
 /**
- * Inline start bar for Q-Bank block setup: tutor / timed switch, a question-count stepper
- * (−/+ 10, or tap the number to type an exact count), a one-line summary and the Start button.
+ * Inline start bar for Q-Bank block setup: tutor / timed switch, a question-number stepper
+ * (− / exact number / +, tap the number to type, presets 10/20/40/All), the real available count
+ * and a Start button labelled with the exact number of questions that will be created.
  */
 @Composable
 fun QBankStartBar(
     tutor: Boolean, onTutor: () -> Unit, onTimed: () -> Unit,
     count: Int, onCount: (Int) -> Unit, onTypeCount: () -> Unit, canMinus: Boolean, canPlus: Boolean,
     selected: QuizSubject?, startCount: Int, onStart: () -> Unit,
+    available: Int = startCount, mixedCount: Int = 0, note: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val empty = if (mixedCount > 0) false else selected == null
+    val mode = if (tutor) "tutor" else "timed"
     val summary = when {
-        selected == null -> "Choose a subject to begin"
-        else -> "${selected.name} · ${thousands(startCount)} questions · ${if (tutor) "tutor" else "timed"}"
+        mixedCount > 0 -> "$mixedCount subjects · ${thousands(startCount)} questions · $mode"
+        empty -> "Choose subjects to begin"
+        else -> "${selected?.name} · ${thousands(startCount)} questions · $mode"
     }
-    val enabled = selected != null && startCount > 0
-    val startLabel = if (selected == null) "Choose a subject" else "Start reading"
+    val enabled = !empty && available > 0 && startCount > 0
+    val startLabel = when {
+        mixedCount > 0 -> "Start ${thousands(startCount)} mixed questions · $mixedCount ${if (mixedCount == 1) "subject" else "subjects"}"
+        empty -> "Choose subjects to begin"
+        else -> "Start ${thousands(startCount)} questions"
+    }
+    val field = if (empty) "—" else if (count == -1) "All" else "$count Q"
 
     Column(
         Modifier.fillMaxWidth()
@@ -688,19 +841,27 @@ fun QBankStartBar(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(summary, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 2)
-        // Manual block presets: pick a size directly instead of only stepping ±10 or typing one.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${thousands(available)} available", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                modifier = Modifier.weight(1f))
+            note?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = Med.extras.amber.fg, maxLines = 1)
+            }
+        }
+        // Manual block presets: pick a size directly instead of only stepping by one.
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf(10, 20, 40, -1)) { n ->
                 FilterChip(
                     selected = count == n,
                     onClick = { onCount(n) },
+                    enabled = !empty && available > 0,
                     label = { Text(if (n == -1) "All questions" else "$n questions") },
                 )
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Tutor / timed toggle, two chips in one rounded box.
-            Row(modifier = Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(3.dp)) {
+            Row(modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(3.dp)) {
                 val tutorOn = tutor
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(13.dp))
@@ -715,22 +876,22 @@ fun QBankStartBar(
                     contentAlignment = Alignment.Center,
                 ) { Text("Timed", style = MaterialTheme.typography.labelLarge, color = if (!tutorOn) cs.onPrimaryContainer else cs.onSurfaceVariant, fontWeight = if (!tutorOn) FontWeight.Bold else FontWeight.Medium) }
             }
-            // Question-count stepper: − / "N Q" (tap to type) / +
+            // Question-count stepper: − / exact number (tap to type) / +.
             Row(Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ onCount(count - 10) }, Modifier.size(40.dp), enabled = canMinus) {
-                    Icon(Icons.Rounded.Remove, "Fewer questions", Modifier.size(18.dp))
+                IconButton({ onCount(if (count == -1) available - 1 else count - 1) }, Modifier.size(40.dp), enabled = canMinus) {
+                    Icon(Icons.Rounded.Remove, "One fewer question", Modifier.size(18.dp))
                 }
                 Box(
                     Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onTypeCount)
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(if (count == -1) "All" else "$count Q", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(field, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Icon(Icons.Rounded.Edit, "Type an exact count", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
                     }
                 }
-                IconButton({ onCount(count + 10) }, Modifier.size(40.dp), enabled = canPlus) {
-                    Icon(Icons.Rounded.Add, "More questions", Modifier.size(18.dp))
+                IconButton({ onCount(if (count == -1) available else count + 1) }, Modifier.size(40.dp), enabled = canPlus) {
+                    Icon(Icons.Rounded.Add, "One more question", Modifier.size(18.dp))
                 }
             }
         }

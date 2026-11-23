@@ -145,6 +145,44 @@ object ImportPathwaysSelfTest {
                 other.ok && other.packId == "amboss-step2ck-pharmacology" &&
                     store.find(other.packId) != null && store.find("amboss-step1-physiology") != null,
                 "${other.packId} · ${other.message}")
+
+            // ── Persistence: two sequential imports coexist, and both survive a store restart ──
+            // The store is a filesystem view; a fresh instance models reopening the app after boot.
+            // Both packs must still be listed, with their own files intact — a later subject import
+            // must never delete or overwrite an earlier, unrelated one.
+            val firstId = "amboss-step1-physiology"
+            val secondId = "amboss-step2ck-pharmacology"
+            check("persistence · both imports present before restart",
+                store.find(firstId) != null && store.find(secondId) != null)
+            val restarted = JvmPackStore(store.root)
+            val firstAfter = restarted.find(firstId)
+            val secondAfter = restarted.find(secondId)
+            check("persistence · both imports survive restart",
+                firstAfter != null && secondAfter != null,
+                "first=${firstAfter != null} second=${secondAfter != null}")
+            check("persistence · files still readable after restart",
+                restarted.file(firstId, "data/questions.sqlite")?.let { File(it).isFile } == true &&
+                    restarted.file(secondId, "data/questions.sqlite")?.let { File(it).isFile } == true)
+            check("persistence · distinct titles after restart",
+                firstAfter?.manifest?.title != secondAfter?.manifest?.title,
+                "${firstAfter?.manifest?.title} / ${secondAfter?.manifest?.title}")
+
+            // ── Regression: a Telegram staging manifest is not a pack ──
+            // A scratch folder with schema medos.telegram-staging.v3, a top-level `qbanks` array and
+            // no id used to decode leniently into a blank-id manifest, so every 45s rescan logged
+            // "Invalid pack id in modules:". It must be rejected before that error path: no result,
+            // no install, no log line. Real v3/v2 packs above remain untouched.
+            val staging = File(scanRoot, "unzipped/telegram-staging").apply { mkdirs() }
+            File(staging, PackJson.MANIFEST).writeText(
+                """{"schema":"medos.telegram-staging.v3","type":"staging","qbanks":[]}""",
+            )
+            check("staging manifest · parsePackManifest rejects it",
+                parsePackManifest(File(staging, PackJson.MANIFEST).readText()) == null)
+            val stagingResults = installer.importUncompressedFolders(scanRoot.absolutePath)
+            check("staging manifest · adoption emits no Invalid pack id",
+                stagingResults.none { it.message.contains("Invalid pack id", true) },
+                stagingResults.toString())
+            check("staging manifest · not installed", store.find("telegram-staging") == null)
         } finally {
             work.deleteRecursively()
         }

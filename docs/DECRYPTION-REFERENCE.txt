@@ -7,11 +7,10 @@ by the upstream desktop project; they are not secrets and not your data. They on
 render question text already present in installed packs. No archive/download
 password and no patient data is stored here.
 
-Source of truth: MedOS 1.1.5 backend qbank_reader.py (from the public
-MedOS-desktop-1.1.5-cumulative-update.zip), which ships these constants in source.
+Source of truth: the public upstream desktop reader, which ships these constants in source.
 
 
-SCHEME 1 - LEGACY (UWorld Step 1/2/3, AMBOSS qbank, Mehlman, BoardVitals, ABIM)
+SCHEME 1 - LEGACY (legacy published question banks)
   Cell format   : base64 of padded ciphertext (no prefix)
   Content pwd   : hs;d,hghdk[;ak
   Salt          : str(qid) right-padded with spaces to at least 8 characters
@@ -22,7 +21,7 @@ SCHEME 1 - LEGACY (UWorld Step 1/2/3, AMBOSS qbank, Mehlman, BoardVitals, ABIM)
                   (PKCS7 padding and gzip are optional/tolerated, as in the reader)
 
 
-SCHEME 2 - v2 (NBME self-assessments, CMS clinical forms)
+SCHEME 2 - v2 (published self-assessments and clinical forms)
   Cell format   : "v2:" + base64(blob)
   Blob layout   :
     [0]        version = 2
@@ -37,7 +36,7 @@ SCHEME 2 - v2 (NBME self-assessments, CMS clinical forms)
   Plaintext     : GCM decrypt+verify -> gzip if flags & 1 -> UTF-8 HTML
 
 
-SCHEME 3 - PLAIN (MKSAP 19 and other generated banks)
+SCHEME 3 - PLAIN (generated question banks)
   Cell format   : "medos-plain:" prefix, no crypto. Strip the marker.
 
 

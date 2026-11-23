@@ -9,6 +9,7 @@ import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackContentMeta
 import com.medos.mobile.data.packs.PackJson
+import com.medos.mobile.data.packs.PackLabels
 import com.medos.mobile.data.packs.PackStore
 import com.medos.mobile.data.packs.PackTableInfo
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,8 +128,15 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     "amboss" in text -> ClinicalSource.Amboss
                     "uworld" in text -> ClinicalSource.UWorld
                     else -> {
-                        val label = pack.title.ifBlank { pack.manifest.source }.ifBlank { pack.id }
-                        ClinicalSource("pack-${pack.id}", label)
+                        // Display-only label rules: R13 maps Lexicomp/P variants to the user's
+                        // spelling "Lexicom"; R12 hides the duplicate UpToDate-P/clinical-reference-P
+                        // shelf from tabs. Stored titles, ids, routes and links are never changed.
+                        val rawLabel = pack.title.ifBlank { pack.manifest.source }.ifBlank { pack.id }
+                        val label = PackLabels.displayLabel(rawLabel)
+                        ClinicalSource(
+                            "pack-${pack.id}", label,
+                            visibleTab = !PackLabels.isDuplicateClinicalTabLabel(rawLabel),
+                        )
                     }
                 }
                 var key = pack.id.lowercase().map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '-' }.joinToString("")
@@ -254,8 +262,28 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         ?: dbWithTables("ddx_differentials", hint = "ddx")
         ?: dbWithTables("diagnoses", hint = "ddx")
 
+    private fun ddxDbPath(): String? = dbPathWithTables("ddx", hint = "ddx")
+        ?: dbPathWithTables("ddx_topics", hint = "ddx")
+        ?: dbPathWithTables("ddx_differentials", hint = "ddx")
+        ?: dbPathWithTables("diagnoses", hint = "ddx")
+
     private fun pathwayDb(): SQLiteConnection? = dbWithTables("pathways", hint = "pathway")
         ?: dbWithTables("pathway_graph", hint = "pathway")
+
+    private fun pathwayDbPath(): String? = dbPathWithTables("pathways", hint = "pathway")
+        ?: dbPathWithTables("pathway_graph", hint = "pathway")
+
+    /**
+     * DDx/pathway cells are raw vendor HTML or graph JSON. Run them through HtmlText so headings
+     * and entities are readable, and resolve ONLY image refs actually named in the markup against
+     * sibling files in the installed pack — never invent an image or fetch one from the network.
+     * Plain/JSON text passes through as one section under the field's own name.
+     */
+    private fun fieldSections(name: String, raw: String, dbPath: String?): List<ReaderSection> {
+        val parsed = htmlToSections(raw, leadHeading = name)
+        val sections = if (parsed.isEmpty()) listOf(ReaderSection(name, htmlToText(raw))) else parsed
+        return resolveSectionImages(sections, dbPath)
+    }
 
     private fun sanfordDb(): SQLiteConnection? = dbWithTables("sanford_topics", hint = "sanford")
         ?: dbWithTables("sanford_topics")
@@ -305,6 +333,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private fun ddxTopic(id: String): ReaderDocument? {
         val conn = ddxDb() ?: return null
+        val dbPath = ddxDbPath()
         val cols = conn.columnNames("diagnoses")
         val idCol = cols.pick("id", "diagnosis_id", "diagnosisid", "document_id") ?: return null
         val base = conn.rows(
@@ -316,7 +345,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val titleCol = cols.pick("diagnosisname", "diagnosis_name", "name", "title") ?: idCol
         val title = base.firstOrNull { it.first == titleCol }?.second ?: "DDx $id"
         val sections = ArrayList<ReaderSection>()
-        base.forEach { (name, value) -> sections += ReaderSection(name, value) }
+        base.forEach { (name, value) -> sections += fieldSections(name, value, dbPath) }
         val pairCols = conn.columnNames("ddx")
         if (pairCols.isNotEmpty()) {
             val id1 = pairCols.pick("id1", "diagnosis_id_1", "diagnosisid1")
@@ -339,7 +368,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                             pairCols.pick("id1diagnosis", "diagnosis1")?.let { name -> values.firstOrNull { it.first == name }?.second },
                             pairCols.pick("id2diagnosis", "diagnosis2")?.let { name -> values.firstOrNull { it.first == name }?.second },
                         ).joinToString(" vs ").ifBlank { "DDx pair" }
-                        sections += ReaderSection(heading, values.joinToString("\n") { "${it.first}: ${it.second}" })
+                        sections += fieldSections(heading, values.joinToString("\n") { "${it.first}: ${it.second}" }, dbPath)
                     }
                 }
             }
@@ -374,6 +403,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private fun pathwayTopic(id: String): ReaderDocument? {
         val conn = pathwayDb() ?: return null
+        val dbPath = pathwayDbPath()
         val cols = conn.columnNames("pathways")
         val idCol = cols.pick("id", "pathway_id", "pathwayid", "document_id") ?: return null
         val values = conn.rows("SELECT * FROM \"pathways\" WHERE CAST(${idCol.quoted()} AS TEXT) = ? LIMIT 1", listOf(id)) { st ->
@@ -383,7 +413,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val titleCol = cols.pick("title", "name", "pathway_name", "label") ?: idCol
         val title = values.firstOrNull { it.first == titleCol }?.second ?: "Pathway $id"
         val sections = ArrayList<ReaderSection>()
-        values.forEach { (name, value) -> sections += ReaderSection(name, value) }
+        values.forEach { (name, value) -> sections += fieldSections(name, value, dbPath) }
         val graphCols = conn.columnNames("pathway_graph")
         if (graphCols.isNotEmpty()) {
             val graphId = graphCols.pick("pathway_id", "pathwayid", "id")
@@ -393,8 +423,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     "SELECT ${graphJson.quoted()} FROM \"pathway_graph\" WHERE CAST(${graphId.quoted()} AS TEXT) = ? LIMIT 1",
                     listOf(id),
                 ) { st ->
-                    if (st.step()) st.cell(0, 20_000).takeIf { it.isNotBlank() }?.let {
-                        sections += ReaderSection(graphJson, it)
+                    if (st.step()) st.cell(0, 20_000).takeIf { it.isNotBlank() }?.let { json ->
+                        sections += fieldSections(graphJson, json, dbPath)
                     }
                 }
             }
@@ -1242,9 +1272,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         sections.map { s -> if (s.images.isEmpty()) s else s.copy(images = resolveImagePaths(s.images, dbPath).paths) }
 
     override fun quizQuestions(
-        bankId: Int, subjectId: Int?, systemId: Int?, limit: Int,
+        bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?,
     ): List<QuizQuestion> {
-        val cacheKey = "$bankId|$subjectId|$systemId|$limit"
+        val mixed = subjectIds?.takeIf { it.isNotEmpty() }?.sorted()?.toSet()
+        val cacheKey = "$bankId|$subjectId|$systemId|$limit|${mixed?.joinToString(",").orEmpty()}"
         synchronized(quizQuestionsCache) { quizQuestionsCache[cacheKey]?.let { return it } }
         if (limit <= 0) return emptyList()
         val bank = discoverQuizDbs().firstOrNull { it.id == bankId } ?: return emptyList()
@@ -1255,7 +1286,12 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         // the id as a whole token instead of comparing the column directly.
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
-        if (subjectId != null && subjectId >= 0) {
+        if (mixed != null) {
+            // Mixed blocks OR the chosen subjects; the subId column holds one id or a comma list.
+            val marks = mixed.joinToString(" OR ") { "(',' || CAST(q.subId AS TEXT) || ',') LIKE ?" }
+            where += "($marks)"
+            mixed.forEach { args += "%,$it,%" }
+        } else if (subjectId != null && subjectId >= 0) {
             where += "(',' || CAST(q.subId AS TEXT) || ',') LIKE ?"
             args += "%,$subjectId,%"
         }

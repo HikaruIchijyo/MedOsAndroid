@@ -47,6 +47,11 @@ data class ClinicalSource(
     val label: String,
     /** Short label for the narrow shelf row. */
     val shortLabel: String = label.take(12),
+    /**
+     * False for a derived duplicate shelf (e.g. "UpToDate P"). The articles, search hits and deep
+     * links still exist; only the visible clinical tab is hidden.
+     */
+    val visibleTab: Boolean = true,
 ) {
     companion object {
         val UpToDate = ClinicalSource("utd", "UpToDate", "UTD")
@@ -173,7 +178,7 @@ interface MedRepository {
      */
     fun quizQuestions(
         bankId: Int, subjectId: Int? = null, systemId: Int? = null,
-        limit: Int = Int.MAX_VALUE,
+        limit: Int = Int.MAX_VALUE, subjectIds: Set<Int>? = null,
     ): List<QuizQuestion>
 
     /** What is installed: live counts, integrity checks, size and fingerprint. */
@@ -293,7 +298,7 @@ object EmptyMedRepository : MedRepository {
     override fun searchSourceHealth(): List<Pair<String, Boolean>> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()
-    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?, limit: Int): List<QuizQuestion> = emptyList()
+    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?): List<QuizQuestion> = emptyList()
     override fun dataStatus(): DataStatus = DataStatus()
     override fun packTables(packId: String): List<PackTableRef> = emptyList()
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null

@@ -17,10 +17,9 @@ atomic install — the difference is only where the content comes from.
    the store. A second scan skips the same folder by fingerprint, so the periodic rescan is
    silent and copies nothing. Folders inside the installed store, user data or inbox are never read.
 3. **External/subject ZIPs → normalized.** A third-party zip without a v3 manifest goes through the
-   compat adapter. Subject-named archives such as `amboss step 1 physiology.zip` are handled
-   specially: when the manifest's id or title is generic (`qbank`, `Generic Bank`, …), the vendor,
-   exam and subject are inferred from the filename to give a stable, distinct id
-   (`amboss-step1-physiology`) and a readable title. Every database in the archive is classified on
+   compat adapter. Subject-named archives are handled specially: when the manifest id or title is generic, the
+   exam and subject tokens actually present in the filename are used to derive a stable, distinct
+   id and a readable title. Nothing is invented beyond those real filename tokens. Every database in the archive is classified on
    its own tables, so a subject zip holding questions *and* flashcards *and* drug data advertises
    all of those capabilities — not just the one declared type.
 
@@ -46,7 +45,7 @@ marker file** — rebuilding the archives to add a marker is expensive and would
 
 Publish **exactly** these 25 archives — 18 original Q-bank zips (importable verbatim) plus 7 category
 containers: `indexes.zip`, `tools.zip`, `large-index.zip`, `library-part1.zip`, `library-part2.zip`,
-`refs-part1.zip`, `refs-part2.zip`. `refs-part1.zip` installs `ref-uptodate`; `refs-part2.zip` installs
+`refs-part1.zip`, `refs-part2.zip`. `refs-part1.zip` installs `ref-clinical`; `refs-part2.zip` installs
 its 9 refs; every part imports individually, in either order. The superseded oversize `library.zip`
 and `refs.zip` are **not** in the set — on a device they are stale copies, not import targets.
 `lib-books.zip` stays excluded; stale `modules/packs.json` / `SHA256SUMS.txt` entries for excluded
@@ -54,7 +53,8 @@ zips are device hygiene only.
 
 ## Detection
 
-1. **Manifest first:** `manifest.json` contains `type`/`adapter` (`qbank`, `article`, `uptodate`, `flashcard`, `lexi-drugs`, `visualdx`).
+1. **Manifest first:** `manifest.json` declares a `type`/`adapter`; the importer resolves the exact
+   accepted values.
 2. **Schema second:** SQLite table shapes (`Questions+Answers+Subjects+Systems`, `Docs+TOC`, etc.).
 3. **Filename last:** only as hint, never as truth.
 
@@ -64,9 +64,9 @@ zips are device hygiene only.
 |---|---|---|---|
 | `qbank` | `Questions, Answers, Subjects, Systems` | `qbank` | Phase 1 |
 | `article` | `Docs, TOC` | `article` | Phase 2 |
-| `uptodate` | `Docs, TOC, Search, Graphics/audience` | `uptodate` | Phase 2 |
-| `flashcard` | type=flashcard, qbank-shaped deck | `flashcard` | Phase 5 (store/verify in Phase 1) |
-| `lexi-drugs` | Lexicomp schema | `lexi-drugs` | Phase 5 (store/verify in Phase 3) |
+| Clinical document | `Docs, TOC, Search, Graphics/audience` | clinical reader | Phase 2 |
+| Flashcard deck | flashcard type, question-shaped deck | flashcards | Phase 5 (store/verify in Phase 1) |
+| Drug reference | drug reference schema | drugs | Phase 5 (store/verify in Phase 3) |
 | `visualdx` | VisualDX folder/DB layout | `visualdx` | Phase 5 (store/verify) |
 | `search-index` | `idx-global` path, search/full-text schema | `search-index` | Phase 5 (store/verify) |
 

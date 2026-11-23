@@ -56,6 +56,8 @@ data class QuizResume(
     val tutor: Boolean,
     val blockSize: Int,
     val savedAt: Long,
+    /** Mixed-subject block selection. Empty = a single-subject block; survives restart with the rest. */
+    val mixedSubjectIds: Set<Int> = emptySet(),
 )
 
 /** Reader state shared by the reader screen, its dock and the Reader tools sheet. */
@@ -104,8 +106,12 @@ class AppData(private val storage: SettingsStorage? = null) {
     var activeQuizFamily by mutableStateOf<String?>(null)
     /** Optional system filter for the next block; null = the whole subject. */
     var activeQuizSystemId by mutableStateOf<Int?>(null)
-    /** Q-Bank block size: -1 = all, otherwise max questions in the block. */
+    /** Q-Bank block size: -1 = all, otherwise the exact number of questions in the block. */
     var activeQuizBlockSize by mutableStateOf(40)
+    /** Mixed-subject selection inside one bank. Empty = the single-subject picker. */
+    var quizMixedSubjectIds by mutableStateOf<Set<Int>>(emptySet())
+    /** One-line explanation when a typed count was snapped down to the real available count. */
+    var quizCountNote by mutableStateOf<String?>(null)
     /** Tutor shows the answer and explanation right after submitting; timed hides them. */
     var activeQuizTutor by mutableStateOf(true)
 
@@ -116,11 +122,16 @@ class AppData(private val storage: SettingsStorage? = null) {
 
     /** Remember the block and question so the provider list can resume it on the next visit. */
     fun rememberQuizSession(bankId: Int, subjectId: Int?, questionId: Int? = null) {
-        quizResume = QuizResume(bankId, subjectId, questionId, activeQuizTutor, activeQuizBlockSize, Clock.System.now().toEpochMilliseconds())
+        val persistedAt = Clock.System.now().toEpochMilliseconds()
+        quizResume = QuizResume(
+            bankId, subjectId, questionId, activeQuizTutor, activeQuizBlockSize, persistedAt,
+            quizMixedSubjectIds,
+        )
         runCatching {
+            val ids = quizMixedSubjectIds.sorted().joinToString(",")
             storage?.write(
                 QuizResumeKey,
-                listOf(bankId, subjectId ?: -1, questionId ?: -1, if (activeQuizTutor) 1 else 0, activeQuizBlockSize, quizResume!!.savedAt)
+                listOf(bankId, subjectId ?: -1, questionId ?: -1, if (activeQuizTutor) 1 else 0, activeQuizBlockSize, persistedAt, ids)
                     .joinToString("|"),
             )
         }
@@ -136,6 +147,9 @@ class AppData(private val storage: SettingsStorage? = null) {
             tutor = parts[3] == "1",
             blockSize = parts[4].toIntOrNull() ?: 40,
             savedAt = parts[5].toLongOrNull() ?: 0L,
+            // Old six-field saves predate mixed blocks and correctly resume as single-subject.
+            mixedSubjectIds = if (parts.size > 6) parts[6].split(',')
+                .mapNotNull { it.toIntOrNull() }.toSet() else emptySet(),
         )
         activeQuizTutor = quizResume!!.tutor
         activeQuizBlockSize = quizResume!!.blockSize
