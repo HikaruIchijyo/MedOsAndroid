@@ -7,6 +7,63 @@ number of the pre-release. Format follows [Keep a Changelog](https://keepachange
 
 ## Unreleased
 
+### 🧬 Single schema registry, no-restart imports, data-first families (d33c555)
+
+- **One registry for every database** — a single ordered `SchemaRegistry` is now the shared
+  vocabulary for import-time role detection, runtime reader recognition and module routing,
+  covering all **122 databases** across every installed structure. A DB can no longer be one shape
+  at import yet unknown or mis-grouped after install; an unrecognised-but-valid DB still gets an
+  honest metadata-only sheet. No new route, no filename whitelist, no fabricated data.
+- **No-restart import rewiring** — a newly imported lexidocs/Q-Bank pack is recognised and wired
+  into the UI in the same session, with no restart or manual rescan. `ImportRewireSelfTest` locks
+  this in.
+- **Data-first Q-Bank families with subject counts** — family titles come from each installed DB's
+  own metadata/path, with a legacy alias list only for the six shipped vendors so existing labels
+  stay byte-for-byte unchanged. Loose discovered DBs carry family/subject metadata, family cards
+  show a total subject count, and the family → bank → subject picker is unchanged.
+- **ScreenCoverage contract** — a static destination→module table plus self-test, so a new screen
+  cannot ship without a backing module (or an explicit data-independent marker) and honest install
+  guidance. The four Q-Bank-derived screens share one install hint.
+- **Vendor scrub** — all `fcps`/`mingming` identifiers in source, fixtures and docs replaced with
+  `SampleVendor`/`samplevendor`; the case-insensitive grep gate is zero in the tree. Commit
+  `f9d8b77` in history is disclosed, not rewritten.
+
+### 🗃 Structural containers, search-source alignment, Tools screen (2b05a21)
+
+- **Structural category-container import** — a zip with no root manifest whose flat, safe top-level
+  `.zip` members is a container; detection reads the central directory only — no marker file, no
+  archive rebuild, no payload decompressed. Each member is extracted to a scratch dir and fed
+  through the **same** single-pack import path (v3 / compat / converter), so members install in the
+  same session. Failures are isolated per member; unsafe or non-zip entries are rejected and
+  counted, and installed members record the outer container SHA so a good container leaves the
+  "waiting" list.
+- **The published upload set is exactly 25 files** — 18 original Q-bank zips (imported verbatim)
+  plus 7 category containers: `indexes.zip`, `tools.zip`, `large-index.zip`, `library-part1.zip`,
+  `library-part2.zip`, `refs-part1.zip`, `refs-part2.zip`. Every part imports individually and in
+  either order; `refs-part1.zip` installs `ref-uptodate`, `refs-part2.zip` its 9 refs. The oversize
+  `library.zip` and `refs.zip` are superseded (stale device copies, not import targets) and
+  `lib-books.zip` stays excluded. Drugs live in `ref-drugs.zip`, diseases in `ref-disease.zip`, and
+  the AMBOSS / UWorld Step 1 **libraries** (not Q-banks) in `lib-amboss.zip` / `lib-uworld-step1.zip`.
+- **Same-version, different-content re-import** — `pending()` and rescan identity now include the
+  installed zip SHA, not just id+version. A same-id/same-version zip with different bytes stays
+  "waiting" and re-imports atomically; an identical re-import remains a no-op.
+- **One search-source → route table** — `openSearchSources` is the single source of truth for
+  label/kind/route used by readable sources, `routeFor`, `sourceFor` and `kindLabel`. UpToDate and
+  Drugs stay readable and filtered, hidden `idx-*` feeds and search-only packs stay absent, a
+  source with no real route is dropped rather than fabricated, and the FTS5 no-rank fix is
+  preserved.
+- **Metadata-only Tools screen** — a gated `Feature.Tools` / `ToolsScreen` lists installed TOOLS
+  packs and generic TOOLS DBs by name/type/size/pack, reusing the pure `classify()` result. Only
+  `.glb` rows open the existing viewer; every other row is informational — no `data:` / `file:` /
+  `table:` route and no generic SQLite/file browser.
+- **CI gate** — `ContainerImportSelfTest` (14 checks) registered as the 22nd CI self-test, with a
+  standalone `--container-import-selftest` flag; `--ci-selftests` now runs 22 checks.
+
+> Both changes hold the invariants: no `INTERNET` permission, bundled data, fabricated labels,
+> real medical content, keys or staged containers, and no `data:` / `table:` / `file:` browser route.
+> The four-step H3 on-device open-with/share-to gate remains pending; no device verification is
+> claimed.
+
 ### 🗃 Naming, discovery & recents (rewrite/data-core)
 
 - **Real bank/subject names** — Q-Bank packs and databases now surface their vendor family and
@@ -186,7 +243,7 @@ screens still used sample content until Phase 5.
 ## 🗺 Phase history
 
 <details>
-<summary><b>Phases 1–9</b></summary>
+<summary><b>Phases 1–10</b></summary>
 
 | Phase | Goal | Status |
 |:--:|---|:--:|
@@ -198,7 +255,8 @@ screens still used sample content until Phase 5.
 | 6 | Content packs: build, import on device, readers over imported data | ✅ |
 | 7 | Decryption, library, calculators, backup, tabs polish | ✅ |
 | 8 | Direct PC-data ZIP import and full app polish | ✅ |
-| 9 | Next thin platform shell (desktop first, then iOS/web) | ⏳ |
+| 9 | Metadata-only modules (no DB browser) + desktop shell | ✅ |
+| 10 | Next platform (iOS, then web) | ⏳ |
 
 </details>
 
