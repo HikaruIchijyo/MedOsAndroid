@@ -146,7 +146,7 @@ shared/
 androidApp/        MainActivity — permission, bootstrap import, wiring
 desktopApp/        Main.kt — wiring and self-test entry points
 tools/             pack preparation and source extraction
-docs/              PACKS · PUBLISHING · COMPAT-IMPORT · ARCHITECTURE · PLAN · DATABASES · DRUG_DATA · CROSS_PLATFORM
+docs/              PACKS · PACK-SPEC · PUBLISHING · COMPAT-IMPORT · ARCHITECTURE · SCHEMAS · DATABASES · DRUG_DATA · EXPORT · PC-1.1.5-PARITY-AUDIT · CROSS_PLATFORM
 .github/workflows  build.yml — checks, APK, pre-release
 ```
 
@@ -206,9 +206,10 @@ Toolchain: Kotlin 2.1.0 · Compose Multiplatform 1.7.3 · AGP 8.7.3 · Gradle 8.
 - [🧱 Architecture map](docs/ARCHITECTURE.md)
 - [🗄 Database catalog](docs/DATABASES.md)
 - [💊 Drug dosing contract](docs/DRUG_DATA.md)
+- [📐 Data schemas](docs/SCHEMAS.md)
 - [🧱 Cross-platform plan](docs/CROSS_PLATFORM.md)
-- [🗺 Whole-app plan](docs/PLAN.md)
-- [🔐 Q-Bank decryption](docs/QBANK-ANDROID-PLAN.md)
+- [📤 Anki / PDF export](docs/EXPORT.md)
+- [🔍 PC 1.1.5 parity audit](docs/PC-1.1.5-PARITY-AUDIT.md)
 - [🖥 Desktop shell spec](design/DESKTOP.md)
 
 </details>

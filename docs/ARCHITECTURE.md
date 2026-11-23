@@ -91,7 +91,7 @@ Route → screen dispatch in `MedApp.kt:L432-527`: tabs `home/search/library/cli
 
 ## 5. Invariants / hard rules
 
-- No `INTERNET` permission (`AndroidManifest.xml:L1-80`); no network calls; CI runs `--offline` (`docs/BUGFIX_PLAN.md:L7`).
+- No `INTERNET` permission (`AndroidManifest.xml:L1-80`); no network calls; CI runs `--offline`.
 - App ships no medical data: packs live as plain files under `<root>` (`Packs.kt:L143-146`), never in the APK.
 - No row browser: `data:`/`file:`/`table:` routes absent (`MedApp.kt:L467-469`) and stale routes removed on restore (`L328-336`); `genericDbIndex` surfaces metadata only (`SqliteMedRepository.kt:L1262-1269`).
 - Atomic install: temp pack is a direct child of packs root; interrupted/cancelled conversion leaves no half-built pack (`DeviceConverter.kt:L232-237`, `JvmPacks.kt:L1182,1278`).
@@ -106,7 +106,7 @@ Route → screen dispatch in `MedApp.kt:L432-527`: tabs `home/search/library/cli
 
 CLI flags parsed in `desktopApp/src/main/kotlin/com/medos/desktop/Main.kt`: `--ci-selftests`:73, `--bugfix-selftest`:77, `--converter-selftest`:81, `--repo-selftest`:85, `--disease-selftest`:89, `--search-health-selftest`:93, `--search-ui-selftest`:97, `--user-pack-selftest`:101, `--import-pathways-selftest`:106, `--external-qbank-check`:110, `--anki-export-selftest`:115, `--pdf-export-selftest`:119, `--pdf-export-dump`:123, `--utd-selftest`:130, `--fts-selftest`:134, `--rawzip-selftest`:138, `--rawzip-fts-selftest`:142, `--rawzip-grouping-selftest`:146, `--rawzip-folder-selftest`:150, `--lazy-media-selftest`:154, `--spellfix-selftest`:158, `--encrypted-zip-selftest`:162, `--v3-pack-selftest`:166, `--calc-selftest`:170, `--backup-selftest`:174, `--qbank-selftest=<path>`:178 (prefix match), `--glb-selftest`:182, `--highlight-selftest`:186, `--appdata-selftest`:190, `--glb-file=<path>`:194 (prefix match).
 
-`ciSelfTests()` registry (`Main.kt`) = 21 tests: converter, repository, diseases, search-health, user-pack, v3-pack, import-pathways, encrypted-zip, calculators, backup, anki-export, pdf-export, highlights, search-ui, appdata-restore, quiz-progress, module-groups, schema-registry, import-rewire, qbank-family, screen-coverage. CI command `.github/workflows/build.yml:L64-69`: `./gradlew :desktopApp:run --args="--ci-selftests" --no-daemon`; docs variant adds `--offline` (`docs/BUGFIX_PLAN.md:L7`). Compile gate: `:shared:compileKotlinDesktop :desktopApp:compileKotlin --no-daemon`.
+`ciSelfTests()` registry (`Main.kt`) = 22 tests: converter, repository, diseases, search-health, user-pack, v3-pack, import-pathways, encrypted-zip, calculators, backup, anki-export, pdf-export, highlights, search-ui, appdata-restore, quiz-progress, module-groups, schema-registry, import-rewire, qbank-family, screen-coverage, container-import. CI command `.github/workflows/build.yml:L64-69`: `./gradlew :desktopApp:run --args="--ci-selftests" --no-daemon`; docs variant adds `--offline`. Compile gate: `:shared:compileKotlinDesktop :desktopApp:compileKotlin --no-daemon`.
 
 `BugfixSelfTest.run()` = 19 checks (`shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/BugfixSelfTest.kt`; header prints `BUGFIX SELFTEST OK · ${lines.size} checks` at L152-153). `ModuleGroupsSelfTest.run()` prints `ModuleGroups OK · $checks checks` (`ModuleGroupsSelfTest.kt:L229-230`). Runtime count from the test header = **46** (30 direct `check(...)` call sites + 12 `routedDbs.forEach` cases + 4 `visibleOnlyDbs.forEach` cases). The 32 `check("` lines include the two in-loop call sites, so adding 12 and 4 to all 32 double-counts them.
 

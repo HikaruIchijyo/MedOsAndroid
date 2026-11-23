@@ -138,7 +138,7 @@ Until those are settled, the safe, honest work is this plan plus any platform-ag
 
 ---
 
-## 6. Invariants to carry over (from `docs/PLAN.md`)
+## 6. Invariants to carry over (from the app's shipped conventions)
 
 - The app ships **no medical data, keys or placeholder content**; every row is traceable to a
   verified pack. Empty states say so rather than inventing content.
