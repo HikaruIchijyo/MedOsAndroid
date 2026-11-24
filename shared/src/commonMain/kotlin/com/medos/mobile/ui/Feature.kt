@@ -31,7 +31,7 @@ enum class Feature(
     Stats("stats", "Study stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart, "Accuracy, streaks and progress by bank"),
     Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
     Ddx("ddx", "DDx", Icons.Rounded.Science, Icons.Outlined.Science, "Differentials from your installed packs", showTile = false),
-    Pathways("pathways", "Pathways", Icons.Rounded.AccountTree, Icons.Outlined.AccountTree, "Pathways from your installed packs"),
+    Pathways("pathways", "Pathways", Icons.Rounded.AccountTree, Icons.Outlined.AccountTree, "Pathways from your installed packs", showTile = false),
     Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),
     Calculators("calculators", "Calculators", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "Scores and dosing calculators", barLabel = "Calc"),
     Acls("acls", "ACLS", Icons.Rounded.Emergency, Icons.Outlined.Emergency, "Resuscitation algorithms and live code mode"),
@@ -87,9 +87,9 @@ val LocalInstalledPacks = staticCompositionLocalOf<List<InstalledPack>> { emptyL
  * installed is hidden rather than offered as an empty shell. While the first content scan is still
  * running we keep the full list for one frame, so the bar does not flash empty and then refill.
  *
- * Tiles flagged [Feature.showTile] = false (Glossary, Diseases, DDx, Anatomy 3D) are never offered,
- * but their enum entries, routes, deep links, search hits and data are untouched. 3-D models are
- * reachable from the single Tools tile instead.
+ * Tiles flagged [Feature.showTile] = false (Glossary, Diseases, DDx, Pathways, Anatomy 3D) are never
+ * offered, but their enum entries, routes, deep links, search hits and data are untouched. 3-D models
+ * are reachable from the single Tools tile instead.
  */
 @Composable
 fun availableFeatures(): List<Feature> {

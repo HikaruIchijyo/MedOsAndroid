@@ -120,9 +120,12 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             else -> raw
         }
         // Focusing an open tab always registers it; a fresh open follows the setting, so desktop
-        // and phone behave the same.
-        data.openNextAsTab = forceTabNext || data.tabFor(dest) != null ||
-            (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always)
+        // and phone behave the same. A topic list's forced-push request wins over all of them so
+        // its reader returns to the list on Back (same one-shot flag as the phone shell).
+        val forcePush = data.forcePushNextRoute
+        data.forcePushNextRoute = false
+        data.openNextAsTab = !forcePush && (forceTabNext || data.tabFor(dest) != null ||
+            (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always))
         forceTabNext = false
         if (raw == "logs") drawer = SheetPage.Logs(false) else {
             // Content routes stay content routes on desktop too, so a tab reopens the exact topic,

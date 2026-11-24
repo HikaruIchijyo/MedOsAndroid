@@ -46,6 +46,42 @@ object ImportPathwaysSelfTest {
             return out
         }
 
+        /** A zip written into an arbitrary directory, with an optional raw manifest entry. */
+        fun writeZipIn(dir: File, name: String, manifest: String?, vararg files: Pair<String, ByteArray>): File {
+            val out = File(dir, name)
+            ZipOutputStream(out.outputStream()).use { zip ->
+                if (manifest != null) {
+                    zip.putNextEntry(ZipEntry(PackJson.MANIFEST))
+                    zip.write(manifest.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+                files.forEach { (path, bytes) ->
+                    zip.putNextEntry(ZipEntry(path))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            return out
+        }
+
+        /** The same zip as in-memory bytes, used as a flat member of a category container. */
+        fun zipBytes(manifest: String?, vararg files: Pair<String, ByteArray>): ByteArray {
+            val bos = java.io.ByteArrayOutputStream()
+            ZipOutputStream(bos).use { zip ->
+                if (manifest != null) {
+                    zip.putNextEntry(ZipEntry(PackJson.MANIFEST))
+                    zip.write(manifest.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+                files.forEach { (path, bytes) ->
+                    zip.putNextEntry(ZipEntry(path))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            return bos.toByteArray()
+        }
+
         fun writeDb(file: File, vararg ddl: String) {
             file.parentFile?.mkdirs()
             BundledSQLiteDriver().open(file.absolutePath).use { conn ->
@@ -183,6 +219,88 @@ object ImportPathwaysSelfTest {
                 stagingResults.none { it.message.contains("Invalid pack id", true) },
                 stagingResults.toString())
             check("staging manifest · not installed", store.find("telegram-staging") == null)
+
+            // ── Issue 10: tri-state manifest rejection + real source SHA threading ──
+            // A dedicated scan root keeps these cases independent of the flows above. The store is
+            // shared, but every id here is unique, so no earlier pack is touched.
+            val i10Root = File(work, "MedOs-issue10").apply { mkdirs() }
+
+            fun v3(id: String, title: String, rel: String, bytes: ByteArray): String =
+                ResourceV3Json.format.encodeToString(
+                    ResourceManifestV3.serializer(),
+                    ResourceManifestV3(
+                        schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
+                        id = id, type = "qbank", title = title, version = "1",
+                        capabilities = listOf("qbank"),
+                        files = listOf(ResourceFileV3(path = "files/$rel", bytes = bytes.size.toLong(), sha256 = sha(bytes))),
+                        installBytes = bytes.size.toLong(),
+                    ),
+                )
+
+            // (a) A staging manifest inside a zip is a rejected scratch document, not a pack and not
+            //     a container: it must be absent from pending() and never hit "Invalid pack id".
+            val i10Staging = writeZipIn(
+                i10Root, "staging.zip",
+                """{"schema":"medos.telegram-staging.v3","type":"staging","qbanks":[]}""",
+                "junk.txt" to "scratch".toByteArray(),
+            )
+            // (b) A genuinely manifest-less zip with no pack members is still offered as pending.
+            val i10Unknown = writeZipIn(i10Root, "unknown.zip", null, "notes.txt" to "hello".toByteArray())
+
+            // (c) A standalone "category part" zip whose payload is ALSO present as an extracted
+            //     folder. Adoption must match the folder to the real zip (manifest + payload signature)
+            //     and record that zip's SHA, so the part leaves "waiting" after adoption.
+            val partBytes = "i10 part payload".toByteArray(Charsets.UTF_8)
+            val partManifest = v3("i10-part", "I10 Part", "data/part.txt", partBytes)
+            val i10PartZip = writeZipIn(i10Root, "i10-part.zip", partManifest, "files/data/part.txt" to partBytes)
+            val partFolder = File(i10Root, "unzipped/i10-part").apply { mkdirs() }
+            File(partFolder, PackJson.MANIFEST).writeText(partManifest)
+            File(partFolder, "files/data/part.txt").apply { parentFile?.mkdirs(); writeBytes(partBytes) }
+
+            // (d) A category container holding one flat pack member, whose payload is also present
+            //     as an extracted folder. Adoption must record the OUTER container SHA, so the whole
+            //     container leaves "waiting" once its member is installed.
+            val memberBytes = "i10 member payload".toByteArray(Charsets.UTF_8)
+            val memberManifest = v3("i10-member", "I10 Member", "data/member.txt", memberBytes)
+            val memberZipBytes = zipBytes(memberManifest, "files/data/member.txt" to memberBytes)
+            val i10Container = File(i10Root, "i10-container.zip")
+            ZipOutputStream(i10Container.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("i10-member.zip"))
+                zip.write(memberZipBytes)
+                zip.closeEntry()
+            }
+            val memberFolder = File(i10Root, "unzipped/i10-member").apply { mkdirs() }
+            File(memberFolder, PackJson.MANIFEST).writeText(memberManifest)
+            File(memberFolder, "files/data/member.txt").apply { parentFile?.mkdirs(); writeBytes(memberBytes) }
+
+            val before = installer.pending(i10Root.absolutePath)
+            check("issue 10 · rejected staging zip absent from pending", before.none { it.name == i10Staging.name },
+                before.map { it.name }.toString())
+            check("issue 10 · manifest-less unknown zip still pending", before.any { it.name == i10Unknown.name })
+            check("issue 10 · category part waiting before adoption", before.any { it.name == i10PartZip.name })
+            check("issue 10 · container waiting before adoption", before.any { it.name == i10Container.name })
+
+            val i10Adopted = installer.importUncompressedFolders(i10Root.absolutePath)
+            check("issue 10 · both folders adopted",
+                i10Adopted.any { it.packId == "i10-part" && it.ok } &&
+                    i10Adopted.any { it.packId == "i10-member" && it.ok }, i10Adopted.toString())
+
+            val after = installer.pending(i10Root.absolutePath)
+            check("issue 10 · category part no longer pending after adoption", after.none { it.name == i10PartZip.name },
+                after.map { it.name }.toString())
+            check("issue 10 · container SHA recognized after folder adoption", after.none { it.name == i10Container.name },
+                after.map { it.name }.toString())
+
+            // (e) B2: a same-id/same-version zip with DIFFERENT bytes must stay "waiting". The payload
+            //     signature check must not mistake it for the adopted copy just because id+version match.
+            val otherBytes = "DIFFERENT i10 part payload".toByteArray(Charsets.UTF_8)
+            val otherManifest = v3("i10-part", "I10 Part", "data/part.txt", otherBytes)
+            val i10Different = writeZipIn(i10Root, "i10-part-different.zip", otherManifest, "files/data/part.txt" to otherBytes)
+            val afterDifferent = installer.pending(i10Root.absolutePath)
+            check("issue 10 · same-id/version different-bytes zip still pending (B2)",
+                afterDifferent.any { it.name == i10Different.name }, afterDifferent.map { it.name }.toString())
+            check("issue 10 · manifest-less unknown still pending throughout",
+                afterDifferent.any { it.name == i10Unknown.name })
         } finally {
             work.deleteRecursively()
         }

@@ -21,7 +21,7 @@ A pack is an ordinary zip file (v3 layout shown; legacy v2 packs use `data/` ins
 
 ```
 drug-core.zip
-├── files/drug_reference.sqlite       # verbatim source database, FTS5
+├── files/<drug-reference>.sqlite     # verbatim source database, FTS5
 ├── files/...                         # any number of files
 └── manifest.json                     # medos.resource.v3: hashes, sizes, table row counts
 ```
@@ -34,7 +34,7 @@ Rules the builder follows, and the installer enforces:
 - **Nothing invented.** No summary, no rephrasing, no "representative sample". A pack
   contains either the whole selected table or nothing.
 - **FTS5 in authored packs.** Every full-text table the desktop CLI builds is FTS5. The one
-  cross-source index, `entries_fts`, lives only in `global_search.sqlite`; a pack's own index
+  cross-source index, `entries_fts`, lives only in `<search-feeds>.sqlite`; a pack's own index
   uses its own name (`topics_fts`, `glossary_fts`, `drug_fts`, …). Packs converted from an old
   source zip keep their original FTS3/FTS4 index — the bundled SQLite reads those directly.
 - **Self-describing.** `manifest.json` lists every file with its SHA-256 and byte size,
@@ -57,11 +57,11 @@ Rules the builder follows, and the installer enforces:
   "license": "personal use",
   "installBytes": 210000000,
   "files": [
-    {"path": "files/drug_reference.sqlite", "role": "db", "bytes": 209000000,
+    {"path": "files/<drug-reference>.sqlite", "role": "db", "bytes": 209000000,
      "sha256": "…", "method": "deflate"}
   ],
   "dbs": [
-    {"path": "files/drug_reference.sqlite", "tables": {"drugs": 2663,
+    {"path": "files/<drug-reference>.sqlite", "tables": {"drugs": 2663,
       "drug_dosing_rules": 35773}, "family": "drugs", "subject": ""}
   ],
   "source": {"archive": "…", "builtAt": "2026-11-18"},
@@ -127,7 +127,7 @@ wrapped in a pack on the spot.
 
 - The file is copied **verbatim**, with its `-wal` and `-shm` sidecars, so nothing uncommitted is
   lost. It is hashed while copying and listed in a generated `manifest.json` under `data/`.
-- The pack id comes from the file name (`Drug Reference (2026).db` → `drug-reference-2026`), the
+- The pack id comes from the file name (e.g. `<your-database>.db` → `<normalized-pack-id>`), the
   version from the file's size and modification time, so a newer copy of the same database is
   imported again while an unchanged one is skipped.
 - Table names and row counts are read from the file itself; if it has no tables the import is

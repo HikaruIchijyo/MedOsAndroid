@@ -204,28 +204,47 @@ fun ModulesSheet(
         // Unknown-schema DBs (e.g. a nested vendor DB with its own manifest) are listed here because
         // no content reader handles them; the detail sheet shows metadata only, never a row browser.
         if (visibleDbs.isNotEmpty()) {
-            SectionLabel("Databases · ${visibleDbs.size}")
+            var dbExpanded by remember { mutableStateOf(false) }
+            // Same disclosure shape as "Search data": collapsed by default, every row stays
+            // reachable and unchanged when opened. Nothing is filtered or deleted here.
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    visibleDbs.forEach { db ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenDb(db) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
-                            }
-                            when {
-                                db.knownSchema -> StatusBadge(
-                                    "Reader · ${dbSection(db)?.title ?: "Library"}", x.teal.fg, x.teal.bg,
-                                )
-                                dbSection(db) == ModuleGroupKind.SEARCH_FEEDS ->
-                                    StatusBadge("Search data", x.amber.fg, x.amber.bg)
-                                else -> StatusBadge("Metadata", x.amber.fg, x.amber.bg)
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable { dbExpanded = !dbExpanded }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                        Text("Databases · ${visibleDbs.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Icon(
+                            if (dbExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AnimatedVisibility(dbExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            visibleDbs.forEach { db ->
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenDb(db) }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
+                                    }
+                                    when {
+                                        db.knownSchema -> StatusBadge(
+                                            "Reader · ${dbSection(db)?.title ?: "Library"}", x.teal.fg, x.teal.bg,
+                                        )
+                                        dbSection(db) == ModuleGroupKind.SEARCH_FEEDS ->
+                                            StatusBadge("Search data", x.amber.fg, x.amber.bg)
+                                        else -> StatusBadge("Metadata", x.amber.fg, x.amber.bg)
+                                    }
+                                }
                             }
                         }
                     }

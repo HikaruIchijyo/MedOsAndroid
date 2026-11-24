@@ -59,6 +59,14 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
     var loaded by mutableStateOf(false)
         private set
 
+    /**
+     * True once the metadata scan of every SQLite file has landed. It opens each DB (sqlite_master
+     * plus a bounded count), which costs seconds on a big install, so it runs in a LATER phase than
+     * [loaded]: the pinned toolbar and browse screens paint as soon as the fast lists are ready.
+     */
+    var dbIndexLoaded by mutableStateOf(false)
+        private set
+
     /** True once the integrity scan has finished; until then "no content" is not a safe answer. */
     var statusLoaded by mutableStateOf(false)
         private set
@@ -101,18 +109,25 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
 
     suspend fun reload() {
         prime()
-        // Lists first: these are what Home, Library, Clinical and Q-Bank show.
+        // Fast lists first: these are what Home, Library, Clinical and Q-Bank show. genericDbIndex()
+        // is deliberately NOT in this batch — it opens every installed DB and held the toolbar and
+        // browse screens empty for seconds (BUGFIX: startup phase split).
         withContext(Dispatchers.IO) {
             documents = repo.allDocuments()
             clinicalArticles = repo.clinicalArticles()
             quizBanks = repo.quizBanks()
             drugs = repo.realDrugs()
-            genericDbIndex = repo.genericDbIndex()
             glossaryCount = repo.glossaryCount()
         }
         loaded = true
         revision += 1
         withContext(Dispatchers.IO) { runCatching { cache?.write(currentSnapshot()) } }
+        // Later phase: the DB metadata index. An empty list is safe until it lands — DB-dependent
+        // gating (Tools, Sanford, DDx/Pathways evidence) simply appears a moment later. The bumped
+        // revision refreshes composition with the real snapshot.
+        genericDbIndex = withContext(Dispatchers.IO) { repo.genericDbIndex() }
+        dbIndexLoaded = true
+        revision += 1
         // Integrity scan last: it reads every installed pack's manifest and must not delay the UI.
         status = withContext(Dispatchers.IO) { repo.dataStatus() }
         statusLoaded = true

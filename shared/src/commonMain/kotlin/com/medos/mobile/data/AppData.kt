@@ -98,6 +98,13 @@ class AppData(private val storage: SettingsStorage? = null) {
      */
     var openNextAsTab: Boolean = false
 
+    /**
+     * One-shot override from a topic list (DDx/Pathways): its reader must be pushed on the current
+     * stack so Back returns to the list, even when browser tabs are set to "Always". The shell
+     * consumes and clears it in its open/go handler; no tab is ever registered for that reader.
+     */
+    var forcePushNextRoute: Boolean = false
+
     // Quiz selection survives navigation
     var activeQuizBankId by mutableStateOf<Int?>(null)
     var activeQuizSubjectId by mutableStateOf<Int?>(null)

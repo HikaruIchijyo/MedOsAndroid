@@ -1,4 +1,4 @@
-# Drug data (`drug_reference.sqlite`)
+# Drug data (`<drug-reference>.sqlite`)
 
 A deep dive into the drug database — the most complex source. 192 MB, 2,663 drugs. Built from
 a drug reference, a clinical reference, terminology and regulatory labels. Build

@@ -3,6 +3,7 @@ package com.medos.mobile.data
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.data.packs.PackEntryInfo
+import com.medos.mobile.data.packs.PackLabels
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
@@ -287,6 +288,25 @@ object RepositorySelfTest {
             val utdHits = SqliteMedRepository(JvmPackStore(withUtd.absolutePath)).search("acetaminophen")
             check(utdHits.size == 1 && utdHits[0].route == "reader:utd:1") {
                 "UpToDate pack installed but hit missing/wrong: ${utdHits.map { "${it.title} → ${it.route}" }}"
+            }
+
+            // Shelf labels are display-only: collapse every Lexicom/P suffix to the user's spelling,
+            // and hide the derived UpToDate Pathways / DDX shelves at derivation time. Stored titles,
+            // ids, routes, articles and search hits are never touched.
+            check(PackLabels.displayLabel("Lexicom/L") == "Lexicom" &&
+                PackLabels.displayLabel("Lexicomp/P") == "Lexicom" &&
+                PackLabels.displayLabel("Lexicom/p") == "Lexicom" &&
+                PackLabels.displayLabel("Lexicomp / Lexi") == "Lexicom" &&
+                PackLabels.displayLabel("UpToDate") == "UpToDate") {
+                "Lexicom display variants not collapsed"
+            }
+            check(PackLabels.isDuplicateClinicalTabLabel("UpToDate Pathways") &&
+                PackLabels.isDuplicateClinicalTabLabel("UpToDate DDX") &&
+                PackLabels.isDuplicateClinicalTabLabel("UpToDate P") &&
+                PackLabels.isDuplicateClinicalTabLabel("Clinical Reference P") &&
+                !PackLabels.isDuplicateClinicalTabLabel("UpToDate") &&
+                !PackLabels.isDuplicateClinicalTabLabel("Pathways Reference")) {
+                "derived clinical shelf hide rule wrong"
             }
 
             val withAll = File(scratch, "with-all/packs").apply { mkdirs() }

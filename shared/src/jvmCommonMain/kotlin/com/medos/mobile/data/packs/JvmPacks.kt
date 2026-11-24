@@ -384,22 +384,30 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     override fun pending(folder: String): List<PackFile> = findPacks(folder).filter { file ->
         when (file.kind) {
             PackFileKind.Zip -> {
-                val m = readManifest(file.path)
-                if (m == null) {
-                    // A manifest-less zip is either a container or an unknown zip. Only a container
-                    // (flat, safe top-level .zip members — structural detection, no marker) is
-                    // hidden once a member records this outer zip's SHA in its install metadata.
-                    if (!isContainerZip(file.path)) return@filter true
-                    val containerSha = zipSha256(File(file.path))
-                    return@filter !containerAlreadyImported(containerSha)
+                val text = readManifestText(file.path)
+                when (manifestState(file.path, text)) {
+                    // A rejected staging manifest is not a pack and not a container: never offer it
+                    // for import, and never let it reach the "Invalid pack id" error path.
+                    ManifestState.REJECTED_SCRATCH -> return@filter false
+                    ManifestState.NONE -> {
+                        // A genuinely manifest-less zip is either a container or an unknown zip.
+                        // Only a container (flat, safe top-level .zip members — structural detection,
+                        // no marker) is hidden once a member records this outer zip's SHA.
+                        if (!isContainerZip(file.path)) return@filter true
+                        val containerSha = zipSha256(File(file.path))
+                        return@filter !containerAlreadyImported(containerSha)
+                    }
+                    ManifestState.PACK -> {
+                        val m = parsePackManifest(text!!) ?: return@filter true
+                        val installed = store.find(m.id) ?: return@filter true
+                        if (installed.manifest.version != m.version) return@filter true
+                        // Same id AND version: only skip when the bytes match what we installed (B2).
+                        // A same-version zip with different content must stay "waiting" so a rescan
+                        // can notice it and re-import it atomically.
+                        val incomingSha = zipSha256(File(file.path))
+                        incomingSha != readInstallMeta(m.id)?.zipSha256
+                    }
                 }
-                val installed = store.find(m.id) ?: return@filter true
-                if (installed.manifest.version != m.version) return@filter true
-                // Same id AND version: only skip when the bytes match what we installed (B2). A
-                // same-version zip with different content must stay "waiting" so a rescan can
-                // notice it and re-import it atomically.
-                val incomingSha = zipSha256(File(file.path))
-                incomingSha != readInstallMeta(m.id)?.zipSha256
             }
             PackFileKind.Database -> {
                 val db = File(file.path)
@@ -416,21 +424,46 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         return store.installed().any { readInstallMeta(it.id)?.containerSha == containerSha }
     }
 
-    /** The manifest inside [zipPath] without unpacking anything, or null when it is not a pack. */
-    fun readManifest(zipPath: String): PackManifest? = runCatching {
+    /** The raw manifest text inside [zipPath], read from the central directory only. */
+    private fun readManifestText(zipPath: String): String? = runCatching {
         java.util.zip.ZipFile(File(zipPath)).use { zip ->
             val entry = zip.getEntry(PackJson.MANIFEST) ?: return@runCatching null
-            parsePackManifest(zip.getInputStream(entry).readBytes().decodeToString())
+            zip.getInputStream(entry).readBytes().decodeToString()
         }
-    }.getOrNull() ?: readManifestViaCentralDirectory(zipPath)
+    }.getOrNull() ?: readManifestTextViaCentralDirectory(zipPath)
 
     /** ZIP64 archives can defeat ZipFile; read just the manifest entry through our own reader. */
-    private fun readManifestViaCentralDirectory(zipPath: String): PackManifest? = runCatching {
+    private fun readManifestTextViaCentralDirectory(zipPath: String): String? = runCatching {
         val entry = ZipCrypto.entries(zipPath) { it == PackJson.MANIFEST }.firstOrNull() ?: return@runCatching null
         ZipCrypto.open(zipPath, entry, ZipCrypto.Keys(0, 0, 0)).use { input ->
-            parsePackManifest(input.readBytes().decodeToString())
+            input.readBytes().decodeToString()
         }
     }.getOrNull()
+
+    /** The manifest inside [zipPath] without unpacking anything, or null when it is not a pack. */
+    fun readManifest(zipPath: String): PackManifest? = readManifestText(zipPath)?.let(::parsePackManifest)
+
+    /**
+     * Tri-state view of a ZIP's manifest:
+     *  - [PACK]: a real, valid MedOS pack manifest;
+     *  - [REJECTED_SCRATCH]: a manifest file exists but it is a scratch/staging document (the same
+     *    rule as [parsePackManifest]); such a ZIP is NOT a pack, NOT a container and must not stay
+     *    in the pending list forever;
+     *  - [NONE]: no manifest at all — an unknown zip, which may still be a container or raw PC data.
+     */
+    private enum class ManifestState { PACK, REJECTED_SCRATCH, NONE }
+
+    private fun manifestState(zipPath: String, text: String? = readManifestText(zipPath)): ManifestState {
+        if (text == null) return ManifestState.NONE
+        val obj = runCatching { PackJson.format.parseToJsonElement(text).jsonObject }.getOrNull()
+            ?: return ManifestState.NONE
+        val schema = runCatching { obj["schema"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
+        if (schema.isNotBlank() && schema.startsWith("medos.") && schema != ResourceV3Json.SCHEMA) {
+            return ManifestState.REJECTED_SCRATCH
+        }
+        if (obj.containsKey("qbanks") && obj["id"] == null) return ManifestState.REJECTED_SCRATCH
+        return if (parsePackManifest(text) != null) ManifestState.PACK else ManifestState.NONE
+    }
 
     /**
      * Structural detection of a category container. A MedOS pack always carries a root manifest,
@@ -605,11 +638,91 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         progress: (ImportProgress) -> Unit,
     ): List<PackImportResult> {
         val results = mutableListOf<PackImportResult>()
-        for (dir in findPackFolders(folder)) {
-            importUncompressedFolder(dir, progress)?.let { results += it }
+        val dirs = findPackFolders(folder)
+        if (dirs.isEmpty()) return results
+        // Build the source map once per scan, not per folder. It links an extracted folder back to
+        // the real zip (or container member) it came from by matching the manifest and payload
+        // signature, so adoption can record the source SHA instead of a folder-only fingerprint.
+        val sources = sourceRefs(folder)
+        for (dir in dirs) {
+            importUncompressedFolder(dir, progress, sources)?.let { results += it }
         }
         return results
     }
+
+    /** A real source zip (or a container member) matched to an extracted folder. */
+    private data class SourceRef(val zipSha: String, val containerSha: String, val payload: Map<String, Pair<Long, Long>>)
+
+    /** Manifest identity shared by a zip and the folder extracted from it. */
+    private fun manifestKey(text: String, id: String, version: String): String =
+        listOf(id, version, shaHex(text.toByteArray(Charsets.UTF_8))).joinToString("|")
+
+    /** v3 archives keep a top-level `files/` prefix that adoption strips. */
+    private fun sourcePath(name: String) = name.removePrefix("files/")
+
+    /** Payload signature from a zip's central directory: relative path → (size, CRC32). No decompression. */
+    private fun zipPayload(path: String): Map<String, Pair<Long, Long>> = runCatching {
+        ZipCrypto.entries(path) { true }
+            .filter { !it.name.endsWith("/") && it.name != PackJson.MANIFEST }
+            .associate { sourcePath(it.name) to (it.uncompressedSize to it.crc) }
+    }.getOrDefault(emptyMap())
+
+    /**
+     * Map every installed-ready zip under [folder] (including flat members of category containers)
+     * to its real SHA and, for a container member, the outer container SHA. Matching is by manifest
+     * identity AND payload signature, so a same-id/same-version zip with different bytes is never
+     * mistaken for the adopted copy (B2 stays pending for re-import).
+     */
+    private fun sourceRefs(folder: String): Map<String, List<SourceRef>> {
+        val out = HashMap<String, MutableList<SourceRef>>()
+        val scratch = File(File(store.root).apply { mkdirs() }, ".source-refs-${System.nanoTime()}")
+        try {
+            scratch.mkdirs()
+            for (file in findPacks(folder)) {
+                if (file.kind != PackFileKind.Zip) continue
+                val text = readManifestText(file.path)
+                when (manifestState(file.path, text)) {
+                    ManifestState.PACK -> {
+                        val m = parsePackManifest(text!!) ?: continue
+                        val ref = SourceRef(zipSha256(File(file.path)), "", zipPayload(file.path))
+                        out.getOrPut(manifestKey(text, m.id, m.version)) { ArrayList() } += ref
+                    }
+                    ManifestState.NONE -> {
+                        if (!isContainerZip(file.path)) continue
+                        val containerSha = zipSha256(File(file.path))
+                        val members = containerShape(file.path).members.take(100)
+                        runCatching {
+                            java.util.zip.ZipFile(file.path).use { zip ->
+                                members.forEachIndexed { index, (name, _) ->
+                                    val entry = zip.getEntry(name) ?: return@forEachIndexed
+                                    val safe = safeContainerMember(name) ?: return@forEachIndexed
+                                    val member = File(scratch, "$index-$safe")
+                                    runCatching {
+                                        zip.getInputStream(entry).use { input ->
+                                            member.outputStream().use { output -> input.copyTo(output) }
+                                        }
+                                        val memberText = readManifestText(member.absolutePath)
+                                        if (memberText != null && manifestState(member.absolutePath, memberText) == ManifestState.PACK) {
+                                            val mm = parsePackManifest(memberText) ?: return@runCatching
+                                            val ref = SourceRef(zipSha256(member), containerSha, zipPayload(member.absolutePath))
+                                            out.getOrPut(manifestKey(memberText, mm.id, mm.version)) { ArrayList() } += ref
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ManifestState.REJECTED_SCRATCH -> Unit
+                }
+            }
+        } finally {
+            scratch.deleteRecursively()
+        }
+        return out
+    }
+
+    /** Files hashed while adopting a folder; CRC32 lets us compare a folder to a zip without unpacking it. */
+    private data class FileHash(val size: Long, val sha: String, val crc: Long)
 
     /** Pack-shaped directories under [folder], shallow first; the installed store is excluded. */
     private fun findPackFolders(folder: String): List<File> {
@@ -634,7 +747,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         return out
     }
 
-    private fun importUncompressedFolder(dir: File, progress: (ImportProgress) -> Unit): PackImportResult? {
+    private fun importUncompressedFolder(
+        dir: File, progress: (ImportProgress) -> Unit, sources: Map<String, List<SourceRef>> = emptyMap(),
+    ): PackImportResult? {
         val manifestFile = File(dir, PackJson.MANIFEST)
         if (!manifestFile.isFile) return null
         val text = runCatching { manifestFile.readText() }.getOrNull() ?: return null
@@ -653,7 +768,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         if (expected.isEmpty()) return PackImportResult(id, false, "${dir.name} declares no files")
 
         progress(ImportProgress(dir.name, "verifying extracted pack", 0, expected.size, 0, 0))
-        val actual = HashMap<String, Pair<Long, String>>()
+        val actual = HashMap<String, FileHash>()
         contentRoot.walkTopDown().filter { it.isFile }.forEach { f ->
             val rel = contentRoot.toPath().relativize(f.toPath()).toString().replace(File.separatorChar, '/')
             if (rel == PackJson.MANIFEST || rel.startsWith(".")) return@forEach
@@ -662,7 +777,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val bad = expected.values.firstOrNull { info ->
             if (info.isLazy) false else {
                 val got = actual[info.path]
-                got == null || got.first != info.bytes || !got.second.equals(info.sha256, true)
+                got == null || got.size != info.bytes || !got.sha.equals(info.sha256, true)
             }
         }
         if (bad != null) {
@@ -672,7 +787,16 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         // The manifest bytes identify this extracted copy. Reusing the install-meta hash field means
         // a later automatic scan skips it instead of recopying gigabytes every 45 seconds.
         val fingerprint = shaHex(text.toByteArray(Charsets.UTF_8)) + ":" + expected.size
+        // Link the adopted folder back to the real source zip (or container member) by matching the
+        // manifest AND the payload signature (size + CRC32 per file). This is computed BEFORE the skip
+        // check because adoption records the real source SHA: a repeat folder scan must recognise that
+        // SHA too, or it would re-copy the pack every 45 seconds (moveIntoPlace replaces the live
+        // folder and invalidates the store). A same-id/same-version zip with DIFFERENT bytes cannot
+        // match the signature, so B2 re-import is preserved.
+        val signature = actual.mapValues { it.value.size to it.value.crc }
+        val ref = sources[manifestKey(text, id, version)]?.firstOrNull { it.payload == signature }
         skipIfSame(id, version, fingerprint, dir.name)?.let { return it }
+        if (ref != null) skipIfSame(id, version, ref.zipSha, dir.name)?.let { return it }
 
         val root = File(store.root).apply { mkdirs() }
         val needed = manifest.installBytes + (manifest.installBytes / 10)
@@ -700,7 +824,18 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             // Keep the original manifest for forward compatibility, exactly like a zip import.
             File(tmp, PackJson.MANIFEST).writeText(text)
             val prev = store.find(id)
-            writeInstallMeta(tmp, InstallMeta(zipSha256 = fingerprint, version = version, id = id, sourceName = dir.name, installedAt = java.time.Instant.now().toString()))
+            // [ref] was resolved above from the manifest key + payload signature. Recording its real
+            // source SHA (and container SHA) is what makes the original category-part zip and its
+            // container leave "waiting"; the fingerprint is only the fallback for a folder with no
+            // matching source zip.
+            writeInstallMeta(
+                tmp, InstallMeta(
+                    zipSha256 = ref?.zipSha ?: fingerprint,
+                    version = version, id = id, sourceName = dir.name,
+                    installedAt = java.time.Instant.now().toString(),
+                    containerSha = ref?.containerSha.orEmpty(),
+                ),
+            )
             val moved = moveIntoPlace(tmp, id)
             if (moved != null) return moved
             val verb = if (prev != null) "Updated" else "Installed"
@@ -710,8 +845,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }
 
-    private fun hashFile(file: File): Pair<Long, String> {
+    private fun hashFile(file: File): FileHash {
         val digest = MessageDigest.getInstance("SHA-256")
+        val crc = java.util.zip.CRC32()
         var size = 0L
         java.io.FileInputStream(file).use { input ->
             val buf = ByteArray(1 shl 20)
@@ -719,10 +855,15 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 val n = input.read(buf)
                 if (n <= 0) break
                 digest.update(buf, 0, n)
+                crc.update(buf, 0, n)
                 size += n
             }
         }
-        return size to digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+        return FileHash(
+            size,
+            digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) },
+            crc.value,
+        )
     }
 
     private fun shaHex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

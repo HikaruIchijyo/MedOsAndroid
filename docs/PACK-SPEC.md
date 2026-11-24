@@ -13,7 +13,7 @@ Every distributable module is a **`.zip`** file. No `.pack`.
 
 - `manifest.json` is the authoritative metadata and integrity record.
 - `files/` contains the real content. Readers open files by path inside the installed resource.
-- Original relative paths are preserved under `files/` (e.g. `files/data/installed-qbank/STEP-1-2026-march/media/L123.jpg`).
+- Original relative paths are preserved under `files/` (e.g. `files/data/<qbank>/<subject>/media/L123.jpg`).
 
 ## Compression (smart, high)
 
@@ -40,11 +40,11 @@ Every distributable module is a **`.zip`** file. No `.pack`.
   "icon": "files/data/qbank/example/step1.png",
   "capabilities": ["qbank"],
   "files": [
-    {"path":"files/data/.../installed-qbankSTEP1-2026-march.db","bytes":123,"sha256":"...","method":"deflate","role":"qbank-db"},
+    {"path":"files/data/.../<your-question-bank>.db","bytes":123,"sha256":"...","method":"deflate","role":"qbank-db"},
     {"path":"files/data/.../media/L123.jpg","bytes":456,"sha256":"...","method":"store","role":"media"}
   ],
   "dbs": [
-    {"path":"files/data/.../installed-qbankSTEP1-2026-march.db","role":"qbank","schemaKind":"qbank.v1","tables":{"Questions":3800,"Answers":19000}}
+    {"path":"files/data/.../<your-question-bank>.db","role":"qbank","schemaKind":"qbank.v1","tables":{"Questions":3800,"Answers":19000}}
   ],
   "source": {"archive":"<your-source-archive>.zip","sourcePaths":["MedOS/data/qbank/example/"],"builtAt":"2026-11-22","builder":"medos-build-v3"},
   "installBytes": 123456789,

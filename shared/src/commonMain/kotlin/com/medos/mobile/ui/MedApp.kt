@@ -284,7 +284,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val pinnedRoutes = pinned.map { it.route }
     val parent = parentTab(route)
     val focus = route == "reader" && data.reader.focusMode
-    val showBar = !focus && (route in pinnedRoutes || (parent != null && parent in pinnedRoutes))
+    // The dock belongs to top-level tabs only. A pushed/secondary screen (reader, drug, calc,
+    // settings, ...), a deep link with arguments (qbank:1:2, search:term, reader:<id>) and a Q-Bank
+    // drill-down all hide it; LocalBarLift then drops to 0.dp so the floating dock owns the gap.
+    // Back restores the exact pinned route, so the bar reappears by itself.
+    val topLevel = Feature.fromRoute(route)?.route == route
+    val inQBankDetail = data.activeQuizBankId != null || data.activeQuizSubjectId != null ||
+        data.activeQuizSystemId != null
+    val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
     val activeTab = if (route in pinnedRoutes) route else parent
 
     // An import opens its log sheet by itself, over whatever the user is looking at.
@@ -387,15 +394,20 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // A top-level destination is a tab: switching to it resets history instead of stacking
     // it, so back (button or edge swipe) never walks through the tabs you visited.
     val open: (String) -> Unit = { r ->
-        if (r in availableRoutes) router.tab(r)
+        // A topic list (DDx/Pathways) asks for its reader to be pushed so Back returns to the list.
+        // Consume the one-shot request here, before any tab decision, so "Always open in tab" cannot
+        // turn that reader into a tab with no way back.
+        val forcePush = data.forcePushNextRoute
+        data.forcePushNextRoute = false
+        if (!forcePush && r in availableRoutes) router.tab(r)
         else {
             // Focusing an already-open tab is always tab behaviour; a brand-new open follows the
             // setting. Like a browser, switching to an open tab starts that tab at its own root
             // instead of stacking it on top of whichever tab you were reading — Back still walks
             // the pages you visited inside a tab. Back-navigation never comes through here, so a
             // closed tab stays closed.
-            val focused = settings.browserTabs && data.tabFor(r) != null
-            data.openNextAsTab = focused || (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always)
+            val focused = !forcePush && settings.browserTabs && data.tabFor(r) != null
+            data.openNextAsTab = !forcePush && (focused || (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always))
             if (focused) router.tab(r) else router.push(r)
         }
     }

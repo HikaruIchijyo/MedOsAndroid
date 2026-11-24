@@ -91,7 +91,7 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 ./gradlew :desktopApp:run --args='--rawzip-fts-selftest'    # old FTS4 zip keeps its search index
 ./gradlew :desktopApp:run --args='--fts-selftest'           # probe bundled FTS3/FTS4/spellfix1
 ./gradlew :desktopApp:run --args='--glb-selftest'           # parse a synthetic GLB
-./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/qbank.db'
+./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/<your-question-bank>.db'
 ```
 
 Android builds need the local AAPT2 override:

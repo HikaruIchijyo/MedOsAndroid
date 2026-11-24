@@ -83,15 +83,15 @@ zips are device hygiene only.
 | `Refs.qId,refTitle,refLink,refType` | optional |
 | `Search` | optional; use if present, else derived index |
 
-## Plain-text question cells (SampleVendor and similar)
+## Plain-text question cells (sample third-party banks)
 
 Vendor banks from the original app encrypt their HTML cells (`medos-plain:` / `v2:` / legacy AES).
-Some third-party qbanks — for example a `SampleVendor Ethics` zip — ship the **same schema** with
+Some third-party qbanks — for example a sample ethics-pack zip — ship the **same schema** with
 readable question/answer/explanation text and **no marker**. `QBankCrypto.decrypt()` now tries legacy
 AES first and, only when that fails and the cell actually looks like readable text (word spaces,
 HTML, punctuation), returns the literal cell. Genuinely corrupt encrypted cells still show the
 friendly "could not be decrypted" message. The bank is titled from the DB's zip folder
-(`data/SampleVendor_Ethics/Ethics.db` → **SampleVendor Ethics**) when no known vendor word matches.
+(`data/<example-vendor>/<subject>.db` → **Example Vendor Subject**) when no known vendor word matches.
 
 Check any external qbank end-to-end (import → reader → real question text) with:
 
@@ -99,10 +99,10 @@ Check any external qbank end-to-end (import → reader → real question text) w
 ./gradlew :desktopApp:run --args="--external-qbank-check /path/to/bank.zip"
 ```
 
-The original SampleVendor zip uses Windows `\` path separators and has no root `manifest.json`; it is
+A sample third-party zip uses Windows `\` path separators and has no root `manifest.json`; it is
 installed by the raw-data converter. A normalized copy with forward slashes and a root manifest
 takes the compat-adapter path. **Both** import, and both now read 27 questions with real text.
-Caveat: the SampleVendor DB's `mediaName` values point to question images that are not in the zip, so those
+Caveat: that sample DB's `mediaName` values point to question images that are not in the zip, so those
 images render blank — a limitation of the source pack, not the importer.
 
 ## Import behavior

@@ -1,7 +1,7 @@
 # What to test
 
 This build carries the full fix batch: calculators/rendering (from the previous pass) plus the
-Q-Bank review flow with its floating start dock and presets, real Peek previews, PDF long-press
+Q-Bank review flow with its floating start dock, real Peek previews, PDF long-press
 highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sections below.
 
 ## Calculators
@@ -32,12 +32,14 @@ highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sec
    `<style>` blocks are decoded before stripping, so no literal `<i>` or `.nowrap { … }` rule leaks
    into clinical reference or Q-Bank text either.
 
-## Q-Bank: floating dock, presets, resume and incorrect answers
-8. Open **Q-Bank → any bank → a subject**. The tutor/timed switch, block presets, −/+ stepper and
+## Q-Bank: floating dock, resume and incorrect answers
+8. Open **Q-Bank → any bank → a subject**. The tutor/timed switch, − / number / + stepper and
    Start button are a **floating dock pinned above the bottom**: scroll to the last subject and
-   confirm the list reserves space so nothing is hidden behind it. Tap the **10 / 20 / 40 / All**
-   presets to set the block size directly; also tap the count number to open a dialog and type an
-   exact number (e.g. 25) — leave it blank for "All". Confirm the summary tracks every change.
+   confirm the list reserves space so nothing is hidden behind it. Before selection the count is a
+   neutral 40; after selecting a subject it auto-adjusts to the smaller of 40 and the questions
+   actually available. Use − and + to change the block by one, or tap the count to type an exact
+   number (e.g. 25) — leave it blank for "All". Confirm the summary and Start label track every
+   change and the count never exceeds what is available.
 9. Open Q-Bank again with a saved session: the **Resume session** card appears. Uninstall/hide the
    pack that session came from and reopen Q-Bank — the card still appears with a labelled fallback
    and tapping it does not crash.

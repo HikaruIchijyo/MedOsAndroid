@@ -51,7 +51,7 @@ Unknown-but-valid databases are still imported and listed in Modules as metadata
 
 ## 3. Q-Bank schema (the most common one to author)
 
-Canonical Q-Bank shape (`docs/DATABASES.md:56-76`):
+Canonical Q-Bank shape (`docs/DATABASES.md:57-77`):
 
 | Table | Columns the readers use |
 |---|---|
@@ -75,15 +75,15 @@ CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER);
 CREATE TABLE Systems(id INTEGER, name TEXT, count INTEGER);
 ```
 
-Evidence: `docs/DATABASES.md:58-62`, `shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/
+Evidence: `docs/DATABASES.md:59-63`, `shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/
 RepositorySelfTest.kt:42-47`, `docs/PACK-SPEC.md:67`. Extra detail is optional and read verbatim when
 present; nothing is invented or filled in (`docs/ARCHITECTURE.md:95`, `README.md:18-22`).
 
 **Search conversion matters.** PC Q-Banks use FTS4 `Search` plus a `spell` (spellfix1) table. FTS4
 must be built as FTS5 with the same columns, `tokenize='porter unicode61'` and, where useful,
 `prefix='2 3 4'`; drop `spell` (spellfix1 is not loadable on Android)
-(`docs/DATABASES.md:78-92`). Keep `entries_fts` in `global_search.sqlite` as the only global index
-(`docs/DATABASES.md:11-16`, `:89`).
+(`docs/DATABASES.md:79-93`). Keep `entries_fts` in `<search-feeds>.sqlite` as the only global index
+(`docs/DATABASES.md:12-19`, `:90`).
 
 Encrypted cells are decrypted **on device** from the source answers — legacy PBKDF2 + AES-CBC
 and AES-GCM (`README.md:57`). You never send a password to us; the
@@ -97,9 +97,9 @@ converter asks for it in memory only (`README.md:57`, `docs/PACK-SPEC.md:3-16`).
 | Dose rules | `drug_dosing_rules`: `drug_id`, `indication_id`, `population`, `route`, `mg_per_kg_low/high`, `fixed_dose_low/high`, `dose_unit`, `dose_basis`, `divisions_per_day`, `max_mg_per_day`, `review_status`, `source_section_id` | `docs/DRUG_DATA.md:27-43` |
 | Articles / clinical reference | `Docs(docName, title, content)` + `TOC` (legacy bank-style compat may omit `TOC`) | `docs/PACK-SPEC.md:68-70`, `SchemaRegistry.kt:81-100` |
 | Glossary | `glossary(id, term, definition)` (+ optional `glossary_fts`) | `shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/RepositorySelfTest.kt:277`, `SchemaRegistry.kt:177-182` |
-| Diseases | `diseases(document_id, disease_name, source, primary_system, content_preview, clinical_synthesis_json, treatment_pearls_json)` + optional `disease_algorithms` | `RepositorySelfTest.kt:100`, `SchemaRegistry.kt:183-187`, `docs/DATABASES.md:42` |
-| differential | `differential(id1, id2, id1diagnosis, id2diagnosis, signs, tests)`, `diagnoses(id, diagnosisName, ismain)` | `docs/DATABASES.md:74-76`, `SchemaRegistry.kt:171-176` |
-| Global search feed | `entries(id, source, kind, external_id, title, subtitle, href, search_text, preview_json, weight)` + `entries_fts` (FTS5) | `docs/DATABASES.md:32-36`, `RepositorySelfTest.kt:240` |
+| Diseases | `diseases(document_id, disease_name, source, primary_system, content_preview, clinical_synthesis_json, treatment_pearls_json)` + optional `disease_algorithms` | `RepositorySelfTest.kt:100`, `SchemaRegistry.kt:183-187`, `docs/DATABASES.md:43` |
+| differential | `differential(id1, id2, id1diagnosis, id2diagnosis, signs, tests)`, `diagnoses(id, diagnosisName, ismain)` | `docs/DATABASES.md:74-77`, `SchemaRegistry.kt:171-176` |
+| Global search feed | `entries(id, source, kind, external_id, title, subtitle, href, search_text, preview_json, weight)` + `entries_fts` (FTS5) | `docs/DATABASES.md:33-37`, `RepositorySelfTest.kt:240` |
 | Anatomy / tools | `assets`, `models` table tokens plus real `.glb`/`.gltf` files; only GLB rows open the viewer | `SchemaRegistry.kt:198-203`, `README.md:48`, `README.md:64` |
 | Books / PDFs | Real `.pdf`/`.epub` files under `files/`, optional chapter index (`books`, `headings`, `heading_fts`) | `docs/PACK-SPEC.md:75`, `SchemaRegistry.kt:118-123`, `README.md:37` |
 | Calculators | No data needed — 55 formula specs, 22 score specs and a 191-entry catalog are built in | `CalcSpecs.kt:102-691`, `CalcScores.kt:29+`, `CalcSpecs.kt:965-1287`, `README.md:33` |
@@ -114,7 +114,7 @@ Run the offline self-tests before shipping a pack:
 ```sh
 ./gradlew :desktopApp:run --args='--ci-selftests'              # all offline gates
 ./gradlew :desktopApp:run --args='--converter-selftest'        # build + verify a real pack
-./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/qbank.db'
+./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/<your-question-bank>.db'
 ```
 
 `--ci-selftests` already includes the schema-registry and screen-coverage checks

@@ -1168,6 +1168,15 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     val tabs = if (hasSanford) listOf("Monographs", "Sanford") else listOf("Monographs")
     var drugTab by remember { mutableStateOf(tabs.first()) }
     var sanford by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
+    // A Sanford topic opens IN this screen: the list, the verbatim document and its back-to-list
+    // control all live here. Tapping a topic never jumps into the generic reader.
+    var sanfordDetailId by remember { mutableStateOf<String?>(null) }
+    var sanfordDetail by remember { mutableStateOf<ReaderDocument?>(null) }
+    LaunchedEffect(sanfordDetailId, repo) {
+        val id = sanfordDetailId
+        sanfordDetail = if (id == null) null else withContext(Dispatchers.IO) { repo.document(id) }
+    }
+    PlatformBackHandler(enabled = sanfordDetailId != null) { sanfordDetailId = null }
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
         if (drugs.isEmpty()) {
@@ -1179,6 +1188,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     LaunchedEffect(q, drugTab, repo) {
         if (drugTab != "Sanford") {
             sanford = emptyList()
+            sanfordDetailId = null
             return@LaunchedEffect
         }
         delay(160)
@@ -1187,12 +1197,35 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) { TabBadge() } }
         if (hasSanford) item { Segmented(tabs, drugTab, { it }, { drugTab = it }) }
+        if (drugTab == "Sanford" && sanfordDetailId != null) {
+            item {
+                TextButton({ sanfordDetailId = null }) {
+                    Icon(Icons.Rounded.ArrowBack, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Back to Sanford topics")
+                }
+            }
+            val detail = sanfordDetail
+            if (detail == null) item {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Muted("Opening the topic…")
+                }
+            } else {
+                item { Text(detail.title, style = MaterialTheme.typography.headlineSmall) }
+                if (detail.subtitle.isNotBlank()) item { Muted(detail.subtitle) }
+                detail.sections.forEach { section ->
+                    if (section.heading.isNotBlank()) item { Text(section.heading, style = MaterialTheme.typography.titleMedium) }
+                    item { Text(section.body, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+            return@LazyColumn
+        }
         item { SearchField(q, { q = it }, if (drugTab == "Sanford") "Search Sanford topics" else "Search drugs") }
         if (drugTab == "Sanford") {
             items(sanford, key = { it.id }) { topic ->
                 ItemCard(Icons.Rounded.MenuBook, Med.extras.violet, topic.title, topic.subtitle) {
-                    data.activeDocumentId = topic.id
-                    onOpen("reader")
+                    sanfordDetailId = topic.id
                 }
             }
             if (sanford.isEmpty()) item {
@@ -1586,9 +1619,11 @@ fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
 }
 
 /**
- * Shared list for the two new readers. Every row is a real topic from an installed database; a
- * device without that database is gated out of the feature and, if opened by an old link, simply
- * sees the honest empty state. Bodies are read through [MedRepository.document] when tapped.
+ * Shared list for the two deep-link-only readers (DDx and Pathways). Every row is a real topic from
+ * an installed database; a device without that database is gated out of the feature and, if opened
+ * by an old link, simply sees the honest empty state. The list is the landing screen — the reader is
+ * never opened automatically. A tap uses the explicit `reader:<id>` route and asks the shell to push
+ * it instead of opening a tab, so Back returns here with the query and scroll position intact.
  */
 @Composable
 private fun TopicReaderList(
@@ -1597,9 +1632,9 @@ private fun TopicReaderList(
     source: (String) -> List<ReaderDocument>,
     data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit,
 ) {
-    // Keep the search and scroll position when a topic is opened and Back returns here. The reader
-    // route is separate; the selection lives in data.activeDocumentId, so the list itself only has
-    // to remember its own view state. Deep links still open a topic directly via the reader route.
+    // Keep the search and scroll position when a topic is opened and Back returns here. The explicit
+    // reader:<id> route carries the document id; no shared selection is set here, so a stale
+    // activeDocumentId cannot show the wrong topic. Deep links still open a topic directly.
     var q by rememberSaveable(sourceKey) { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
     val listState = rememberLazyListState()
@@ -1624,8 +1659,10 @@ private fun TopicReaderList(
         item { SearchField(q, { q = it }, searchHint) }
         items(entries, key = { it.id }) { d ->
             ItemCard(icon, tone, d.title, d.subtitle) {
-                data.activeDocumentId = d.id
-                onOpen("reader")
+                // Explicit topic route + forced push: the shell sets activeDocumentId from the
+                // route and Back lands on this list even with browser tabs on.
+                data.forcePushNextRoute = true
+                onOpen("reader:${d.id}")
             }
         }
         if (entries.isEmpty()) item {

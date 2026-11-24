@@ -1,6 +1,6 @@
 # MedOs architecture map
 
-Static map of this tree at `HEAD d7ec939` (`refactor(modules): route compat/generic DBs into their app sections`). Derived from `git`/`grep`/`read` only: no network, no source/test/manifest/device edits, no commits. All paths are repo-relative; `L<n>` = 1-based line. `composeApp/` holds stale build output only — no source set, no module in `settings.gradle.kts:L1-4`.
+Static map of the current tree. Derived from `git`/`grep`/`read` only: no network, no source/test/manifest/device edits, no commits. All paths are repo-relative; `L<n>` = 1-based line (approximate — verify against the source). `composeApp/` holds stale build output only — no source set, no module in `settings.gradle.kts:L1-4`.
 
 ## 1. Module / source-set map
 
@@ -108,11 +108,11 @@ CLI flags parsed in `desktopApp/src/main/kotlin/com/medos/desktop/Main.kt`: `--c
 
 `ciSelfTests()` registry (`Main.kt`) = 22 tests: converter, repository, diseases, search-health, user-pack, v3-pack, import-pathways, encrypted-zip, calculators, backup, anki-export, pdf-export, highlights, search-ui, appdata-restore, quiz-progress, module-groups, schema-registry, import-rewire, qbank-family, screen-coverage, container-import. CI command `.github/workflows/build.yml:L64-69`: `./gradlew :desktopApp:run --args="--ci-selftests" --no-daemon`; docs variant adds `--offline`. Compile gate: `:shared:compileKotlinDesktop :desktopApp:compileKotlin --no-daemon`.
 
-`BugfixSelfTest.run()` = 19 checks (`shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/BugfixSelfTest.kt`; header prints `BUGFIX SELFTEST OK · ${lines.size} checks` at L152-153). `ModuleGroupsSelfTest.run()` prints `ModuleGroups OK · $checks checks` (`ModuleGroupsSelfTest.kt:L229-230`). Runtime count from the test header = **46** (30 direct `check(...)` call sites + 12 `routedDbs.forEach` cases + 4 `visibleOnlyDbs.forEach` cases). The 32 `check("` lines include the two in-loop call sites, so adding 12 and 4 to all 32 double-counts them.
+`BugfixSelfTest.run()` = 19 checks (`shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/BugfixSelfTest.kt`; header prints `BUGFIX SELFTEST OK · ${lines.size} checks` at L152-153). `ModuleGroupsSelfTest.run()` prints `ModuleGroups OK · $checks checks` (`ModuleGroupsSelfTest.kt:L229-230`). Runtime count from the test header = **46** (30 direct `check(...)` call sites + 12 `routedDbs.forEach` cases + 4 `visibleOnlyDbs.forEach` cases). The 32 `check("` lines include the two in-loop call sites, so adding 12 and 4 to all 32 double-counts them. `ScreenCoverageSelfTest.run()` prints `ScreenCoverage OK · $checks checks` (`shared/src/jvmCommonMain/kotlin/com/medos/mobile/ui/ScreenCoverageSelfTest.kt:L92-93`); current count = **178**.
 
 Self-test files: `commonMain` — `AnkiExportSelfTest.kt`, `PdfExportSelfTest.kt`, `SearchUiSelfTest.kt`, `HighlightSelfTest.kt` (under `ui/`); `jvmCommonMain` — `AppDataRestoreSelfTest.kt`, `BackupSelfTest.kt`, `BugfixSelfTest.kt`, `CalcSelfTest.kt`, `GlbSelfTest.kt`, `ModuleGroupsSelfTest.kt`, `QBankCryptoSelfTest.kt`, `QuizProgressSelfTest.kt`, `RepositorySelfTest.kt`, `packs/{DeviceConverter,EncryptedZip,ExternalQbank,ImportPathways,UserPack,V3Pack}SelfTest.kt`.
 
-## 7. Kate regression verification (current tree, `HEAD d7ec939`)
+## 7. Kate regression verification (current tree)
 
 Base: `git merge-base kate rewrite/data-core` = `deff58f3d15988478799390f56bcf94d007dd363` (`v4.1: flat path-first import, live logs, delete-all-data, verify & repair`). Branch `kate-calculators-old-local` exists locally (`git branch --list`), alongside `dev`, `kate`, `* rewrite/data-core`. Verification is static grep/read of the current tree, not a runtime run.
 
@@ -122,6 +122,6 @@ Base: `git merge-base kate rewrite/data-core` = `deff58f3d15988478799390f56bcf94
 | Live logs | PRESENT | `Packs.kt:L262` `PackInstaller.setLogSink` default; `JvmPacks.kt:L325-333` process-wide `liveLog` + `MAX_LOG_BYTES = 512*1024`; `ImportController.kt:L122-126` installs sink on init; `LogsSheet`/log UI via `data.log(LogLevel.Warn,"Import",text)`; draggable sheets and long-press-to-copy are UI-side (not verified statically here) |
 | Delete-all-data | PRESENT | `Platform.kt:L142` expect; `SettingsScreens.kt:L101-138` typed `DELETE`, cancels work, logs, onboarding; `Platform.android.kt:L280-294` / `Platform.desktop.kt:L137-150` actuals remove pack children + `import.log`/`pdf-notes`; `MedApp.kt:L517` route |
 | Verify & repair | PRESENT | `Packs.kt:L147-157` `PackVerification`, `L184-189` `PackStore.verifyAndRepair()` default; `JvmPacks.kt:L143-171` per-entry check/materialise with canonical-path guard `L156-159`; `SettingsScreens.kt:L484-527` developer button/report; `MedApp.kt:L524` route |
-| Self-tests for flat media / tabs-off default | PRESENT | `Main.kt:L39-58` includes converter/import-pathways/rawzip variants; `DeviceConverterSelfTest.kt`, `ImportPathwaysSelfTest.kt`, `SearchUiSelfTest.kt` present; `ciSelfTests()` runs 21 entries |
+| Self-tests for flat media / tabs-off default | PRESENT | `Main.kt:L39-58` includes converter/import-pathways/rawzip variants; `DeviceConverterSelfTest.kt`, `ImportPathwaysSelfTest.kt`, `SearchUiSelfTest.kt` present; `ciSelfTests()` runs 22 entries |
 
-Net: all four named Kate features plus the calculators branch are present in the current tree; self-test counts in §6 now match the current tree: 21 CI entries and 46 module-groups checks.
+Net: all four named Kate features plus the calculators branch are present in the current tree; self-test counts in §6 now match the current tree: 22 CI entries, 19 bugfix checks, 178 screen-coverage checks and 46 module-groups checks.

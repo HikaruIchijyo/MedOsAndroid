@@ -631,6 +631,20 @@ private fun SubjectPicker(
         }
     }
 
+    /** Seed a real block size from the NEW pool: min(40, available), never more than it holds. */
+    fun autoCount(nextPool: Int) {
+        data.activeQuizBlockSize = if (nextPool > 0) minOf(40, nextPool) else 40
+        data.quizCountNote = null
+    }
+
+    fun poolFor(nextMixed: Boolean, ids: Set<Int>, subjectId: Int?, systemId: Int?): Int = when {
+        nextMixed && ids.isNotEmpty() -> bank.usableSubjects.filter { it.id in ids }.sumOf { it.questionCount }
+        !nextMixed && subjectId != null ->
+            systemId?.let { id -> systems.firstOrNull { it.id == id }?.questionCount }
+                ?: bank.usableSubjects.firstOrNull { it.id == subjectId }?.questionCount ?: 0
+        else -> 0
+    }
+
     fun toggleSubject(id: Int) {
         if (mixed) {
             // Derive from the NEW set, not the stale captured one: deselecting the last mixed
@@ -640,13 +654,16 @@ private fun SubjectPicker(
                 mixed = false
                 data.quizMixedSubjectIds = emptySet()
                 data.activeQuizSubjectId = id
+                autoCount(poolFor(false, emptySet(), id, data.activeQuizSystemId))
             } else {
                 data.quizMixedSubjectIds = next
+                autoCount(poolFor(true, next, null, null))
             }
             data.activeQuizQuestionId = null
         } else {
             data.activeQuizSubjectId = id
             data.activeQuizQuestionId = null
+            autoCount(poolFor(false, emptySet(), id, data.activeQuizSystemId))
         }
         data.quizCountNote = null
     }
@@ -688,10 +705,15 @@ private fun SubjectPicker(
             item { SectionLabel("System") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { SystemChip("All systems", systemId == null, tone) { data.activeQuizSystemId = null } }
+                    item { SystemChip("All systems", systemId == null, tone) {
+                        data.activeQuizSystemId = null
+                        autoCount(poolFor(false, emptySet(), data.activeQuizSubjectId, null))
+                    } }
                     items(systems, key = { it.id }) { s ->
                         SystemChip(s.name, systemId == s.id, tone) {
-                            data.activeQuizSystemId = if (systemId == s.id) null else s.id
+                            val next = if (systemId == s.id) null else s.id
+                            data.activeQuizSystemId = next
+                            autoCount(poolFor(false, emptySet(), data.activeQuizSubjectId, next))
                         }
                     }
                 }
@@ -709,9 +731,16 @@ private fun SubjectPicker(
                     selected = mixed,
                     onClick = {
                         mixed = !mixed
-                        data.quizMixedSubjectIds = if (mixed) {
+                        val ids = if (mixed) {
                             data.activeQuizSubjectId?.let { setOf(it) } ?: emptySet()
                         } else emptySet()
+                        data.quizMixedSubjectIds = ids
+                        // Turning mixed on with the current subject is the first mixed item: seed a
+                        // real count from that pool. Turning it off falls back to that subject.
+                        autoCount(
+                            if (mixed) poolFor(true, ids, null, null)
+                            else poolFor(false, emptySet(), data.activeQuizSubjectId, data.activeQuizSystemId),
+                        )
                         data.quizCountNote = null
                     },
                     label = { Text("Mix subjects") },
@@ -805,9 +834,10 @@ fun thousands(n: Int): String {
 }
 
 /**
- * Inline start bar for Q-Bank block setup: tutor / timed switch, a question-number stepper
- * (− / exact number / +, tap the number to type, presets 10/20/40/All), the real available count
- * and a Start button labelled with the exact number of questions that will be created.
+ * Inline start bar for Q-Bank block setup: tutor / timed switch, a real question-number stepper
+ * (− / exact number / +, tap the number to type), the available count and a Start button labelled
+ * with the exact number of questions that will be created. With no subject chosen the dock stays
+ * visible with a neutral 40, an inactive stepper and a disabled Start.
  */
 @Composable
 fun QBankStartBar(
@@ -830,7 +860,9 @@ fun QBankStartBar(
         empty -> "Choose subjects to begin"
         else -> "Start ${thousands(startCount)} questions"
     }
-    val field = if (empty) "—" else if (count == -1) "All" else "$count Q"
+    // Neutral default, not a placeholder: with nothing selected the dock shows a real 40 but the
+    // stepper and Start are disabled. Selecting a subject replaces it with min(40, available).
+    val field = if (empty) "40" else if (count == -1) "All" else "$count Q"
 
     Column(
         Modifier.fillMaxWidth()
@@ -846,17 +878,6 @@ fun QBankStartBar(
                 modifier = Modifier.weight(1f))
             note?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = Med.extras.amber.fg, maxLines = 1)
-            }
-        }
-        // Manual block presets: pick a size directly instead of only stepping by one.
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf(10, 20, 40, -1)) { n ->
-                FilterChip(
-                    selected = count == n,
-                    onClick = { onCount(n) },
-                    enabled = !empty && available > 0,
-                    label = { Text(if (n == -1) "All questions" else "$n questions") },
-                )
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -882,7 +903,8 @@ fun QBankStartBar(
                     Icon(Icons.Rounded.Remove, "One fewer question", Modifier.size(18.dp))
                 }
                 Box(
-                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onTypeCount)
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .then(if (empty) Modifier else Modifier.clickable(onClick = onTypeCount))
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -6,24 +6,34 @@ package com.medos.mobile.data.packs
  * source pack stays authoritative and verbatim in the repository and in search.
  */
 object PackLabels {
-    /**
-     * R13: the user's own spelling is `Lexicom`. Vendor manifests use several casings and a `/P`
-     * suffix (`Lexicomp/P`, `Lexicom/p`, `Lexicom/P`, …). Collapse every such variant to exactly
-     * `Lexicom` for display. Any other label is returned byte-for-byte unchanged.
-     */
-    fun displayLabel(raw: String): String =
-        if (Regex("^lexicom(p)?/p$", RegexOption.IGNORE_CASE).matches(raw.trim())) "Lexicom" else raw
+    /** `Lexicom/L`, `Lexicomp/P`, `Lexicom/p` and spaced slash variants, case-insensitive. */
+    private val LEXICOM_VARIANT = Regex("^lexicomp?\\s*/\\s*(p|l|lexi|lexicomp)$", RegexOption.IGNORE_CASE)
 
     /**
-     * R12: the duplicate "clinical reference P" / "UpToDate P" shelf repeats content already shown
-     * under UpToDate. Hide only that derived shelf from the visible clinical tabs; its articles,
-     * search hits and deep links remain in the data. The trailing standalone `P` token is what
-     * distinguishes the duplicate from the real vendor shelf.
+     * R13: the user's own spelling is `Lexicom`. Vendor manifests use several casings and a `/P`
+     * or `/L` suffix (`Lexicomp/P`, `Lexicom/p`, `Lexicom / L`, …). Collapse every such variant to
+     * exactly `Lexicom` for display. Any other label is returned byte-for-byte unchanged.
+     */
+    fun displayLabel(raw: String): String =
+        if (LEXICOM_VARIANT.matches(raw.trim())) "Lexicom" else raw
+
+    /**
+     * Hide only derived duplicate shelves from the visible clinical tabs; their articles, search
+     * hits and deep links remain in the data. Two cases:
+     *  - the duplicate "clinical reference P" / "UpToDate P" shelf (trailing standalone `P`);
+     *  - the verbatim UpToDate Pathways / UpToDate DDX topic feeds, whose raw HTML/JSON is unreadable
+     *    as a shelf and which are deep-link-only screens. Both require the UpToDate stem plus the
+     *    specific token, so an unrelated shelf that merely mentions a pathway is never hidden.
      */
     fun isDuplicateClinicalTabLabel(label: String): Boolean {
-        val tokens = label.trim().lowercase().split(Regex("\\s+"))
-        if (tokens.lastOrNull() != "p") return false
-        val stem = tokens.dropLast(1).joinToString(" ")
-        return stem.contains("uptodate") || stem.contains("clinical reference")
+        val trimmed = label.trim().lowercase()
+        val tokens = trimmed.split(Regex("\\s+"))
+        val trailingP = tokens.lastOrNull() == "p" &&
+            tokens.dropLast(1).joinToString(" ").let {
+                it.contains("uptodate") || it.contains("clinical reference")
+            }
+        val upToDate = trimmed.contains("uptodate")
+        return trailingP ||
+            (upToDate && (trimmed.contains("pathway") || trimmed.contains("ddx")))
     }
 }
