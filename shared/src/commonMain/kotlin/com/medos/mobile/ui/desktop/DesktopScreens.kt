@@ -37,6 +37,7 @@ import com.medos.mobile.ui.screens.ThemeTile
 import com.medos.mobile.ui.screens.tone
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -247,11 +248,30 @@ fun DesktopSearch(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
         delay(180)
         val found = try {
             withContext(Dispatchers.IO) { repo.search(query) }
+        } catch (e: CancellationException) {
+            data.logEvent(
+                Diagnostics.Phase.SEARCH, "search_cancelled",
+                kv = Diagnostics.sanitizeKv("qlen" to query.length),
+                out = Diagnostics.Out.CANCEL, reason = Diagnostics.Reason.SEARCH_CANCEL,
+            )
+            // Cancellation is not a search error: propagate it and write no further state.
+            throw e
         } catch (e: Exception) {
-            data.log(LogLevel.Error, "Search", "query “$query” failed: ${e.message}")
+            // Exception class only — e.message can carry the query, a path or a secret.
+            data.logEvent(
+                Diagnostics.Phase.SEARCH, "search_failed",
+                kv = Diagnostics.sanitizeKv("qlen" to query.length, "error" to Diagnostics.exceptionClass(e)),
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.SEARCH_EXCEPTION,
+            )
             emptyList()
         }
         hits = (found + rd.localSearchHits(query)).distinctBy { "${it.source.label}:${it.title}" }
+        data.logEvent(
+            Diagnostics.Phase.SEARCH, "search_done",
+            kv = Diagnostics.sanitizeKv("qlen" to query.length, "hits" to hits.size),
+            out = if (hits.isEmpty()) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+            reason = if (hits.isEmpty()) Diagnostics.Reason.SEARCH_NO_HITS else Diagnostics.Reason.NONE,
+        )
         // Same history as the phone, so a term searched on one is offered on the other.
         data.addSearch(query)
     }

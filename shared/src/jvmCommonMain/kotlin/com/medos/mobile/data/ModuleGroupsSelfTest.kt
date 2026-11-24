@@ -135,9 +135,17 @@ object ModuleGroupsSelfTest {
         val vendor = pack("medos-data", title = "SampleVendor_Ethics", family = "SampleVendor", subject = "Ethics",
             entries = listOf("data/SampleVendor_Ethics/Ethics.sqlite"))
         val vendorMember = classify(listOf(vendor), emptyList()).groups.flatMap { it.packs }.single()
+        // Fold the structured formatter check in here: fixed field order, no check-count change.
+        val formatted = Diagnostics.format(
+            Diagnostics.Phase.MODULE, "classify", target = vendor.id,
+            kv = Diagnostics.sanitizeKv("groups" to index.groups.size),
+        )
         check("vendor/family/subject titles unchanged",
             vendorMember.title == "SampleVendor_Ethics" && vendorMember.manifest.family == "SampleVendor" &&
-                vendorMember.manifest.subject == "Ethics" && vendorMember.manifest.id == "medos-data")
+                vendorMember.manifest.subject == "Ethics" && vendorMember.manifest.id == "medos-data" &&
+                "phase=module" in formatted && "event=classify" in formatted &&
+                "target=${vendor.id}" in formatted && "k=groups=${index.groups.size}" in formatted,
+            formatted)
 
         // Data Integrity report: the 7 confirmed internal feeds must be hidden by evidence tokens,
         // never hardcoded zip names. idx-* paths and FTS/concept-graph tables carry the evidence.

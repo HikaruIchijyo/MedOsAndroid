@@ -12,7 +12,9 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.ui.ImportForeground
+import com.medos.mobile.ui.sizeLabel
 
 /**
  * Keeps a pack import alive in the background (plan C1).
@@ -96,7 +98,13 @@ class ImportService : Service() {
         val f = ImportForeground
         val text = buildString {
             append(f.stage.replaceFirstChar { it.uppercase() })
-            if (f.label.isNotBlank()) append(" · ${f.label}")
+            if (f.label.isNotBlank()) append(" · ${Diagnostics.sanitizeFileName(f.label)}")
+            if (f.total > 0) append(" · ${sizeLabel(f.done)}/${sizeLabel(f.total)}")
+            if (f.totalFiles > 0) append(" · ${f.doneFiles}/${f.totalFiles} files")
+            if (f.speedBps > 0L) {
+                append(" · ${sizeLabel(f.speedBps)}/s")
+                if (f.etaSeconds >= 0L) append(" · ETA ${f.etaSeconds}s")
+            }
         }
         val percent = if (f.total > 0) (f.done * 100 / f.total).toInt() else -1
         notify(text, percent = percent)
@@ -117,6 +125,7 @@ class ImportService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("MedOS import")
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

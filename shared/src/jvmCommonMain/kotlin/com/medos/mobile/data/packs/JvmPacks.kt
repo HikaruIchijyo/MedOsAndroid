@@ -381,42 +381,58 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         }
     }
 
-    override fun pending(folder: String): List<PackFile> = findPacks(folder).filter { file ->
+    /**
+     * The pending filters are unchanged: only the return value now carries the reason a file
+     * survived them. REJECTED_SCRATCH, an already-imported container and identical bytes still
+     * return null here, so they never become a PENDING_* reason or a waiting row.
+     */
+    override fun pendingDetailed(folder: String): List<PendingPackDetail> = findPacks(folder).mapNotNull { file ->
         when (file.kind) {
             PackFileKind.Zip -> {
                 val text = readManifestText(file.path)
                 when (manifestState(file.path, text)) {
                     // A rejected staging manifest is not a pack and not a container: never offer it
                     // for import, and never let it reach the "Invalid pack id" error path.
-                    ManifestState.REJECTED_SCRATCH -> return@filter false
+                    ManifestState.REJECTED_SCRATCH -> return@mapNotNull null
                     ManifestState.NONE -> {
                         // A genuinely manifest-less zip is either a container or an unknown zip.
                         // Only a container (flat, safe top-level .zip members — structural detection,
                         // no marker) is hidden once a member records this outer zip's SHA.
-                        if (!isContainerZip(file.path)) return@filter true
+                        if (!isContainerZip(file.path)) return@mapNotNull PendingPackDetail(file, PackPendingReason.UNKNOWN_ZIP)
                         val containerSha = zipSha256(File(file.path))
-                        return@filter !containerAlreadyImported(containerSha)
+                        if (containerAlreadyImported(containerSha)) return@mapNotNull null
+                        PendingPackDetail(file, PackPendingReason.CONTAINER_NEW)
                     }
                     ManifestState.PACK -> {
-                        val m = parsePackManifest(text!!) ?: return@filter true
-                        val installed = store.find(m.id) ?: return@filter true
-                        if (installed.manifest.version != m.version) return@filter true
+                        val m = parsePackManifest(text!!)
+                            ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.UNPARSEABLE_MANIFEST)
+                        val installed = store.find(m.id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_PACK)
+                        if (installed.manifest.version != m.version) {
+                            return@mapNotNull PendingPackDetail(file, PackPendingReason.VERSION_CHANGED)
+                        }
                         // Same id AND version: only skip when the bytes match what we installed (B2).
                         // A same-version zip with different content must stay "waiting" so a rescan
                         // can notice it and re-import it atomically.
                         val incomingSha = zipSha256(File(file.path))
-                        incomingSha != readInstallMeta(m.id)?.zipSha256
+                        if (incomingSha == readInstallMeta(m.id)?.zipSha256) return@mapNotNull null
+                        PendingPackDetail(file, PackPendingReason.BYTES_CHANGED)
                     }
                 }
             }
             PackFileKind.Database -> {
                 val db = File(file.path)
                 val id = databaseId(db.name)
-                val installed = store.find(id) ?: return@filter true
-                installed.manifest.version != databaseVersion(db)
+                val installed = store.find(id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_DATABASE)
+                if (installed.manifest.version != databaseVersion(db)) {
+                    PendingPackDetail(file, PackPendingReason.VERSION_CHANGED)
+                } else {
+                    null
+                }
             }
         }
     }
+
+    override fun pending(folder: String): List<PackFile> = pendingDetailed(folder).map { it.file }
 
     /** True once any installed member carries this outer container SHA in its install metadata. */
     private fun containerAlreadyImported(containerSha: String): Boolean {

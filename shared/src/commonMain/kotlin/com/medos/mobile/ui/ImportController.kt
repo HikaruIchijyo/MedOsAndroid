@@ -8,6 +8,7 @@ import com.medos.mobile.startImportForeground
 import com.medos.mobile.stopImportForeground
 import com.medos.mobile.updateImportForeground
 import com.medos.mobile.data.AppData
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.LogLevel
 import com.medos.mobile.data.MedRepository
 import com.medos.mobile.data.pad2
@@ -18,6 +19,7 @@ import com.medos.mobile.data.packs.PackImportFailure
 import com.medos.mobile.data.packs.PackFile
 import com.medos.mobile.data.packs.PackFileKind
 import com.medos.mobile.data.packs.PackImportResult
+import com.medos.mobile.data.packs.PendingPackDetail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +49,10 @@ class ImportController(
 
     /** Files in the import folder that are new or newer than what is installed. */
     var found by mutableStateOf<List<PackFile>>(emptyList())
+        private set
+
+    /** Same view as [found], with the reason each file survived the pending filters. */
+    var foundDetails by mutableStateOf<List<PendingPackDetail>>(emptyList())
         private set
 
     /** True once the import folder has been looked at, so "nothing waiting" can be said. */
@@ -134,8 +140,37 @@ class ImportController(
      * view of the device; no screen ever calls store.installed() itself.
      */
     private suspend fun publishInstalled(p: PackSources) {
+        val mark = Diagnostics.mark()
         val snapshot = withContext(Dispatchers.IO) { p.store.installed() }
         installed = snapshot
+        data.logEvent(
+            Diagnostics.Phase.MODULE, "packs_snapshot",
+            kv = Diagnostics.sanitizeKv("installed" to snapshot.size),
+            durMs = Diagnostics.elapsedMs(mark),
+        )
+    }
+
+    /**
+     * Publish one pending view and emit a per-file reason line. This is the only place that writes
+     * [found]/[foundDetails], so a scan, a rescan and the post-batch refresh cannot disagree.
+     */
+    private fun publishPending(details: List<PendingPackDetail>, event: String) {
+        found = details.map { it.file }
+        foundDetails = details
+        scanned = true
+        details.forEach { d ->
+            data.logEvent(
+                Diagnostics.Phase.IMPORT, "pending_reason",
+                target = Diagnostics.sanitizeFileName(d.file.name),
+                kv = Diagnostics.sanitizeKv("reason" to d.reason.code, "bytes" to d.file.bytes),
+                out = Diagnostics.Out.PENDING, reason = d.reason.code,
+            )
+        }
+        data.logEvent(
+            Diagnostics.Phase.IMPORT, event,
+            kv = Diagnostics.sanitizeKv("waiting" to details.size),
+            out = if (details.isEmpty()) Diagnostics.Out.OK else Diagnostics.Out.PENDING,
+        )
     }
 
     /** Re-read the installed list. Cheap: the store caches manifests until they change. */
@@ -160,13 +195,13 @@ class ImportController(
                 repo.invalidate()
                 refresh()
             }
-            val list = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-            found = list
-            scanned = true
+            val list = withContext(Dispatchers.IO) { p.installer.pendingDetailed(p.importFolder) }
+            publishPending(list, "scan_done")
+            val files = list.map { it.file }
             when {
-                list.isEmpty() && importNow -> line("No new packs in ${p.importFolder}")
-                list.isNotEmpty() && importNow -> importAll(showSheet = showSheet, queue = list)
-                list.isNotEmpty() -> line("${list.size} pack${if (list.size == 1) "" else "s"} waiting · pick one to import it")
+                files.isEmpty() && importNow -> line("No new packs in ${Diagnostics.sanitizeRelPath(p.importFolder)}")
+                files.isNotEmpty() && importNow -> importAll(showSheet = showSheet, queue = files)
+                files.isNotEmpty() -> line("${files.size} pack${if (files.size == 1) "" else "s"} waiting · pick one to import it")
             }
         }
     }
@@ -215,14 +250,20 @@ class ImportController(
                 // startup, so unzipping files while the app is open still adopts them.
                 adoptUncompressed(p)
                 val now = withContext(Dispatchers.IO) { p.store.installed() }
-                val pending = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
+                val pending = withContext(Dispatchers.IO) { p.installer.pendingDetailed(p.importFolder) }
                 val after = now.map { "${it.id}:${it.manifest.version}:${it.manifest.zipSha256}" }.toSet()
                 installed = now
                 // Only the display list changes. The import queue is owned by tryBegin and a rescan
                 // can never swap it out from under a running single-file import.
-                found = pending
-                scanned = true
-                if (after != before) {
+                publishPending(pending, "rescan_done")
+                val changed = after != before
+                data.logEvent(
+                    Diagnostics.Phase.MODULE, "rescan",
+                    kv = Diagnostics.sanitizeKv("installed" to now.size, "waiting" to pending.size, "changed" to changed),
+                    out = if (changed) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+                    reason = if (changed) Diagnostics.Reason.PACK_LIST_CHANGED else Diagnostics.Reason.NONE,
+                )
+                if (changed) {
                     repo.invalidate()
                     data.log(LogLevel.Info, "Packs", "Pack list changed · ${now.size} installed · ${pending.size} waiting")
                     line("Rescan · pack list changed · ${now.size} installed, ${pending.size} waiting")
@@ -282,6 +323,10 @@ class ImportController(
         if (!file.isFile) {
             val msg = "FAILED · ${file.name} is not a file"
             line(msg); reportVisibleError(msg)
+            data.logEvent(
+                Diagnostics.Phase.IMPORT, "import_rejected", target = Diagnostics.sanitizeFileName(file.name),
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
+            )
             return
         }
         val kind = when {
@@ -293,6 +338,10 @@ class ImportController(
         if (kind == null) {
             val msg = "FAILED · ${file.name} is not a pack .zip or SQLite database"
             line(msg); reportVisibleError(msg)
+            data.logEvent(
+                Diagnostics.Phase.IMPORT, "import_rejected", target = Diagnostics.sanitizeFileName(file.name),
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
+            )
             return
         }
         importOne(PackFile(file.absolutePath, file.name, file.length(), kind))
@@ -314,8 +363,12 @@ class ImportController(
         try {
             if (clearResults) {
                 results = emptyList()
-                line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${p.importFolder}")
+                line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${Diagnostics.sanitizeRelPath(p.importFolder)}")
                 line("Running in background · you can close this screen or leave the app; progress continues in the notification")
+                data.logEvent(
+                    Diagnostics.Phase.IMPORT, "import_batch_start",
+                    kv = Diagnostics.sanitizeKv("files" to pendingQueue.size),
+                )
             }
             while (pendingQueue.isNotEmpty() && passwordRequest == null) {
                 val file = pendingQueue.first()
@@ -330,8 +383,15 @@ class ImportController(
             if (passwordRequest != null) return
             // Recompute the visible list once, after the whole batch — not per file, which made rows
             // vanish under the user's finger mid-import.
-            found = withContext(Dispatchers.IO) { p.installer.pending(p.importFolder) }
-            line("Import finished · ${results.count { it.ok }} ok, ${results.count { !it.ok }} failed")
+            publishPending(withContext(Dispatchers.IO) { p.installer.pendingDetailed(p.importFolder) }, "batch_pending")
+            val okCount = results.count { it.ok }
+            val failedCount = results.count { !it.ok }
+            line("Import finished · $okCount ok, $failedCount failed")
+            data.logEvent(
+                Diagnostics.Phase.IMPORT, "import_batch_done",
+                kv = Diagnostics.sanitizeKv("ok" to okCount, "failed" to failedCount),
+                out = if (failedCount == 0) Diagnostics.Out.OK else Diagnostics.Out.WARN,
+            )
             // Once per batch: dropping the repository caches reloads every heavy list, so doing it
             // per file would make a 20-pack import reload them 20 times.
             repo.invalidate()
@@ -375,20 +435,31 @@ class ImportController(
         pendingQueue = pendingQueue.drop(1)
         batchDone++
         line("Skipped $name — no password supplied")
+        data.logEvent(
+            Diagnostics.Phase.IMPORT, "import_file_done",
+            target = Diagnostics.sanitizeFileName(name),
+            out = Diagnostics.Out.CANCEL, reason = Diagnostics.Reason.IMPORT_SKIPPED,
+        )
         val p = packs ?: return
         // drain either continues with the rest of the queue or releases the lock when it is empty.
         scope.launch { drain(p, clearResults = false) }
     }
 
     private suspend fun runOne(p: PackSources, file: PackFile) {
+        val mark = Diagnostics.mark()
+        val target = Diagnostics.sanitizeFileName(file.name)
         busy = file
         progress = ImportProgress(file.name, "starting", 0, 0, 0, file.bytes)
         updateImportForeground(file.name, "starting", 0, file.bytes)
         line("${file.name} · ${sizeLabel(file.bytes)}")
+        data.logEvent(
+            Diagnostics.Phase.IMPORT, "import_file_start", target = target,
+            kv = Diagnostics.sanitizeKv("bytes" to file.bytes, "kind" to file.kind.name),
+        )
         val imported = withContext(Dispatchers.IO) {
             p.installer.importFile(file.path, { pr ->
                 progress = pr
-                updateImportForeground(pr.fileName, pr.stage, pr.doneBytes, pr.totalBytes)
+                updateImportForeground(pr.fileName, pr.stage, pr.doneBytes, pr.totalBytes, pr.doneFiles, pr.totalFiles)
             }, secret = archiveSecret)
         }
         // Post-import trust report: read back what the repository actually sees, rather than
@@ -416,6 +487,17 @@ class ImportController(
                 line(if (result.ok) "OK · ${result.message}" else "FAILED · ${result.message}")
             }
         }
+        val (out, reason) = when (result.failure) {
+            PackImportFailure.Encrypted -> Diagnostics.Out.PENDING to Diagnostics.Reason.IMPORT_PASSWORD
+            PackImportFailure.BadSecret -> Diagnostics.Out.FAIL to Diagnostics.Reason.IMPORT_BAD_SECRET
+            PackImportFailure.None -> if (result.ok) Diagnostics.Out.OK to Diagnostics.Reason.NONE
+            else Diagnostics.Out.FAIL to Diagnostics.Reason.LOAD_ERROR
+        }
+        data.logEvent(
+            Diagnostics.Phase.IMPORT, "import_file_done", target = target,
+            kv = Diagnostics.sanitizeKv("ok" to result.ok, "bytes" to result.bytes, "files" to result.files),
+            durMs = Diagnostics.elapsedMs(mark), out = out, reason = reason,
+        )
         data.log(if (result.ok) LogLevel.Info else LogLevel.Warn, "Packs", result.message)
         busy = null
         progress = null
@@ -471,6 +553,11 @@ class ImportController(
             results = results + PackImportResult(pack.id, ok, message)
             line(if (ok) "OK · $message" else "FAILED · $message")
             data.log(if (ok) LogLevel.Info else LogLevel.Warn, "Packs", message)
+            data.logEvent(
+                Diagnostics.Phase.MODULE, "pack_removed",
+                target = Diagnostics.sanitizeFileName(pack.title),
+                out = if (ok) Diagnostics.Out.OK else Diagnostics.Out.FAIL,
+            )
             repo.invalidate()
             publishInstalled(p)
         }

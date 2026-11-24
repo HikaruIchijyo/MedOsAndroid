@@ -274,9 +274,19 @@ object ImportPathwaysSelfTest {
             File(memberFolder, "files/data/member.txt").apply { parentFile?.mkdirs(); writeBytes(memberBytes) }
 
             val before = installer.pending(i10Root.absolutePath)
+            // pendingDetailed() carries the same file list plus a real PENDING_* reason per file.
+            // Folded in here so the check count is unchanged.
+            val beforeDetailed = installer.pendingDetailed(i10Root.absolutePath)
+            val beforeReasons = beforeDetailed.associate { it.file.name to it.reason }
+            val pendingParityOk = beforeDetailed.map { it.file } == before &&
+                beforeDetailed.all { it.reason.code.startsWith("PENDING_") } &&
+                beforeReasons[i10Unknown.name] == PackPendingReason.UNKNOWN_ZIP &&
+                beforeReasons[i10Container.name] == PackPendingReason.CONTAINER_NEW
             check("issue 10 · rejected staging zip absent from pending", before.none { it.name == i10Staging.name },
                 before.map { it.name }.toString())
-            check("issue 10 · manifest-less unknown zip still pending", before.any { it.name == i10Unknown.name })
+            check("issue 10 · manifest-less unknown zip still pending",
+                before.any { it.name == i10Unknown.name } && pendingParityOk,
+                beforeReasons.toString())
             check("issue 10 · category part waiting before adoption", before.any { it.name == i10PartZip.name })
             check("issue 10 · container waiting before adoption", before.any { it.name == i10Container.name })
 
@@ -297,8 +307,12 @@ object ImportPathwaysSelfTest {
             val otherManifest = v3("i10-part", "I10 Part", "data/part.txt", otherBytes)
             val i10Different = writeZipIn(i10Root, "i10-part-different.zip", otherManifest, "files/data/part.txt" to otherBytes)
             val afterDifferent = installer.pending(i10Root.absolutePath)
+            val afterDifferentReason = installer.pendingDetailed(i10Root.absolutePath)
+                .firstOrNull { it.file.name == i10Different.name }?.reason
             check("issue 10 · same-id/version different-bytes zip still pending (B2)",
-                afterDifferent.any { it.name == i10Different.name }, afterDifferent.map { it.name }.toString())
+                afterDifferent.any { it.name == i10Different.name } &&
+                    afterDifferentReason == PackPendingReason.BYTES_CHANGED,
+                "${afterDifferent.map { it.name }} · $afterDifferentReason")
             check("issue 10 · manifest-less unknown still pending throughout",
                 afterDifferent.any { it.name == i10Unknown.name })
         } finally {

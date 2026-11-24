@@ -651,12 +651,22 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
             }
     }
     LaunchedEffect(activeId, doc) {
-        if (activeId == null) {
-            data.log(LogLevel.Info, "Reader", "Opened · no document selected")
-        } else if (d == null) {
-            data.log(LogLevel.Warn, "Reader", "Opened · document “$activeId” not found · pack may be missing or incomplete")
-        } else {
-            data.log(LogLevel.Info, "Reader", "Opened · ${d.title} · ${d.sections.size} sections")
+        // Sanitised document id and section count only — a verbatim article title is content, not
+        // diagnostics, and must never be copied into a log line.
+        val target = activeId?.let(Diagnostics::sanitizeFileName) ?: "-"
+        when {
+            activeId == null -> data.logEvent(
+                Diagnostics.Phase.READER, "reader_open", out = Diagnostics.Out.WARN,
+                reason = Diagnostics.Reason.READER_NO_DOC,
+            )
+            d == null -> data.logEvent(
+                Diagnostics.Phase.READER, "reader_open", target = target,
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.READER_MISSING,
+            )
+            else -> data.logEvent(
+                Diagnostics.Phase.READER, "reader_open", target = target,
+                kv = Diagnostics.sanitizeKv("sections" to d.sections.size),
+            )
         }
     }
     LaunchedEffect(reader.jumpTo) { reader.jumpTo?.let { list.animateScrollToItem(it); reader.jumpTo = null } }

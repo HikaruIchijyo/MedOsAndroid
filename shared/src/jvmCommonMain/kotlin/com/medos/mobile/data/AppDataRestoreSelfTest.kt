@@ -37,13 +37,22 @@ object AppDataRestoreSelfTest {
 
         // Second session: the constructor used to throw NPE here.
         val second = AppData(store)
+        // The logging setter writes once per real change and never on a no-op. Folded into the
+        // existing "open tab" check below so the restore-path count stays the same.
+        val logsBefore = second.logs.size
+        second.activeDocumentId = "reader:12"
+        val loggedOnce = second.logs.size == logsBefore + 1 &&
+            second.phaseTimeline.any { it.event == "document_selected" }
+        second.activeDocumentId = "reader:12"
+        val noRepeat = second.logs.size == logsBefore + 1
         val checks = listOf(
             "highlight" to (second.highlights.size == 1 && second.highlights[0].anchor == "sepsis"),
             "book progress" to (second.bookProgress.size == 1 && second.bookProgress.values.first().page == 3),
             "bookmark" to (second.bookmarks.size == 1 && second.bookmarks[0].title == "Sepsis"),
             "note" to (second.notes.size == 1 && second.notes[0].text == "A real note"),
             "active book" to (second.activeBook?.path == "/sdcard/MedOs/books/acls.pdf"),
-            "open tab" to (second.openTabs.size == 1 && second.openTabs[0].id == "reader:12"),
+            "open tab" to (second.openTabs.size == 1 && second.openTabs[0].id == "reader:12" &&
+                second.activeDocumentId == "reader:12" && loggedOnce && noRepeat),
         )
         val failed = checks.filter { !it.second }.map { it.first }
         return if (failed.isEmpty()) {

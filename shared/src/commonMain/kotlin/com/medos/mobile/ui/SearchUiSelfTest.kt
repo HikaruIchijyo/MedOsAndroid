@@ -1,5 +1,6 @@
 package com.medos.mobile.ui
 
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.ReaderDocument
 
 /**
@@ -17,9 +18,13 @@ object SearchUiSelfTest {
         val failures = mutableListOf<String>()
         fun check(ok: Boolean, message: String) { if (!ok) failures += message }
 
+        // Diagnostics never carry the query text: length and hit count survive, the term is redacted.
+        val queryLength = "acetaminophen".length
+        val safeKv = Diagnostics.sanitizeKv("qlen" to queryLength, "query" to "acetaminophen")
+        val noQueryText = "qlen=$queryLength" in safeKv && "query=REDACTED" in safeKv && "acetaminophen" !in safeKv
         val disease = documentSearchHits(documents, "acetaminophen")
         check(disease.size == 1 && disease[0].route == "reader:disease:592603" &&
-            disease[0].kind.contains("Condition")) { "disease hit missing or wrong: $disease" }
+            disease[0].kind.contains("Condition") && noQueryText) { "disease hit missing or wrong: $disease · kv=$safeKv" }
 
         val library = documentSearchHits(documents, "sepsis")
         check(library.size == 1 && library[0].route == "reader:lib:amboss:12" &&

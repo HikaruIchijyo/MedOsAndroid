@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,7 +70,7 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MedButton("Cancel", { confirmClear = false }, Modifier.weight(1f))
                         Button(
-                            { logs.clear(); confirmClear = false }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(15.dp),
+                            { data.clearLogs(); confirmClear = false }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(15.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.surface),
                         ) { Text("Clear") }
                     }
@@ -81,6 +82,17 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
                 SummaryTile("Info", logs.count { it.level == LogLevel.Info }, x.blue, Modifier.weight(1f))
                 SummaryTile("Warn", logs.count { it.level == LogLevel.Warn }, x.amber, Modifier.weight(1f))
                 SummaryTile("Error", logs.count { it.level == LogLevel.Error }, x.rose, Modifier.weight(1f))
+            }
+        }
+        if (data.phaseTimeline.isNotEmpty()) item {
+            MedCard {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Phase timeline · latest ${data.phaseTimeline.size}", style = MaterialTheme.typography.titleMedium)
+                    Muted("Oldest first · ${Diagnostics.TIMELINE_CAP} entries, separate from the ${Diagnostics.LOG_CAP}-line event log.")
+                    data.phaseTimelineAsText().lineSequence().forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    }
+                }
             }
         }
         item { SearchField(q, { q = it }, "Search tag or message") }

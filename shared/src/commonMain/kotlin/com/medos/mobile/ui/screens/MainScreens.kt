@@ -36,6 +36,7 @@ import com.medos.mobile.ui.components.inlineHtml
 import com.medos.mobile.ui.sheets.SheetPage
 import com.medos.mobile.ui.sheets.icon
 import com.medos.mobile.ui.theme.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -216,12 +217,15 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         Triple(Icons.Rounded.ViewInAr, x.blue to "Anatomy", "anatomy"),
         Triple(Icons.Rounded.AutoStories, x.violet to "Library", "library"),
     )
-    // Log every query with its hit count; when nothing is found, say why so the Logs screen is useful.
+    // Privacy-safe diagnostics: a query's length and hit count are logged, never its text. The
+    // reason code says why a search came back empty without repeating what was typed.
     fun logSearch(found: Int) {
         if (query.length >= 2) {
-            data.log(
-                if (found == 0) LogLevel.Warn else LogLevel.Info, "Search",
-                if (found == 0) "“$query” · no results (index pack or content may be missing)" else "“$query” · $found hit${if (found == 1) "" else "s"}",
+            data.logEvent(
+                Diagnostics.Phase.SEARCH, "search_done",
+                kv = Diagnostics.sanitizeKv("qlen" to query.length, "hits" to found),
+                out = if (found == 0) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+                reason = if (found == 0) Diagnostics.Reason.SEARCH_NO_HITS else Diagnostics.Reason.NONE,
             )
         }
     }
@@ -238,8 +242,21 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         // Logs screen instead and keep showing what we already have.
         val found = try {
             withContext(Dispatchers.IO) { repo.search(query) }
+        } catch (e: CancellationException) {
+            data.logEvent(
+                Diagnostics.Phase.SEARCH, "search_cancelled",
+                kv = Diagnostics.sanitizeKv("qlen" to query.length),
+                out = Diagnostics.Out.CANCEL, reason = Diagnostics.Reason.SEARCH_CANCEL,
+            )
+            // Cancellation is not a search error: propagate it and write no further state.
+            throw e
         } catch (e: Exception) {
-            data.log(LogLevel.Error, "Search", "query “$query” failed: ${e.message}")
+            // Exception class only — e.message can carry the query, a path or a secret.
+            data.logEvent(
+                Diagnostics.Phase.SEARCH, "search_failed",
+                kv = Diagnostics.sanitizeKv("qlen" to query.length, "error" to Diagnostics.exceptionClass(e)),
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.SEARCH_EXCEPTION,
+            )
             emptyList()
         }
         hits = (found + rd.localSearchHits(query)).distinctBy { "${it.source.label}:${it.title}" }

@@ -201,6 +201,25 @@ data class PackFile(
 )
 
 /**
+ * Why a file is in the waiting list. Only genuinely pending files carry a PENDING_* code;
+ * rejection reasons (a rejected scratch manifest, an already-imported container, an identical DB)
+ * stay out of this enum and out of the pending list.
+ */
+enum class PackPendingReason(val code: String) {
+    NEW_PACK("PENDING_NEW_PACK"),
+    NEW_DATABASE("PENDING_NEW_DATABASE"),
+    VERSION_CHANGED("PENDING_VERSION_CHANGED"),
+    BYTES_CHANGED("PENDING_BYTES_CHANGED"),
+    UNKNOWN_ZIP("PENDING_UNKNOWN_ZIP"),
+    CONTAINER_NEW("PENDING_CONTAINER_NEW"),
+    UNPARSEABLE_MANIFEST("PENDING_UNPARSEABLE_MANIFEST"),
+    OTHER("PENDING_OTHER"),
+}
+
+/** A waiting file plus the reason it survived the pending filters. */
+data class PendingPackDetail(val file: PackFile, val reason: PackPendingReason)
+
+/**
  * How far one import has got. Reported from the import thread, so the UI can show real progress
  * instead of a spinner that says nothing: a multi-GB pack takes minutes and silence looks frozen.
  */
@@ -228,6 +247,12 @@ interface PackInstaller {
 
     /** Files in [folder] that are new or a different version than what is installed. */
     fun pending(folder: String): List<PackFile>
+
+    /**
+     * Computed view of [pending] with a real reason code per file. Repositories that do not
+     * distinguish reasons keep the identical file list and report [PackPendingReason.OTHER].
+     */
+    fun pendingDetailed(folder: String): List<PendingPackDetail> = pending(folder).map { PendingPackDetail(it, PackPendingReason.OTHER) }
 
     /**
      * Import [path], whether it is a pack zip or a bare SQLite database. [progress] is called from

@@ -7,9 +7,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.medos.mobile.data.ClinicalArticle
 import com.medos.mobile.data.DataStatus
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.EmptyMedRepository
 import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.MedRepository
+import com.medos.mobile.data.RepoDiagnostic
 import com.medos.mobile.data.QuizBank
 import com.medos.mobile.data.QuizSubject
 import com.medos.mobile.data.QuizSystem
@@ -18,6 +20,7 @@ import com.medos.mobile.data.RealDrug
 import com.medos.mobile.data.SearchHit
 import com.medos.mobile.data.Source
 import com.medos.mobile.data.calculatorCatalog
+import com.medos.mobile.data.rowCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -85,8 +88,19 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
     private suspend fun prime() {
         if (primed) return
         primed = true
-        val snapshot = withContext(Dispatchers.IO) { runCatching { cache?.read() }.getOrNull() } ?: return
-        if (snapshot.version != RepoSnapshot.VERSION) return
+        val mark = Diagnostics.mark()
+        val snapshot = withContext(Dispatchers.IO) { runCatching { cache?.read() }.getOrNull() }
+        if (snapshot == null || snapshot.version != RepoSnapshot.VERSION) {
+            repo.diagnostic(
+                RepoDiagnostic(
+                    "cache_prime", target = "snapshot",
+                    kv = Diagnostics.sanitizeKv("hit" to false),
+                    durMs = Diagnostics.elapsedMs(mark), out = Diagnostics.Out.SKIP,
+                    reason = if (snapshot == null) Diagnostics.Reason.NO_PACK else Diagnostics.Reason.NONE,
+                ),
+            )
+            return
+        }
         if (snapshot.documents.isNotEmpty()) {
             documents = snapshot.documents.map { ReaderDocument(it.id, it.title, it.subtitle, emptyList()) }
         }
@@ -105,13 +119,23 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
         }
         glossaryCount = snapshot.glossaryCount
         if (documents.isNotEmpty() || quizBanks.isNotEmpty()) loaded = true
+        repo.diagnostic(
+            RepoDiagnostic(
+                "cache_prime", target = "snapshot",
+                kv = Diagnostics.sanitizeKv("hit" to true, "docs" to documents.size, "banks" to quizBanks.size),
+                durMs = Diagnostics.elapsedMs(mark),
+            ),
+        )
     }
 
     suspend fun reload() {
+        val reloadMark = Diagnostics.mark()
+        repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
         prime()
         // Fast lists first: these are what Home, Library, Clinical and Q-Bank show. genericDbIndex()
         // is deliberately NOT in this batch — it opens every installed DB and held the toolbar and
         // browse screens empty for seconds (BUGFIX: startup phase split).
+        val fastMark = Diagnostics.mark()
         withContext(Dispatchers.IO) {
             documents = repo.allDocuments()
             clinicalArticles = repo.clinicalArticles()
@@ -121,17 +145,61 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
         }
         loaded = true
         revision += 1
+        repo.diagnostic(
+            RepoDiagnostic(
+                "load_fast", target = "snapshot",
+                kv = Diagnostics.sanitizeKv(
+                    "docs" to documents.size, "articles" to clinicalArticles.size,
+                    "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
+                ),
+                durMs = Diagnostics.elapsedMs(fastMark),
+            ),
+        )
+        val fastDone = Diagnostics.mark()
         withContext(Dispatchers.IO) { runCatching { cache?.write(currentSnapshot()) } }
+        val gapMs = Diagnostics.elapsedMs(fastDone)
+        repo.diagnostic(
+            RepoDiagnostic(
+                "load_gap", target = "snapshot",
+                kv = Diagnostics.sanitizeKv("since_fast_ms" to gapMs), durMs = gapMs,
+            ),
+        )
         // Later phase: the DB metadata index. An empty list is safe until it lands — DB-dependent
         // gating (Tools, Sanford, DDx/Pathways evidence) simply appears a moment later. The bumped
         // revision refreshes composition with the real snapshot.
+        val indexMark = Diagnostics.mark()
         genericDbIndex = withContext(Dispatchers.IO) { repo.genericDbIndex() }
         dbIndexLoaded = true
         revision += 1
+        repo.diagnostic(
+            RepoDiagnostic(
+                "load_db_index", target = "snapshot",
+                kv = Diagnostics.sanitizeKv("dbs" to genericDbIndex.size),
+                durMs = Diagnostics.elapsedMs(indexMark),
+            ),
+        )
         // Integrity scan last: it reads every installed pack's manifest and must not delay the UI.
+        val statusMark = Diagnostics.mark()
         status = withContext(Dispatchers.IO) { repo.dataStatus() }
         statusLoaded = true
         revision += 1
+        repo.diagnostic(
+            RepoDiagnostic(
+                "load_status", target = "snapshot",
+                kv = Diagnostics.sanitizeKv(
+                    "installed" to status.installed, "rows" to status.rowCount,
+                    "tests" to status.tests.size,
+                ),
+                durMs = Diagnostics.elapsedMs(statusMark),
+                out = if (status.installed) Diagnostics.Out.OK else Diagnostics.Out.WARN,
+                reason = if (status.installed) Diagnostics.Reason.NONE else Diagnostics.Reason.NO_PACK,
+            ),
+        )
+        repo.diagnostic(
+            RepoDiagnostic(
+                "reload_done", target = "repo", durMs = Diagnostics.elapsedMs(reloadMark),
+            ),
+        )
     }
 
     private fun currentSnapshot() = RepoSnapshot(

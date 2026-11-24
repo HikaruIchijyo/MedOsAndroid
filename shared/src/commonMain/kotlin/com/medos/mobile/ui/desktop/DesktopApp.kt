@@ -119,6 +119,16 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             raw.startsWith("question:") && !qValid -> "qbank"
             else -> raw
         }
+        // Log the destination, never the raw argument: `search:<text>` and `glb:<path>` carry free
+        // text or paths that must not reach a log line. The reader's document id is sanitised.
+        val logTarget = if (raw.startsWith("reader:")) Diagnostics.sanitizeFileName(raw.removePrefix("reader:"))
+        else dest.substringBefore(':')
+        data.logEvent(
+            Diagnostics.Phase.NAV, "route_go", target = logTarget,
+            kv = if (raw.startsWith("question:")) Diagnostics.sanitizeKv("resolved" to qValid) else "-",
+            out = if (raw == "logs") Diagnostics.Out.SKIP else Diagnostics.Out.OK,
+            reason = if (raw.startsWith("question:") && !qValid) Diagnostics.Reason.NAV_STALE_ROUTE else Diagnostics.Reason.NONE,
+        )
         // Focusing an open tab always registers it; a fresh open follows the setting, so desktop
         // and phone behave the same. A topic list's forced-push request wins over all of them so
         // its reader returns to the list on Back (same one-shot flag as the phone shell).
@@ -131,6 +141,8 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             // Content routes stay content routes on desktop too, so a tab reopens the exact topic,
             // drug, calculator or question block rather than a generic section.
             when {
+                // Grandfathered: this is an event handler, not composition, so the logging setter is
+                // safe here. The phone shell had to move the same write into a LaunchedEffect.
                 raw.startsWith("reader:") -> data.activeDocumentId = raw.removePrefix("reader:")
                 raw.startsWith("qbank:") -> {
                     val parts = raw.removePrefix("qbank:").split(":")
@@ -156,6 +168,14 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     LaunchedEffect(current, repoData.revision > 0) {
         if (!current.startsWith("question:") || repoData.revision == 0) return@LaunchedEffect
         val resolved = questionResolves(current)
+        if (repoData.quizBanks.isNotEmpty()) {
+            data.logEvent(
+                Diagnostics.Phase.NAV, "route_validate", target = Diagnostics.sanitizeRelPath(current),
+                kv = Diagnostics.sanitizeKv("resolved" to (resolved != null)),
+                out = if (resolved != null) Diagnostics.Out.OK else Diagnostics.Out.WARN,
+                reason = if (resolved != null) Diagnostics.Reason.NONE else Diagnostics.Reason.NAV_STALE_ROUTE,
+            )
+        }
         if (resolved != null) {
             data.activeQuizBankId = resolved.bankId
             data.activeQuizSubjectId = resolved.subjectId
@@ -165,10 +185,15 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         }
     }
     val selectTab: (String) -> Unit = { id ->
+        data.logEvent(Diagnostics.Phase.TAB, "tab_select", target = Diagnostics.sanitizeRelPath(id))
         data.openTabs.firstOrNull { it.route == id }?.let { data.activateTab(it.id) }
         go(id)
     }
     val closeTab: (TabView) -> Unit = { t ->
+        data.logEvent(
+            Diagnostics.Phase.TAB, "tab_close", target = Diagnostics.sanitizeRelPath(t.id),
+            kv = Diagnostics.sanitizeKv("content" to (t.content != null)),
+        )
         if (t.content != null) {
             val wasActive = current == t.content.route
             data.closeTab(t.content.id)

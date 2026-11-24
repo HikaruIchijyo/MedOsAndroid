@@ -104,6 +104,16 @@ data class SearchHit(
     val source: Source, val route: String,
 )
 
+/** One bounded diagnostic event from a repository load. Defaults keep diagnostics entirely optional. */
+data class RepoDiagnostic(
+    val event: String,
+    val target: String = "-",
+    val kv: String = "-",
+    val durMs: Long = -1L,
+    val out: String = Diagnostics.Out.OK,
+    val reason: String = Diagnostics.Reason.NONE,
+)
+
 interface MedRepository {
     /**
      * Bumped every time the installed packs change. The UI keeps one snapshot of the heavy lists
@@ -111,6 +121,12 @@ interface MedRepository {
      * immediately instead of after the next app start.
      */
     val changes: StateFlow<Int>
+
+    /** Install an optional sink; repositories without instrumentation simply ignore it. */
+    fun setDiagnosticSink(sink: ((RepoDiagnostic) -> Unit)?) {}
+
+    /** Emit one event to the installed sink. No-op for the empty repository and in previews. */
+    fun diagnostic(event: RepoDiagnostic) {}
 
     /** Number of indexed glossary terms, 0 when no pack is installed. */
     fun glossaryCount(): Int

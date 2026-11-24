@@ -56,7 +56,12 @@ data class Calculator(
 )
 
 enum class LogLevel(val label: String) { Info("Info"), Warn("Warn"), Error("Error") }
-data class LogEntry(val time: String, val level: LogLevel, val tag: String, val message: String)
+
+/** [phase]/[event]/[kv] are blank for legacy human log lines and filled for structured diagnostics. */
+data class LogEntry(
+    val time: String, val level: LogLevel, val tag: String, val message: String,
+    val phase: String = "", val event: String = "", val reason: String = "", val kv: String = "",
+)
 
 /**
  * One open tab, exactly as the tab switcher shows it.

@@ -134,12 +134,50 @@ object BugfixSelfTest {
             check("discovery · loose file resolves at owner root",
                 loosePack != null && store.file(loosePack.id, "data/loose.sqlite")?.let { File(it).isFile } == true)
 
-            val index = SqliteMedRepository(store).genericDbIndex()
+            val indexRepo = SqliteMedRepository(store)
+            val indexDiagnostics = ArrayList<RepoDiagnostic>()
+            indexRepo.setDiagnosticSink { indexDiagnostics += it }
+            val index = indexRepo.genericDbIndex()
             val peds = index.firstOrNull { it.relPath == "peds.sqlite" }
             val looseRef = index.firstOrNull { it.relPath == "data/loose.sqlite" }
+            // Diagnostics are folded into the existing discovery check: the count stays 19 checks.
+            val indexDiagnosticOk = indexDiagnostics.any { it.event == "db_index" } &&
+                indexDiagnostics.any { it.event == "db_index_skip" }
+            // Delimiter escape: a forged file name/kv value cannot add a phase/out field. Folded
+            // here so the pinned 19-check count does not change.
+            val forged = Diagnostics.format(
+                Diagnostics.Phase.MODULE, "probe",
+                target = "evil|phase=nav.sqlite",
+                kv = Diagnostics.sanitizeKv("name" to "a|phase=nav=b", "hits" to 1),
+                reason = "x|out=fail",
+            )
+            val escapeOk = forged.count { it == '|' } == 7 &&
+                "phase=nav" !in forged && "out=fail" !in forged &&
+                "target=evil_phase_nav.sqlite" in forged &&
+                "k=name=a_phase_nav_b,hits=1" in forged &&
+                "reason=x_out_fail" in forged
+            // The shell's sink shape: a repository event reaches the phase timeline with its
+            // producer-built kv (sanitizeKv) and reason intact — no content, no raw query.
+            val bridged = AppData()
+            bridged.logEvent(
+                Diagnostics.Phase.MODULE, "db_index",
+                kv = Diagnostics.sanitizeKv("dbs" to 2),
+                durMs = 3, reason = Diagnostics.Reason.NONE,
+            )
+            val bridgeOk = bridged.phaseTimeline.singleOrNull()?.let { e ->
+                e.phase == "module" && e.event == "db_index" && "k=dbs=2" in e.message && "dur=3" in e.message
+            } == true
+            val sanitizersOk =
+                Diagnostics.sanitizeRelPath("/sdcard/MedOs/packs/vendor/a.sqlite") == "vendor/a.sqlite" &&
+                    Diagnostics.sanitizeFileName("/sdcard/MedOs/packs/vendor/a.sqlite") == "a.sqlite" &&
+                    Diagnostics.exceptionClass(IllegalStateException("secret path")) == "IllegalStateException" &&
+                    "query=REDACTED" in Diagnostics.format(
+                        Diagnostics.Phase.SEARCH, "probe", kv = Diagnostics.sanitizeKv("query" to "never logged"),
+                    ) && escapeOk && bridgeOk
             check("discovery · good DBs indexed, corrupt DB skipped",
-                peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" },
-                "${index.map { it.relPath }}")
+                peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" } &&
+                    indexDiagnosticOk && sanitizersOk,
+                "${index.map { it.relPath }} · diagnostics=${indexDiagnostics.map { it.event }}")
             check("discovery · row counts from sqlite_master",
                 peds?.tables?.firstOrNull { it.name == "drugs" }?.rows == 2L &&
                     looseRef?.tables?.firstOrNull { it.name == "drugs" }?.rows == 1L,

@@ -179,7 +179,10 @@ expect fun applicationScope(): CoroutineScope
 expect fun startImportForeground(label: String)
 
 /** Refresh the import's foreground notification from the controller's latest progress. */
-expect fun updateImportForeground(label: String, stage: String, done: Long, total: Long)
+expect fun updateImportForeground(
+    label: String, stage: String, done: Long, total: Long,
+    doneFiles: Int = 0, totalFiles: Int = 0,
+)
 
 /** End the import's foreground session and remove its notification. */
 expect fun stopImportForeground()

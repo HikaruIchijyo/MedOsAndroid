@@ -211,7 +211,10 @@ actual fun cancelConverterWork() { desktopCancel.set(true) }
 // scope, so the foreground hooks are no-ops here (plan C1).
 actual fun applicationScope(): CoroutineScope = desktopScope
 actual fun startImportForeground(label: String) = Unit
-actual fun updateImportForeground(label: String, stage: String, done: Long, total: Long) = Unit
+actual fun updateImportForeground(
+    label: String, stage: String, done: Long, total: Long,
+    doneFiles: Int, totalFiles: Int,
+) = Unit
 actual fun stopImportForeground() = Unit
 
 @Composable

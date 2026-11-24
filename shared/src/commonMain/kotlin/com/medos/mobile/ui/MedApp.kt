@@ -83,6 +83,22 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     // A process-lifetime scope: an import must not be cancelled by closing the Logs sheet, leaving
     // the Modules screen, or the Activity being recreated (plan C1).
     val import = remember(repo, packs, data) { ImportController(repo, packs, data, applicationScope()) }
+    // Repository/RepoData diagnostics used to die in the no-op default sink. Install the bridge
+    // before the first reload() below (effects run in declaration order), so a startup load is
+    // visible in the phase timeline. kv/dur/out/reason/target are already bounded by the producer
+    // (kv via Diagnostics.sanitizeKv); forward them unchanged. Tests and previews keep the no-op.
+    DisposableEffect(repo, data) {
+        repo.setDiagnosticSink { d ->
+            data.logEvent(
+                Diagnostics.Phase.MODULE, d.event,
+                target = d.target, kv = d.kv, durMs = d.durMs,
+                out = d.out, reason = d.reason,
+            )
+        }
+        onDispose { repo.setDiagnosticSink(null) }
+    }
+    // One features_ready line per shell, from an effect — availableFeatures() itself stays pure.
+    FeaturesReadyLog(data)
     // Onboarding's "Import full app data" opens the system file picker directly. importPath() starts
     // exactly that one file and raises the Import sheet itself, so no intermediate scan screen is
     // involved and a folder full of other ZIPs can never be bulk-imported by accident.
@@ -205,13 +221,49 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
 }
 
 /**
+ * Emits one features_ready line once the first content scan has landed. The feature list is read
+ * where it is already composed; only the log call moves into an effect, so the pure helper that
+ * computes the list stays pure and composition never writes state.
+ */
+@Composable
+private fun FeaturesReadyLog(data: AppData) {
+    val available = availableFeatures()
+    val rd = LocalRepoData.current
+    var logged by remember { mutableStateOf(false) }
+    LaunchedEffect(rd.revision) {
+        if (logged || rd.revision == 0) return@LaunchedEffect
+        logged = true
+        data.logEvent(
+            Diagnostics.Phase.START, "features_ready",
+            kv = Diagnostics.sanitizeKv("features" to available.size),
+            out = if (available.isEmpty()) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+            reason = if (available.isEmpty()) Diagnostics.Reason.NO_PACK else Diagnostics.Reason.PACK_READY,
+        )
+    }
+}
+
+/**
  * Minimal back stack (no navigation library, so the same code runs on Android and Desktop).
  *
  * Each top-level destination owns its own stack: switching tabs no longer throws away where you
  * were, so returning to a tab lands on the screen you left (and Back walks that tab's history)
  * instead of jumping to its root. Home stays the floor of every stack.
+ *
+ * [logNav] is a logging-only sink: every navigation/tab mutation emits one structured line, and
+ * the default no-op keeps the class usable from tests without an AppData.
  */
-class Router(start: String) {
+class Router(
+    start: String,
+    private val logNav: (
+        phase: Diagnostics.Phase, event: String, target: String,
+        out: String, reason: String,
+    ) -> Unit = { _, _, _, _, _ -> },
+) {
+    private fun emit(
+        phase: Diagnostics.Phase, event: String, target: String,
+        out: String = Diagnostics.Out.OK, reason: String = Diagnostics.Reason.NONE,
+    ) = logNav(phase, event, Diagnostics.sanitizeRelPath(target), out, reason)
+
     private val stacks = LinkedHashMap<String, MutableList<String>>()
     var currentTab by mutableStateOf(if (start == "home") "home" else start)
         private set
@@ -231,13 +283,27 @@ class Router(start: String) {
 
     /** Switch tab at its preserved position; a first visit starts at that tab's root. */
     fun tab(r: String) {
-        currentTab = if (r == "home") "home" else r
+        val dest = if (r == "home") "home" else r
+        val same = dest == currentTab
+        currentTab = dest
         val s = current
         if (currentTab != "home" && s.size == 1) s.add(currentTab)
+        emit(Diagnostics.Phase.TAB, "tab_switch", dest, out = if (same) Diagnostics.Out.SKIP else Diagnostics.Out.OK)
     }
 
-    fun push(r: String) { if (route != r) current.add(r) }
-    fun back() { val s = current; if (s.size > 1) s.removeAt(s.lastIndex) }
+    fun push(r: String) {
+        val same = route == r
+        if (!same) current.add(r)
+        emit(Diagnostics.Phase.NAV, "route_push", r, out = if (same) Diagnostics.Out.SKIP else Diagnostics.Out.OK)
+    }
+
+    fun back() {
+        val from = route
+        val s = current
+        val moved = s.size > 1
+        if (moved) s.removeAt(s.lastIndex)
+        emit(Diagnostics.Phase.NAV, "route_back", from, out = if (moved) Diagnostics.Out.OK else Diagnostics.Out.SKIP)
+    }
 
     /**
      * A closed tab must not be resurrected by swiping back: every screen re-registers its tab from
@@ -245,8 +311,10 @@ class Router(start: String) {
      * every occurrence of a closed tab's route from every tab, keeping Home as a floor.
      */
     fun closeTabRoute(r: String) {
+        val existed = stacks.values.any { it.contains(r) }
         stacks.values.forEach { it.removeAll { route -> route == r } }
         stacks.values.filter { it.isEmpty() }.forEach { it.add("home") }
+        emit(Diagnostics.Phase.TAB, "tab_close", r, out = if (existed) Diagnostics.Out.OK else Diagnostics.Out.SKIP)
     }
 }
 
@@ -262,10 +330,14 @@ private fun parentTab(route: String): String? = when {
 @Composable
 private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: MedRepository, import: ImportController) {
     // Reopen the tab the last session ended on — unless the user turned that off in Navigation,
-    // in which case every launch starts cleanly at Home.
+    // in which case every launch starts cleanly at Home. The logger reads the current AppData
+    // through rememberUpdatedState so a restore never leaves the router holding a stale sink.
+    val navData = rememberUpdatedState(data)
     val router = remember {
         val resume = if (settings.continueOnLaunch && settings.resumeScreens) data.activeTabId?.let { id -> data.tabFor(id)?.route } else null
-        Router(resume ?: "home")
+        Router(resume ?: "home") { phase, event, target, out, reason ->
+            navData.value.logEvent(phase, event, target = target, out = out, reason = reason)
+        }
     }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
     // Back from Home and back out of a live question block are both destructive enough to confirm:
@@ -345,6 +417,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         // Old versions could leave a database-browser route in a restored tab. Those screens no
         // longer exist; drop the stale tab and land on Home instead of rendering a blank frame.
         if (route.startsWith("data:") || route.startsWith("file:") || route.startsWith("table:")) {
+            data.logEvent(
+                Diagnostics.Phase.NAV, "route_stale", target = Diagnostics.sanitizeRelPath(route),
+                out = Diagnostics.Out.WARN, reason = Diagnostics.Reason.NAV_STALE_ROUTE,
+            )
             data.openTabs.filter { it.route == route }.forEach { data.closeTab(it.id) }
             router.closeTabRoute(route)
             router.tab("home")
@@ -375,6 +451,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     LaunchedEffect(route, repoData.revision > 0) {
         if (!route.startsWith("question:") || repoData.revision == 0) return@LaunchedEffect
         val resolved = questionResolves(route)
+        if (repoData.quizBanks.isNotEmpty()) {
+            data.logEvent(
+                Diagnostics.Phase.NAV, "route_validate", target = Diagnostics.sanitizeRelPath(route),
+                kv = Diagnostics.sanitizeKv("resolved" to (resolved != null)),
+                out = if (resolved != null) Diagnostics.Out.OK else Diagnostics.Out.WARN,
+                reason = if (resolved != null) Diagnostics.Reason.NONE else Diagnostics.Reason.NAV_STALE_ROUTE,
+            )
+        }
         if (resolved != null) {
             data.activeQuizBankId = resolved.bankId
             data.activeQuizSubjectId = resolved.subjectId
@@ -494,8 +578,16 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     // detail screens
                     r == "reader" -> ReaderScreen(data, settings, vm, repo, onSheet, open, back)
                     r.startsWith("reader:") -> {
-                        // A search hit opens its own topic: the reader reads it from the pack.
-                        data.activeDocumentId = r.removePrefix("reader:")
+                        // A search hit opens its own topic. The setter logs an actual change, so the
+                        // write belongs in an effect, never in composition.
+                        LaunchedEffect(r) {
+                            val id = r.removePrefix("reader:")
+                            data.activeDocumentId = id
+                            data.logEvent(
+                                Diagnostics.Phase.NAV, "reader_route",
+                                target = Diagnostics.sanitizeFileName(id),
+                            )
+                        }
                         ReaderScreen(data, settings, vm, repo, onSheet, open, back)
                     }
                     r == "incorrect" -> IncorrectQuestionsScreen(repo, data, open, back)

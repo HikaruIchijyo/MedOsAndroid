@@ -42,12 +42,27 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private val _changes = MutableStateFlow(0)
     override val changes: StateFlow<Int> = _changes
 
+    /** Optional, defaulted diagnostic sink. Never receives SQL, paths, query text or row bodies. */
+    private var diagnosticSink: ((RepoDiagnostic) -> Unit)? = null
+    override fun setDiagnosticSink(sink: ((RepoDiagnostic) -> Unit)?) { diagnosticSink = sink }
+    override fun diagnostic(event: RepoDiagnostic) { diagnosticSink?.invoke(event) }
+
     // ───────────── connections ─────────────
 
     private fun db(pack: String, relPath: String): SQLiteConnection? = synchronized(connections) {
         val path = store.file(pack, relPath) ?: return null
         connections[path]?.let { return it }
-        val connection = runCatching { driver.open(path) }.getOrNull() ?: return null
+        val connection = runCatching { driver.open(path) }.getOrNull()
+        if (connection == null) {
+            diagnostic(
+                RepoDiagnostic(
+                    "db_open", target = Diagnostics.sanitizeRelPath(relPath),
+                    kv = Diagnostics.sanitizeKv("pack" to pack),
+                    out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.LOAD_ERROR,
+                ),
+            )
+            return null
+        }
         connections[path] = connection
         connection
     }
@@ -1431,6 +1446,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     override fun invalidate() {
+        val mark = Diagnostics.mark()
+        var closed = 0
         quizDbs = null
         quizBanksCache = null
         synchronized(quizQuestionsCache) { quizQuestionsCache.clear() }
@@ -1441,19 +1458,36 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         genericDbIndexCache = null
         synchronized(queryLock) {
             synchronized(connections) {
-                connections.values.forEach { runCatching { it.close() } }
+                connections.values.forEach { if (runCatching { it.close() }.isSuccess) closed++ }
                 connections.clear()
             }
         }
         // Tells the UI its snapshot is stale; the reload happens off the main thread.
         _changes.value = _changes.value + 1
+        diagnostic(
+            RepoDiagnostic(
+                "cache_invalidate", target = "repo",
+                kv = Diagnostics.sanitizeKv("closed" to closed),
+                durMs = Diagnostics.elapsedMs(mark),
+            ),
+        )
     }
 
     // ───────────── status ─────────────
 
     override fun dataStatus(): DataStatus {
+        val mark = Diagnostics.mark()
         val packs = store.installed()
-        if (packs.isEmpty()) return DataStatus()
+        if (packs.isEmpty()) {
+            diagnostic(
+                RepoDiagnostic(
+                    "data_status", target = "repo", kv = Diagnostics.sanitizeKv("installed" to 0),
+                    durMs = Diagnostics.elapsedMs(mark), out = Diagnostics.Out.WARN,
+                    reason = Diagnostics.Reason.NO_PACK,
+                ),
+            )
+            return DataStatus()
+        }
         val counts = LinkedHashMap<String, Int>()
         for (pack in packs) {
             for ((rel, tables) in pack.manifest.tables) {
@@ -1483,13 +1517,21 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         for (pack in packs) {
             tests += DataSelfTest(pack.title, pack.bytesOnDisk > 0, "${pack.manifest.entries.size} files, ${gb(pack.bytesOnDisk)}")
         }
-        return DataStatus(
+        val status = DataStatus(
             installed = true,
             fingerprint = fingerprint(packs),
             counts = counts,
             tests = tests,
             sizeBytes = packs.sumOf { it.bytesOnDisk },
         )
+        diagnostic(
+            RepoDiagnostic(
+                "data_status", target = "repo",
+                kv = Diagnostics.sanitizeKv("installed" to packs.size, "tests" to tests.size, "rows" to counts.values.sum()),
+                durMs = Diagnostics.elapsedMs(mark),
+            ),
+        )
+        return status
     }
 
     private fun utdTopicsCount(): Int = utd()?.rows("SELECT count(*) FROM topics") { st ->
@@ -1539,9 +1581,20 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
      * no row browser and exposes no `data:`/`table:`/`file:` route (Phase 9 invariant).
      */
     override fun genericDbIndex(): List<GenericDbRef> {
-        genericDbIndexCache?.let { return it }
+        val mark = Diagnostics.mark()
+        genericDbIndexCache?.let {
+            diagnostic(
+                RepoDiagnostic(
+                    "db_index", target = "repo",
+                    kv = Diagnostics.sanitizeKv("dbs" to it.size, "cached" to true),
+                    durMs = Diagnostics.elapsedMs(mark),
+                ),
+            )
+            return it
+        }
         val out = ArrayList<GenericDbRef>()
         var seen = 0
+        var skipped = 0
         for (pack in store.installed()) {
             if (seen >= MAX_GENERIC_DBS) break
             for ((rel, declared) in pack.manifest.tables) {
@@ -1551,7 +1604,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 // crash the app. Guard the whole per-file read and skip just that file: one bad DB
                 // must never stop the other packs from being indexed (BUGFIX).
                 val ref = runCatching { genericDbRef(pack, rel, declared) }
-                    .onFailure { warnGenericDb("${pack.id}:$rel", it) }
+                    .onFailure { warnGenericDb("${pack.id}:$rel", it); skipped++ }
                     .getOrNull() ?: continue
                 out += ref
                 seen++
@@ -1561,6 +1614,15 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val sorted = out.sortedWith(compareBy<GenericDbRef> { it.knownSchema }
             .thenBy { it.packTitle.lowercase() }.thenBy { it.fileName.lowercase() })
         genericDbIndexCache = sorted
+        diagnostic(
+            RepoDiagnostic(
+                "db_index", target = "repo",
+                kv = Diagnostics.sanitizeKv("dbs" to sorted.size, "skipped" to skipped, "cached" to false),
+                durMs = Diagnostics.elapsedMs(mark),
+                out = if (skipped > 0) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+                reason = if (skipped > 0) Diagnostics.Reason.LOAD_ERROR else Diagnostics.Reason.NONE,
+            ),
+        )
         return sorted
     }
 
@@ -1602,6 +1664,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     /** Warn to stdout (logcat on Android): a skipped DB is reported, never fabricated into data. */
     private fun warnGenericDb(where: String, error: Throwable) {
         println("MedOS WARN: skipped unreadable database $where — ${error.message ?: error::class.simpleName}")
+        diagnostic(
+            RepoDiagnostic(
+                "db_index_skip",
+                target = Diagnostics.sanitizeRelPath(where.substringAfter(':', where)),
+                kv = Diagnostics.sanitizeKv("class" to Diagnostics.exceptionClass(error)),
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.LOAD_ERROR,
+            ),
+        )
     }
 
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? {

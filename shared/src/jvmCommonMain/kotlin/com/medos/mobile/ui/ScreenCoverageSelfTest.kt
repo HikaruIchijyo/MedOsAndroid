@@ -1,5 +1,6 @@
 package com.medos.mobile.ui
 
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.packs.ModuleGroupKind
 
 /**
@@ -45,7 +46,9 @@ object ScreenCoverageSelfTest {
         rows.forEach { r ->
             check("${r.key} backed by a module or data-independent",
                 r.supplies.isNotEmpty() || r.dataIndependent, "supplies=${r.supplies}")
-            check("${r.key} has a non-blank route", r.route.isNotBlank())
+            // The log sanitizer must leave every registered route byte-for-byte unchanged.
+            check("${r.key} has a non-blank route",
+                r.route.isNotBlank() && Diagnostics.sanitizeRelPath(r.route) == r.route, r.route)
             check("${r.key} install hint names $INSTALL_PATH", INSTALL_PATH in r.installHint, r.installHint)
             check("${r.key} supplies only real module groups",
                 r.supplies.all { it in ModuleGroupKind.entries }, r.supplies.joinToString())

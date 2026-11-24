@@ -364,8 +364,11 @@ actual fun startImportForeground(label: String) {
     }
 }
 
-actual fun updateImportForeground(label: String, stage: String, done: Long, total: Long) {
-    ImportForeground.update(label, stage, done, total)
+actual fun updateImportForeground(
+    label: String, stage: String, done: Long, total: Long,
+    doneFiles: Int, totalFiles: Int,
+) {
+    ImportForeground.update(label, stage, done, total, doneFiles, totalFiles)
     ImportService.refresh()
 }
 

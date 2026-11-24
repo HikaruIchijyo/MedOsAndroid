@@ -75,8 +75,13 @@ class ReaderState {
  * Everything that changes state also writes to [logs], so the Logs screen is always meaningful.
  */
 class AppData(private val storage: SettingsStorage? = null) {
-    /** Starts empty — only real events from this session are recorded. */
+    /** Starts empty — only real events from this session are recorded. Capped at 500 lines. */
     val logs = mutableStateListOf<LogEntry>()
+    /**
+     * Short, separate timeline of structured phase events (64 entries, oldest first). Keeping it
+     * apart from [logs] means a busy import cannot push a startup phase out of the diagnostic trail.
+     */
+    val phaseTimeline = mutableStateListOf<LogEntry>()
     val calc = CalcState()
     val reader = ReaderState()
     /** Results the user chose to save, newest first. Restored from the last session. */
@@ -172,7 +177,24 @@ class AppData(private val storage: SettingsStorage? = null) {
      * bank) — the ones answered incorrectly. Null is the normal, full block.
      */
     var quizRedoIds by mutableStateOf<List<Int>?>(null)
-    var activeDocumentId by mutableStateOf<String?>(null)
+
+    private var _activeDocumentId by mutableStateOf<String?>(null)
+    /**
+     * Reader document id. The setter logs only an actual change; it still stores exactly the value
+     * the caller supplied, so routing and tab identity are untouched.
+     */
+    var activeDocumentId: String?
+        get() = _activeDocumentId
+        set(value) {
+            if (_activeDocumentId == value) return
+            _activeDocumentId = value
+            logEvent(
+                Diagnostics.Phase.READER, "document_selected",
+                target = Diagnostics.sanitizeFileName(value ?: "-"),
+                kv = Diagnostics.sanitizeKv("set" to (value != null)),
+            )
+        }
+
     /** Book file the Library's detail screen is showing (kept here so the route is just "book"). */
     var activeBook by mutableStateOf<LibraryFile?>(null)
         private set
@@ -291,9 +313,49 @@ class AppData(private val storage: SettingsStorage? = null) {
     fun log(level: LogLevel, tag: String, message: String) {
         val t = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
         logs.add(0, LogEntry("${pad2(t.hour)}:${pad2(t.minute)}:${pad2(t.second)}", level, tag, message))
-        if (logs.size > 500) logs.removeAt(logs.lastIndex)
+        if (logs.size > Diagnostics.LOG_CAP) logs.removeAt(logs.lastIndex)
     }
+
+    /**
+     * One structured line, written to the 500-line log AND the separate 64-entry phase timeline.
+     * The value passed as [target] is sanitised by [Diagnostics.format], so callers must never pass
+     * a document body, a query or a secret here.
+     */
+    fun logEvent(
+        phase: Diagnostics.Phase,
+        event: String,
+        target: String = "-",
+        kv: String = "-",
+        durMs: Long = -1L,
+        out: String = Diagnostics.Out.OK,
+        reason: String = Diagnostics.Reason.NONE,
+    ) {
+        val stamp = Diagnostics.stamp()
+        val line = Diagnostics.format(phase, event, target, kv, durMs, out, reason, stamp)
+        val level = when (out) {
+            Diagnostics.Out.FAIL -> LogLevel.Error
+            Diagnostics.Out.WARN, Diagnostics.Out.SKIP, Diagnostics.Out.CANCEL, Diagnostics.Out.PENDING -> LogLevel.Warn
+            else -> LogLevel.Info
+        }
+        val t = stamp.wall.substringBeforeLast('.')
+        val entry = LogEntry(
+            time = t, level = level, tag = phase.wire.replaceFirstChar { it.uppercase() }, message = line,
+            phase = phase.wire, event = event, reason = reason, kv = kv,
+        )
+        logs.add(0, entry)
+        if (logs.size > Diagnostics.LOG_CAP) logs.removeAt(logs.lastIndex)
+        phaseTimeline.add(entry)
+        while (phaseTimeline.size > Diagnostics.TIMELINE_CAP) phaseTimeline.removeAt(0)
+    }
+
+    /** Clears both logs and the phase timeline, so "Clear" really clears what the screen shows. */
+    fun clearLogs() { logs.clear(); phaseTimeline.clear() }
+
+    /** Structured lines already carry phase/event/kv in [LogEntry.message], in fixed field order. */
     fun logsAsText() = logs.joinToString("\n") { "${it.time} ${it.level.label.uppercase()} [${it.tag}] ${it.message}" }
+
+    /** Oldest first: a timeline reads top-to-bottom, unlike the newest-first event log. */
+    fun phaseTimelineAsText() = phaseTimeline.joinToString("\n") { it.message }
 
     fun saveCalcToHistory() {
         val v = calc.egfr ?: return

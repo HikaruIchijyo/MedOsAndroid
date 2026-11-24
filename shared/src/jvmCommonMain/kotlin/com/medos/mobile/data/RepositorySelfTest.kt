@@ -69,6 +69,8 @@ object RepositorySelfTest {
             )
 
             val repo = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath))
+            val diagnostics = ArrayList<RepoDiagnostic>()
+            repo.setDiagnosticSink { diagnostics += it }
             val banks = repo.quizBanks()
             check(banks.size == 3) { "expected 3 banks, got ${banks.map { it.name }}" }
             val byFamily = banks.associateBy { it.family }
@@ -77,8 +79,10 @@ object RepositorySelfTest {
             }
             check(byFamily["AMBOSS"]?.name?.startsWith("AMBOSS") == true) { "AMBOSS vendor label missing" }
             check(byFamily["NBME"]?.name?.startsWith("NBME") == true) { "NBME vendor label missing" }
-            check(banks.none { it.name.startsWith("Question Banks", true) }) {
-                "generic pack title still shown: ${banks.map { it.name }}"
+            val indexed = repo.genericDbIndex()
+            check(banks.none { it.name.startsWith("Question Banks", true) } &&
+                indexed.isNotEmpty() && diagnostics.any { it.event == "db_index" }) {
+                "generic pack title still shown: ${banks.map { it.name }} · index=${indexed.size} · ${diagnostics.map { it.event }}"
             }
             return "bank vendor naming self-test OK · ${banks.sortedBy { it.family }.joinToString { "${it.family}: ${it.name}" }}"
         } finally {
