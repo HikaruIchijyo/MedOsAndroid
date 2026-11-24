@@ -565,11 +565,15 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val sha = sourceSha(file)
         if (sha.isBlank()) return false
         val installed = store.installed()
-        if (installed.any { pack ->
-                pack.manifest.rawSourceSha256.equals(sha, true) ||
-                    readInstallMeta(pack.id)?.rawSourceSha256?.equals(sha, true) == true
-            }
-        ) return true
+        val stamped = installed.filter { pack ->
+            pack.manifest.rawSourceSha256.equals(sha, true) ||
+                readInstallMeta(pack.id)?.rawSourceSha256?.equals(sha, true) == true
+        }
+        // "Consumed" is not "some pack came from this archive": every database the archive ships
+        // must exist in one of those packs. A media-only module, or an archive whose database
+        // failed, therefore stays pending and is offered again instead of being silently dropped —
+        // which also self-heals an install an older build left with media and no database.
+        if (stamped.isNotEmpty()) return archiveConsumed(file, stamped)
         var migrated = false
         val filePath = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
         val fileLen = file.length()
@@ -596,6 +600,35 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         // match is the migration that lets the same archive leave "waiting" without re-importing.
         if (migrateLegacyRawSource(file, sha)) migrated = true
         return migrated
+    }
+
+    /**
+     * True when every database [file] ships already exists in one of the modules stamped with its
+     * SHA. The check is deliberately database-only: media, unsupported formats (Anki), 0-byte stubs,
+     * duplicate paths and the converter's own exclusions are either installed with a database or
+     * never installed at all, so none of them may keep an archive waiting. Duplicate relative paths
+     * fold by path (the manifest lists that path once), never by entry.
+     *
+     * Only the central directory is read — no payload is decompressed. An archive we cannot list
+     * keeps its previous behaviour (treated as imported) rather than being offered for ever.
+     */
+    private fun archiveConsumed(file: File, stamped: List<InstalledPack>): Boolean {
+        // A loose database is one file: its own pack is the whole archive.
+        if (!file.name.endsWith(".zip", true)) return true
+        val shipped = runCatching {
+            ZipCrypto.entries(file.absolutePath) { name ->
+                !DeviceConverter.isExcludedName(name) && !ModuleFamily.unsupported(name)
+            }.filter { it.uncompressedSize > 0 && isDatabasePath(it.name) }
+                .map { archiveRelPath(it.name) }
+                .toSet()
+        }.getOrNull() ?: return true
+        // Nothing installable (an archive of only nested packs, media or unsupported files): the
+        // previous outcome is kept, there is no database that could be missing.
+        if (shipped.isEmpty()) return true
+        // manifest.entries (not databasePaths, which is case-sensitive) so a differently-cased
+        // database name matches the path the converter actually wrote.
+        val have = stamped.flatMap { pack -> pack.manifest.entries.map { archiveRelPath(it.path) } }.toSet()
+        return shipped.all { it in have }
     }
 
     /** The raw manifest text inside [zipPath], read from the central directory only. */

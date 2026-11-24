@@ -65,6 +65,23 @@ class DeviceConverter(private val store: JvmPackStore) {
         )
         /** SQLite sidecars and logs are never content (EXCLUDE_SUFFIXES). */
         private val NOISE_SUFFIXES = listOf("-wal", "-shm", "-journal", ".log", ".pid", ".tmp", ".err")
+
+        /**
+         * What the converter never installs from any archive: directory markers, the desktop's
+         * excluded cache folders and state files, SQLite sidecars and logs. It lives in the
+         * companion so the raw importer and the pending check that decides whether an archive is
+         * consumed ([JvmPackInstaller.archiveConsumed]) use one list: an entry that is never
+         * installed must never keep an archive waiting for ever.
+         */
+        internal fun isExcludedName(name: String): Boolean {
+            val n = name.replace('\\', '/').lowercase()
+            if (n.endsWith("/")) return true
+            val parts = n.split('/')
+            val base = parts.lastOrNull() ?: return true
+            if (base in EXCLUDE_NAMES) return true
+            if (parts.any { it in CACHE_DIRS }) return true
+            return NOISE_SUFFIXES.any { base.endsWith(it) }
+        }
     }
 
     /** One file the converter found in the source folder, with a truthful estimate of its output. */
@@ -124,15 +141,7 @@ class DeviceConverter(private val store: JvmPackStore) {
      * beside a database is part of the module, not an optional extra — question explanations and
      * bank icons resolve it at its archive-relative path.
      */
-    private fun isExcluded(name: String): Boolean {
-        val n = name.replace('\\', '/').lowercase()
-        if (n.endsWith("/")) return true
-        val parts = n.split('/')
-        val base = parts.lastOrNull() ?: return true
-        if (base in EXCLUDE_NAMES) return true
-        if (parts.any { it in CACHE_DIRS }) return true
-        return NOISE_SUFFIXES.any { base.endsWith(it) }
-    }
+    private fun isExcluded(name: String) = isExcludedName(name)
 
     /** A raw-zip entry worth looking at: not a directory marker and not cache/scratch noise. */
     private fun isRawContent(name: String) = !isExcluded(name)
@@ -235,14 +244,20 @@ class DeviceConverter(private val store: JvmPackStore) {
         // commitPack's atomic swap expects the temp folder to be a DIRECT child of the packs root:
         // it renames <root>/.convert-* to <root>/<id>. A deeper temp tree cannot be swapped in.
         val temps = ArrayList<File>()
-        // spellfix staging lives OUTSIDE the pack temp tree so a half-processed file can never be
-        // committed as an unlisted duplicate (the old 1.8 GB staging bug).
-        val scratch = File(System.getProperty("java.io.tmpdir", "."), "medos-raw-${System.nanoTime()}")
+        // Spellfix staging used to live in java.io.tmpdir — the app cache on Android, a separate and
+        // evictable quota — and was never created. It now sits INSIDE the packs root as a dot
+        // directory, a sibling of the .convert-* family temp dirs: the same volume the free-space
+        // check measured and the pack is written to, invisible to JvmPackStore.installed() (which
+        // skips dot names) and never passed to commitPack(), whose atomic swap renames only the
+        // family temp folder it is given. It is NOT inside that family temp folder either, so a
+        // half-processed file can never be installed as an unlisted duplicate (the old 1.8 GB bug).
+        // Created on first use, and a creation failure fails that database loudly.
+        val scratch = File(root, ".convert-spell-${System.nanoTime()}")
         val zip = runCatching { openRawZip(source, secret) }.getOrElse { e ->
             return Outcome(
                 source.absolutePath, false,
                 if (e is IllegalArgumentException) "The password or archive key format is not valid"
-                else "Could not read ${source.name}: ${e.message ?: "invalid zip"}",
+                else "Could not read ${source.name}: ${pathFree(e.message ?: "invalid zip")}",
                 PackImportFailure.BadSecret,
             )
         }
@@ -287,10 +302,15 @@ class DeviceConverter(private val store: JvmPackStore) {
 
             // Everything is written to disk, so check enough free space up front (1.25x + 64 MB)
             // rather than failing halfway through a multi-gigabyte archive and leaving a mess.
+            // A database whose schema needs spellfix1 removal is materialised twice under the packs
+            // root while its cleaned bytes are written back (the copy plus the staging copy), so the
+            // largest database is planned twice — running out of space must surface here, not
+            // half-way through a database we are already rewriting.
+            val largestDb = groups.values.flatten().maxOfOrNull { it.size } ?: 0L
             val planned =
                 groups.values.sumOf { list -> list.sumOf { it.size } } +
                 assets.values.sumOf { list -> list.sumOf { it.size } } +
-                nested.sumOf { it.second.size } + 64L * 1024 * 1024
+                nested.sumOf { it.second.size } + largestDb + 64L * 1024 * 1024
             val needed = planned + planned / 4
             if (root.usableSpace in 1 until needed) {
                 return Outcome(
@@ -310,14 +330,18 @@ class DeviceConverter(private val store: JvmPackStore) {
             val upToDate = ArrayList<String>()
             val skipped = ArrayList<String>()
             val failed = ArrayList<String>()
+            // Only a database that really is on the device may supersede a legacy per-file pack.
             val processedSources = HashSet<String>()
+            // At least one database of this archive could not be installed: the archive is NOT
+            // consumed, and the caller must not report OK (a media sibling must never stand in
+            // for the database it belongs to).
+            var dbIncomplete = false
 
             // ── one installed module per family ──
             for (family in families) {
                 check()
                 val dbs = groups[family].orEmpty()
                 val medias = assets[family].orEmpty()
-                processedSources += dbs.map { File(it.name).name.lowercase() }
                 onProgress(Progress(source.name, "${family.title} · checking", doneUnits, totalUnits, doneBytes, total))
                 if (familyUpToDate(family, dbs, medias)) {
                     upToDate += "${family.title} (${dbs.size + medias.size})"
@@ -328,6 +352,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                     // An install from an older build has no source identity. Upkeep here makes the
                     // next rescan recognise the same archive without touching any content.
                     installer.rememberRawSource(family.id, source.name, sourceSha)
+                    processedSources += dbs.map { File(it.name).name.lowercase() }
                     onProgress(Progress(source.name, "already installed · ${family.title}", doneUnits, totalUnits, doneBytes, total))
                     continue
                 }
@@ -348,6 +373,20 @@ class DeviceConverter(private val store: JvmPackStore) {
                     val rel = relativePath(db.name)
                     onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
                     val out = File(famTmp, rel)
+                    if (!listed.add(rel)) {
+                        // Two entries that sanitise to the same relative path would land on one
+                        // file and silently overwrite each other. The later entry is a failure,
+                        // never an extra copy, and the archive stays unconsumed.
+                        dbIncomplete = true
+                        failed += "$short: another entry in the archive already uses this path"
+                        installer.appendLog(
+                            "${source.name}: database $short: not installed, another entry already uses this path",
+                        )
+                        doneBytes += db.size
+                        doneUnits++
+                        onProgress(Progress(source.name, "${family.title} · $short", doneUnits, totalUnits, doneBytes, total))
+                        continue
+                    }
                     try {
                         // CRC is checked inside ZipCrypto while the entry streams; we hash in the
                         // same pass. The file lands directly at its final relative path.
@@ -361,22 +400,40 @@ class DeviceConverter(private val store: JvmPackStore) {
                             spellfix = true
                             onProgress(Progress(source.name, "$short · removing spellfix1 index",
                                 doneUnits, totalUnits, doneBytes, total))
-                            val staged = File(scratch, "spell-$okHere-$short")
-                            copyFile(out, staged)
-                            for (suffix in listOf("-wal", "-shm")) {
-                                val side = File(out.parentFile, out.name + suffix)
-                                if (side.isFile) copyFile(side, File(staged.parentFile, staged.name + suffix))
+                            val staged = File(stageRoot(scratch), "spell-$okHere-$short")
+                            try {
+                                copyFile(out, staged)
+                                for (suffix in listOf("-wal", "-shm")) {
+                                    val side = File(out.parentFile, out.name + suffix)
+                                    if (side.isFile) copyFile(side, File(staged.parentFile, staged.name + suffix))
+                                }
+                                check()
+                                if (stripSpellfix(staged) == 0) {
+                                    throw IllegalStateException(
+                                        "$short declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
+                                    )
+                                }
+                                // stripSpellfix writes through an ordinary connection: on a WAL-mode
+                                // database the schema change can still be sitting in the staged
+                                // -wal when the main file alone is copied back, which would install
+                                // a copy that still declares the table. Fold it into the main file
+                                // first and refuse to continue if a log survives.
+                                foldJournal(staged)
+                                if (File(staged.parentFile, staged.name + "-wal").exists()) {
+                                    throw IllegalStateException(
+                                        "$short: the spelling index could not be written back to the database; nothing was installed.",
+                                    )
+                                }
+                                // A journal left by reading the fresh copy must not outlive the
+                                // rewrite: it could replay pages over bytes we just validated.
+                                deleteSidecars(out)
+                                val fixed = copyFileHashed(staged, out)
+                                bytes = fixed.first
+                                sha = fixed.second
+                            } finally {
+                                deleteSidecars(staged)
+                                staged.delete()
                             }
-                            check()
-                            if (stripSpellfix(staged) == 0) {
-                                throw IllegalStateException(
-                                    "$short declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
-                                )
-                            }
-                            val fixed = copyFileHashed(staged, out)
-                            bytes = fixed.first
-                            sha = fixed.second
-                            staged.delete()
                             check()
                         }
                         // Reading row counts runs count(*) over every table, including multi-billion
@@ -385,7 +442,6 @@ class DeviceConverter(private val store: JvmPackStore) {
                         val dbTables = installer.tableNames(out)
                         if (dbTables.isEmpty()) throw IllegalStateException("$short has no tables; it is not a SQLite database")
                         files += PackEntryInfo(rel, bytes, sha, "stored")
-                        listed += rel
                         tableMap[rel] = dbTables
                         provenance += PackProvenance(short, 1, db.size)
                         installedBytes += bytes
@@ -398,7 +454,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                     } catch (e: Exception) {
                         // Never let a partial or unreadable file be committed as an unlisted extra.
                         runCatching { out.delete() }
-                        val detail = e.message ?: "could not read this entry"
+                        dbIncomplete = true
+                        val detail = failureText(e)
                         failed += "$short: $detail"
                         val line = "${source.name}: database $short: $detail"
                         installer.appendLog(line)
@@ -443,7 +500,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                         throw e
                     } catch (e: Exception) {
                         runCatching { out.delete() } // a corrupt entry must not leave a partial file
-                        val detail = e.message ?: "could not read this entry"
+                        val detail = failureText(e)
                         failed += "$short: $detail"
                         val line = "${source.name}: media $short: $detail"
                         installer.appendLog(line)
@@ -453,7 +510,13 @@ class DeviceConverter(private val store: JvmPackStore) {
                 }
                 mediaProgress("${family.title} · media done", force = true)
 
-                if (okHere > 0 || okMedia > 0) {
+                // One module is one atomic unit: it is committed only when the content it exists for
+                // landed. A family that declared databases needs at least one installed database —
+                // committing it media-only would leave a module whose bank is missing, and it would
+                // look like the archive was imported. Failed sibling media are reported, not fatal.
+                // A media-only family (no databases at all) commits once one of its files landed.
+                val landed = if (dbs.isNotEmpty()) okHere else okMedia
+                if (landed > 0) {
                     val today = java.time.LocalDate.now().toString()
                     val manifest = PackManifest(
                         schemaVersion = PackJson.SCHEMA_VERSION,
@@ -492,7 +555,16 @@ class DeviceConverter(private val store: JvmPackStore) {
                         installedMedia += okMedia
                         committedBytes += result.bytes
                         committedFiles += result.files
-                    } else failed += "${family.title}: ${result.message}"
+                        processedSources += dbs.map { File(it.name).name.lowercase() }
+                    } else {
+                        failed += "${family.title}: ${pathFree(result.message)}"
+                        if (dbs.isNotEmpty()) dbIncomplete = true
+                    }
+                } else if (dbs.isNotEmpty()) {
+                    dbIncomplete = true
+                    installer.appendLog(
+                        "${source.name}: module ${family.title} not installed: no database of this module could be read",
+                    )
                 }
                 famTmp.deleteRecursively()
             }
@@ -502,9 +574,16 @@ class DeviceConverter(private val store: JvmPackStore) {
                 check()
                 val short = File(entry.name).name
                 onProgress(Progress(source.name, "extracting $short", doneUnits, totalUnits, doneBytes, total))
+                // The member keeps its own base name inside the work folder: the nested import writes
+                // the manifest's source/summary (and the install metadata) from it, and a temp name
+                // nobody can find again must never end up in the user's module list.
+                val nestedTmp = File(root, ".convert-nested-$index-${System.nanoTime()}")
+                temps += nestedTmp
                 try {
-                    val packed = File(root, ".convert-nested-$index-${System.nanoTime()}-$short")
-                    temps += packed
+                    if (!nestedTmp.mkdirs() && !nestedTmp.isDirectory) {
+                        throw java.io.IOException("could not create the working folder in the packs directory")
+                    }
+                    val packed = File(nestedTmp, short)
                     copyZipEntry(entry, packed)
                     check()
                     val scale = entry.size.toFloat() / packed.length().coerceAtLeast(1)
@@ -514,20 +593,30 @@ class DeviceConverter(private val store: JvmPackStore) {
                             (doneBytes + inside).coerceAtMost(total), total))
                     }, check)
                     if (outcome.ok) {
-                        installedDbs++
+                        // A nested member's own files are counted once, by the member's import; it is
+                        // not a database of THIS archive and must not inflate that number.
                         committedBytes += outcome.bytes
                         committedFiles += outcome.files
                         // A nested finished pack still came from this raw archive; record that too.
                         val nestedId = installer.readManifest(packed.absolutePath)?.id.orEmpty()
                         if (nestedId.isNotBlank()) installer.rememberRawSource(nestedId, source.name, sourceSha)
-                    } else skipped += "$short: ${outcome.message}"
-                    packed.delete()
+                    } else {
+                        // A failed member is a failure, not a deliberate skip: its content is not on
+                        // the device, so the archive must not be reported OK nor consumed.
+                        failed += "$short: ${nestedFailureReason(outcome.message)}"
+                        installer.appendLog("${source.name}: nested pack $short: ${nestedFailureReason(outcome.message)}")
+                        dbIncomplete = true
+                    }
                 } catch (e: Cancelled) {
                     throw e
                 } catch (e: BadArchiveSecret) {
                     throw e
                 } catch (e: Exception) {
-                    failed += "$short: ${e.message ?: "could not read this entry"}"
+                    failed += "$short: ${failureText(e)}"
+                    installer.appendLog("${source.name}: nested pack $short: ${failureText(e)}")
+                    dbIncomplete = true
+                } finally {
+                    nestedTmp.deleteRecursively()
                 }
                 doneBytes += entry.size
                 doneUnits++
@@ -542,12 +631,19 @@ class DeviceConverter(private val store: JvmPackStore) {
                     (if (installedMedia > 0) " and $installedMedia media file${if (installedMedia == 1) "" else "s"}" else "") +
                     " unpacked from ${source.name}",
             )
+            // Failures first: they decide whether the archive was really imported.
+            if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
             if (upToDate.isNotEmpty()) parts += "${upToDate.size} module${if (upToDate.size == 1) "" else "s"} already installed (${upToDate.joinToString(", ")})"
             if (unsupported.isNotEmpty()) parts += "skipped ${unsupported.size} unsupported file${if (unsupported.size == 1) "" else "s"} (Anki / thumbnails)"
             if (empty.isNotEmpty()) parts += "skipped ${empty.size} empty database${if (empty.size == 1) "" else "s"}"
             if (skipped.isNotEmpty()) parts += "${skipped.size} skipped (${skipped.take(2).joinToString("; ")})"
-            if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
-            val ok = installedDbs > 0 || installedMedia > 0 || upToDate.isNotEmpty()
+            // A missing database is a failed import, never a green row: the archive stays in the
+            // import folder (pendingDetailed offers it again until its databases are installed).
+            // A failed media sibling is reported but keeps the import OK — the bank is on the device.
+            val ok = !dbIncomplete
+            if (!ok) {
+                parts += "The archive was not fully imported, so it stays in the import folder and can be imported again"
+            }
             return Outcome(source.absolutePath, ok, parts.joinToString(". "), bytes = committedBytes, files = committedFiles)
         } catch (e: Cancelled) {
             throw e
@@ -558,7 +654,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                 PackImportFailure.BadSecret,
             )
         } catch (e: Exception) {
-            return Outcome(source.absolutePath, false, "Could not read ${source.name}: ${e.message ?: "invalid zip"}")
+            return Outcome(source.absolutePath, false, "Could not read ${source.name}: ${pathFree(e.message ?: "invalid zip")}")
         } finally {
             zip.close()
             temps.forEach { it.deleteRecursively() }
@@ -779,7 +875,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             tmp.deleteRecursively()
             throw e
         } catch (e: Exception) {
-            return Outcome(source.absolutePath, false, e.message ?: "Could not convert ${source.name}")
+            return Outcome(source.absolutePath, false, e.message?.let(::pathFree) ?: "Could not convert ${source.name}")
         } finally {
             if (tmp.exists()) tmp.deleteRecursively()
         }
@@ -807,27 +903,34 @@ class DeviceConverter(private val store: JvmPackStore) {
         //
         // The staging copy must NOT sit under the pack's temp tree: commitPack() moves that whole
         // tree into the installed pack, so a staging folder there is installed as unlisted duplicate
-        // databases. A real 10.87 GB import carried 1.8 GB of them. Keep it in the app's private
-        // cache instead and delete it as soon as this database is done.
-        val stagingRoot = File(System.getProperty("java.io.tmpdir", "."), "medos-staging-${System.nanoTime()}")
+        // databases. A real 10.87 GB import carried 1.8 GB of them. Like the raw path (see
+        // convertRawZip), it is a dot directory beside the pack temp dirs — the same volume as the
+        // pack and of the free-space check, instead of the app cache, which Android may evict at
+        // any moment and which is a separate quota.
+        val stagingRoot = File(File(store.root), ".convert-spell-${System.nanoTime()}")
         val staging = if (hasSpellfix) {
-            step("removing spellfix1 index", 0)
-            val copy = File(stagingRoot, displayName)
-            copy.parentFile?.mkdirs()
-            copyFile(source, copy)
-            // Keep the WAL with its database so VACUUM INTO still folds in uncommitted rows.
-            for (suffix in listOf("-wal", "-shm")) {
-                val side = File(source.parentFile, source.name + suffix)
-                if (side.isFile) copyFile(side, File(copy.parentFile, copy.name + suffix))
+            try {
+                step("removing spellfix1 index", 0)
+                val copy = File(stageRoot(stagingRoot), displayName)
+                copyFile(source, copy)
+                // Keep the WAL with its database so VACUUM INTO still folds in uncommitted rows.
+                for (suffix in listOf("-wal", "-shm")) {
+                    val side = File(source.parentFile, source.name + suffix)
+                    if (side.isFile) copyFile(side, File(copy.parentFile, copy.name + suffix))
+                }
+                check()
+                val removed = stripSpellfix(copy)
+                if (removed == 0) {
+                    throw IllegalStateException(
+                        "$displayName declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
+                    )
+                }
+                copy
+            } catch (t: Throwable) {
+                // A failure while staging must not leave a copy of a multi-GB database behind.
+                stagingRoot.deleteRecursively()
+                throw t
             }
-            check()
-            val removed = stripSpellfix(copy)
-            if (removed == 0) {
-                throw IllegalStateException(
-                    "$displayName declares a spellfix1 table but its schema could not be updated on device; nothing was installed.",
-                )
-            }
-            copy
         } else source
 
         try {
@@ -841,6 +944,9 @@ class DeviceConverter(private val store: JvmPackStore) {
                 // app; the allocator aborts the whole process (no catchable exception). [staging] is
                 // already a complete SQLite database (a verbatim copy, or spellfix1 removed in place
                 // via writable_schema), so copy it byte-for-byte. Every real row is preserved.
+                // A cleaned copy can still hold its schema change in a -wal; fold it into the main
+                // file first, or the pack could declare the table we just removed.
+                if (staging !== source) foldJournal(staging)
                 copyFile(staging, out)
             } else {
                 vacuumInto(staging, out)
@@ -941,8 +1047,50 @@ class DeviceConverter(private val store: JvmPackStore) {
         }
     }
 
-    /** Byte-for-byte staging copy. Used only for databases whose schema needs spellfix1 removal. */
+    /**
+     * The per-import spellfix staging folder, created on first use. It must exist before the first
+     * copy: a missing parent used to surface as an ENOENT naming the destination file, which hid
+     * the real cause. Failing to create it is reported for that database, never swallowed.
+     */
+    private fun stageRoot(scratch: File): File {
+        if (!scratch.isDirectory && !scratch.mkdirs() && !scratch.isDirectory) {
+            throw java.io.IOException("could not create a working folder in the packs directory")
+        }
+        return scratch
+    }
+
+    /** A stale -wal/-shm/-journal must never outlive a database that has been rewritten. */
+    private fun deleteSidecars(db: File) {
+        val dir = db.parentFile ?: return
+        for (suffix in listOf("-wal", "-shm", "-journal")) File(dir, db.name + suffix).delete()
+    }
+
+    /**
+     * Force every committed change in [db] into the database file itself: switching to a DELETE
+     * journal checkpoints and truncates a write-ahead log. Called before a cleaned database is
+     * copied back, because [stripSpellfix] writes through an ordinary connection and a main-file-
+     * only copy would otherwise install a database that still declares the table we removed.
+     */
+    private fun foldJournal(db: File) {
+        val connection = openDb(db.absolutePath)
+        try {
+            connection.prepare("PRAGMA journal_mode=DELETE").use { it.step() }
+        } finally {
+            runCatching { connection.close() }
+        }
+    }
+
+    /**
+     * Byte-for-byte staging copy. Used only for databases whose schema needs spellfix1 removal.
+     * Creates the destination's parent (like [copyFileHashed]) and fails loudly if it cannot: the
+     * old missing-folder bug hid behind a FileNotFoundException that named the destination.
+     */
     private fun copyFile(source: File, out: File) {
+        out.parentFile?.let { parent ->
+            if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+                throw java.io.IOException("could not create a working folder in the packs directory")
+            }
+        }
         source.inputStream().use { input ->
             java.io.BufferedOutputStream(out.outputStream()).use { output ->
                 val buf = ByteArray(1 shl 20)
@@ -973,6 +1121,44 @@ class DeviceConverter(private val store: JvmPackStore) {
             }
         }
         return size to digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+    }
+
+    /**
+     * Honest, path-free reason for an entry that could not be unpacked. Android's own exception
+     * text names our private sandbox ("/data/user/0/<pkg>/cache/…: open failed: ENOENT"), which
+     * tells the user nothing and hides the cause; map the causes we can act on, and drop any
+     * surviving path so neither the message, the UI nor import.log leaks one.
+     */
+    private fun failureText(e: Throwable): String {
+        val raw = e.message.orEmpty()
+        return when {
+            raw.contains("ENOSPC", true) || raw.contains("No space left", true) ||
+                raw.contains("ENOENT", true) || e is java.io.FileNotFoundException ->
+                "could not be written to the phone's storage; free up space, then import the archive again"
+            raw.contains("out of memory", true) || raw.contains("ENOMEM", true) ->
+                "could not be read: the phone ran out of memory"
+            raw.contains("not a database", true) || raw.contains("NOTADB", true) ->
+                "is not a readable SQLite database"
+            raw.contains("malformed", true) || raw.contains("SQLITE_CORRUPT", true) ->
+                "is damaged: SQLite reports a corrupt database"
+            else -> pathFree(raw).ifBlank { "could not be read" }
+        }
+    }
+
+    /** Drop absolute paths from technical text: our sandbox location is nothing the user can act on. */
+    private fun pathFree(text: String): String = text
+        .replace(Regex("""(?:/[^/\s:]+){2,}/?"""), "")
+        .replace(Regex("""\s{2,}"""), " ")
+        .trim().trimEnd(':', ',', ';').trim()
+
+    /**
+     * Short, path-free reason for a nested member that did not import: its own message names the
+     * unreadable file and plain cause, which is what the user needs. Never the temp name.
+     */
+    private fun nestedFailureReason(message: String): String {
+        val inner = message.substringAfter("unreadable (", "").substringBefore(")")
+        if (inner.isNotBlank()) return inner.trim()
+        return pathFree(message).take(140).ifBlank { "could not be unpacked" }
     }
 
     /**

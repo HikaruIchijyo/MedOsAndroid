@@ -60,7 +60,7 @@ object DeviceConverterSelfTest {
             check(cancelled.exceptionOrNull() is DeviceConverter.Cancelled) { "cancel did not throw" }
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after cancel" }
 
-            return "converter self-test OK · discovered ${found[0].name} → ${installed.title} · $count rows · stages=${stages.joinToString("/")}"
+            return "converter self-test OK · discovered ${found[0].name} → ${installed.title} · $count rows · stages=${stages.joinToString("/")} · ${rawArchiveChecks(scratch)}"
         } finally {
             scratch.deleteRecursively()
         }
@@ -282,7 +282,7 @@ object DeviceConverterSelfTest {
             check(store.find("readme-txt") == null) { "media file became its own pack" }
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after raw zip import" }
 
-            return "raw PC-data zip self-test OK · 1 database + sibling media at original path, desktop exclusions skipped · ${outcome.message}"
+            return "raw PC-data zip self-test OK · 1 database + sibling media at original path, desktop exclusions skipped · ${outcome.message} · ${rawArchiveChecks(scratch)}"
         } finally {
             scratch.deleteRecursively()
         }
@@ -435,5 +435,181 @@ object DeviceConverterSelfTest {
         } finally {
             scratch.deleteRecursively()
         }
+    }
+
+    /**
+     * The raw-archive cases CI must see (folded into [run], the only converter check in CI, and into
+     * [runRawZip]): a database that declares spellfix1 imports with its index stripped, next to its
+     * sibling media; a database that cannot be read commits nothing, reports where it failed without
+     * a device path, and leaves the archive pending until a corrected copy arrives; and a media-only
+     * module an older build left behind can no longer hide an archive whose database is missing.
+     * Synthetic files only; no new CI entry and no new CLI flag.
+     */
+    private fun rawArchiveChecks(scratch: File): String {
+        val base = File(scratch, "raw-checks").apply { mkdirs() }
+        val inbox = File(base, "inbox").apply { mkdirs() }
+        val packsA = File(base, "packs-a")
+        val packsB = File(base, "packs-b")
+        val packsC = File(base, "packs-c")
+        val probeTmp = File(base, "tmpdir").apply { mkdirs() }
+        val driver = BundledSQLiteDriver()
+
+        // ── A: one spellfix1 database plus two sibling media files, one family ──
+        val dbA = File(base, "spell.db")
+        driver.open(dbA.absolutePath).use { conn ->
+            conn.prepare("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL)").use { it.step() }
+            conn.prepare("INSERT INTO notes(body) VALUES('alpha')").use { it.step() }
+            conn.prepare("INSERT INTO notes(body) VALUES('beta')").use { it.step() }
+            conn.prepare("CREATE TABLE spell(word TEXT)").use { it.step() }
+            conn.prepare("CREATE TABLE spell_data(id INTEGER, word TEXT)").use { it.step() }
+            conn.prepare("PRAGMA writable_schema=ON").use { it.step() }
+            conn.prepare(
+                "UPDATE sqlite_master SET sql='CREATE VIRTUAL TABLE spell USING spellfix1' WHERE type='table' AND name='spell'",
+            ).use { it.step() }
+            conn.prepare("PRAGMA schema_version=99").use { it.step() }
+            conn.prepare("PRAGMA writable_schema=OFF").use { it.step() }
+        }
+        val zipA = File(inbox, "spellfix-raw.zip")
+        java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(zipA.outputStream())).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/spell.db"))
+            dbA.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+            zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/media/one.png"))
+            zip.write("one-image-bytes".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(java.util.zip.ZipEntry("data/qbank/media/two.png"))
+            zip.write("two-image-bytes".toByteArray())
+            zip.closeEntry()
+        }
+
+        val storeA = JvmPackStore(packsA.absolutePath)
+        val installerA = JvmPackInstaller(storeA)
+        // A converter that still staged in the app cache would leave its scratch in this folder.
+        val oldTmp = System.getProperty("java.io.tmpdir")
+        System.setProperty("java.io.tmpdir", probeTmp.absolutePath)
+        val outA = try {
+            DeviceConverter(storeA).convert(zipA.absolutePath, {}, { false })
+        } finally {
+            System.setProperty("java.io.tmpdir", oldTmp ?: ".")
+        }
+        check(outA.ok) { "spellfix raw archive import failed: ${outA.message}" }
+        check("1 database and 2 media files unpacked from spellfix-raw.zip" in outA.message) {
+            "unexpected summary: ${outA.message}"
+        }
+        check(outA.files == 3 && outA.bytes > 0) { "counts are not truthful: ${outA.files}/${outA.bytes}" }
+        val packA = storeA.find(ModuleFamily.QBANK.id) ?: error("spellfix module missing")
+        check(packA.manifest.entries.size == 3) { "unexpected manifest: ${packA.manifest.entries.map { it.path }}" }
+        check(packA.manifest.summary.contains("unpacked verbatim")) { "summary: ${packA.manifest.summary}" }
+        check(packA.manifest.rawSourceSha256 == installerA.sha256(zipA)) { "source identity missing" }
+        val dbPath = storeA.file(ModuleFamily.QBANK.id, "data/qbank/spell.db") ?: error("database missing")
+        BundledSQLiteDriver().open(dbPath).use { conn ->
+            val schema = ArrayList<String>()
+            conn.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL").use { st ->
+                while (st.step()) schema += st.getText(0)
+            }
+            check(schema.none { it.contains("spellfix1", true) }) { "spellfix1 schema survived: $schema" }
+            val rows = conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
+            check(rows == 2L) { "expected 2 notes after stripping, got $rows" }
+        }
+        val one = storeA.file(ModuleFamily.QBANK.id, "data/qbank/media/one.png") ?: error("media missing")
+        val two = storeA.file(ModuleFamily.QBANK.id, "data/qbank/media/two.png") ?: error("media missing")
+        check(File(one).readText() == "one-image-bytes" && File(two).readText() == "two-image-bytes") { "media altered" }
+        check(packA.manifest.entries.none { it.isLazy }) { "raw import wrote a lazy entry" }
+        // The strip is recorded where a user can see it, not only in the manifest.
+        val logA = File(base, "import.log")
+        check(logA.isFile && logA.readText().contains("spell.db: spellfix1 index removed")) {
+            "import.log does not record the strip: ${if (logA.isFile) logA.readText() else "missing"}"
+        }
+        check(packsA.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "staging/temp dir left behind" }
+        check(probeTmp.listFiles().orEmpty().none { it.name.startsWith("medos-") }) { "staging still written to java.io.tmpdir" }
+        check(installerA.pending(inbox.absolutePath).none { it.name == zipA.name }) {
+            "archive still pending after a full import"
+        }
+
+        // ── B: same shape, but the database is not a SQLite file ──
+        val zipB = File(inbox, "broken-data.zip")
+        fun writeDrugArchive(dbBytes: ByteArray) {
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(zipB.outputStream())).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("data/drugs/broken.db"))
+                zip.write(dbBytes)
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("data/drugs/media/x.png"))
+                zip.write("x-image-bytes".toByteArray())
+                zip.closeEntry()
+            }
+        }
+        writeDrugArchive("this is not a sqlite database".toByteArray())
+        val storeB = JvmPackStore(packsB.absolutePath)
+        val installerB = JvmPackInstaller(storeB)
+        val outB = DeviceConverter(storeB).convert(zipB.absolutePath, {}, { false })
+        check(!outB.ok) { "unreadable database was reported as OK: ${outB.message}" }
+        check("0 databases unpacked from broken-data.zip" in outB.message) { "unexpected summary: ${outB.message}" }
+        check("1 unreadable (broken.db: is not a readable SQLite database)" in outB.message) {
+            "no honest cause: ${outB.message}"
+        }
+        check(outB.message.split(Regex("\\s+")).none { it.startsWith("/") }) { "absolute path in the message: ${outB.message}" }
+        check(listOf("medos-raw-", "medos-staging-", ".convert-").none { it in outB.message }) {
+            "staging name in the message: ${outB.message}"
+        }
+        check("The archive was not fully imported" in outB.message) { "no retry hint: ${outB.message}" }
+        check(outB.files == 0 && outB.bytes == 0L) { "partial bytes were counted: ${outB.files}/${outB.bytes}" }
+        check(storeB.installed().isEmpty()) { "an incomplete module was committed: ${storeB.installed().map { it.id }}" }
+        val shaB = installerB.sha256(zipB)
+        check(
+            installerB.pendingDetailed(inbox.absolutePath)
+                .firstOrNull { it.file.name == zipB.name }?.reason == PackPendingReason.UNKNOWN_ZIP,
+        ) { "archive is not offered again: ${installerB.pendingDetailed(inbox.absolutePath).map { it.file.name }}" }
+        check(storeB.installed().none { it.manifest.rawSourceSha256.equals(shaB, true) }) {
+            "partial archive was stamped as consumed"
+        }
+
+        // A corrected archive of the same name installs on the next attempt, and then leaves pending.
+        val fixedDb = File(base, "fixed.db")
+        driver.open(fixedDb.absolutePath).use { conn ->
+            conn.prepare("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT NOT NULL)").use { it.step() }
+            conn.prepare("INSERT INTO notes(body) VALUES('fixed')").use { it.step() }
+        }
+        writeDrugArchive(fixedDb.readBytes())
+        val outFixed = DeviceConverter(storeB).convert(zipB.absolutePath, {}, { false })
+        check(outFixed.ok) { "corrected archive did not import: ${outFixed.message}" }
+        val fixedPack = storeB.find(ModuleFamily.DRUGS.id) ?: error("corrected module missing")
+        check(fixedPack.manifest.entries.size == 2) { "corrected manifest: ${fixedPack.manifest.entries.map { it.path }}" }
+        check(storeB.file(ModuleFamily.DRUGS.id, "data/drugs/broken.db") != null) { "corrected database missing" }
+        check(installerB.pending(inbox.absolutePath).none { it.name == zipB.name }) { "corrected archive still pending" }
+
+        // ── C: the state an older build left on the device — a media-only module carrying the SHA ──
+        val zipC = File(inbox, "device-state.zip")
+        java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(zipC.outputStream())).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("data/drugs/lost.db"))
+            zip.write("this is not a sqlite database".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(java.util.zip.ZipEntry("data/drugs/media/x.png"))
+            zip.write("x-image-bytes".toByteArray())
+            zip.closeEntry()
+        }
+        val storeC = JvmPackStore(packsC.absolutePath)
+        val shaC = JvmPackInstaller(storeC).sha256(zipC)
+        val stale = File(packsC, ModuleFamily.DRUGS.id).apply { mkdirs() }
+        File(stale, PackJson.MANIFEST).writeText(
+            PackJson.format.encodeToString(
+                PackManifest.serializer(),
+                PackManifest(
+                    schemaVersion = PackJson.SCHEMA_VERSION,
+                    id = ModuleFamily.DRUGS.id,
+                    title = ModuleFamily.DRUGS.title,
+                    summary = "Installed from ${zipC.name} · 1 media file · unpacked verbatim",
+                    source = zipC.name,
+                    rawSourceSha256 = shaC,
+                    rawSourceName = zipC.name,
+                    entries = listOf(PackEntryInfo("data/drugs/media/x.png", 13, "", "stored")),
+                ),
+            ),
+        )
+        val storeCAgain = JvmPackStore(packsC.absolutePath)
+        check(JvmPackInstaller(storeCAgain).pending(inbox.absolutePath).any { it.name == zipC.name }) {
+            "a media-only module hid an archive whose database is still missing"
+        }
+
+        return "raw spellfix archive installed with its index stripped; unreadable database stays pending"
     }
 }
