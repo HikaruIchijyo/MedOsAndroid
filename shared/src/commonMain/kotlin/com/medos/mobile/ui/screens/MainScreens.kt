@@ -30,6 +30,7 @@ import com.medos.mobile.rememberFileOpener
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.SafeSearch
 import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.components.inlineHtml
@@ -238,27 +239,9 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
         }
         searching = true
         delay(180)
-        // Never let a bad query or a missing index pack crash the Search screen: surface it in the
-        // Logs screen instead and keep showing what we already have.
-        val found = try {
-            withContext(Dispatchers.IO) { repo.search(query) }
-        } catch (e: CancellationException) {
-            data.logEvent(
-                Diagnostics.Phase.SEARCH, "search_cancelled",
-                kv = Diagnostics.sanitizeKv("qlen" to query.length),
-                out = Diagnostics.Out.CANCEL, reason = Diagnostics.Reason.SEARCH_CANCEL,
-            )
-            // Cancellation is not a search error: propagate it and write no further state.
-            throw e
-        } catch (e: Exception) {
-            // Exception class only — e.message can carry the query, a path or a secret.
-            data.logEvent(
-                Diagnostics.Phase.SEARCH, "search_failed",
-                kv = Diagnostics.sanitizeKv("qlen" to query.length, "error" to Diagnostics.exceptionClass(e)),
-                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.SEARCH_EXCEPTION,
-            )
-            emptyList()
-        }
+        // Never let a bad query or a missing index pack crash the Search screen: the shared helper
+        // logs it in the Logs screen instead and keeps showing what we already have.
+        val found = SafeSearch(repo, data, query)
         hits = (found + rd.localSearchHits(query)).distinctBy { "${it.source.label}:${it.title}" }
         searching = false
         logSearch(hits.size)

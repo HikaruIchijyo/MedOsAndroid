@@ -35,6 +35,7 @@ import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalDataRestored
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.LocalUserDataStore
+import com.medos.mobile.ui.rememberLiveDosing
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.components.inlineHtml
 import com.medos.mobile.ui.screens.readerSectionItemIndex
@@ -251,22 +252,33 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
 @Composable
 fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> Unit) {
     val x = Med.extras
-    val drugs = LocalRepoData.current.drugs
-    var drug by remember(drugs) { mutableStateOf(drugs.firstOrNull()) }
+    val rd = LocalRepoData.current
+    val drugs = rd.drugs
+    // Cached drugs have no rules. Show a refresh state instead of empty rules as a final answer.
+    val live = rememberLiveDosing(rd)
+    var drug by remember(live, drugs) { mutableStateOf(if (live) drugs.firstOrNull() else null) }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
-    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
-    var rule by remember(drug, population) { mutableStateOf(rules.firstOrNull()) }
+    val rules = remember(live, drug, population) {
+        if (live) drug?.let { rulesForPopulation(it, population) } ?: emptyList() else emptyList()
+    }
+    var rule by remember(live, drug, population) { mutableStateOf(rules.firstOrNull()) }
     var weight by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
-    val result = remember(drug, rule, weight) {
+    val result = remember(live, drug, rule, weight) {
+        if (!live) return@remember null
         val d = drug ?: return@remember null
         val r = rule ?: return@remember null
         RealDoseEngine.compute(d, r, weight.toDoubleOrNull(), null)
     }
     val confirmed = rule?.let { it.rxReady && it.reviewStatus.equals("reviewed", ignoreCase = true) } ?: false
     SheetColumn {
-        SheetHeader("Dose calculator", drug?.name ?: "No drug data") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
-        if (drugs.isEmpty()) {
+        SheetHeader("Dose calculator", drug?.name ?: if (live) "No drug data" else "Loading…") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+        if (!live) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Muted("Refreshing dosing data…")
+            }
+        } else if (drugs.isEmpty()) {
             Muted("No drug data is available on this device. Reopen the app to load the drug pack.")
         } else {
             SectionLabel("Drug")

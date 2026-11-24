@@ -195,6 +195,33 @@ class AppData(private val storage: SettingsStorage? = null) {
             )
         }
 
+    /**
+     * Sanford topic currently expanded inside the Drugs screen. Owned here so the shell's Back key
+     * can close it before navigating away; the setter records the inline reader open. Only a
+     * sanitised document id is logged — topic text is content and never enters diagnostics.
+     */
+    private var _activeSanfordDocumentId by mutableStateOf<String?>(null)
+    var activeSanfordDocumentId: String?
+        get() = _activeSanfordDocumentId
+        set(value) {
+            if (_activeSanfordDocumentId == value) return
+            _activeSanfordDocumentId = value
+            if (value != null) {
+                logEvent(
+                    Diagnostics.Phase.READER, "reader_open",
+                    target = Diagnostics.sanitizeFileName(value),
+                    kv = Diagnostics.sanitizeKv("inline" to true),
+                )
+            }
+        }
+
+    /** Clears an inline Sanford topic and reports whether Back was consumed. */
+    fun consumeSanfordBack(): Boolean {
+        if (_activeSanfordDocumentId == null) return false
+        activeSanfordDocumentId = null
+        return true
+    }
+
     /** Book file the Library's detail screen is showing (kept here so the route is just "book"). */
     var activeBook by mutableStateOf<LibraryFile?>(null)
         private set

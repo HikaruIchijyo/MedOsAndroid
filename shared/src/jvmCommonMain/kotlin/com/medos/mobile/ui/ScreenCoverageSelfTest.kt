@@ -70,9 +70,16 @@ object ScreenCoverageSelfTest {
         listOf("Drugs", "Dose").forEach { key ->
             check("$key supplied by Drugs", supplies(key) == setOf(ModuleGroupKind.DRUGS))
         }
-        check("Drugs coverage allows the Sanford tab",
-            row("Drugs")?.installHint?.contains("Sanford", ignoreCase = true) == true,
-            row("Drugs")?.installHint.orEmpty())
+        run {
+            val data = com.medos.mobile.data.AppData()
+            data.activeSanfordDocumentId = "sanford:42"
+            val first = data.consumeSanfordBack()
+            val second = data.consumeSanfordBack()
+            check("Drugs coverage allows the Sanford tab",
+                row("Drugs")?.installHint?.contains("Sanford", ignoreCase = true) == true &&
+                    first && !second && data.activeSanfordDocumentId == null,
+                "${row("Drugs")?.installHint.orEmpty()} · first=$first second=$second id=${data.activeSanfordDocumentId}")
+        }
         check("Glossary supplied by Glossary", supplies("Glossary") == setOf(ModuleGroupKind.GLOSSARY))
         check("Diseases supplied by Reference", supplies("Diseases") == setOf(ModuleGroupKind.REFERENCE))
         listOf("Acls", "Anatomy3D", "Tools").forEach { key ->

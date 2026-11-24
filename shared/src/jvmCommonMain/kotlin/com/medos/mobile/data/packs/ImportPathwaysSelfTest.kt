@@ -109,8 +109,11 @@ object ImportPathwaysSelfTest {
             check("pathway 1 · scan finds zip in group folder", waiting.any { it.path.endsWith(scanZip.name) })
             val importAll = installer.pending(scanRoot.absolutePath).map { installer.importFile(it.path) }
             check("pathway 1 · import-all installs it", importAll.any { it.ok && it.packId == "pathway-one" })
+            // Source identity is folded into the waiting check; the installed zip must carry the
+            // exact source SHA, so a rescan cannot mistake it for a changed pack.
             check("pathway 1 · installed zip no longer waiting",
-                installer.pending(scanRoot.absolutePath).none { it.name == scanZip.name })
+                installer.pending(scanRoot.absolutePath).none { it.name == scanZip.name } &&
+                    store.find("pathway-one")?.manifest?.zipSha256 == installer.sha256(scanZip))
 
             // ── Pathway 2: already-extracted folder adopted automatically ──
             val extracted = File(scanRoot, "unzipped/pathway-two").apply { mkdirs() }
@@ -157,7 +160,10 @@ object ImportPathwaysSelfTest {
                 "data/cards.sqlite" to cardsDb.readBytes(),
             )
             val compat = installer.importFile(subjectZip.absolutePath)
-            check("pathway 3 · subject zip normalized", compat.ok && compat.message.contains("normalized", true), compat.message)
+            // Truthful file/byte counts are folded into the existing normalization check.
+            check("pathway 3 · subject zip normalized", compat.ok && compat.message.contains("normalized", true) &&
+                compat.bytes > 0 && compat.files > 0,
+                "${compat.message} · bytes=${compat.bytes} files=${compat.files}")
             check("pathway 3 · filename gives a distinct id", compat.packId == "amboss-step1-physiology", compat.packId)
             val subjectPack = store.find("amboss-step1-physiology")
             check("pathway 3 · vendor/title inferred from filename",
@@ -313,8 +319,62 @@ object ImportPathwaysSelfTest {
                 afterDifferent.any { it.name == i10Different.name } &&
                     afterDifferentReason == PackPendingReason.BYTES_CHANGED,
                 "${afterDifferent.map { it.name }} · $afterDifferentReason")
+
+            // (f) Legacy v0.1.x packs carry no source metadata: sourcePath is empty and
+            //     installBytes are unpacked sizes, so name+size can never equal the source ZIP.
+            //     The migration must identify it from the ZIP central directory alone (no
+            //     decompression), record the real ZIP SHA, and still leave a changed struct
+            //     pending. Synthetic files only — no real medical data.
+            val legacyBytes = "legacy database placeholder".toByteArray(Charsets.UTF_8)
+            val legacySourceDir = File(work, "MedOs-legacy").apply { mkdirs() }
+            val legacyChangedDir = File(work, "MedOs-legacy-changed").apply { mkdirs() }
+            val legacyZip = writeZipIn(
+                legacySourceDir, "legacy-archive.zip", null,
+                "qbanks/legacy-one.sqlite" to legacyBytes,
+            )
+            val legacyChangedZip = writeZipIn(
+                legacyChangedDir, "legacy-archive.zip", null,
+                "qbanks/legacy-renamed.sqlite" to legacyBytes,
+            )
+            val legacyDir = File(store.root, "legacy-module").apply { mkdirs() }
+            File(legacyDir, PackJson.MANIFEST).writeText(
+                PackJson.format.encodeToString(
+                    PackManifest.serializer(),
+                    PackManifest(
+                        schemaVersion = PackJson.SCHEMA_VERSION, id = "legacy-module",
+                        title = "Legacy Module", summary = "installed from legacy-archive.zip",
+                        source = legacyZip.name, sourcePath = "",
+                        installBytes = legacyBytes.size.toLong(),
+                        entries = listOf(
+                            PackEntryInfo(
+                                "data/qbanks/legacy-one.sqlite", legacyBytes.size.toLong(), "legacy", "stored",
+                            ),
+                        ),
+                        tables = mapOf(
+                            "data/qbanks/legacy-one.sqlite" to listOf(PackTableInfo("legacy-one", 1)),
+                        ),
+                    ),
+                ),
+            )
+            store.invalidate()
+            // The changed structure is scanned FIRST, while the legacy pack still has no source
+            // metadata, so it proves the structural match is not a name-only suppression.
+            val changedLegacyReason = installer.pendingDetailed(legacyChangedDir.absolutePath)
+                .firstOrNull { it.file.name == legacyChangedZip.name }?.reason
+            val legacyStillPending = installer.pending(legacySourceDir.absolutePath)
+            store.invalidate()
+            val legacyAfter = store.find("legacy-module")
+            val legacyMigrationOk =
+                changedLegacyReason == PackPendingReason.UNKNOWN_ZIP &&
+                    legacyStillPending.none { it.name == legacyZip.name } &&
+                    legacyAfter?.manifest?.rawSourceSha256 == installer.sha256(legacyZip) &&
+                    legacyAfter.manifest.rawSourceName == legacyZip.name
+
             check("issue 10 · manifest-less unknown still pending throughout",
-                afterDifferent.any { it.name == i10Unknown.name })
+                afterDifferent.any { it.name == i10Unknown.name } && legacyMigrationOk,
+                "unknown=${afterDifferent.map { it.name }} · changed=$changedLegacyReason · " +
+                    "legacyPending=${legacyStillPending.map { it.name }} · " +
+                    "sha=${legacyAfter?.manifest?.rawSourceSha256}")
         } finally {
             work.deleteRecursively()
         }

@@ -79,7 +79,13 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     }
     // The heavy lists are read once, off the main thread, and shared by every screen. The last
     // snapshot in the packs folder is painted first, so a restart shows content immediately.
-    val repoData = remember(repo, packs) { RepoData(repo, packs?.store?.root?.let { repoSnapshotCache(it) }) }
+    val repoData = remember(repo, packs) {
+        RepoData(
+            repo,
+            packs?.store?.root?.let { repoSnapshotCache(it) },
+            fingerprintProvider = { installedPackFingerprint(packs?.store?.installed().orEmpty()) },
+        )
+    }
     // A process-lifetime scope: an import must not be cancelled by closing the Logs sheet, leaving
     // the Modules screen, or the Activity being recreated (plan C1).
     val import = remember(repo, packs, data) { ImportController(repo, packs, data, applicationScope()) }
@@ -398,6 +404,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val navigateBack: () -> Unit = {
         val openSheet = sheet
         when {
+            // The inline Sanford topic is owned by AppData, so Back closes it through the same
+            // API the screen uses; only a false result lets navigation continue.
+            route == "drugs" && data.consumeSanfordBack() -> Unit
             openSheet != null -> closeSheet(previousSheet(openSheet))
             inQuestionBlock && !questionBlockFinished -> confirmLeaveQuiz = true
             router.canGoBack -> router.back()

@@ -94,6 +94,9 @@ class DeviceConverter(private val store: JvmPackStore) {
         val ok: Boolean,
         val message: String,
         val failure: PackImportFailure = PackImportFailure.None,
+        /** Bytes and files actually accounted for by the import, for a truthful `import_file_done`. */
+        val bytes: Long = 0L,
+        val files: Int = 0,
     )
 
     /** Thrown when the user cancels; the caller cleans up its temp tree and stops the service. */
@@ -197,7 +200,7 @@ class DeviceConverter(private val store: JvmPackStore) {
         val result = installer.importFile(source.absolutePath, { p ->
             onProgress(Progress(source.name, p.stage, p.doneFiles, p.totalFiles, p.doneBytes, p.totalBytes))
         }, secret = null)
-        return Outcome(source.absolutePath, result.ok, result.message)
+        return Outcome(source.absolutePath, result.ok, result.message, bytes = result.bytes, files = result.files)
     }
 
     /**
@@ -278,6 +281,10 @@ class DeviceConverter(private val store: JvmPackStore) {
                 )
             }
 
+            // Raw archives have no manifest, so their own hash is the only stable identity a rescan
+            // can compare against the installed modules. Hash once, after we know there is content.
+            val sourceSha = runCatching { installer.sha256(source) }.getOrDefault("")
+
             // Everything is written to disk, so check enough free space up front (1.25x + 64 MB)
             // rather than failing halfway through a multi-gigabyte archive and leaving a mess.
             val planned =
@@ -298,6 +305,8 @@ class DeviceConverter(private val store: JvmPackStore) {
             var doneBytes = 0L
             var installedDbs = 0
             var installedMedia = 0
+            var committedBytes = 0L
+            var committedFiles = 0
             val upToDate = ArrayList<String>()
             val skipped = ArrayList<String>()
             val failed = ArrayList<String>()
@@ -314,6 +323,11 @@ class DeviceConverter(private val store: JvmPackStore) {
                     upToDate += "${family.title} (${dbs.size + medias.size})"
                     doneUnits += dbs.size + medias.size
                     doneBytes += (dbs + medias).sumOf { it.size }
+                    committedBytes += (dbs + medias).sumOf { it.size }
+                    committedFiles += dbs.size + medias.size
+                    // An install from an older build has no source identity. Upkeep here makes the
+                    // next rescan recognise the same archive without touching any content.
+                    installer.rememberRawSource(family.id, source.name, sourceSha)
                     onProgress(Progress(source.name, "already installed · ${family.title}", doneUnits, totalUnits, doneBytes, total))
                     continue
                 }
@@ -452,6 +466,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                             append(" · unpacked verbatim")
                         },
                         source = source.name,
+                        rawSourceSha256 = sourceSha,
+                        rawSourceName = source.name,
                         licence = "imported by the user",
                         version = "${(dbs + medias).sumOf { it.size }}-$today",
                         generated = today,
@@ -467,10 +483,15 @@ class DeviceConverter(private val store: JvmPackStore) {
                     )
                     check()
                     onProgress(Progress(source.name, "installing ${family.title}", doneUnits, totalUnits, doneBytes, total))
-                    val result = installer.commitPack(famTmp, family.id, installedBytes, okHere + okMedia, family.title)
+                    val result = installer.commitPack(
+                        famTmp, family.id, installedBytes, okHere + okMedia, family.title,
+                        rawSourceSha256 = sourceSha, rawSourceName = source.name,
+                    )
                     if (result.ok) {
                         installedDbs += okHere
                         installedMedia += okMedia
+                        committedBytes += result.bytes
+                        committedFiles += result.files
                     } else failed += "${family.title}: ${result.message}"
                 }
                 famTmp.deleteRecursively()
@@ -492,7 +513,14 @@ class DeviceConverter(private val store: JvmPackStore) {
                         onProgress(Progress(source.name, p.stage, doneUnits, totalUnits,
                             (doneBytes + inside).coerceAtMost(total), total))
                     }, check)
-                    if (outcome.ok) installedDbs++ else skipped += "$short: ${outcome.message}"
+                    if (outcome.ok) {
+                        installedDbs++
+                        committedBytes += outcome.bytes
+                        committedFiles += outcome.files
+                        // A nested finished pack still came from this raw archive; record that too.
+                        val nestedId = installer.readManifest(packed.absolutePath)?.id.orEmpty()
+                        if (nestedId.isNotBlank()) installer.rememberRawSource(nestedId, source.name, sourceSha)
+                    } else skipped += "$short: ${outcome.message}"
                     packed.delete()
                 } catch (e: Cancelled) {
                     throw e
@@ -520,7 +548,7 @@ class DeviceConverter(private val store: JvmPackStore) {
             if (skipped.isNotEmpty()) parts += "${skipped.size} skipped (${skipped.take(2).joinToString("; ")})"
             if (failed.isNotEmpty()) parts += "${failed.size} unreadable (${failed.take(3).joinToString("; ")})"
             val ok = installedDbs > 0 || installedMedia > 0 || upToDate.isNotEmpty()
-            return Outcome(source.absolutePath, ok, parts.joinToString(". "))
+            return Outcome(source.absolutePath, ok, parts.joinToString(". "), bytes = committedBytes, files = committedFiles)
         } catch (e: Cancelled) {
             throw e
         } catch (e: BadArchiveSecret) {
@@ -714,6 +742,7 @@ class DeviceConverter(private val store: JvmPackStore) {
         check: () -> Unit, step: (String, Long) -> Unit,
     ): Outcome {
         val id = installer.databaseId(source.name)
+        val sourceSha = runCatching { installer.sha256(source) }.getOrDefault("")
         val root = File(store.root).apply { mkdirs() }
         val tmp = File(root, ".convert-$id-${System.nanoTime()}")
         try {
@@ -726,6 +755,8 @@ class DeviceConverter(private val store: JvmPackStore) {
                 summary = if (p.spellfix) "Compacted on device from ${source.name} · spellfix1 index removed"
                           else "Compacted on device from ${source.name}",
                 source = source.name,
+                rawSourceSha256 = sourceSha,
+                rawSourceName = source.name,
                 licence = "imported by the user",
                 version = installer.databaseVersion(source),
                 generated = java.time.LocalDate.now().toString(),
@@ -739,8 +770,11 @@ class DeviceConverter(private val store: JvmPackStore) {
             )
             check()
             step("installing", source.length())
-            val result = installer.commitPack(tmp, id, p.bytes, 1, manifest.title)
-            return Outcome(source.absolutePath, result.ok, result.message)
+            val result = installer.commitPack(
+                tmp, id, p.bytes, 1, manifest.title,
+                rawSourceSha256 = sourceSha, rawSourceName = source.name,
+            )
+            return Outcome(source.absolutePath, result.ok, result.message, bytes = result.bytes, files = result.files)
         } catch (e: Cancelled) {
             tmp.deleteRecursively()
             throw e

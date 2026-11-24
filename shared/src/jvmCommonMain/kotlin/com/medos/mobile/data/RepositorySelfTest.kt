@@ -7,6 +7,7 @@ import com.medos.mobile.data.packs.PackLabels
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
+import com.medos.mobile.ui.components.stripInlineHtml
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
@@ -54,6 +55,17 @@ object RepositorySelfTest {
                     PackTableInfo("Subjects", 1), PackTableInfo("Systems", 1),
                 )
             }
+            val libRel = "data/library/mini-library.db"
+            val libOut = File(packDir, libRel).apply { parentFile?.mkdirs() }
+            driver.open(libOut.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE TOC(id INTEGER PRIMARY KEY, parentId INTEGER, docId INTEGER, name TEXT, leaf INTEGER)").use { it.step() }
+                conn.prepare("CREATE TABLE Docs(id INTEGER PRIMARY KEY, title TEXT, text TEXT)").use { it.step() }
+                conn.prepare("INSERT INTO TOC(id,parentId,docId,name,leaf) VALUES(1,0,0,'Cardiology',0)").use { it.step() }
+                conn.prepare("INSERT INTO Docs(id,title,text) VALUES(10,'Hypertension','<p>body</p>')").use { it.step() }
+                conn.prepare("INSERT INTO TOC(id,parentId,docId,name,leaf) VALUES(2,1,10,'Hypertension',1)").use { it.step() }
+            }
+            entries += PackEntryInfo(libRel, libOut.length(), "test", "stored")
+            tables[libRel] = listOf(PackTableInfo("TOC", 2), PackTableInfo("Docs", 1))
             val manifest = PackManifest(
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = "medos-qbanks",
@@ -80,9 +92,20 @@ object RepositorySelfTest {
             check(byFamily["AMBOSS"]?.name?.startsWith("AMBOSS") == true) { "AMBOSS vendor label missing" }
             check(byFamily["NBME"]?.name?.startsWith("NBME") == true) { "NBME vendor label missing" }
             val indexed = repo.genericDbIndex()
+            // Display-only HTML cleanup is folded into the existing naming check: search and the
+            // repository keep the raw string, only the shelf label is decoded for reading.
+            val encodedItalic = "&lt;i&gt;Lexicom&lt;/i&gt;"
+            val rawItalic = "<i>Lexicom</i>"
+            val labelsOk = PackLabels.displayLabel("Lexicomp/P") == "Lexicom" &&
+                PackLabels.displayLabel("<b>Lexicom / L</b>") == "Lexicom" &&
+                PackLabels.displayLabel(encodedItalic) == "Lexicom" &&
+                PackLabels.displayLabel(rawItalic) == "Lexicom" &&
+                PackLabels.displayLabel("Plain Label") == "Plain Label" &&
+                encodedItalic == "&lt;i&gt;Lexicom&lt;/i&gt;" && rawItalic == "<i>Lexicom</i>"
             check(banks.none { it.name.startsWith("Question Banks", true) } &&
-                indexed.isNotEmpty() && diagnostics.any { it.event == "db_index" }) {
-                "generic pack title still shown: ${banks.map { it.name }} · index=${indexed.size} · ${diagnostics.map { it.event }}"
+                indexed.isNotEmpty() && diagnostics.any { it.event == "db_index" } && labelsOk &&
+                repo.allDocuments().isNotEmpty() && repo.clinicalArticles().isNotEmpty()) {
+                "generic pack title still shown: ${banks.map { it.name }} · index=${indexed.size} · ${diagnostics.map { it.event }} · labels=$labelsOk · docs=${repo.allDocuments().size} · clinical=${repo.clinicalArticles().size}"
             }
             return "bank vendor naming self-test OK · ${banks.sortedBy { it.family }.joinToString { "${it.family}: ${it.name}" }}"
         } finally {
@@ -297,12 +320,28 @@ object RepositorySelfTest {
             // Shelf labels are display-only: collapse every Lexicom/P suffix to the user's spelling,
             // and hide the derived UpToDate Pathways / DDX shelves at derivation time. Stored titles,
             // ids, routes, articles and search hits are never touched.
+            val encodedItalic = "&lt;i&gt;Lexicom&lt;/i&gt;"
+            val rawItalic = "<i>Lexicom</i>"
+            // The exact real-data title form (global_search/utdddx/pathways) must paint as clean
+            // text through the same helper the clinical list, reader header and drug header use,
+            // while the stored string stays verbatim for search, ids and routes.
+            val rawGuidelineTitle = "Society guideline links: <i>Helicobacter pylori</i>"
+            val encodedGuidelineTitle = "Society guideline links: &lt;i&gt;Helicobacter pylori&lt;/i&gt;"
+            val cleanGuidelineTitle = "Society guideline links: Helicobacter pylori"
             check(PackLabels.displayLabel("Lexicom/L") == "Lexicom" &&
                 PackLabels.displayLabel("Lexicomp/P") == "Lexicom" &&
                 PackLabels.displayLabel("Lexicom/p") == "Lexicom" &&
                 PackLabels.displayLabel("Lexicomp / Lexi") == "Lexicom" &&
-                PackLabels.displayLabel("UpToDate") == "UpToDate") {
-                "Lexicom display variants not collapsed"
+                PackLabels.displayLabel(encodedItalic) == "Lexicom" &&
+                PackLabels.displayLabel(rawItalic) == "Lexicom" &&
+                PackLabels.displayLabel("UpToDate") == "UpToDate" &&
+                encodedItalic == "&lt;i&gt;Lexicom&lt;/i&gt;" && rawItalic == "<i>Lexicom</i>" &&
+                stripInlineHtml(rawGuidelineTitle) == cleanGuidelineTitle &&
+                stripInlineHtml(encodedGuidelineTitle) == cleanGuidelineTitle &&
+                rawGuidelineTitle == "Society guideline links: <i>Helicobacter pylori</i>" &&
+                encodedGuidelineTitle == "Society guideline links: &lt;i&gt;Helicobacter pylori&lt;/i&gt;") {
+                "display cleanup changed stored strings or left inline markup: " +
+                    "${stripInlineHtml(rawGuidelineTitle)} · ${stripInlineHtml(encodedGuidelineTitle)}"
             }
             check(PackLabels.isDuplicateClinicalTabLabel("UpToDate Pathways") &&
                 PackLabels.isDuplicateClinicalTabLabel("UpToDate DDX") &&

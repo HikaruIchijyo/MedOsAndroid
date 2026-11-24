@@ -237,7 +237,9 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             when {
                 it.type != KeyEventType.KeyDown -> false
                 it.isCtrlPressed && it.key == Key.K -> { go("search"); true }
-                // Esc closes the drawer first, then falls back to Home, so no screen is a dead end.
+                // An inline Sanford topic closes before the screen itself; otherwise Esc closes
+                // the drawer first, then falls back to Home, so no screen is a dead end.
+                it.key == Key.Escape && current == "drugs" && data.consumeSanfordBack() -> true
                 it.key == Key.Escape && drawer != null -> { closeDrawer(null); true }
                 it.key == Key.Escape && current != "home" -> { go("home"); true }
                 else -> false

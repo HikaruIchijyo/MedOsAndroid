@@ -12,11 +12,12 @@ private val TAG_RE = Regex("<(/?)([a-zA-Z0-9]+)(?:\\s[^>]*)?>")
 
 /**
  * Render simple inline HTML tags (<i>/<em>/<b>/<strong>) inside data-driven names/titles.
- * Unknown tags are dropped; entities are decoded. Works in bold contexts because styles are
- * applied as spans on top of the surrounding Text style.
+ * Unknown tags are dropped; entities are decoded exactly once. Works in bold contexts because
+ * styles are applied as spans on top of the surrounding Text style. Entities are decoded BEFORE
+ * tag parsing so an encoded `&lt;i&gt;title&lt;/i&gt;` is treated as markup too, not shown raw.
  */
 fun inlineHtml(text: String?): AnnotatedString {
-    val raw = text.orEmpty()
+    val raw = decodeEntities(text.orEmpty())
     if (raw.isEmpty()) return AnnotatedString("")
     if (!raw.contains('<') && !raw.contains('&')) return AnnotatedString(raw)
 
@@ -31,9 +32,8 @@ fun inlineHtml(text: String?): AnnotatedString {
         }
         fun appendStyled(s: String) {
             if (s.isEmpty()) return
-            val decoded = decodeEntities(s)
             val st = styleOf()
-            if (st == null) append(decoded) else withStyle(st) { append(decoded) }
+            if (st == null) append(s) else withStyle(st) { append(s) }
         }
         var idx = 0
         while (idx < raw.length) {

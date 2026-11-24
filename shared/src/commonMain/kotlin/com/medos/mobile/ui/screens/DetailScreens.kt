@@ -35,6 +35,7 @@ import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.hasSanfordEvidence
+import com.medos.mobile.ui.rememberLiveDosing
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.components.*
@@ -597,12 +598,23 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
     val body = (15f * scale).sp; val line = (24f * scale).sp
     val list = rememberLazyListState()
     // Article bodies come from the imported packs; the list is only headers, the body loads on demand.
-    val docs = LocalRepoData.current.documents
+    val rd = LocalRepoData.current
+    val docs = rd.documents
     val activeId = data.activeDocumentId ?: docs.firstOrNull()?.id
     // Parsing a topic's HTML is heavy: it runs on IO, and the header shows a quiet "Loading" until
-    // it lands instead of blocking the whole screen.
-    val doc by produceState<ReaderDocument?>(null, repo, activeId) {
-        value = withContext(Dispatchers.IO) { activeId?.let { repo.document(it) } }
+    // it lands instead of blocking the whole screen. A v3 cache paints titles without sections, so
+    // the read is retried whenever the live snapshot (or the later status scan) changes; keeping the
+    // previous value avoids a blank flicker between attempts.
+    val docState = remember { mutableStateOf<ReaderDocument?>(null) }
+    val doc by docState
+    val settled = remember { mutableStateOf(0) }
+    LaunchedEffect(repo, activeId, rd.revision, rd.statusLoaded) {
+        val id = activeId
+        val found = withContext(Dispatchers.IO) { id?.let { repo.document(it) } }
+        if (activeId == id) {
+            docState.value = found
+            settled.value++
+        }
     }
     val topic = doc?.let { ContentItem(it.title, Source.UpToDate, "Topic", it.sections.firstOrNull()?.body.orEmpty(), route = "reader:${it.id}") }
     val bookmarked = topic?.let { data.isBookmarked(it.title) } ?: false
@@ -650,22 +662,36 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 if (reader.section != k) reader.section = k
             }
     }
-    LaunchedEffect(activeId, doc) {
+    val lastReaderLog = remember { mutableStateOf("") }
+    LaunchedEffect(activeId, settled.value, rd.statusLoaded, d) {
         // Sanitised document id and section count only — a verbatim article title is content, not
-        // diagnostics, and must never be copied into a log line.
+        // diagnostics, and must never be copied into a log line. READER_MISSING is terminal only
+        // after the status scan has landed AND a retry for the current snapshot has settled.
         val target = activeId?.let(Diagnostics::sanitizeFileName) ?: "-"
+        val open = d
+        val logKey = when {
+            activeId == null -> "none"
+            open != null -> "ok:${open.id}:${open.sections.size}"
+            else -> "waiting:${activeId}:${rd.statusLoaded}:${settled.value}"
+        }
+        if (lastReaderLog.value == logKey) return@LaunchedEffect
+        lastReaderLog.value = logKey
         when {
             activeId == null -> data.logEvent(
                 Diagnostics.Phase.READER, "reader_open", out = Diagnostics.Out.WARN,
                 reason = Diagnostics.Reason.READER_NO_DOC,
             )
-            d == null -> data.logEvent(
+            open != null -> data.logEvent(
                 Diagnostics.Phase.READER, "reader_open", target = target,
-                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.READER_MISSING,
+                kv = Diagnostics.sanitizeKv("sections" to open.sections.size),
+            )
+            !rd.statusLoaded || settled.value == 0 -> data.logEvent(
+                Diagnostics.Phase.READER, "reader_open", target = target,
+                out = Diagnostics.Out.PENDING, reason = Diagnostics.Reason.NO_PACK,
             )
             else -> data.logEvent(
                 Diagnostics.Phase.READER, "reader_open", target = target,
-                kv = Diagnostics.sanitizeKv("sections" to d.sections.size),
+                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.READER_MISSING,
             )
         }
     }
@@ -694,7 +720,8 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                     }
                 }
             } else {
-                item { Text(d.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
+                // Data titles may carry inline markup from the source; decode only the painted text.
+                item { Text(inlineHtml(d.title), style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp), color = MaterialTheme.colorScheme.onSurface) }
                 // Every topic on the device is one tap away; the picker is searchable because the
                 // real packs hold thousands, far more than a chip row could ever show.
                 item {
@@ -1012,7 +1039,8 @@ private fun ClinicalRow(article: ClinicalArticle, tone: Tone? = null, selected: 
             null, Modifier.size(18.dp), tint = accent,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(article.title, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            // Display-only cleanup: stored titles/routes/search keys stay verbatim.
+            Text(inlineHtml(article.title), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Muted(article.subtitle)
         }
     }
@@ -1033,23 +1061,28 @@ private fun ClinicalArticlePane(
     }
     if (article.source == ClinicalSource.Drugs) {
         val rd = LocalRepoData.current
-        val drug = remember(rd.drugs, article.id) {
+        val live = rememberLiveDosing(rd)
+        val drug = remember(live, rd.drugs, article.id) {
             val id = article.id.removePrefix("drug:").toIntOrNull()
-            rd.drugs.firstOrNull { it.drugId == id }
+            if (live) rd.drugs.firstOrNull { it.drugId == id } else null
         }
         Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("DRUG REFERENCE", style = MaterialTheme.typography.labelSmall, color = tone.fg)
-            Text(article.title, style = MaterialTheme.typography.headlineSmall)
+            Text(inlineHtml(article.title), style = MaterialTheme.typography.headlineSmall)
             Muted(article.system)
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${drug?.rules?.size ?: 0} dosing rules", style = MaterialTheme.typography.titleMedium)
-                    if (drug != null) {
-                        Muted("${drug.interactions.size} interactions · ${drug.renal.size} renal adjustments")
-                        Muted("Source: ${drug.source}")
+                    if (!live) {
+                        Muted("Refreshing dosing data…")
                     } else {
-                        Muted("The drug pack is no longer installed.")
+                        Text("${drug?.rules?.size ?: 0} dosing rules", style = MaterialTheme.typography.titleMedium)
+                        if (drug != null) {
+                            Muted("${drug.interactions.size} interactions · ${drug.renal.size} renal adjustments")
+                            Muted("Source: ${drug.source}")
+                        } else {
+                            Muted("The drug pack is no longer installed.")
+                        }
                     }
                 }
             }
@@ -1179,14 +1212,16 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     var drugTab by remember { mutableStateOf(tabs.first()) }
     var sanford by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
     // A Sanford topic opens IN this screen: the list, the verbatim document and its back-to-list
-    // control all live here. Tapping a topic never jumps into the generic reader.
-    var sanfordDetailId by remember { mutableStateOf<String?>(null) }
+    // control all live here. Tapping a topic never jumps into the generic reader. The id lives in
+    // AppData so the shell's Back key can close it before Back navigates away; this screen only
+    // renders it and clears it when the screen is left.
+    val sanfordDetailId = data.activeSanfordDocumentId
     var sanfordDetail by remember { mutableStateOf<ReaderDocument?>(null) }
     LaunchedEffect(sanfordDetailId, repo) {
         val id = sanfordDetailId
         sanfordDetail = if (id == null) null else withContext(Dispatchers.IO) { repo.document(id) }
     }
-    PlatformBackHandler(enabled = sanfordDetailId != null) { sanfordDetailId = null }
+    DisposableEffect(Unit) { onDispose { data.activeSanfordDocumentId = null } }
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
         if (drugs.isEmpty()) {
@@ -1198,7 +1233,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     LaunchedEffect(q, drugTab, repo) {
         if (drugTab != "Sanford") {
             sanford = emptyList()
-            sanfordDetailId = null
+            data.activeSanfordDocumentId = null
             return@LaunchedEffect
         }
         delay(160)
@@ -1209,7 +1244,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (hasSanford) item { Segmented(tabs, drugTab, { it }, { drugTab = it }) }
         if (drugTab == "Sanford" && sanfordDetailId != null) {
             item {
-                TextButton({ sanfordDetailId = null }) {
+                TextButton({ data.activeSanfordDocumentId = null }) {
                     Icon(Icons.Rounded.ArrowBack, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Back to Sanford topics")
@@ -1235,7 +1270,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (drugTab == "Sanford") {
             items(sanford, key = { it.id }) { topic ->
                 ItemCard(Icons.Rounded.MenuBook, Med.extras.violet, topic.title, topic.subtitle) {
-                    sanfordDetailId = topic.id
+                    data.activeSanfordDocumentId = topic.id
                 }
             }
             if (sanford.isEmpty()) item {
@@ -1261,19 +1296,31 @@ fun DrugScreen(
     val tabs = listOf("Dosing", "Interactions", "Renal")
     var tab by remember { mutableStateOf(tabs[0]) }
     val x = Med.extras
-    val drugs = LocalRepoData.current.drugs
+    val rd = LocalRepoData.current
+    val drugs = rd.drugs
+    // Cached drugs are identities only: never treat their empty rules as final. Ask for the live
+    // read on demand and show a refresh state until it lands.
+    val live = rememberLiveDosing(rd)
     // A drug opened from a link must be that drug. Falling back to the first monograph in the pack
     // would show a different medicine under the requested name, which is the worst kind of wrong.
-    val requested = remember(drugs, drugId) { drugId?.let { id -> drugs.firstOrNull { it.drugId == id } } }
-    var missing by remember(drugs, drugId) { mutableStateOf(drugId != null && drugs.isNotEmpty() && requested == null) }
-    var drug by remember(drugs, drugId) { mutableStateOf(requested ?: drugs.firstOrNull()) }
+    val requested = remember(live, drugs, drugId) {
+        if (live) drugId?.let { id -> drugs.firstOrNull { it.drugId == id } } else null
+    }
+    var missing by remember(live, drugs, drugId) {
+        mutableStateOf(live && drugId != null && drugs.isNotEmpty() && requested == null)
+    }
+    var drug by remember(live, drugs, drugId) {
+        mutableStateOf(if (live) requested ?: drugs.firstOrNull() else null)
+    }
     // Picking a monograph by hand clears the "not found" state the link left behind.
     val pickDrug: (RealDrug) -> Unit = { d -> drug = d; missing = false }
     var population by remember { mutableStateOf(DosePopulation.Adult) }
-    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
+    val rules = remember(live, drug, population) {
+        if (!live) emptyList() else drug?.let { rulesForPopulation(it, population) } ?: emptyList()
+    }
     // Each monograph is a tab of its own; switching the chip row opens another one.
-    LaunchedEffect(drug?.drugId, missing) {
-        if (missing) return@LaunchedEffect
+    LaunchedEffect(live, drug?.drugId, missing) {
+        if (!live || missing) return@LaunchedEffect
         val d = drug ?: return@LaunchedEffect
         val first = d.rules.firstOrNull()
         data.openTab(
@@ -1294,8 +1341,17 @@ fun DrugScreen(
         data.addRecent(ContentItem(d.name, Source.Drugs, "Drug", d.drugClass, route = "drug:${d.drugId}"))
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader(drug?.name ?: "Drug", drug?.drugClass ?: "", onBack) { TabBadge() } }
-        if (drugs.isEmpty()) {
+        item { ScreenHeader(if (live) drug?.name ?: "Drug" else "Drug", if (live) drug?.drugClass ?: "" else "", onBack) { TabBadge() } }
+        if (!live) {
+            item {
+                MedCard {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Refreshing dosing data…", style = MaterialTheme.typography.bodyMedium)
+                        Muted("The verbatim rules are read from the installed drug pack on demand.")
+                    }
+                }
+            }
+        } else if (drugs.isEmpty()) {
             item {
                 MedCard {
                     Text("No drug data is available on this device. Import the Drug reference pack in Settings › Modules.",

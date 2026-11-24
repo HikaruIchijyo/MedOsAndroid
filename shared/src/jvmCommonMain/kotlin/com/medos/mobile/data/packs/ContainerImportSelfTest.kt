@@ -101,8 +101,12 @@ object ContainerImportSelfTest {
                 groups.map { it.kind }.joinToString())
 
             // ── A5: container leaves the waiting list via member install metadata ──
+            val qbank = store.find("container-qbank")?.manifest
+            val utd = store.find("container-uptodate")?.manifest
             check("A5 · container no longer waiting after import",
-                installer.pending(scanRoot.absolutePath).none { it.name == part1.name })
+                installer.pending(scanRoot.absolutePath).none { it.name == part1.name } &&
+                    qbank?.rawSourceSha256.isNullOrBlank() && qbank?.rawSourceName.isNullOrBlank() &&
+                    utd?.rawSourceSha256.isNullOrBlank() && utd?.rawSourceName.isNullOrBlank())
 
             // ── A3/A4: idempotent re-import ──
             val beforeIds = store.installed().map { it.id }.toSet()

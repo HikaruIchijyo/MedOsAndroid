@@ -308,6 +308,12 @@ class JvmPackStore(override val root: String) : PackStore {
                 val obj = Json { ignoreUnknownKeys = true }.parseToJsonElement(installFile.readText()).jsonObject
                 manifest0.copy(
                     zipSha256 = manifest0.zipSha256.ifBlank { obj["zipSha256"]?.jsonPrimitive?.contentOrNull.orEmpty() },
+                    rawSourceSha256 = manifest0.rawSourceSha256.ifBlank {
+                        obj["raw_source_sha256"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    },
+                    rawSourceName = manifest0.rawSourceName.ifBlank {
+                        obj["raw_source_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    },
                     installedFrom = manifest0.installedFrom.ifBlank { obj["sourceName"]?.jsonPrimitive?.contentOrNull.orEmpty() },
                     installedAt = manifest0.installedAt.ifBlank { obj["installedAt"]?.jsonPrimitive?.contentOrNull.orEmpty() },
                 )
@@ -347,6 +353,13 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         private var liveLog: ((String) -> Unit)? = null
         private const val MAX_LOG_BYTES = 512 * 1024
     }
+
+    /**
+     * Raw source identity is expensive to hash (a PC-data archive can be tens of GB), so a scan
+     * caches it by path/size/mtime. Only a handful of source artifacts are ever scanned.
+     */
+    private val sourceShaLock = Any()
+    private val sourceShaCache = LinkedHashMap<String, Triple<Long, Long, String>>()
 
     override fun setLogSink(sink: ((String) -> Unit)?) {
         liveLog = sink
@@ -395,6 +408,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     // for import, and never let it reach the "Invalid pack id" error path.
                     ManifestState.REJECTED_SCRATCH -> return@mapNotNull null
                     ManifestState.NONE -> {
+                        // A raw PC-data zip that was already converted records its own source SHA on
+                        // every module it produced. Never offer the same archive again as pending.
+                        if (rawSourceImported(File(file.path))) return@mapNotNull null
                         // A genuinely manifest-less zip is either a container or an unknown zip.
                         // Only a container (flat, safe top-level .zip members — structural detection,
                         // no marker) is hidden once a member records this outer zip's SHA.
@@ -421,6 +437,8 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             }
             PackFileKind.Database -> {
                 val db = File(file.path)
+                // A loose database already converted on device carries its source identity too.
+                if (rawSourceImported(db)) return@mapNotNull null
                 val id = databaseId(db.name)
                 val installed = store.find(id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_DATABASE)
                 if (installed.manifest.version != databaseVersion(db)) {
@@ -438,6 +456,146 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     private fun containerAlreadyImported(containerSha: String): Boolean {
         if (containerSha.isBlank()) return false
         return store.installed().any { readInstallMeta(it.id)?.containerSha == containerSha }
+    }
+
+    /** Hashed source identity, cached for the life of the process so rescanning a 40 GB ZIP is cheap. */
+    private fun sourceSha(file: File): String {
+        val key = file.absolutePath
+        val len = file.length()
+        val mtime = file.lastModified()
+        synchronized(sourceShaLock) {
+            val cached = sourceShaCache[key]
+            if (cached != null && cached.first == len && cached.second == mtime) return cached.third
+        }
+        val sha = runCatching { zipSha256(file) }.getOrDefault("")
+        synchronized(sourceShaLock) {
+            val cached = sourceShaCache[key]
+            if (cached != null && cached.first == len && cached.second == mtime) return cached.third
+            if (sourceShaCache.size >= 64) sourceShaCache.remove(sourceShaCache.keys.first())
+            sourceShaCache[key] = Triple(len, mtime, sha)
+        }
+        return sha
+    }
+
+    /**
+     * Record the source artifact a converted pack came from. Only metadata is written: no manifest
+     * entry, row or media file is changed, and nothing is invented when the SHA is unknown.
+     */
+    internal fun rememberRawSource(id: String, sourceName: String, sourceSha: String) {
+        val dir = File(File(store.root), id)
+        if (!dir.isDirectory || (sourceSha.isBlank() && sourceName.isBlank())) return
+        val old = readInstallMeta(id) ?: InstallMeta()
+        writeInstallMeta(
+            dir, old.copy(
+                zipSha256 = old.zipSha256.ifBlank { sourceSha },
+                rawSourceSha256 = old.rawSourceSha256.ifBlank { sourceSha },
+                rawSourceName = old.rawSourceName.ifBlank { sourceName },
+                sourceName = old.sourceName.ifBlank { sourceName },
+                installedAt = old.installedAt.ifBlank { java.time.Instant.now().toString() },
+            ),
+        )
+    }
+
+    /** Manifest-relative path of an archive entry, exactly as the on-device converter writes it. */
+    private fun archiveRelPath(entryName: String): String {
+        var p = entryName.replace('\\', '/').trimStart('/')
+        if (p.startsWith("MedOS/", ignoreCase = true)) p = p.substring(6)
+        if (p.startsWith("data/", ignoreCase = true)) p = p.substring(5)
+        val parts = p.split('/').filter { it.isNotBlank() && it != "." && it != ".." }
+            .map { it.replace(Regex("[^A-Za-z0-9._() -]"), "_") }
+        return "data/" + parts.joinToString("/")
+    }
+
+    private fun isDatabasePath(path: String): Boolean {
+        val n = path.lowercase()
+        return n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3")
+    }
+
+    /**
+     * Structural source match for a pre-metadata converter install. The legacy manifest records
+     * the converted files (installBytes are the unpacked sizes, so they cannot equal the ZIP), and
+     * its source archive is no longer addressable. Read the scanned ZIP's central directory only —
+     * no payload is decompressed — and require:
+     *   - the ZIP's file name is the manifest's own `source` (name alone is never enough);
+     *   - the union of the legacy packs' database paths equals every database path in the ZIP,
+     *     so an archive with an added, removed or renamed database stays pending;
+     *   - every manifest entry path the packs installed exists in the ZIP.
+     * Only then is the real ZIP SHA recorded; no hash is ever invented.
+     */
+    private fun migrateLegacyRawSource(file: File, sha: String): Boolean {
+        if (!file.name.endsWith(".zip", ignoreCase = true)) return false
+        val entries = runCatching {
+            ZipCrypto.entries(file.absolutePath) { name -> !name.endsWith("/") }
+        }.getOrNull().orEmpty()
+        if (entries.isEmpty()) return false
+        val zipPaths = entries.map { archiveRelPath(it.name) }.toSet()
+        // Empty database stubs are skipped by the converter and never appear in a manifest, so
+        // they must not block a structural match either.
+        val zipDbs = entries.filter { it.uncompressedSize > 0 }
+            .map { archiveRelPath(it.name) }
+            .filter(::isDatabasePath)
+            .toSet()
+        if (zipDbs.isEmpty()) return false
+        val candidates = store.installed().filter { pack ->
+            if (store.isNested(pack.id)) return@filter false
+            val m = pack.manifest
+            m.sourcePath.isBlank() && m.rawSourceSha256.isBlank() &&
+                readInstallMeta(pack.id)?.rawSourceSha256.isNullOrBlank() &&
+                m.source.substringAfterLast('/').substringAfterLast('\\').equals(file.name, ignoreCase = true) &&
+                m.databasePaths.isNotEmpty()
+        }
+        if (candidates.isEmpty()) return false
+        val packDbs = candidates.flatMap { pack -> pack.manifest.databasePaths.map(::archiveRelPath) }.toSet()
+        if (packDbs != zipDbs) return false
+        if (!candidates.all { pack ->
+                pack.manifest.entries.all { entry -> entry.path.isNotBlank() && archiveRelPath(entry.path) in zipPaths }
+            }
+        ) return false
+        candidates.forEach { rememberRawSource(it.id, file.name, sha) }
+        return true
+    }
+
+    /**
+     * True when [file] is the raw source of an installed converter pack. A legacy install has no
+     * source metadata yet: only a strong match may be migrated (exact sourcePath, name plus a
+     * recorded source size, or a central-directory structural match). Name alone is never enough,
+     * so a same-name changed zip stays pending.
+     */
+    private fun rawSourceImported(file: File): Boolean {
+        val sha = sourceSha(file)
+        if (sha.isBlank()) return false
+        val installed = store.installed()
+        if (installed.any { pack ->
+                pack.manifest.rawSourceSha256.equals(sha, true) ||
+                    readInstallMeta(pack.id)?.rawSourceSha256?.equals(sha, true) == true
+            }
+        ) return true
+        var migrated = false
+        val filePath = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+        val fileLen = file.length()
+        installed.forEach { pack ->
+            if (store.isNested(pack.id)) return@forEach
+            val meta = readInstallMeta(pack.id)
+            if (!meta?.rawSourceSha256.isNullOrBlank() || pack.manifest.rawSourceSha256.isNotBlank()) return@forEach
+            val manifest = pack.manifest
+            val sourcePath = manifest.sourcePath
+            val pathMatch = sourcePath.isNotBlank() &&
+                runCatching { File(sourcePath).canonicalPath }.getOrDefault(sourcePath) == filePath
+            val nameMatch = manifest.source == file.name ||
+                manifest.installedFrom == file.name || meta?.sourceName == file.name
+            val recordedSize = manifest.provenance.firstOrNull { it.source == file.name }?.bytes?.takeIf { it > 0L }
+                ?: manifest.provenance.firstOrNull()?.bytes?.takeIf { it > 0L && manifest.provenance.size == 1 }
+                ?: manifest.installBytes.takeIf { it > 0L }
+            val strongMatch = pathMatch || (nameMatch && recordedSize != null && recordedSize == fileLen)
+            if (!strongMatch) return@forEach
+            rememberRawSource(pack.id, file.name, sha)
+            migrated = true
+        }
+        // Legacy v0.1.x packs had neither sourcePath nor source metadata, so name+size above can
+        // never match a ZIP whose installBytes are unpacked sizes. A structural central-directory
+        // match is the migration that lets the same archive leave "waiting" without re-importing.
+        if (migrateLegacyRawSource(file, sha)) migrated = true
+        return migrated
     }
 
     /** The raw manifest text inside [zipPath], read from the central directory only. */
@@ -891,7 +1049,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             progress(ImportProgress(p.file, p.stage, p.index, p.count, p.bytes, p.totalBytes))
         }, { false }, secret = secret)
         val id = if (kindOf(file.name) == PackFileKind.Database) databaseId(file.name) else ""
-        return PackImportResult(id, outcome.ok, outcome.message, failure = outcome.failure)
+        return PackImportResult(id, outcome.ok, outcome.message, outcome.bytes, outcome.files, outcome.failure)
     }
 
     override fun appendLog(line: String) {
@@ -1032,6 +1190,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val sourceName: String = "", val installedAt: String = "",
         /** Outer container SHA for a member imported from a category container; "" for a standalone zip. */
         val containerSha: String = "",
+        /** SHA-256 of the raw source artifact, for a manifest-less ZIP or loose database import. */
+        @kotlinx.serialization.SerialName("raw_source_sha256") val rawSourceSha256: String = "",
+        @kotlinx.serialization.SerialName("raw_source_name") val rawSourceName: String = "",
     )
 
     private fun zipSha256(file: File): String {
@@ -1502,7 +1663,22 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
      * Install a pack a converter already built in [tmp] (manifest written, files hashed). Reuses the
      * same atomic swap as a normal import, so a failure leaves the previously installed pack intact.
      */
-    internal fun commitPack(tmp: File, id: String, bytes: Long, files: Int, title: String): PackImportResult {
+    internal fun commitPack(
+        tmp: File, id: String, bytes: Long, files: Int, title: String,
+        rawSourceSha256: String = "", rawSourceName: String = "",
+    ): PackImportResult {
+        if (rawSourceSha256.isNotBlank() || rawSourceName.isNotBlank()) {
+            writeInstallMeta(
+                tmp, InstallMeta(
+                    id = id,
+                    zipSha256 = rawSourceSha256,
+                    sourceName = rawSourceName,
+                    rawSourceSha256 = rawSourceSha256,
+                    rawSourceName = rawSourceName,
+                    installedAt = java.time.Instant.now().toString(),
+                ),
+            )
+        }
         val failure = moveIntoPlace(tmp, id)
         if (failure != null) return failure
         return PackImportResult(id, true, "Converted and installed $title", bytes, files)

@@ -1,11 +1,14 @@
 package com.medos.mobile.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.medos.mobile.data.ClinicalArticle
+import com.medos.mobile.data.ClinicalSource
 import com.medos.mobile.data.DataStatus
 import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.EmptyMedRepository
@@ -21,8 +24,23 @@ import com.medos.mobile.data.SearchHit
 import com.medos.mobile.data.Source
 import com.medos.mobile.data.calculatorCatalog
 import com.medos.mobile.data.rowCount
+import com.medos.mobile.data.packs.InstalledPack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/**
+ * Cheap identity of the installed packs: sorted id + manifest version + zipSha256. Never a
+ * `dataStatus()` scan — that opens every manifest/database and is exactly what the fast path avoids.
+ */
+fun installedPackFingerprint(packs: List<InstalledPack>): String = packs
+    .map { p ->
+        listOf(p.id, p.manifest.version, p.manifest.zipSha256)
+            .joinToString(":") { value -> "${value.length}:$value" }
+    }
+    .sorted()
+    .joinToString(";")
 
 /**
  * One snapshot of the heavy lists every screen needs: documents, drugs, question banks, the
@@ -34,13 +52,19 @@ import kotlinx.coroutines.withContext
  * snapshot reloads, so new content appears without restarting the app.
  *
  * Startup order matters and is deliberate:
- *  1. the last [RepoSnapshot] on disk is painted first (titles and counts, milliseconds);
- *  2. the live lists replace it;
+ *  1. a **complete, matching** v3 [RepoSnapshot] is painted from disk and the five heavy reads are
+ *     skipped entirely (identity lists only — no bodies, no drug rules);
+ *  2. otherwise the live lists run, and dosing stays gated until they land;
  *  3. the integrity scan ([DataStatus]) runs last, because it walks every installed pack's
  *     manifest — that scan used to hold the first screen empty for seconds.
  */
 @Stable
-class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotCache? = null) {
+class RepoData(
+    private val repo: MedRepository,
+    private val cache: RepoSnapshotCache? = null,
+    /** Supplied by `MedApp` from `packs.store.installed()`; empty by default for previews. */
+    private val fingerprintProvider: () -> String = { "" },
+) {
 
     var documents by mutableStateOf<List<ReaderDocument>>(emptyList())
         private set
@@ -58,8 +82,15 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
     var status by mutableStateOf(DataStatus())
         private set
 
-    /** True once the content lists are readable (from the cache or from the packs). */
+    /** True once the content lists are readable (from a complete cache or from the packs). */
     var loaded by mutableStateOf(false)
+        private set
+
+    /**
+     * True ONLY after the live repository read for the current installed-pack fingerprint. Cached
+     * drugs carry no rules; dosing screens must gate on this flag, never on [loaded].
+     */
+    var liveListsLoaded by mutableStateOf(false)
         private set
 
     /**
@@ -82,81 +113,137 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
     val quizSubjectCount: Int get() = quizBanks.sumOf { it.subjects.size }
     val quizQuestionCount: Int get() = quizBanks.sumOf { it.questionCount }
 
+    private val liveMutex = Mutex()
     private var primed = false
+    private var primedSnapshot: RepoSnapshot? = null
+    /** Fingerprint the live lists were read for; a pack change invalidates it. */
+    private var liveFingerprint: String? = null
 
-    /** Paint the previous session's lists before the packs are opened. */
-    private suspend fun prime() {
-        if (primed) return
-        primed = true
-        val mark = Diagnostics.mark()
-        val snapshot = withContext(Dispatchers.IO) { runCatching { cache?.read() }.getOrNull() }
-        if (snapshot == null || snapshot.version != RepoSnapshot.VERSION) {
-            repo.diagnostic(
-                RepoDiagnostic(
-                    "cache_prime", target = "snapshot",
-                    kv = Diagnostics.sanitizeKv("hit" to false),
-                    durMs = Diagnostics.elapsedMs(mark), out = Diagnostics.Out.SKIP,
-                    reason = if (snapshot == null) Diagnostics.Reason.NO_PACK else Diagnostics.Reason.NONE,
-                ),
-            )
-            return
-        }
-        if (snapshot.documents.isNotEmpty()) {
+    /**
+     * Paint the previous session's display identities before the packs are opened.
+     * Returns true only for a complete v3 file whose fingerprint matches the packs installed now —
+     * that is the sole condition under which [reload] may skip the five heavy reads.
+     */
+    private suspend fun prime(): Boolean {
+        val fp = fingerprintProvider()
+        if (!primed) {
+            primed = true
+            val mark = Diagnostics.mark()
+            val snapshot = withContext(Dispatchers.IO) { runCatching { cache?.read() }.getOrNull() }
+            primedSnapshot = snapshot
+            val complete = snapshot != null && snapshot.version == RepoSnapshot.VERSION && snapshot.complete
+            val match = snapshot != null && snapshot.packFingerprint == fp
+            if (snapshot == null || snapshot.version != RepoSnapshot.VERSION) {
+                repo.diagnostic(
+                    RepoDiagnostic(
+                        "cache_prime", target = "snapshot",
+                        kv = Diagnostics.sanitizeKv("hit" to false, "fp" to shortHash(fp)),
+                        durMs = Diagnostics.elapsedMs(mark), out = Diagnostics.Out.SKIP,
+                        reason = if (snapshot == null) Diagnostics.Reason.NO_PACK else Diagnostics.Reason.NONE,
+                    ),
+                )
+                return false
+            }
+            // Paint-only: documents keep empty sections; drugs keep no rules; nothing is invented.
             documents = snapshot.documents.map { ReaderDocument(it.id, it.title, it.subtitle, emptyList()) }
-        }
-        if (snapshot.banks.isNotEmpty()) {
             quizBanks = snapshot.banks.map { b ->
                 QuizBank(
                     id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
                     subjects = b.subjects.map { QuizSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                     systems = b.systems.map { QuizSystem(it.id, it.name, it.questionCount) },
-                    // Old snapshot files have no family; derive one from the name so a cached
-                    // list is still grouped until the live read replaces it a moment later.
+                    // Old snapshot files have no family; derive one from the name so the cached
+                    // list is still grouped until a live read replaces it.
                     family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
-                    iconPath = b.iconPath,
+                    iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
+                )
+            }
+            clinicalArticles = snapshot.articles.map { a ->
+                ClinicalArticle(
+                    id = a.id,
+                    source = ClinicalSource(a.sourceKey, a.sourceLabel, a.sourceShortLabel, a.sourceVisibleTab),
+                    system = a.system, title = a.title, subtitle = a.subtitle, route = a.route,
+                )
+            }
+            drugs = snapshot.drugs.map {
+                RealDrug(it.drugId, it.name, it.drugClass, emptyList(), emptyList(), emptyList(), it.source)
+            }
+            glossaryCount = snapshot.glossaryCount
+            val usable = complete && match
+            repo.diagnostic(
+                RepoDiagnostic(
+                    "cache_prime", target = "snapshot",
+                    kv = Diagnostics.sanitizeKv(
+                        "hit" to usable, "complete" to complete, "match" to match,
+                        "docs" to documents.size, "articles" to clinicalArticles.size,
+                        "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
+                        "fp" to shortHash(fp),
+                    ),
+                    durMs = Diagnostics.elapsedMs(mark),
+                    out = if (usable) Diagnostics.Out.OK else Diagnostics.Out.SKIP,
+                    reason = if (match) Diagnostics.Reason.NONE else Diagnostics.Reason.PACK_LIST_CHANGED,
+                ),
+            )
+        }
+        val snapshot = primedSnapshot ?: return false
+        val usable = snapshot.version == RepoSnapshot.VERSION && snapshot.complete &&
+            snapshot.packFingerprint == fp
+        if (usable) loaded = true
+        return usable
+    }
+
+    /**
+     * Process-lifetime one-shot per installed-pack fingerprint. Runs the five live reads, writes a
+     * complete v3 snapshot and leaves [liveListsLoaded] true so dosing screens can stop waiting.
+     * Concurrent callers share one run; a changed fingerprint resets the guard and forces a refresh.
+     */
+    suspend fun ensureLiveLists() {
+        if (liveListsLoaded && liveFingerprint == fingerprintProvider()) return
+        withContext(Dispatchers.IO) {
+            liveMutex.withLock {
+                val fp = fingerprintProvider()
+                if (liveListsLoaded && liveFingerprint == fp) return@withLock
+                // The cached/old rules are no longer final while this refresh is in flight.
+                liveListsLoaded = false
+                val fastMark = Diagnostics.mark()
+                documents = repo.allDocuments()
+                clinicalArticles = repo.clinicalArticles()
+                quizBanks = repo.quizBanks()
+                drugs = repo.realDrugs()
+                glossaryCount = repo.glossaryCount()
+                loaded = true
+                liveListsLoaded = true
+                liveFingerprint = fp
+                val snapshot = currentSnapshot(fp)
+                primedSnapshot = snapshot
+                runCatching { cache?.write(snapshot) }
+                revision += 1
+                repo.diagnostic(
+                    RepoDiagnostic(
+                        "load_fast", target = "snapshot",
+                        kv = Diagnostics.sanitizeKv(
+                            "docs" to documents.size, "articles" to clinicalArticles.size,
+                            "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
+                            "fp" to shortHash(fp),
+                        ),
+                        durMs = Diagnostics.elapsedMs(fastMark),
+                    ),
                 )
             }
         }
-        glossaryCount = snapshot.glossaryCount
-        if (documents.isNotEmpty() || quizBanks.isNotEmpty()) loaded = true
-        repo.diagnostic(
-            RepoDiagnostic(
-                "cache_prime", target = "snapshot",
-                kv = Diagnostics.sanitizeKv("hit" to true, "docs" to documents.size, "banks" to quizBanks.size),
-                durMs = Diagnostics.elapsedMs(mark),
-            ),
-        )
     }
 
     suspend fun reload() {
         val reloadMark = Diagnostics.mark()
         repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
-        prime()
-        // Fast lists first: these are what Home, Library, Clinical and Q-Bank show. genericDbIndex()
-        // is deliberately NOT in this batch — it opens every installed DB and held the toolbar and
-        // browse screens empty for seconds (BUGFIX: startup phase split).
-        val fastMark = Diagnostics.mark()
-        withContext(Dispatchers.IO) {
-            documents = repo.allDocuments()
-            clinicalArticles = repo.clinicalArticles()
-            quizBanks = repo.quizBanks()
-            drugs = repo.realDrugs()
-            glossaryCount = repo.glossaryCount()
+        val usableCache = prime()
+        val fp = fingerprintProvider()
+        if (liveListsLoaded && liveFingerprint == fp) {
+            // Live lists already match these packs (e.g. a second changes emission): keep them.
+        } else if (!usableCache) {
+            // Absent, old, incomplete or fingerprint-mismatched: a real live refresh is required.
+            ensureLiveLists()
         }
-        loaded = true
-        revision += 1
-        repo.diagnostic(
-            RepoDiagnostic(
-                "load_fast", target = "snapshot",
-                kv = Diagnostics.sanitizeKv(
-                    "docs" to documents.size, "articles" to clinicalArticles.size,
-                    "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
-                ),
-                durMs = Diagnostics.elapsedMs(fastMark),
-            ),
-        )
         val fastDone = Diagnostics.mark()
-        withContext(Dispatchers.IO) { runCatching { cache?.write(currentSnapshot()) } }
         val gapMs = Diagnostics.elapsedMs(fastDone)
         repo.diagnostic(
             RepoDiagnostic(
@@ -202,19 +289,47 @@ class RepoData(private val repo: MedRepository, private val cache: RepoSnapshotC
         )
     }
 
-    private fun currentSnapshot() = RepoSnapshot(
+    private fun currentSnapshot(fp: String) = RepoSnapshot(
+        version = RepoSnapshot.VERSION,
+        complete = true,
+        packFingerprint = fp,
         documents = documents.map { SnapshotDocument(it.id, it.title, it.subtitle) },
         banks = quizBanks.map { b ->
             SnapshotBank(
                 id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
                 subjects = b.subjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                 systems = b.systems.map { SnapshotSystem(it.id, it.name, it.questionCount) },
-                family = b.family,
-                iconPath = b.iconPath,
+                family = b.family, iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
             )
         },
+        articles = clinicalArticles.map { a ->
+            SnapshotArticle(
+                id = a.id, sourceKey = a.source.key, sourceLabel = a.source.label,
+                sourceShortLabel = a.source.shortLabel, sourceVisibleTab = a.source.visibleTab,
+                system = a.system, title = a.title, subtitle = a.subtitle, route = a.route,
+            )
+        },
+        drugs = drugs.map { SnapshotDrug(it.drugId, it.name, it.drugClass, it.source) },
         glossaryCount = glossaryCount,
     )
+
+    /** Bounded, deterministic 8-hex digest — the raw fingerprint never reaches a log line. */
+    private fun shortHash(value: String): String {
+        var h = 0x811c9dc5u
+        for (c in value) h = (h xor c.code.toUInt()) * 16777619u
+        return h.toString(16).padStart(8, '0').take(8)
+    }
+}
+
+/**
+ * Dosing entry points call this: it asks for the live drug rules on demand without blocking startup,
+ * and reports whether those rules are final. False means "Refreshing dosing data" and no engine run.
+ */
+@Composable
+fun rememberLiveDosing(rd: RepoData = LocalRepoData.current): Boolean {
+    val live = rd.liveListsLoaded
+    LaunchedEffect(rd, live) { if (!live) rd.ensureLiveLists() }
+    return live
 }
 
 private val EmptyRepoData = RepoData(EmptyMedRepository)

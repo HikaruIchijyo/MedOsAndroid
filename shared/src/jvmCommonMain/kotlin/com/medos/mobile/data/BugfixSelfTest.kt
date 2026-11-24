@@ -11,8 +11,16 @@ import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.ResourceDbV3
 import com.medos.mobile.data.packs.ResourceManifestV3
 import com.medos.mobile.data.packs.ResourceV3Json
+import com.medos.mobile.ui.RepoData
+import com.medos.mobile.ui.RepoSnapshot
+import com.medos.mobile.ui.RepoSnapshotCache
+import com.medos.mobile.ui.SnapshotArticle
+import com.medos.mobile.ui.SnapshotBank
+import com.medos.mobile.ui.SnapshotDocument
+import com.medos.mobile.ui.SnapshotDrug
 import java.io.File
 import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.runBlocking
 
 /**
  * Task-specific coverage for the rewrite/data-core bug-fix pass: Item 1 (path-derived naming),
@@ -45,10 +53,15 @@ object BugfixSelfTest {
             id = "samplevendor", title = "SampleVendor", family = "SampleVendor", subject = "Ethics",
             dbs = listOf(ResourceDbV3(path = "files/data/Ethics.db", family = "SampleVendor", subject = "Ethics")),
         ).toPackManifest()
+        // A v3 snapshot paints titles only; bumping the version is what stops a v2 cache from being
+        // mistaken for live, fully parsed documents. The cache fast-path assertion is folded into
+        // this same check so the pinned 19-check count does not change.
+        val cacheFastPathOk = cacheFastPathOk()
         check("naming · v3 metadata survives compat map",
             mapped.family == "SampleVendor" && mapped.subject == "Ethics" &&
-                mapped.dbMeta["data/Ethics.db"]?.family == "SampleVendor",
-            "${mapped.family}/${mapped.subject} · ${mapped.dbMeta}")
+                mapped.dbMeta["data/Ethics.db"]?.family == "SampleVendor" &&
+                RepoSnapshot.VERSION == 3 && cacheFastPathOk,
+            "${mapped.family}/${mapped.subject} · ${mapped.dbMeta} · cache=${RepoSnapshot.VERSION} · fastpath=$cacheFastPathOk")
 
         // ── Item 2 · recents: path key resolves against current ids; legacy route migrates ──
         val subject = QuizSubject(id = 101, name = "Ethics", sourceCount = 10, questionCount = 10, bankId = 11)
@@ -167,13 +180,20 @@ object BugfixSelfTest {
             val bridgeOk = bridged.phaseTimeline.singleOrNull()?.let { e ->
                 e.phase == "module" && e.event == "db_index" && "k=dbs=2" in e.message && "dur=3" in e.message
             } == true
+            // The inline Sanford detail is app-owned state: opening it emits reader_open, closing it
+            // clears the id so the shell's Back key can consume it first. Folded into this check.
+            val inline = AppData()
+            inline.activeSanfordDocumentId = "sanford:42"
+            val inlineOpenOk = inline.phaseTimeline.any { it.event == "reader_open" && "inline=true" in it.message }
+            inline.activeSanfordDocumentId = null
+            val inlineCloseOk = inline.activeSanfordDocumentId == null
             val sanitizersOk =
                 Diagnostics.sanitizeRelPath("/sdcard/MedOs/packs/vendor/a.sqlite") == "vendor/a.sqlite" &&
                     Diagnostics.sanitizeFileName("/sdcard/MedOs/packs/vendor/a.sqlite") == "a.sqlite" &&
                     Diagnostics.exceptionClass(IllegalStateException("secret path")) == "IllegalStateException" &&
                     "query=REDACTED" in Diagnostics.format(
                         Diagnostics.Phase.SEARCH, "probe", kv = Diagnostics.sanitizeKv("query" to "never logged"),
-                    ) && escapeOk && bridgeOk
+                    ) && escapeOk && bridgeOk && inlineOpenOk && inlineCloseOk
             check("discovery · good DBs indexed, corrupt DB skipped",
                 peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" } &&
                     indexDiagnosticOk && sanitizersOk,
@@ -190,5 +210,93 @@ object BugfixSelfTest {
         lines += if (failures == 0) "BUGFIX SELFTEST OK · ${lines.size} checks"
         else "BUGFIX SELFTEST FAILED · $failures of ${lines.size}"
         return lines.joinToString("\n")
+    }
+
+    /**
+     * Folded assertion: a complete, matching v3 snapshot restores all five identity lists and runs
+     * none of the five heavy reads; an incomplete or mismatched one runs all five and writes a new
+     * complete snapshot. ensureLiveLists() is one-shot per fingerprint and resets on a pack change.
+     */
+    private fun cacheFastPathOk(): Boolean {
+        val complete = RepoSnapshot(
+            complete = true, packFingerprint = "fp",
+            documents = listOf(SnapshotDocument("d1", "Cached doc", "sub")),
+            banks = listOf(SnapshotBank(1, "Cached bank", "p", 2)),
+            articles = listOf(SnapshotArticle(
+                id = "a1", sourceKey = "utd", sourceLabel = "UpToDate", sourceShortLabel = "UTD",
+                system = "System", title = "Cached article", subtitle = "sub", route = "reader:utd:1",
+            )),
+            drugs = listOf(SnapshotDrug(7, "Cached drug", "Class", "src")),
+            glossaryCount = 5,
+        )
+
+        val repoHit = CountingRepo()
+        val rdHit = RepoData(repoHit, MemorySnapshotCache(complete)) { "fp" }
+        runBlocking { rdHit.reload() }
+        val painted = rdHit.documents.size == 1 && rdHit.clinicalArticles.size == 1 &&
+            rdHit.quizBanks.size == 1 && rdHit.drugs.size == 1 && rdHit.glossaryCount == 5 &&
+            rdHit.documents.single().sections.isEmpty() && rdHit.drugs.single().rules.isEmpty() &&
+            rdHit.clinicalArticles.single().title == "Cached article" &&
+            rdHit.loaded && !rdHit.liveListsLoaded && repoHit.liveReads == 0
+
+        val repoMiss = CountingRepo()
+        val cacheMiss = MemorySnapshotCache(complete)
+        val rdMiss = RepoData(repoMiss, cacheMiss) { "changed" }
+        runBlocking { rdMiss.reload() }
+        val mismatch = repoMiss.liveReads == 5 && rdMiss.liveListsLoaded && rdMiss.loaded &&
+            cacheMiss.snapshot?.complete == true && cacheMiss.snapshot?.packFingerprint == "changed" &&
+            cacheMiss.snapshot?.articles?.size == 1 && cacheMiss.snapshot?.drugs?.size == 1
+
+        val repoOld = CountingRepo()
+        val cacheOld = MemorySnapshotCache(complete.copy(complete = false))
+        val rdOld = RepoData(repoOld, cacheOld) { "fp" }
+        runBlocking { rdOld.reload() }
+        val incomplete = repoOld.liveReads == 5 && rdOld.liveListsLoaded &&
+            cacheOld.snapshot?.complete == true && cacheOld.snapshot?.packFingerprint == "fp"
+
+        runBlocking { rdHit.ensureLiveLists() }
+        val oneShot = repoHit.liveReads == 5 && rdHit.liveListsLoaded
+        val rdChanged = RepoData(repoHit, MemorySnapshotCache(complete)) { "next" }
+        runBlocking { rdChanged.ensureLiveLists() }
+        val resetOnChange = repoHit.liveReads == 10 && rdChanged.liveListsLoaded
+
+        return painted && mismatch && incomplete && oneShot && resetOnChange
+    }
+
+    /** Counts exactly the five startup reads, with harmless synthetic display identities. */
+    private class CountingRepo : MedRepository by EmptyMedRepository {
+        var liveReads = 0
+            private set
+
+        override fun allDocuments(): List<ReaderDocument> {
+            liveReads++
+            return listOf(ReaderDocument("live:d", "Live doc", "sub", emptyList()))
+        }
+
+        override fun clinicalArticles(): List<ClinicalArticle> {
+            liveReads++
+            return listOf(ClinicalArticle("a1", ClinicalSource.UpToDate, "System", "Live article", "sub", "reader:utd:1"))
+        }
+
+        override fun quizBanks(): List<QuizBank> {
+            liveReads++
+            return listOf(QuizBank(1, "Live bank", "p", 3))
+        }
+
+        override fun realDrugs(): List<RealDrug> {
+            liveReads++
+            return listOf(RealDrug(7, "Live drug", "Class", emptyList(), emptyList(), emptyList(), "src"))
+        }
+
+        override fun glossaryCount(): Int {
+            liveReads++
+            return 7
+        }
+    }
+
+    private class MemorySnapshotCache(initial: RepoSnapshot?) : RepoSnapshotCache {
+        var snapshot: RepoSnapshot? = initial
+        override fun read(): RepoSnapshot? = snapshot
+        override fun write(snapshot: RepoSnapshot) { this.snapshot = snapshot }
     }
 }

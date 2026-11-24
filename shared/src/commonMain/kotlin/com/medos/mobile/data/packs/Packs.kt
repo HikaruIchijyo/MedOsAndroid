@@ -79,6 +79,13 @@ data class PackManifest(
     val capabilities: List<String> = emptyList(),
     @SerialName("health_warnings") val healthWarnings: List<String> = emptyList(),
     @SerialName("zip_sha256") val zipSha256: String = "",
+    /**
+     * Identity of a raw source artifact (a manifest-less PC-data ZIP or a loose SQLite file) that
+     * this pack was converted from. Recorded at import so a rescan never offers the same source
+     * again as "pending". Empty for ordinary packs that came from a finished MedOS ZIP.
+     */
+    @SerialName("raw_source_sha256") val rawSourceSha256: String = "",
+    @SerialName("raw_source_name") val rawSourceName: String = "",
     @SerialName("installed_from") val installedFrom: String = "",
     @SerialName("installed_at") val installedAt: String = "",
 ) {

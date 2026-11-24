@@ -1,5 +1,7 @@
 package com.medos.mobile.data.packs
 
+import com.medos.mobile.data.htmlToText
+
 /**
  * Pure, display-only label rules for installed packs. Nothing here edits a stored title, id, route
  * or media link — these functions only decide what text a shelf is labelled with on screen, so the
@@ -14,8 +16,13 @@ object PackLabels {
      * or `/L` suffix (`Lexicomp/P`, `Lexicom/p`, `Lexicom / L`, …). Collapse every such variant to
      * exactly `Lexicom` for display. Any other label is returned byte-for-byte unchanged.
      */
-    fun displayLabel(raw: String): String =
-        if (LEXICOM_VARIANT.matches(raw.trim())) "Lexicom" else raw
+    fun displayLabel(raw: String): String {
+        // Scoped to display only: a shelf title that carries raw HTML/entities is decoded here so
+        // the tab reads as text. Plain labels stay byte-for-byte identical, and the repository,
+        // search index and source manifest keep the original string.
+        val cleaned = if ('<' in raw || '&' in raw) htmlToText(raw).trim() else raw
+        return if (LEXICOM_VARIANT.matches(cleaned.trim())) "Lexicom" else cleaned
+    }
 
     /**
      * Hide only derived duplicate shelves from the visible clinical tabs; their articles, search

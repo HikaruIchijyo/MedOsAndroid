@@ -243,7 +243,18 @@ object DeviceConverterSelfTest {
 
             val outcome = converter.convert(source.absolutePath, {}, { false })
             check(outcome.ok) { "raw zip import failed: ${outcome.message}" }
-            check("1 database and 1 media file unpacked" in outcome.message) { "unexpected summary: ${outcome.message}" }
+            // Source identity and truthful counts are folded into the existing summary check: a
+            // rescanned raw ZIP with matching metadata must not come back as pending.
+            val sourceSha = JvmPackInstaller(store).sha256(source)
+            val grouped = store.find(ModuleFamily.LIBRARY.id)
+            val sourceMetaOk = grouped?.manifest?.rawSourceSha256 == sourceSha &&
+                grouped.manifest.rawSourceName == source.name &&
+                outcome.bytes > 0 && outcome.files > 0 &&
+                JvmPackInstaller(store).pending(inbox.absolutePath).none { it.name == source.name }
+            check("1 database and 1 media file unpacked" in outcome.message && sourceMetaOk) {
+                "unexpected summary: ${outcome.message} · sha=${grouped?.manifest?.rawSourceSha256} " +
+                    "bytes=${outcome.bytes} files=${outcome.files}"
+            }
             // "reference.db" is classified into Library & Indexes by its name.
             val installed = store.find(ModuleFamily.LIBRARY.id) ?: error("grouped pack from zip was not installed")
             check(installed.manifest.entries.size == 2) { "unexpected manifest: ${installed.manifest.entries}" }

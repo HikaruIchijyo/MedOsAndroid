@@ -27,6 +27,7 @@ import com.medos.mobile.data.*
 import com.medos.mobile.rememberAppVersion
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.SafeSearch
 import com.medos.mobile.ui.localSearchHits
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.screens.AccentPicker
@@ -246,25 +247,7 @@ fun DesktopSearch(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, 
             return@LaunchedEffect
         }
         delay(180)
-        val found = try {
-            withContext(Dispatchers.IO) { repo.search(query) }
-        } catch (e: CancellationException) {
-            data.logEvent(
-                Diagnostics.Phase.SEARCH, "search_cancelled",
-                kv = Diagnostics.sanitizeKv("qlen" to query.length),
-                out = Diagnostics.Out.CANCEL, reason = Diagnostics.Reason.SEARCH_CANCEL,
-            )
-            // Cancellation is not a search error: propagate it and write no further state.
-            throw e
-        } catch (e: Exception) {
-            // Exception class only — e.message can carry the query, a path or a secret.
-            data.logEvent(
-                Diagnostics.Phase.SEARCH, "search_failed",
-                kv = Diagnostics.sanitizeKv("qlen" to query.length, "error" to Diagnostics.exceptionClass(e)),
-                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.SEARCH_EXCEPTION,
-            )
-            emptyList()
-        }
+        val found = SafeSearch(repo, data, query)
         hits = (found + rd.localSearchHits(query)).distinctBy { "${it.source.label}:${it.title}" }
         data.logEvent(
             Diagnostics.Phase.SEARCH, "search_done",
