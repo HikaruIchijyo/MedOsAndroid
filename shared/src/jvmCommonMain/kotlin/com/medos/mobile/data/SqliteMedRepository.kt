@@ -153,25 +153,25 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 val names = tables.map { it.name }.toSet()
                 if ("TOC" !in names || "Docs" !in names || "Questions" in names) continue
                 val text = "${pack.title} ${pack.manifest.source} $rel".lowercase()
+                val rawLabel = pack.title.ifBlank { pack.manifest.source }.ifBlank { pack.id }
                 val source = when {
                     "amboss" in text -> ClinicalSource.Amboss
                     "uworld" in text -> ClinicalSource.UWorld
                     else -> {
                         // Display-only label rules: R13 maps Lexicomp/P variants to the user's
-                        // spelling "Lexicom"; R12 hides the duplicate UpToDate-P/clinical-reference-P
-                        // shelf from tabs. Stored titles, ids, routes and links are never changed.
-                        val rawLabel = pack.title.ifBlank { pack.manifest.source }.ifBlank { pack.id }
-                        val label = PackLabels.displayLabel(rawLabel)
-                        ClinicalSource(
-                            "pack-${pack.id}", label,
-                            visibleTab = !PackLabels.isDuplicateClinicalTabLabel(rawLabel),
-                        )
+                        // spelling "Lexicom"; the stored title stays byte-for-byte intact.
+                        ClinicalSource("pack-${pack.id}", PackLabels.displayLabel(rawLabel))
                     }
                 }
+                // Hide derived duplicates and anything outside the five clinical shelves from the
+                // tab strip. Articles, search hits and deep links for those sources stay in [all].
+                val tabVisible = PackLabels.isClinicalShelf(source.key, source.label) &&
+                    !PackLabels.isDuplicateClinicalTabLabel(rawLabel)
+                val shelf = if (tabVisible) source else source.copy(visibleTab = false)
                 var key = pack.id.lowercase().map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '-' }.joinToString("")
                 if (key.isBlank()) key = source.key
                 while (!used.add(key)) key += "-2"
-                out += LibraryDb(key, pack.id, rel, source, pack.title)
+                out += LibraryDb(key, pack.id, rel, shelf, pack.title)
             }
         }
         val sorted = out.sortedWith(compareBy({ it.source.label.lowercase() }, { it.title }))

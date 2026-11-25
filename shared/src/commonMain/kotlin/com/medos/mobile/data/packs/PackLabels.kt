@@ -43,4 +43,16 @@ object PackLabels {
         return trailingP ||
             (upToDate && (trimmed.contains("pathway") || trimmed.contains("ddx")))
     }
+
+    /**
+     * The only sources presented as Clinical shelves: UpToDate, Lexicom, Drug Reference, UWorld
+     * Library and AMBOSS Library. This is display-only — an unlisted source keeps every article,
+     * search hit and deep link; it simply is not a shelf tab. Indexes, metadata and calculator data
+     * remain searchable feeds/modules instead of masquerading as clinical reading.
+     */
+    fun isClinicalShelf(key: String, label: String): Boolean {
+        if (key.equals("utd", true) || key.equals("drugs", true) ||
+            key.equals("uworld", true) || key.equals("amboss", true)) return true
+        return label.trim().equals("lexicom", true)
+    }
 }

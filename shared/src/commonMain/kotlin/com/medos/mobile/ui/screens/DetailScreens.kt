@@ -807,9 +807,10 @@ fun ClinicalScreen(
     val rd = LocalRepoData.current
     val all = rd.clinicalArticles
     val bySource = remember(all) { all.groupBy { it.source } }
-    // Every shelf comes from an installed pack; no fixed vendor list decides what exists. Duplicate
-    // derived shelves (e.g. "UpToDate P") are hidden from tabs at derivation time in the repository
-    // (`visibleTab`); their articles, search hits and deep links remain in [all].
+    // Every shelf comes from an installed pack; the allowlist is display-only, so no shelf is
+    // invented. Shelves outside the five clinical sources (indexes, metadata, calculators) and
+    // derived duplicates (e.g. "UpToDate P") are hidden from tabs at derivation time in the
+    // repository (`visibleTab`); their articles, search hits and deep links remain in [all].
     val available = remember(bySource) { bySource.keys.filter { it.visibleTab }.sortedBy { it.label.lowercase() } }
     val tab = available.firstOrNull { it.key == tabKey } ?: available.firstOrNull()
     LaunchedEffect(available, tabKey) {

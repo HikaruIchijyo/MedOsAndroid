@@ -40,3 +40,18 @@ fun familyTitle(familyMeta: String, dbMetaFamily: String, path: String, packId: 
 /** First picker level: every non-blank family, deduplicated and sorted. Pure and free of side effects. */
 fun qbankFamilies(banks: List<QuizBank>): List<String> =
     banks.map { it.family }.filter { it.isNotBlank() }.distinct().sorted()
+
+/**
+ * The two lanes at the top of the Q-Bank picker. Assignment is by pack origin, never by rewriting
+ * a stored vendor/family name: the app's own PC-archive packs carry the fixed [ModuleFamily] ids,
+ * while a bank a user imported from a third-party zip gets its own id.
+ */
+enum class QBankLane(val title: String) {
+    CORE("Core Qbanks"),
+    EXTERNAL("External Qbanks"),
+}
+
+/** The lane a bank belongs to, read only from the pack id it already carries. */
+fun qbankLane(packId: String): QBankLane =
+    if (ModuleFamily.entries.any { it.id.equals(packId.trim(), true) }) QBankLane.CORE
+    else QBankLane.EXTERNAL
