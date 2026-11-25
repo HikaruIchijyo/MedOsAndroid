@@ -2,6 +2,8 @@ package com.medos.mobile.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +22,17 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SheetColumn(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+)
+
+/**
+ * Lazy version of [SheetColumn] for long sheets. Eager Columns compose every card before the first
+ * frame, which makes a sheet with many tiles stall on its first scroll. Lazy rows compose only what
+ * is on screen; keys keep them stable as packs and counts change underneath.
+ */
+@Composable
+fun SheetList(content: LazyListScope.() -> Unit) = LazyColumn(
+    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
 )
 
