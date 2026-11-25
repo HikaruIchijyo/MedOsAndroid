@@ -375,6 +375,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         }
     }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
+    // When a sheet navigates to a full screen, remember the page it came from so the shared Back
+    // handler can restore it instead of dropping the user on Home/last tab. Keyed by the exact
+    // route: a Back on any other screen must not resurrect a sheet opened somewhere else.
+    var sheetOrigin by remember { mutableStateOf<Pair<String, SheetPage>?>(null) }
     // Back from Home and back out of a live question block are both destructive enough to confirm:
     // a swipe can be accidental, and a half-answered block should not vanish without asking.
     var confirmExit by remember { mutableStateOf(false) }
@@ -383,7 +387,13 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // only an in-progress block still asks before discarding the session.
     var questionBlockFinished by remember { mutableStateOf(false) }
     val route = router.route
-    LaunchedEffect(route) { questionBlockFinished = false }
+    LaunchedEffect(route) {
+        questionBlockFinished = false
+        // An origin applies only while its route is on screen. Switching to any other screen
+        // retires it, so a later Back cannot bring back a sheet from a different place.
+        val origin = sheetOrigin
+        if (origin != null && origin.first != route) sheetOrigin = null
+    }
     val repoData = LocalRepoData.current
     val available = availableFeatures()
     val availableRoutes = available.map { it.route }.toSet()
@@ -442,6 +452,12 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 val next = previousSheet(openSheet)
                 closeSheet(next)
                 if (next == null && route == "drugs") data.consumeSanfordBack()
+            }
+            // The sheet was dismissed to open this full screen. Back restores it and stops there:
+            // one press is one action, so the route underneath is not also popped.
+            sheetOrigin?.first == route -> {
+                sheet = sheetOrigin?.second
+                sheetOrigin = null
             }
             route == "drugs" && data.consumeSanfordBack() -> Unit
             inQuestionBlock && !questionBlockFinished -> confirmLeaveQuiz = true
@@ -693,7 +709,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                 enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
             ) { FloatingNavBar(items, settings.haptics) }
 
-            AppSheetHost(sheet, data, settings, vm, repo, import, available.filter { it !in pinned }, onPage = closeSheet, onNavigate = open, onTabClosed = { id -> router.closeTabRoute(id) })
+            AppSheetHost(sheet, data, settings, vm, repo, import, available.filter { it !in pinned }, onPage = closeSheet,
+                onNavigate = { r, from -> if (from != null) sheetOrigin = r to from; open(r) },
+                onTabClosed = { id -> router.closeTabRoute(id) })
         }
 
         if (confirmExit) AlertDialog(

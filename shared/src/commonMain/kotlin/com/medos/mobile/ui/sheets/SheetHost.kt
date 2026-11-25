@@ -228,7 +228,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String) -> Unit, onTabClosed: (String) -> Unit = {}) {
+fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: AppViewModel, repo: MedRepository, import: ImportController, unpinned: List<Feature>, onPage: (SheetPage?) -> Unit, onNavigate: (String, SheetPage?) -> Unit, onTabClosed: (String) -> Unit = {}) {
     if (page == null) return
     // Every sheet opens part-way and can be dragged up or down to dismiss. This keeps the page
     // underneath visible while you read a table, a module's metadata or the import log, and gives
@@ -243,7 +243,7 @@ fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: App
     fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { after() } }
     val env = SheetEnv(
         data, settings, vm, repo, import, unpinned, onPage,
-        onNavigate = { r -> onPage(null); onNavigate(r) },
+        onNavigate = { r -> onPage(null); onNavigate(r, page) },
         onClose = { onPage(null); close() }, onTabClosed = onTabClosed,
     )
 
