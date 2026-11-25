@@ -168,6 +168,13 @@ interface MedRepository {
     /** A short, verbatim definition from the installed glossary, or null when there is none. */
     fun glossaryDefinition(term: String): String?
 
+    /**
+     * Display identities of every drug (id, name, class, source) with NO dosing rules, renal data or
+     * interactions. Cheap enough for startup; dosing screens must use [realDrugs] and gate on the
+     * live rules read. Never serve a dose from this list.
+     */
+    fun drugIdentities(): List<RealDrug> = realDrugs()
+
     /** Drugs with verbatim dosing rules from the installed drug pack. */
     fun realDrugs(): List<RealDrug>
 
@@ -197,8 +204,12 @@ interface MedRepository {
         limit: Int = Int.MAX_VALUE, subjectIds: Set<Int>? = null,
     ): List<QuizQuestion>
 
-    /** What is installed: live counts, integrity checks, size and fingerprint. */
-    fun dataStatus(): DataStatus
+    /**
+     * What is installed: manifest counts, integrity checks, size and the one canonical fingerprint
+     * published by the app. Passed in, never recomputed here, so identities, status and caches share
+     * a single key. Cached by fingerprint on the repository and invalidated on every install.
+     */
+    fun dataStatus(fingerprint: String = ""): DataStatus
 
     /**
      * Every readable table of one installed pack, grouped by the database file it lives in.
@@ -310,12 +321,13 @@ object EmptyMedRepository : MedRepository {
     override fun allDocuments(): List<ReaderDocument> = emptyList()
     override fun clinicalArticles(): List<ClinicalArticle> = emptyList()
     override fun glossaryDefinition(term: String): String? = null
+    override fun drugIdentities(): List<RealDrug> = emptyList()
     override fun realDrugs(): List<RealDrug> = emptyList()
     override fun searchSourceHealth(): List<Pair<String, Boolean>> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()
     override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?): List<QuizQuestion> = emptyList()
-    override fun dataStatus(): DataStatus = DataStatus()
+    override fun dataStatus(fingerprint: String): DataStatus = DataStatus()
     override fun packTables(packId: String): List<PackTableRef> = emptyList()
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null
     override fun packFiles(packId: String): List<PackFileRef> = emptyList()

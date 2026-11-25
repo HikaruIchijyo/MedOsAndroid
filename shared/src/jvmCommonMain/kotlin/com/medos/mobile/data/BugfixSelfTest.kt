@@ -263,69 +263,93 @@ object BugfixSelfTest {
             rdHit.quizBanks.size == 1 && rdHit.drugs.size == 1 && rdHit.glossaryCount == 5 &&
             rdHit.documents.single().sections.isEmpty() && rdHit.drugs.single().rules.isEmpty() &&
             rdHit.clinicalArticles.single().title == "Cached article" &&
-            rdHit.loaded && !rdHit.stale && !rdHit.liveListsLoaded && repoHit.liveReads == 0
+            rdHit.loaded && !rdHit.stale && !rdHit.liveListsLoaded && repoHit.fastReads == 0
 
         val repoMiss = CountingRepo()
         val cacheMiss = MemorySnapshotCache(complete)
         val rdMiss = RepoData(repoMiss, cacheMiss) { "changed" }
         runBlocking { rdMiss.reload() }
-        val mismatch = repoMiss.liveReads == 5 && rdMiss.liveListsLoaded && rdMiss.loaded &&
+        val mismatch = repoMiss.fastReads == 5 && repoMiss.liveReads == 0 && rdMiss.loaded &&
+            !rdMiss.liveListsLoaded && rdMiss.drugs.single().rules.isEmpty() &&
             cacheMiss.snapshot?.complete == true && cacheMiss.snapshot?.packFingerprint == "changed" &&
             cacheMiss.snapshot?.articles?.size == 1 && cacheMiss.snapshot?.drugs?.size == 1 &&
             // Generic-DB evidence is persisted in the identities cache so tiles derive on next paint.
             cacheMiss.snapshot?.genericDbs?.any { "pathways" in it.tables } == true
 
+        // Dosing rules are loaded on demand, never at startup: one live read marks dosing ready and
+        // replaces the empty-rule identities with the verbatim live rules.
+        runBlocking { rdMiss.ensureLiveLists() }
+        val liveOnDemand = repoMiss.liveReads == 1 && rdMiss.liveListsLoaded &&
+            rdMiss.drugs.single().rules.isNotEmpty() && repoMiss.fastReads == 5
+
         // Flash first paint: a mismatched cache paints identities immediately, marked stale, before
-        // any of the five live reads run. Dosing still gates on liveListsLoaded, not on loaded/stale.
+        // any of the five cheap reads run. Dosing still gates on liveListsLoaded, not on loaded/stale.
         val repoStale = CountingRepo()
         val rdStale = RepoData(repoStale, MemorySnapshotCache(complete)) { "changed" }
         runBlocking { rdStale.prime() }
         val stalePaint = rdStale.loaded && rdStale.stale && rdStale.documents.size == 1 &&
-            rdStale.genericDbIndex.isEmpty() && repoStale.liveReads == 0 && !rdStale.liveListsLoaded
+            rdStale.genericDbIndex.isEmpty() && repoStale.fastReads == 0 && !rdStale.liveListsLoaded
 
         val repoOld = CountingRepo()
         val cacheOld = MemorySnapshotCache(complete.copy(complete = false))
         val rdOld = RepoData(repoOld, cacheOld) { "fp" }
         runBlocking { rdOld.reload() }
-        val incomplete = repoOld.liveReads == 5 && rdOld.liveListsLoaded &&
+        val incomplete = repoOld.fastReads == 5 && repoOld.liveReads == 0 &&
             cacheOld.snapshot?.complete == true && cacheOld.snapshot?.packFingerprint == "fp"
 
         runBlocking { rdHit.ensureLiveLists() }
-        val oneShot = repoHit.liveReads == 5 && rdHit.liveListsLoaded
+        val oneShot = repoHit.liveReads == 1 && rdHit.liveListsLoaded
+        runBlocking { rdHit.ensureLiveLists() }
+        val oneShotStable = repoHit.liveReads == 1
         val rdChanged = RepoData(repoHit, MemorySnapshotCache(complete)) { "next" }
         runBlocking { rdChanged.ensureLiveLists() }
-        val resetOnChange = repoHit.liveReads == 10 && rdChanged.liveListsLoaded
+        val resetOnChange = repoHit.liveReads == 2 && rdChanged.liveListsLoaded
 
-        return painted && mismatch && stalePaint && incomplete && oneShot && resetOnChange
+        return painted && mismatch && liveOnDemand && stalePaint && incomplete &&
+            oneShot && oneShotStable && resetOnChange
     }
 
-    /** Counts exactly the five startup reads, with harmless synthetic display identities. */
+    /** Five cheap identity reads at startup, and the rule read once on demand. Synthetic data only. */
     private class CountingRepo : MedRepository by EmptyMedRepository {
+        var fastReads = 0
+            private set
         var liveReads = 0
             private set
 
         override fun allDocuments(): List<ReaderDocument> {
-            liveReads++
+            fastReads++
             return listOf(ReaderDocument("live:d", "Live doc", "sub", emptyList()))
         }
 
         override fun clinicalArticles(): List<ClinicalArticle> {
-            liveReads++
+            fastReads++
             return listOf(ClinicalArticle("a1", ClinicalSource.UpToDate, "System", "Live article", "sub", "reader:utd:1"))
         }
 
         override fun quizBanks(): List<QuizBank> {
-            liveReads++
+            fastReads++
             return listOf(QuizBank(1, "Live bank", "p", 3))
+        }
+
+        override fun drugIdentities(): List<RealDrug> {
+            fastReads++
+            return listOf(RealDrug(7, "Live drug", "Class", emptyList(), emptyList(), emptyList(), "src"))
         }
 
         override fun realDrugs(): List<RealDrug> {
             liveReads++
-            return listOf(RealDrug(7, "Live drug", "Class", emptyList(), emptyList(), emptyList(), "src"))
+            val rule = RealDoseRule(
+                indication = "dose", fixedMg = null, perKgLowMg = null, perKgHighMg = null,
+                doseUnit = "mg", doseBasis = null, divisionsPerDay = null, frequencyCode = null,
+                maxPerDayMg = null, maxPerDoseMg = null, maxPerKgDayMg = null, maxPerKgDoseMg = null,
+                minAgeYears = null, maxAgeYears = null, maxWeightKg = null, route = null,
+                population = "", reviewStatus = "", rxReady = false, sourceName = null,
+            )
+            return listOf(RealDrug(7, "Live drug", "Class", listOf(rule), emptyList(), emptyList(), "src"))
         }
 
         override fun glossaryCount(): Int {
-            liveReads++
+            fastReads++
             return 7
         }
 

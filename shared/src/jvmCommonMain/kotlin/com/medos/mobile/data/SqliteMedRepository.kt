@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 /**
@@ -30,14 +29,15 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     private val driver = BundledSQLiteDriver()
     private val connections = mutableMapOf<String, SQLiteConnection>()
+
     /**
-     * AndroidX SQLite connections are not thread-safe. Typing in Search fires a fresh [search] on
-     * IO every 180 ms, and an in-flight query is not cancelled when the next keystroke restarts the
-     * effect — so two queries can step the same connection at once and crash inside native SQLite
-     * (an uncatchable "random" crash, never a Kotlin exception). Serialise every statement on one
-     * lock so overlapping keystrokes can never use a connection concurrently.
+     * AndroidX SQLite connections are not thread-safe: two overlapping queries on the SAME file can
+     * crash inside native SQLite. Serialise statements on the connection they belong to — never on
+     * one global lock — so searches against different databases run in parallel. Lock order is
+     * always table-index → connections → connection, and no path takes them in reverse.
      */
-    private val queryLock = Any()
+    private val tableIndexLock = Any()
+    private var tableIndex: Map<String, List<Pair<String, String>>>? = null
 
     private val _changes = MutableStateFlow(0)
     override val changes: StateFlow<Int> = _changes
@@ -73,26 +73,40 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
      * `drug-reference-sqlite` pack), while a built pack uses `drug-core` and a different path. Both
      * expose the same tables, so both are found here. The old exact id/path is kept as a fast path.
      */
-    private fun dbLocationWithTables(vararg required: String, hint: String? = null): Pair<String, String>? {
-        val wanted = required.map { it.lowercase() }.toSet()
-        fun match(pack: String, rel: String): Boolean {
-            val names = store.find(pack)?.manifest?.tables?.get(rel)
-                .orEmpty().map { it.name.lowercase() }.toSet()
-            return wanted.all { it in names }
-        }
-        if (hint != null) {
-            for (pack in store.installed()) {
-                for (rel in pack.manifest.tables.keys) {
-                    if (hint in rel.lowercase() && match(pack.id, rel)) return pack.id to rel
+    /**
+     * Table-name → (pack id, relative path) index, built once per installed set under its own lock.
+     * [dbLocationWithTables] reads this index, then opens the connection: index-lock is released
+     * before the connections-lock is taken, so the two are never held at once (fixed lock order).
+     */
+    private fun tableIndex(): Map<String, List<Pair<String, String>>> = synchronized(tableIndexLock) {
+        tableIndex?.let { return it }
+        val map = LinkedHashMap<String, MutableList<Pair<String, String>>>()
+        for (pack in store.installed()) {
+            for ((rel, tables) in pack.manifest.tables) {
+                for (t in tables) {
+                    map.getOrPut(t.name.lowercase()) { ArrayList() } += pack.id to rel
                 }
             }
         }
-        for (pack in store.installed()) {
-            for (rel in pack.manifest.tables.keys) {
-                if (match(pack.id, rel)) return pack.id to rel
-            }
+        val built = map.mapValues { it.value.toList() }
+        tableIndex = built
+        built
+    }
+
+    private fun dbLocationWithTables(vararg required: String, hint: String? = null): Pair<String, String>? {
+        val wanted = required.map { it.lowercase() }
+        if (wanted.isEmpty()) return null
+        val index = tableIndex()
+        var candidates: List<Pair<String, String>>? = null
+        for (name in wanted) {
+            val locations = index[name].orEmpty()
+            if (locations.isEmpty()) return null
+            candidates = if (candidates == null) locations else candidates.filter { it in locations }
+            if (candidates.isEmpty()) return null
         }
-        return null
+        val list = candidates ?: return null
+        if (hint != null) list.firstOrNull { hint in it.second.lowercase() }?.let { return it }
+        return list.firstOrNull()
     }
 
     private fun dbWithTables(vararg required: String, hint: String? = null): SQLiteConnection? {
@@ -168,7 +182,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private fun libraryDb(key: String): LibraryDb? = discoverLibraryDbs().firstOrNull { it.key == key }
 
     private inline fun <T> SQLiteConnection.rows(sql: String, args: List<Any?> = emptyList(), block: (SQLiteStatement) -> T): T? =
-        synchronized(queryLock) {
+        synchronized(this) {
             val statement = runCatching { prepare(sql) }.getOrNull() ?: return@synchronized null
             try {
                 args.forEachIndexed { i, a -> statement.bindValue(i + 1, a) }
@@ -727,7 +741,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     /** Drug Reference has no TOC; the source's own class column is its folder. */
-    private fun drugClinicalArticles(): List<ClinicalArticle> = realDrugs().map { drug ->
+    private fun drugClinicalArticles(): List<ClinicalArticle> = drugIdentities().map { drug ->
         val system = drug.drugClass.ifBlank { "Other" }
         val id = "drug:${drug.drugId}"
         ClinicalArticle(
@@ -900,6 +914,30 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     // ───────────── drugs ─────────────
 
     private var drugsCache: List<RealDrug>? = null
+    private var drugIdentitiesCache: List<RealDrug>? = null
+
+    /**
+     * Cheap startup list: id/name/class/source only. Deliberately does NOT read dosing rules, renal
+     * adjustments or interactions — those are read by [realDrugs] at dose time against live rules.
+     */
+    override fun drugIdentities(): List<RealDrug> {
+        drugIdentitiesCache?.let { return it }
+        val db = drugsDb() ?: return emptyList()
+        val out = ArrayList<RealDrug>()
+        db.rows(
+            "SELECT drug_id, generic_name, COALESCE(drug_class, '') FROM drugs ORDER BY generic_name COLLATE NOCASE",
+        ) { st ->
+            while (st.step()) {
+                out += RealDrug(
+                    drugId = st.getLong(0).toInt(), name = st.getText(1), drugClass = st.getText(2),
+                    rules = emptyList(), renal = emptyList(), interactions = emptyList(),
+                    source = "Drug reference",
+                )
+            }
+        }
+        drugIdentitiesCache = out
+        return out
+    }
 
     override fun realDrugs(): List<RealDrug> {
         drugsCache?.let { return it }
@@ -1456,11 +1494,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         clinicalCache = null
         libraryDbs = null
         genericDbIndexCache = null
-        synchronized(queryLock) {
-            synchronized(connections) {
-                connections.values.forEach { if (runCatching { it.close() }.isSuccess) closed++ }
-                connections.clear()
-            }
+        statusCache = null
+        synchronized(tableIndexLock) { tableIndex = null }
+        // Snapshot under the map lock, then close each connection under its own statement lock,
+        // OUTSIDE the map lock. No global lock and never write(map) → read(connection) nesting.
+        val toClose = synchronized(connections) {
+            val copy = connections.values.toList()
+            connections.clear()
+            copy
+        }
+        toClose.forEach { conn ->
+            synchronized(conn) { if (runCatching { conn.close() }.isSuccess) closed++ }
         }
         // Tells the UI its snapshot is stale; the reload happens off the main thread.
         _changes.value = _changes.value + 1
@@ -1475,9 +1519,15 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     // ───────────── status ─────────────
 
-    override fun dataStatus(): DataStatus {
+    /** Status is derived from manifest counts only and keyed by the one published fingerprint. */
+    private var statusCache: Pair<String, DataStatus>? = null
+
+    override fun dataStatus(fingerprint: String): DataStatus {
         val mark = Diagnostics.mark()
-        val packs = store.installed()
+        statusCache?.let { (fp, cached) ->
+            if (fp == fingerprint && fingerprint.isNotEmpty()) return cached
+        }
+        val packs = store.installedSnapshot()
         if (packs.isEmpty()) {
             diagnostic(
                 RepoDiagnostic(
@@ -1489,29 +1539,26 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             return DataStatus()
         }
         val counts = LinkedHashMap<String, Int>()
+        val tableRows = HashMap<String, Int>()
         for (pack in packs) {
-            for ((rel, tables) in pack.manifest.tables) {
+            for (tables in pack.manifest.tables.values) {
                 for (t in tables) {
                     val rows = t.rows ?: continue
-                    val key = "${pack.id} · ${t.name}"
-                    counts[key] = rows.toInt()
+                    counts["${pack.id} · ${t.name}"] = rows.toInt()
+                    tableRows.merge(t.name.lowercase(), rows.toInt(), Int::plus)
                 }
             }
         }
         val tests = ArrayList<DataSelfTest>()
-        val topics = utdTopicsCount()
-        if (utd() != null) {
-            tests += DataSelfTest("UpToDate topics", topics > 0, "$topics topics readable")
+        // Manifest row counts are display estimates only; they never gate a dose decision.
+        fun manifestTest(label: String, table: String, detail: (Int) -> String) {
+            val n = tableRows[table.lowercase()] ?: return
+            tests += DataSelfTest(label, n > 0, detail(n))
         }
-        val glossary = glossaryCount()
-        if (glossaryDb() != null) {
-            tests += DataSelfTest("Glossary", glossary > 0, "$glossary terms readable")
-        }
-        if (drugsDb() != null) {
-            val n = realDrugs().size
-            tests += DataSelfTest("Drug reference", n > 0, "$n drugs readable")
-        }
-        if (indexes() != null) {
+        manifestTest("UpToDate topics", "topics") { "$it topics readable" }
+        manifestTest("Glossary", "glossary") { "$it terms readable" }
+        manifestTest("Drug reference", "drugs") { "$it drugs readable" }
+        if (tableRows.containsKey("entries") || tableRows.containsKey("entries_fts")) {
             tests += DataSelfTest("Global search", true, "Cross-source index readable")
         }
         for (pack in packs) {
@@ -1519,11 +1566,12 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         }
         val status = DataStatus(
             installed = true,
-            fingerprint = fingerprint(packs),
+            fingerprint = fingerprint,
             counts = counts,
             tests = tests,
             sizeBytes = packs.sumOf { it.bytesOnDisk },
         )
+        if (fingerprint.isNotEmpty()) statusCache = fingerprint to status
         diagnostic(
             RepoDiagnostic(
                 "data_status", target = "repo",
@@ -1532,16 +1580,6 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             ),
         )
         return status
-    }
-
-    private fun utdTopicsCount(): Int = utd()?.rows("SELECT count(*) FROM topics") { st ->
-        if (st.step()) st.getLong(0).toInt() else 0
-    } ?: 0
-
-    private fun fingerprint(packs: List<InstalledPack>): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        packs.sortedBy { it.id }.forEach { digest.update("${it.id}:${it.manifest.version}\n".toByteArray()) }
-        return digest.digest().joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
     }
 
     // ───────────── generic table browser ─────────────

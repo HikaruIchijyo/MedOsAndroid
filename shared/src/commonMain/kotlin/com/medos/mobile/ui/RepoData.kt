@@ -146,7 +146,9 @@ class RepoData(
     private val liveMutex = Mutex()
     private var primed = false
     private var primedSnapshot: RepoSnapshot? = null
-    /** Fingerprint the live lists were read for; a pack change invalidates it. */
+    /** Fingerprint the cheap startup lists were read for; a pack change invalidates them. */
+    private var fastFingerprint: String? = null
+    /** Fingerprint the live dosing-rule read was made for; never reused across a pack change. */
     private var liveFingerprint: String? = null
 
     /**
@@ -235,29 +237,29 @@ class RepoData(
     }
 
     /**
-     * Process-lifetime one-shot per installed-pack fingerprint. Runs the five live reads, writes a
-     * complete v3 snapshot and leaves [liveListsLoaded] true so dosing screens can stop waiting.
-     * Concurrent callers share one run; a changed fingerprint resets the guard and forces a refresh.
+     * Startup reads: identity lists only. Drug rules, renal data and interactions are deliberately
+     * NOT read here — [ensureLiveLists] loads them on the first dosing screen. One-shot per installed
+     * fingerprint; concurrent callers share one run.
      */
-    suspend fun ensureLiveLists() {
-        if (liveListsLoaded && liveFingerprint == fingerprintProvider()) return
+    suspend fun ensureFastLists() {
+        val fp = fingerprintProvider()
+        if (fastFingerprint == fp && loaded) return
         withContext(Dispatchers.IO) {
             liveMutex.withLock {
-                val fp = fingerprintProvider()
-                if (liveListsLoaded && liveFingerprint == fp) return@withLock
-                // The cached/old rules are no longer final while this refresh is in flight.
-                liveListsLoaded = false
+                val current = fingerprintProvider()
+                if (fastFingerprint == current && loaded) return@withLock
                 val fastMark = Diagnostics.mark()
                 documents = repo.allDocuments()
                 clinicalArticles = repo.clinicalArticles()
                 quizBanks = repo.quizBanks()
-                drugs = repo.realDrugs()
+                drugs = repo.drugIdentities()
                 glossaryCount = repo.glossaryCount()
                 loaded = true
                 stale = false
-                liveListsLoaded = true
-                liveFingerprint = fp
-                val snapshot = currentSnapshot(fp)
+                fastFingerprint = current
+                // Any pack change invalidates previously read dosing rules.
+                if (liveFingerprint != current) liveListsLoaded = false
+                val snapshot = currentSnapshot(current)
                 primedSnapshot = snapshot
                 runCatching { cache?.write(snapshot) }
                 revision += 1
@@ -267,9 +269,36 @@ class RepoData(
                         kv = Diagnostics.sanitizeKv(
                             "docs" to documents.size, "articles" to clinicalArticles.size,
                             "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
-                            "fp" to shortHash(fp),
+                            "fp" to shortHash(current),
                         ),
                         durMs = Diagnostics.elapsedMs(fastMark),
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Dose-time read: loads the live rules/renal/interactions for the installed fingerprint. Called
+     * from [rememberLiveDosing], never from startup. No dose value or rule snippet is ever cached
+     * from a prior fingerprint.
+     */
+    suspend fun ensureLiveLists() {
+        val fp = fingerprintProvider()
+        if (liveListsLoaded && liveFingerprint == fp) return
+        withContext(Dispatchers.IO) {
+            liveMutex.withLock {
+                val current = fingerprintProvider()
+                if (liveListsLoaded && liveFingerprint == current) return@withLock
+                liveListsLoaded = false
+                drugs = repo.realDrugs()
+                liveListsLoaded = true
+                liveFingerprint = current
+                revision += 1
+                repo.diagnostic(
+                    RepoDiagnostic(
+                        "load_dose_rules", target = "repo",
+                        kv = Diagnostics.sanitizeKv("drugs" to drugs.size, "fp" to shortHash(current)),
                     ),
                 )
             }
@@ -281,11 +310,11 @@ class RepoData(
         repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
         val usableCache = prime()
         val fp = fingerprintProvider()
-        if (liveListsLoaded && liveFingerprint == fp) {
-            // Live lists already match these packs (e.g. a second changes emission): keep them.
+        if (fastFingerprint == fp && loaded) {
+            // Cheap identity lists already match these packs (e.g. a second changes emission).
         } else if (!usableCache) {
-            // Absent, old, incomplete or fingerprint-mismatched: a real live refresh is required.
-            ensureLiveLists()
+            // Absent, old, incomplete or fingerprint-mismatched: refresh the cheap identity lists.
+            ensureFastLists()
         }
         val fastDone = Diagnostics.mark()
         val gapMs = Diagnostics.elapsedMs(fastDone)
@@ -314,14 +343,14 @@ class RepoData(
         )
         // The fast-phase snapshot was written before DB evidence existed. Once the index lands,
         // rewrite it so the next cold start can derive every tile from identities alone.
-        if (liveListsLoaded && liveFingerprint == fingerprintProvider()) {
-            val withIndex = currentSnapshot(liveFingerprint.orEmpty())
+        if (fastFingerprint == fingerprintProvider() && loaded) {
+            val withIndex = currentSnapshot(fastFingerprint.orEmpty())
             primedSnapshot = withIndex
             runCatching { cache?.write(withIndex) }
         }
         // Integrity scan last: it reads every installed pack's manifest and must not delay the UI.
         val statusMark = Diagnostics.mark()
-        status = withContext(Dispatchers.IO) { repo.dataStatus() }
+        status = withContext(Dispatchers.IO) { repo.dataStatus(fp) }
         statusLoaded = true
         revision += 1
         repo.diagnostic(
