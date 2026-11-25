@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -14,7 +15,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -60,14 +64,30 @@ fun SheetColumn(content: @Composable ColumnScope.() -> Unit) {
  * is on screen; keys keep them stable as packs and counts change underneath.
  */
 @Composable
-fun SheetList(content: LazyListScope.() -> Unit) {
-    val state = rememberLazyListState()
+fun SheetList(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
     val connection = remember(state) { ContentFirstScroll(state) }
     LazyColumn(
         Modifier.fillMaxWidth().nestedScroll(connection).padding(horizontal = 20.dp).padding(bottom = 24.dp),
         state = state,
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
     )
+}
+
+/**
+ * Keeps a log list open at its newest (bottom) line. The item count alone stops changing once the
+ * log cap is reached, so follow the newest entry too — but leave a reader who scrolled up alone.
+ */
+@Composable
+fun FollowLatestLogs(state: LazyListState, size: Int, last: Any?) {
+    val newest = rememberUpdatedState(Pair(size, last))
+    LaunchedEffect(Unit) {
+        snapshotFlow { Pair(newest.value, state.layoutInfo.totalItemsCount) }.collect { pair ->
+            val count = pair.second
+            if (count == 0) return@collect
+            val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            if (lastVisible == null || lastVisible >= count - 3) state.scrollToItem(count - 1)
+        }
+    }
 }
 
 @Composable

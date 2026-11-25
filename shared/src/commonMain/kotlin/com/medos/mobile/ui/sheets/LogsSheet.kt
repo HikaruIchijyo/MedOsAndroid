@@ -3,6 +3,8 @@ package com.medos.mobile.ui.sheets
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -32,24 +34,28 @@ fun LogLevel.tone(): Tone = Med.extras.let { when (this) { LogLevel.Info -> it.b
 @Composable
 fun LogsSheet(logs: List<LogEntry>, back: Boolean, onBack: () -> Unit, onClear: () -> Unit, onCopy: () -> Unit = {}) {
     var filter by remember { mutableStateOf<LogLevel?>(null) }
-    // Callers pass displayLogs(), i.e. newest first; keep that order after filtering.
+    // Callers pass displayLogs(): oldest first, newest at the bottom. Filtering keeps that order.
     val shown = logs.filter { filter == null || it.level == filter }
-    SheetColumn {
-        SheetHeader("Logs", "${logs.size} events", onBack.takeIf { back }) {
+    val listState = rememberLazyListState()
+    FollowLatestLogs(listState, shown.size, shown.lastOrNull())
+    SheetList(state = listState) {
+        item { SheetHeader("Logs", "${logs.size} events", onBack.takeIf { back }) {
             IconButton(onCopy, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy logs") }
             IconButton(onClear, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Clear logs") }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(filter == null, { filter = null }, { Text("All ${logs.size}") })
-            LogLevel.entries.forEach { l ->
-                FilterChip(filter == l, { filter = if (filter == l) null else l }, { Text("${l.label} ${logs.count { it.level == l }}") })
+        } }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(filter == null, { filter = null }, { Text("All ${logs.size}") })
+                LogLevel.entries.forEach { l ->
+                    FilterChip(filter == l, { filter = if (filter == l) null else l }, { Text("${l.label} ${logs.count { it.level == l }}") })
+                }
             }
         }
-        if (shown.isEmpty()) MedCard {
+        if (shown.isEmpty()) item { MedCard {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("No log events", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else shown.forEach { LogCard(it) }
+        } } else items(shown) { LogCard(it) }
     }
 }
 

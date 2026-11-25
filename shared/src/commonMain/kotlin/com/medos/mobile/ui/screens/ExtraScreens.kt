@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,10 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val x = Med.extras
     val shown = logs.filter { (filter == null || it.level == filter) && (q.isBlank() || it.message.contains(q.trim(), true) || it.tag.contains(q.trim(), true)) }
+    // Logs read oldest → newest downwards, so open at the bottom (the latest event) and follow new
+    // lines even after the cap is reached. A reader who scrolled up keeps their place.
+    val listState = rememberLazyListState()
+    FollowLatestLogs(listState, shown.size, shown.lastOrNull())
     // Save to the shared MedOs folder first; sharing the real file keeps a long log complete and
     // avoids truncating it into a text intent extra. Nothing is removed from the screen by saving.
     val exportLogs: (Boolean) -> Unit = { share ->
@@ -81,7 +86,7 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = listState, contentPadding = listPadding(main = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             ScreenHeader("Logs", "${logs.size} events", onBack) {
                 IconButton({ clipboard.setText(AnnotatedString(data.logsAsText())); data.log(LogLevel.Info, "Logs", "Copied ${logs.size} events") }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy logs") }
@@ -116,7 +121,7 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
             MedCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Phase timeline · latest ${timeline.size}", style = MaterialTheme.typography.titleMedium)
-                    Muted("Newest first · ${Diagnostics.TIMELINE_CAP} entries, separate from the ${Diagnostics.LOG_CAP}-line event log.")
+                    Muted("Oldest first · ${Diagnostics.TIMELINE_CAP} entries, separate from the ${Diagnostics.LOG_CAP}-line event log.")
                     timeline.forEach { entry ->
                         Text(entry.message, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                     }

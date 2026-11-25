@@ -80,7 +80,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                 busy != null -> "Importing ${import.batchDone + 1}/${import.batchTotal.coerceAtLeast(1)}"
                 import.running -> "Working…"
                 import.log.isEmpty() -> "Nothing imported yet"
-                else -> "Newest first · also written to import.log"
+                else -> "Oldest first (newest at the bottom) · also written to import.log"
             },
             onClose,
         )
@@ -140,7 +140,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
 
         if (import.results.isNotEmpty()) {
             SectionLabel("Results")
-            import.results.asReversed().forEach { r ->
+            import.results.forEach { r ->
                 val family = ModuleFamily.entries.firstOrNull { it.id == r.packId }
                 val msg = r.message.lowercase()
                 val isSkip = msg.contains("skipped")
@@ -229,7 +229,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                CopyableLogLines(import.log.take(120))
+                CopyableLogLines(import.log.asReversed().takeLast(120))
             }
         }
 

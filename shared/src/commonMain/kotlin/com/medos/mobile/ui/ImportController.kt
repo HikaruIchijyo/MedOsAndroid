@@ -617,10 +617,10 @@ class ImportController(
     }
 
     /**
-     * Every import-log line in one clipboard-ready string, newest first — the same shape the app's
-     * own Logs sheet offers. Empty when nothing has been logged, so the copy action is a no-op.
+     * Every import-log line in one clipboard-ready string, oldest first (newest at the bottom) —
+     * the same shape the app's own Logs screen offers. Empty when nothing has been logged.
      */
-    fun logsAsText(): String = if (log.isEmpty()) "" else log.joinToString("\n")
+    fun logsAsText(): String = if (log.isEmpty()) "" else log.asReversed().joinToString("\n")
 
     /** One line in the sheet and in `import.log`, stamped like the app's own log. */
     fun line(text: String) {

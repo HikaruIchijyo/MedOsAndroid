@@ -12,6 +12,7 @@ import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.ResourceDbV3
 import com.medos.mobile.data.packs.ResourceManifestV3
 import com.medos.mobile.data.packs.ResourceV3Json
+import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.installedPackFingerprint
 import com.medos.mobile.ui.repoSectionFingerprints
 import com.medos.mobile.ui.RepoCacheSections
@@ -196,18 +197,29 @@ object BugfixSelfTest {
             bridged.log(LogLevel.Info, "Logs", "readable event")
             bridged.logEvent(Diagnostics.Phase.NAV, "hidden_event")
             bridged.debugLogs = true
-            // Folded in: both screens show newest first. The timeline is stored oldest-first, so
-            // displayPhaseTimeline() must reverse it while the event log keeps its insert order.
+            // Folded in: both screens read oldest first (newest at the bottom). The log is stored
+            // newest-first for its cap, so displayLogs() reverses it; the timeline is already
+            // oldest-first and must not be reversed.
             bridged.logEvent(Diagnostics.Phase.NAV, "order_probe")
-            val displayOrderOk = bridged.displayPhaseTimeline().first().event == "order_probe" &&
-                bridged.displayPhaseTimeline().last().event == "db_index" &&
-                bridged.displayLogs().first().event == "order_probe" &&
+            val displayOrderOk = bridged.displayPhaseTimeline().first().event == "db_index" &&
+                bridged.displayPhaseTimeline().last().event == "order_probe" &&
+                bridged.displayLogs().first().event == "db_index" &&
+                bridged.displayLogs().last().event == "order_probe" &&
                 bridged.displayLogs().any { it.message == "readable event" }
+            // Exports read in the same oldest-first order as the screen: both the clipboard text and
+            // the saved file start at db_index and end at order_probe.
+            val logText = bridged.logsAsText().lines()
+            val fileText = bridged.logsFileText().lines()
+            val exportOrderOk = logText.first().contains("db_index") &&
+                logText.last().contains("order_probe") &&
+                fileText.indexOfFirst { it.startsWith("Events ·") }.let { header ->
+                    header >= 0 && fileText.getOrNull(header + 1)?.contains("db_index") == true
+                } && fileText.lastOrNull { it.isNotBlank() }?.contains("order_probe") == true
             val debugGateOk = bridged.logs.size == 3 &&
                 bridged.phaseTimeline.none { it.event == "hidden_event" } &&
                 bridged.logsFileName().matches(Regex("MedOS-logs-\\d{8}-\\d{6}\\.txt")) &&
                 "readable event" in bridged.logsFileText() && "hidden_event" !in bridged.logsFileText() &&
-                displayOrderOk
+                displayOrderOk && exportOrderOk
             // The inline Sanford detail is app-owned state: opening it emits reader_open, closing it
             // clears the id so the shell's Back key can consume it first. Folded into this check.
             val inline = AppData()
@@ -236,13 +248,19 @@ object BugfixSelfTest {
             fun fp(m: PackManifest) = installedPackFingerprint(listOf(InstalledPack(m, "dir", 0)))
             val fingerprintOk = fp(base) != fp(changed) && fp(legacy) != fp(legacyChanged) &&
                 installedPackFingerprint(emptyList()).isEmpty()
+            // The import sheet's copy action uses the same oldest-first order at any log length.
+            val importOrderOk = runBlocking {
+                val importer = ImportController(EmptyMedRepository, null, AppData(), this)
+                importer.log.addAll(listOf("newest line", "oldest line"))
+                importer.logsAsText() == "oldest line\nnewest line"
+            }
             val sanitizersOk =
                 Diagnostics.sanitizeRelPath("/sdcard/MedOs/packs/vendor/a.sqlite") == "vendor/a.sqlite" &&
                     Diagnostics.sanitizeFileName("/sdcard/MedOs/packs/vendor/a.sqlite") == "a.sqlite" &&
                     Diagnostics.exceptionClass(IllegalStateException("secret path")) == "IllegalStateException" &&
                     "query=REDACTED" in Diagnostics.format(
                         Diagnostics.Phase.SEARCH, "probe", kv = Diagnostics.sanitizeKv("query" to "never logged"),
-                    ) && escapeOk && bridgeOk && debugGateOk && inlineOpenOk && inlineCloseOk && watchdogOk && fingerprintOk
+                    ) && escapeOk && bridgeOk && debugGateOk && inlineOpenOk && inlineCloseOk && watchdogOk && fingerprintOk && importOrderOk
             check("discovery · good DBs indexed, corrupt DB skipped",
                 peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" } &&
                     indexDiagnosticOk && sanitizersOk,
