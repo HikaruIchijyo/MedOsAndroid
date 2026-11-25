@@ -34,7 +34,6 @@ import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
-import com.medos.mobile.ui.hasSanfordEvidence
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.components.*
@@ -1202,22 +1201,8 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     var q by remember { mutableStateOf("") }
     val rd = LocalRepoData.current
     val drugs = rd.drugs
-    // The Sanford filter is offered only when a real `sanford_topics` table is installed.
-    val hasSanford = hasSanfordEvidence(rd.genericDbIndex)
-    val tabs = if (hasSanford) listOf("Monographs", "Sanford") else listOf("Monographs")
-    var drugTab by remember { mutableStateOf(tabs.first()) }
-    var sanford by remember { mutableStateOf<List<ReaderDocument>>(emptyList()) }
-    // A Sanford topic opens IN this screen: the list, the verbatim document and its back-to-list
-    // control all live here. Tapping a topic never jumps into the generic reader. The id lives in
-    // AppData so the shell's Back key can close it before Back navigates away; this screen only
-    // renders it and clears it when the screen is left.
-    val sanfordDetailId = data.activeSanfordDocumentId
-    var sanfordDetail by remember { mutableStateOf<ReaderDocument?>(null) }
-    LaunchedEffect(sanfordDetailId, repo) {
-        val id = sanfordDetailId
-        sanfordDetail = if (id == null) null else withContext(Dispatchers.IO) { repo.document(id) }
-    }
-    DisposableEffect(Unit) { onDispose { data.activeSanfordDocumentId = null } }
+    // Sanford topics are no longer a tab here: they are Search-only and open in the reader with a
+    // `reader:sanford:<id>` route. This screen stays a plain monograph list.
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
         if (drugs.isEmpty()) {
@@ -1226,57 +1211,10 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
             data.log(LogLevel.Info, "Drugs", "Opened · ${drugs.size} drugs · ${drugs.sumOf { it.rules.size }} dosing rules")
         }
     }
-    LaunchedEffect(q, drugTab, repo) {
-        if (drugTab != "Sanford") {
-            sanford = emptyList()
-            data.activeSanfordDocumentId = null
-            return@LaunchedEffect
-        }
-        delay(160)
-        sanford = withContext(Dispatchers.IO) { repo.sanfordTopics(q) }
-    }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Drugs", "Monographs, dosing and interactions", onBack) { TabBadge() } }
-        if (hasSanford) item { Segmented(tabs, drugTab, { it }, { drugTab = it }) }
-        if (drugTab == "Sanford" && sanfordDetailId != null) {
-            item {
-                TextButton({ data.activeSanfordDocumentId = null }) {
-                    Icon(Icons.Rounded.ArrowBack, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Back to Sanford topics")
-                }
-            }
-            val detail = sanfordDetail
-            if (detail == null) item {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Muted("Opening the topic…")
-                }
-            } else {
-                item { Text(detail.title, style = MaterialTheme.typography.headlineSmall) }
-                if (detail.subtitle.isNotBlank()) item { Muted(detail.subtitle) }
-                detail.sections.forEach { section ->
-                    if (section.heading.isNotBlank()) item { Text(section.heading, style = MaterialTheme.typography.titleMedium) }
-                    item { Text(section.body, style = MaterialTheme.typography.bodyLarge) }
-                }
-            }
-            return@LazyColumn
-        }
-        item { SearchField(q, { q = it }, if (drugTab == "Sanford") "Search Sanford topics" else "Search drugs") }
-        if (drugTab == "Sanford") {
-            items(sanford, key = { it.id }) { topic ->
-                ItemCard(Icons.Rounded.MenuBook, Med.extras.violet, topic.title, topic.subtitle) {
-                    data.activeSanfordDocumentId = topic.id
-                }
-            }
-            if (sanford.isEmpty()) item {
-                Muted(
-                    if (q.isBlank()) "No Sanford topics were found in the installed drug pack."
-                    else "No Sanford topic matches “${q.trim()}”.",
-                    Modifier.padding(16.dp),
-                )
-            }
-        } else if (!rd.loaded && drugs.isEmpty()) {
+        item { SearchField(q, { q = it }, "Search drugs") }
+        if (!rd.loaded && drugs.isEmpty()) {
             item { SkeletonList(3) }
         } else {
             items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }

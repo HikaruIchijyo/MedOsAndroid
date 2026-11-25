@@ -448,21 +448,15 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         if (settings.haptics) haptic(HapticTick.Selection)
         val openSheet = sheet
         when {
-            // A sheet owns Back while it is open: dismiss it first, then (only when the sheet has
-            // actually closed) consume the hidden Sanford topic. The old order consumed the topic
-            // while the sheet stayed on screen (BUGFIX).
-            openSheet != null -> {
-                val next = previousSheet(openSheet)
-                closeSheet(next)
-                if (next == null && route == "drugs") data.consumeSanfordBack()
-            }
+            // A sheet owns Back while it is open: one press steps back through its own little
+            // stack (or dismisses it) without touching the route underneath.
+            openSheet != null -> closeSheet(previousSheet(openSheet))
             // The sheet was dismissed to open this full screen. Back restores it and stops there:
             // one press is one action, so the route underneath is not also popped.
             sheetOrigin?.first == route -> {
                 sheet = sheetOrigin?.second
                 sheetOrigin = null
             }
-            route == "drugs" && data.consumeSanfordBack() -> Unit
             inQuestionBlock && !questionBlockFinished -> confirmLeaveQuiz = true
             router.canGoBack -> router.back()
             atTabRoot -> {

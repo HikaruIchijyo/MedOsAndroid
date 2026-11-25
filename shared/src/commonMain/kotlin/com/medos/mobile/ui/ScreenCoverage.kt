@@ -77,7 +77,7 @@ val SCREEN_COVERAGE: List<ScreenCoverage> = listOf(
 
     // Drug destinations.
     ScreenCoverage("Drugs", Feature.Drugs.route, Feature.Drugs, setOf(ModuleGroupKind.DRUGS), false,
-        "Import a drug reference pack in Settings › Modules to see monographs and, when present, Sanford topics here."),
+        "Import a drug reference pack in Settings › Modules to see monographs here; Sanford topics are searched from Search."),
     ScreenCoverage("Dose", Feature.Dose.route, Feature.Dose, setOf(ModuleGroupKind.DRUGS), false,
         "Import a drug reference pack in Settings › Modules for dosing data."),
 

@@ -841,6 +841,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         "Global index" to (indexes() != null),
         "UpToDate" to (utd() != null),
         "Drug Reference" to (drugsDb() != null),
+        "Sanford" to (sanfordDb() != null),
         "Glossary" to (glossaryDb() != null),
     )
 
@@ -874,6 +875,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     }
                 }
             }
+        }
+
+        // Sanford topics used to be a tab inside Drugs. They are Search-only now: read the verbatim
+        // titles from the installed Sanford DB itself (no global-index entry needed) and open each
+        // topic in the reader with its own `reader:sanford:<id>` route.
+        sanfordTopics(q).take(40).forEach { topic ->
+            out += SearchHit(
+                title = topic.title,
+                kind = "Sanford topic",
+                summary = topic.subtitle,
+                source = Source.Drugs,
+                route = "reader:" + topic.id,
+            )
         }
 
         // The glossary has its own index and its own screen; one hit per term, opening that term.
