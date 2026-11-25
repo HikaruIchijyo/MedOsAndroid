@@ -23,9 +23,12 @@ object JvmEpubLoader {
         val file = File(path)
         if (!file.isFile) return null
         ZipFile(file).use { zip ->
-            val container = zip.read("META-INF/container.xml") ?: return null
+            // One case-insensitive lookup table for the whole book: without it every spine document
+            // rescanned all zip entries, which made large EPUBs slow to open.
+            val byName = zip.entries().toList().associateBy { it.name.lowercase() }
+            val container = zip.read("META-INF/container.xml", byName) ?: return null
             val opfPath = attribute(tagAttributes(container, "rootfile"), "full-path") ?: return null
-            val opf = zip.read(opfPath) ?: return null
+            val opf = zip.read(opfPath, byName) ?: return null
 
             val title = Regex("<dc:title[^>]*>([\\s\\S]*?)</dc:title>", RegexOption.IGNORE_CASE)
                 .find(opf)?.groupValues?.get(1)?.let(::cleanText)?.takeIf { it.isNotBlank() }
@@ -49,7 +52,7 @@ object JvmEpubLoader {
             ids.forEachIndexed { index, id ->
                 val href = manifest[id] ?: return@forEachIndexed
                 val entryPath = resolve(base, href)
-                val html = zip.read(entryPath) ?: return@forEachIndexed
+                val html = zip.read(entryPath, byName) ?: return@forEachIndexed
                 val text = htmlToText(html)
                 if (text.isBlank()) return@forEachIndexed
                 val chapterTitle = Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE)
@@ -62,10 +65,8 @@ object JvmEpubLoader {
         }
     }.getOrNull()
 
-    private fun ZipFile.read(entry: String): String? {
-        val found = getEntry(entry)
-            ?: entries().toList().firstOrNull { it.name.equals(entry, true) }
-            ?: return null
+    private fun ZipFile.read(entry: String, byName: Map<String, ZipEntry>): String? {
+        val found = getEntry(entry) ?: byName[entry.lowercase()] ?: return null
         return runCatching { getInputStream(found).use { it.readBytes().decodeToString() } }.getOrNull()
     }
 

@@ -117,17 +117,17 @@ fun EpubReaderScreen(
     fun goTo(target: Int) {
         if (count == 0) return
         chapter = target.coerceIn(0, count - 1)
-        scope.launch { listState.scrollToItem(chapter * 2) }
+        scope.launch { listState.scrollToItem(chapter) }
     }
 
-    // Restore the saved chapter once the book has parsed: chapters are two list items each
-    // (heading + body), so the item index is chapter * 2.
+    // Restore the saved chapter once the book has parsed. The spine is one list item per chapter
+    // (heading + body inside the same item), so the item index is the chapter index.
     var restored by remember(book.path) { mutableStateOf(false) }
     LaunchedEffect(count) {
         if (count > 0 && !restored) {
             val target = (data.bookProgress[book.path]?.page ?: 0).coerceIn(0, count - 1)
             chapter = target
-            listState.scrollToItem(target * 2)
+            listState.scrollToItem(target)
             restored = true
         }
     }
@@ -143,7 +143,7 @@ fun EpubReaderScreen(
     LaunchedEffect(count) {
         if (count == 0) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
-            val visible = (index / 2).coerceIn(0, count - 1)
+            val visible = index.coerceIn(0, count - 1)
             if (visible != chapter) chapter = visible
         }
     }
@@ -164,6 +164,10 @@ fun EpubReaderScreen(
         data.highlights.filter { it.locator.startsWith(locatorPrefix) }
             .groupBy { it.locator }
     }
+    // Keep the find term stable across recompositions: a fresh List here would invalidate every
+    // chapter's remembered highlight text on each scroll frame and make the reader stutter.
+    val findTerm = if (reader.highlighting && find.trim().length >= 2) find.trim() else ""
+    val findTerms = remember(findTerm) { if (findTerm.isEmpty()) emptyList() else listOf(findTerm) }
     val current = epub?.chapters?.getOrNull(chapter)
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -234,9 +238,8 @@ fun EpubReaderScreen(
                         itemsIndexed(epub?.chapters.orEmpty()) { i, ch ->
                             val chapterLocator = "$locatorPrefix$i"
                             val saved = savedByChapter[chapterLocator].orEmpty()
-                            val terms = if (reader.highlighting && find.trim().length >= 2) listOf(find.trim()) else emptyList()
-                            val marked = remember(ch.text, saved, terms) {
-                                highlightSaved(ch.text, saved, x.amber.fg, terms)
+                            val marked = remember(ch.text, saved, findTerms) {
+                                highlightSaved(ch.text, saved, x.amber.fg, findTerms)
                             }
                             Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
                                 Text(
