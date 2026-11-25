@@ -66,8 +66,8 @@ fun MoreSheet(
         }
         Section("App") {
             ItemCard(Icons.Rounded.Settings, x.violet, "Settings", "Appearance, navigation and app info", { onNavigate("settings") })
-            // Single source of truth: reuse NavigationSettings instead of duplicating pin logic.
-            ItemCard(Icons.Rounded.DashboardCustomize, x.blue, "Edit navigation", "Pin, unpin and reorder the bottom bar", { onNavigate("settings/navigation") })
+            // Pin/reorder lives in Settings › Navigation only; a second copy here made the same
+            // action look like two different features in two different places.
             ItemCard(Icons.Rounded.HelpOutline, x.teal, "Help and feedback", "Guides, report a problem", { onNavigate("help") })
         }
     }
