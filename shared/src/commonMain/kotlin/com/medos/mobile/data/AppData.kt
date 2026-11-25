@@ -392,11 +392,17 @@ class AppData(
     /** Clears both logs and the phase timeline, so "Clear" really clears what the screen shows. */
     fun clearLogs() { logs.clear(); phaseTimeline.clear() }
 
+    /** Display order, newest first. Storage is already newest-first; this names the contract. */
+    fun displayLogs(): List<LogEntry> = logs
+
+    /** The timeline is recorded oldest-first, so reverse it for the screen and exports. */
+    fun displayPhaseTimeline(): List<LogEntry> = phaseTimeline.asReversed()
+
     /** Structured lines already carry phase/event/kv in [LogEntry.message], in fixed field order. */
     fun logsAsText() = logs.joinToString("\n") { "${it.time} ${it.level.label.uppercase()} [${it.tag}] ${it.message}" }
 
     /** Oldest first: a timeline reads top-to-bottom, unlike the newest-first event log. */
-    fun phaseTimelineAsText() = phaseTimeline.joinToString("\n") { it.message }
+    fun phaseTimelineAsText() = displayPhaseTimeline().joinToString("\n") { it.message }
 
     /** A stable, device-safe name for the exported log file; no content or path goes into it. */
     fun logsFileName(): String {

@@ -32,6 +32,7 @@ fun LogLevel.tone(): Tone = Med.extras.let { when (this) { LogLevel.Info -> it.b
 @Composable
 fun LogsSheet(logs: List<LogEntry>, back: Boolean, onBack: () -> Unit, onClear: () -> Unit, onCopy: () -> Unit = {}) {
     var filter by remember { mutableStateOf<LogLevel?>(null) }
+    // Callers pass displayLogs(), i.e. newest first; keep that order after filtering.
     val shown = logs.filter { filter == null || it.level == filter }
     SheetColumn {
         SheetHeader("Logs", "${logs.size} events", onBack.takeIf { back }) {

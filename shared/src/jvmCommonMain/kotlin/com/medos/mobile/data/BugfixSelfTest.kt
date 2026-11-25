@@ -195,11 +195,19 @@ object BugfixSelfTest {
             bridged.debugLogs = false
             bridged.log(LogLevel.Info, "Logs", "readable event")
             bridged.logEvent(Diagnostics.Phase.NAV, "hidden_event")
-            val debugGateOk = bridged.logs.size == 2 &&
+            bridged.debugLogs = true
+            // Folded in: both screens show newest first. The timeline is stored oldest-first, so
+            // displayPhaseTimeline() must reverse it while the event log keeps its insert order.
+            bridged.logEvent(Diagnostics.Phase.NAV, "order_probe")
+            val displayOrderOk = bridged.displayPhaseTimeline().first().event == "order_probe" &&
+                bridged.displayPhaseTimeline().last().event == "db_index" &&
+                bridged.displayLogs().first().event == "order_probe" &&
+                bridged.displayLogs().any { it.message == "readable event" }
+            val debugGateOk = bridged.logs.size == 3 &&
                 bridged.phaseTimeline.none { it.event == "hidden_event" } &&
                 bridged.logsFileName().matches(Regex("MedOS-logs-\\d{8}-\\d{6}\\.txt")) &&
-                "readable event" in bridged.logsFileText() && "hidden_event" !in bridged.logsFileText()
-            bridged.debugLogs = true
+                "readable event" in bridged.logsFileText() && "hidden_event" !in bridged.logsFileText() &&
+                displayOrderOk
             // The inline Sanford detail is app-owned state: opening it emits reader_open, closing it
             // clears the id so the shell's Back key can consume it first. Folded into this check.
             val inline = AppData()

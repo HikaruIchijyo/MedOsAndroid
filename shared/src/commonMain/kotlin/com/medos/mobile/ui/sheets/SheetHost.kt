@@ -164,7 +164,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
         }
         is SheetPage.Import -> ImportSheet(env.import, onClose = env.onClose)
         is SheetPage.Logs -> LogsSheet(
-            data.logs, p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.clearLogs() },
+            data.displayLogs(), p.back, onBack = { env.onPage(SheetPage.More) }, onClear = { data.clearLogs() },
             onCopy = { clipboard.setText(AnnotatedString(data.logsAsText())) },
         )
         SheetPage.UserData -> UserDataSheet(data, onBack = { env.onPage(SheetPage.More) }, onClose = env.onClose)

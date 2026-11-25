@@ -51,7 +51,8 @@ fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Tone
 // ───────────────────────── Logs ─────────────────────────
 @Composable
 fun LogsScreen(data: AppData, onBack: () -> Unit) {
-    val logs = data.logs
+    val logs = data.displayLogs()
+    val timeline = data.displayPhaseTimeline()
     var filter by remember { mutableStateOf<LogLevel?>(null) }
     var q by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
@@ -111,13 +112,13 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
                 SummaryTile("Error", logs.count { it.level == LogLevel.Error }, x.rose, Modifier.weight(1f))
             }
         }
-        if (data.phaseTimeline.isNotEmpty()) item {
+        if (timeline.isNotEmpty()) item {
             MedCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Phase timeline · latest ${data.phaseTimeline.size}", style = MaterialTheme.typography.titleMedium)
-                    Muted("Oldest first · ${Diagnostics.TIMELINE_CAP} entries, separate from the ${Diagnostics.LOG_CAP}-line event log.")
-                    data.phaseTimelineAsText().lineSequence().forEach { line ->
-                        Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    Text("Phase timeline · latest ${timeline.size}", style = MaterialTheme.typography.titleMedium)
+                    Muted("Newest first · ${Diagnostics.TIMELINE_CAP} entries, separate from the ${Diagnostics.LOG_CAP}-line event log.")
+                    timeline.forEach { entry ->
+                        Text(entry.message, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                     }
                 }
             }
