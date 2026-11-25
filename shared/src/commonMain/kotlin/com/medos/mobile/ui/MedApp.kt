@@ -22,6 +22,7 @@ import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.HapticTick
 import com.medos.mobile.applicationScope
 import com.medos.mobile.exitApp
+import com.medos.mobile.platformOwnsBackGesture
 import com.medos.mobile.rememberHaptics
 import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
@@ -573,7 +574,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         LocalOpenNewTab provides openNewTab,
         LocalTextActions provides textActions,
     ) {
-        Box(Modifier.fillMaxSize().edgeSwipeBack(true, navigateBack)) {
+        Box(Modifier.fillMaxSize().edgeSwipeBack(!platformOwnsBackGesture(), navigateBack)) {
             AnimatedContent(
                 targetState = route, modifier = Modifier.fillMaxSize(), label = "route",
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },

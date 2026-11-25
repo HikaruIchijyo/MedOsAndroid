@@ -18,6 +18,8 @@ import com.medos.mobile.ui.ConverterController
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: use the on-screen back arrow / Esc handled in the shell */ }
 
+actual fun platformOwnsBackGesture(): Boolean = false
+
 /** Desktop closes through the window's own title-bar control; no in-app exit needed. */
 actual fun exitApp() = Unit
 

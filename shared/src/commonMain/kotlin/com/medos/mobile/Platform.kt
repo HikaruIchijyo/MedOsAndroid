@@ -12,6 +12,12 @@ import kotlinx.coroutines.CoroutineScope
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
+/**
+ * True when the OS already animates and owns the edge-back gesture. The custom edge swipe must be
+ * off then, or one swipe would navigate twice. Always false on desktop, where no such gesture exists.
+ */
+expect fun platformOwnsBackGesture(): Boolean
+
 /** Leave the app after the user confirms the exit prompt on Home. */
 expect fun exitApp()
 

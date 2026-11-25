@@ -11,7 +11,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Environment
 import android.provider.DocumentsContract
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -43,7 +43,26 @@ private val medosAppScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 actual fun applicationScope(): CoroutineScope = medosAppScope
 
 @Composable
-actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    // One back primitive for the whole app. PredictiveBackHandler is backed by the platform's
+    // OnBackInvokedCallback, so it covers both the gesture and the hardware key and lets the system
+    // show the commit animation. A cancelled swipe aborts the flow and must not navigate; a normal
+    // completion (including a plain key press) fires exactly one back action.
+    PredictiveBackHandler(enabled) { progress ->
+        try {
+            progress.collect { }
+            onBack()
+        } catch (_: kotlin.coroutines.cancellation.CancellationException) {
+            // The user backed out of the gesture: no navigation, no haptic, no double fire.
+        }
+    }
+}
+
+/**
+ * API 33+ with `enableOnBackInvokedCallback="true"` (and 34+ by default for this target SDK) routes
+ * edge swipes through the OnBackInvokedCallback that [PlatformBackHandler] already handles.
+ */
+actual fun platformOwnsBackGesture(): Boolean = Build.VERSION.SDK_INT >= 33
 
 /** Finish the Activity only after the in-app "Leave MedOS?" dialog was confirmed. */
 actual fun exitApp() { AndroidEnv.activity?.finish() }
