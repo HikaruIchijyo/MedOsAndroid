@@ -1,6 +1,7 @@
 package com.medos.mobile.data.packs
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -386,12 +387,112 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         private const val MAX_LOG_BYTES = 512 * 1024
     }
 
+    // ───────────── consumed-archive ledger ─────────────
+
     /**
-     * Raw source identity is expensive to hash (a PC-data archive can be tens of GB), so a scan
-     * caches it by path/size/mtime. Only a handful of source artifacts are ever scanned.
+     * One ledger entry for a source archive we have already decided about. The key is derived from
+     * the hashed stem name, byte size and mtime — never an absolute path — so it survives the app
+     * moving its data folder and a copy of the same archive landing in a different scan folder.
+     * [sha] caches the expensive full hash; [consumed] is the decision; [reconciled] is the one-time
+     * structural-reconciliation marker for a historic false-pending entry.
      */
-    private val sourceShaLock = Any()
-    private val sourceShaCache = LinkedHashMap<String, Triple<Long, Long, String>>()
+    @Serializable
+    private data class ConsumedEntry(
+        val sha: String = "", val consumed: Boolean = false, val reconciled: Boolean = false,
+    )
+
+    @Serializable
+    private data class ArchiveLedger(
+        val version: Int = 1, val reconciled: Boolean = false,
+        val entries: Map<String, ConsumedEntry> = emptyMap(),
+    )
+
+    /** Lives beside the packs so it is dropped with the content it describes. */
+    private val ledgerFile: File = File(File(store.root), ".consumed-archives.json")
+    private val ledgerLock = Any()
+    @Volatile private var ledger: ArchiveLedger = readLedger()
+
+    /** Bounded so a long-lived install cannot grow the ledger without limit. */
+    private val ledgerMaxEntries = 256
+
+    private fun readLedger(): ArchiveLedger = runCatching {
+        if (!ledgerFile.isFile) return ArchiveLedger()
+        PackJson.format.decodeFromString(ArchiveLedger.serializer(), ledgerFile.readText())
+    }.getOrDefault(ArchiveLedger())
+
+    /** Atomic write-then-rename: a kill mid-write leaves the previous ledger intact. */
+    private fun persistLedger() {
+        runCatching {
+            ledgerFile.parentFile?.mkdirs()
+            val tmp = File(ledgerFile.parentFile, ".consumed-archives.json.tmp")
+            tmp.writeText(PackJson.format.encodeToString(ArchiveLedger.serializer(), ledger))
+            if (!tmp.renameTo(ledgerFile)) {
+                ledgerFile.delete()
+                tmp.renameTo(ledgerFile)
+            }
+        }
+    }
+
+    /** Stable, path-free identity for an archive: hashed stem name + size + mtime. */
+    private fun ledgerKey(file: File): String = listOf(
+        shaHex(file.name.substringBeforeLast('.').lowercase().toByteArray(Charsets.UTF_8)),
+        file.length().toString(), file.lastModified().toString(),
+    ).joinToString(":")
+
+    private fun ledgerEntry(file: File): ConsumedEntry? = synchronized(ledgerLock) {
+        ledger.entries[ledgerKey(file)]
+    }
+
+    private fun isConsumed(file: File): Boolean = ledgerEntry(file)?.consumed == true
+
+    /** Full hash, cached on disk per ledger key; computed only when the archive changes. */
+    private fun cachedSha(file: File): String {
+        val key = ledgerKey(file)
+        synchronized(ledgerLock) {
+            ledger.entries[key]?.sha?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        val sha = runCatching { zipSha256(file) }.getOrDefault("")
+        synchronized(ledgerLock) {
+            ledger.entries[key]?.sha?.takeIf { it.isNotBlank() }?.let { return it }
+            putEntryLocked(key) { it.copy(sha = sha) }
+        }
+        return sha
+    }
+
+    private fun markConsumed(file: File, sha: String) {
+        synchronized(ledgerLock) {
+            putEntryLocked(ledgerKey(file)) {
+                it.copy(sha = sha.ifBlank { it.sha }, consumed = true, reconciled = true)
+            }
+        }
+    }
+
+    private fun markReconciled(file: File) {
+        synchronized(ledgerLock) {
+            putEntryLocked(ledgerKey(file)) { it.copy(reconciled = true) }
+        }
+    }
+
+    /** Mutation under [ledgerLock] with LRU-style eviction of the oldest entries. */
+    private fun putEntryLocked(key: String, update: (ConsumedEntry) -> ConsumedEntry) {
+        val next = LinkedHashMap(ledger.entries)
+        val entry = update(next[key] ?: ConsumedEntry())
+        next.remove(key)
+        next[key] = entry
+        while (next.size > ledgerMaxEntries) next.remove(next.keys.first())
+        ledger = ledger.copy(entries = next)
+        persistLedger()
+    }
+
+    /** One-time global pass marker for historic false-pending entries. */
+    private fun markGlobalReconciled() {
+        synchronized(ledgerLock) {
+            if (!ledger.reconciled) {
+                ledger = ledger.copy(reconciled = true)
+                persistLedger()
+            }
+        }
+    }
 
     override fun setLogSink(sink: ((String) -> Unit)?) {
         liveLog = sink
@@ -431,55 +532,78 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
      * survived them. REJECTED_SCRATCH, an already-imported container and identical bytes still
      * return null here, so they never become a PENDING_* reason or a waiting row.
      */
-    override fun pendingDetailed(folder: String): List<PendingPackDetail> = findPacks(folder).mapNotNull { file ->
-        when (file.kind) {
-            PackFileKind.Zip -> {
-                val text = readManifestText(file.path)
-                when (manifestState(file.path, text)) {
-                    // A rejected staging manifest is not a pack and not a container: never offer it
-                    // for import, and never let it reach the "Invalid pack id" error path.
-                    ManifestState.REJECTED_SCRATCH -> return@mapNotNull null
-                    ManifestState.NONE -> {
-                        // A raw PC-data zip that was already converted records its own source SHA on
-                        // every module it produced. Never offer the same archive again as pending.
-                        if (rawSourceImported(File(file.path))) return@mapNotNull null
-                        // A genuinely manifest-less zip is either a container or an unknown zip.
-                        // Only a container (flat, safe top-level .zip members — structural detection,
-                        // no marker) is hidden once a member records this outer zip's SHA.
-                        if (!isContainerZip(file.path)) return@mapNotNull PendingPackDetail(file, PackPendingReason.UNKNOWN_ZIP)
-                        val containerSha = zipSha256(File(file.path))
-                        if (containerAlreadyImported(containerSha)) return@mapNotNull null
-                        PendingPackDetail(file, PackPendingReason.CONTAINER_NEW)
-                    }
-                    ManifestState.PACK -> {
-                        val m = parsePackManifest(text!!)
-                            ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.UNPARSEABLE_MANIFEST)
-                        val installed = store.find(m.id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_PACK)
-                        if (installed.manifest.version != m.version) {
-                            return@mapNotNull PendingPackDetail(file, PackPendingReason.VERSION_CHANGED)
+    override fun pendingDetailed(folder: String): List<PendingPackDetail> {
+        val files = findPacks(folder)
+        reconcileHistoric(files)
+        return files.mapNotNull { file ->
+            when (file.kind) {
+                PackFileKind.Zip -> {
+                    val text = readManifestText(file.path)
+                    when (manifestState(file.path, text)) {
+                        // A rejected staging manifest is not a pack and not a container: never offer it
+                        // for import, and never let it reach the "Invalid pack id" error path.
+                        ManifestState.REJECTED_SCRATCH -> return@mapNotNull null
+                        ManifestState.NONE -> {
+                            // Ledger gate first: a decided archive skips the expensive full hash.
+                            // Only a source-string mismatch (repack/rename/legacy metadata) is retired;
+                            // every other decision still follows the table below unchanged.
+                            if (isConsumed(File(file.path))) return@mapNotNull null
+                            // A raw PC-data zip that was already converted records its own source SHA on
+                            // every module it produced. Never offer the same archive again as pending.
+                            if (rawSourceImported(File(file.path))) return@mapNotNull null
+                            // A genuinely manifest-less zip is either a container or an unknown zip.
+                            // Only a container (flat, safe top-level .zip members — structural detection,
+                            // no marker) is hidden once a member records this outer zip's SHA.
+                            if (!isContainerZip(file.path)) return@mapNotNull PendingPackDetail(file, PackPendingReason.UNKNOWN_ZIP)
+                            val containerSha = cachedSha(File(file.path))
+                            if (containerAlreadyImported(containerSha)) return@mapNotNull null
+                            PendingPackDetail(file, PackPendingReason.CONTAINER_NEW)
                         }
-                        // Same id AND version: only skip when the bytes match what we installed (B2).
-                        // A same-version zip with different content must stay "waiting" so a rescan
-                        // can notice it and re-import it atomically.
-                        val incomingSha = zipSha256(File(file.path))
-                        if (incomingSha == readInstallMeta(m.id)?.zipSha256) return@mapNotNull null
-                        PendingPackDetail(file, PackPendingReason.BYTES_CHANGED)
+                        ManifestState.PACK -> {
+                            val m = parsePackManifest(text!!)
+                                ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.UNPARSEABLE_MANIFEST)
+                            val installed = store.find(m.id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_PACK)
+                            if (installed.manifest.version != m.version) {
+                                return@mapNotNull PendingPackDetail(file, PackPendingReason.VERSION_CHANGED)
+                            }
+                            // Same id AND version: only skip when the bytes match what we installed (B2).
+                            // A same-version zip with different content must stay "waiting" so a rescan
+                            // can notice it and re-import it atomically. Hash comes from the ledger, so
+                            // an unchanged archive is never hashed twice across scans or restarts.
+                            val incomingSha = cachedSha(File(file.path))
+                            if (incomingSha == readInstallMeta(m.id)?.zipSha256) return@mapNotNull null
+                            PendingPackDetail(file, PackPendingReason.BYTES_CHANGED)
+                        }
                     }
                 }
-            }
-            PackFileKind.Database -> {
-                val db = File(file.path)
-                // A loose database already converted on device carries its source identity too.
-                if (rawSourceImported(db)) return@mapNotNull null
-                val id = databaseId(db.name)
-                val installed = store.find(id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_DATABASE)
-                if (installed.manifest.version != databaseVersion(db)) {
-                    PendingPackDetail(file, PackPendingReason.VERSION_CHANGED)
-                } else {
-                    null
+                PackFileKind.Database -> {
+                    val db = File(file.path)
+                    // Ledger gate before any full hash for a loose database too.
+                    if (isConsumed(db)) return@mapNotNull null
+                    // A loose database already converted on device carries its source identity too.
+                    if (rawSourceImported(db)) return@mapNotNull null
+                    val id = databaseId(db.name)
+                    val installed = store.find(id) ?: return@mapNotNull PendingPackDetail(file, PackPendingReason.NEW_DATABASE)
+                    if (installed.manifest.version != databaseVersion(db)) {
+                        PendingPackDetail(file, PackPendingReason.VERSION_CHANGED)
+                    } else {
+                        null
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * One-time, idempotent structural pass for archives an older build left falsely pending. It runs
+     * the same [rawSourceImported] decision used by a normal scan (so legacy blank source metadata is
+     * still stamped, never overwritten), then records a persisted marker. Later scans always use the
+     * inline fallback, so an archive in a folder visited after this pass is still reconciled.
+     */
+    private fun reconcileHistoric(files: List<PackFile>) {
+        synchronized(ledgerLock) { if (ledger.reconciled) return }
+        files.forEach { file -> runCatching { rawSourceImported(File(file.path)) } }
+        markGlobalReconciled()
     }
 
     override fun pending(folder: String): List<PackFile> = pendingDetailed(folder).map { it.file }
@@ -488,25 +612,6 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     private fun containerAlreadyImported(containerSha: String): Boolean {
         if (containerSha.isBlank()) return false
         return store.installed().any { readInstallMeta(it.id)?.containerSha == containerSha }
-    }
-
-    /** Hashed source identity, cached for the life of the process so rescanning a 40 GB ZIP is cheap. */
-    private fun sourceSha(file: File): String {
-        val key = file.absolutePath
-        val len = file.length()
-        val mtime = file.lastModified()
-        synchronized(sourceShaLock) {
-            val cached = sourceShaCache[key]
-            if (cached != null && cached.first == len && cached.second == mtime) return cached.third
-        }
-        val sha = runCatching { zipSha256(file) }.getOrDefault("")
-        synchronized(sourceShaLock) {
-            val cached = sourceShaCache[key]
-            if (cached != null && cached.first == len && cached.second == mtime) return cached.third
-            if (sourceShaCache.size >= 64) sourceShaCache.remove(sourceShaCache.keys.first())
-            sourceShaCache[key] = Triple(len, mtime, sha)
-        }
-        return sha
     }
 
     /**
@@ -594,7 +699,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
      * so a same-name changed zip stays pending.
      */
     private fun rawSourceImported(file: File): Boolean {
-        val sha = sourceSha(file)
+        // Ledger gate: a decided archive never pays the full hash again.
+        if (isConsumed(file)) return true
+        val sha = cachedSha(file)
         if (sha.isBlank()) return false
         val installed = store.installed()
         val stamped = installed.filter { pack ->
@@ -605,7 +712,11 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         // must exist in one of those packs. A media-only module, or an archive whose database
         // failed, therefore stays pending and is offered again instead of being silently dropped —
         // which also self-heals an install an older build left with media and no database.
-        if (stamped.isNotEmpty()) return archiveConsumed(file, stamped)
+        if (stamped.isNotEmpty()) {
+            val consumed = archiveConsumed(file, stamped)
+            if (consumed) markConsumed(file, sha)
+            return consumed
+        }
         var migrated = false
         val filePath = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
         val fileLen = file.length()
@@ -625,12 +736,26 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             val strongMatch = pathMatch || (nameMatch && recordedSize != null && recordedSize == fileLen)
             if (!strongMatch) return@forEach
             rememberRawSource(pack.id, file.name, sha)
+            if (archiveConsumed(file, listOf(pack))) markConsumed(file, sha)
             migrated = true
         }
         // Legacy v0.1.x packs had neither sourcePath nor source metadata, so name+size above can
         // never match a ZIP whose installBytes are unpacked sizes. A structural central-directory
         // match is the migration that lets the same archive leave "waiting" without re-importing.
-        if (migrateLegacyRawSource(file, sha)) migrated = true
+        if (migrateLegacyRawSource(file, sha)) {
+            markConsumed(file, sha)
+            migrated = true
+        }
+        // Ghost source-string mismatch: the source is recorded, but the archive was repacked,
+        // renamed, or came from a legacy build with missing metadata — so no SHA/path/name match
+        // exists even though every database it ships is already installed. Structural reconciliation
+        // is a FALLBACK only: it never rewrites a stored name or rule, just retires the ghost pending
+        // row in the ledger. A missing database still leaves the archive pending.
+        if (structurallyConsumed(file, installed)) {
+            markConsumed(file, sha)
+            migrated = true
+        }
+        if (!migrated) markReconciled(file)
         return migrated
     }
 
@@ -647,19 +772,38 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     private fun archiveConsumed(file: File, stamped: List<InstalledPack>): Boolean {
         // A loose database is one file: its own pack is the whole archive.
         if (!file.name.endsWith(".zip", true)) return true
-        val shipped = runCatching {
-            ZipCrypto.entries(file.absolutePath) { name ->
-                !DeviceConverter.isExcludedName(name) && !ModuleFamily.unsupported(name)
-            }.filter { it.uncompressedSize > 0 && isDatabasePath(it.name) }
-                .map { archiveRelPath(it.name) }
-                .toSet()
-        }.getOrNull() ?: return true
+        val shipped = shippedDatabases(file) ?: return true
         // Nothing installable (an archive of only nested packs, media or unsupported files): the
         // previous outcome is kept, there is no database that could be missing.
         if (shipped.isEmpty()) return true
         // manifest.entries (not databasePaths, which is case-sensitive) so a differently-cased
         // database name matches the path the converter actually wrote.
         val have = stamped.flatMap { pack -> pack.manifest.entries.map { archiveRelPath(it.path) } }.toSet()
+        return shipped.all { it in have }
+    }
+
+    /** Installable database paths an archive ships, from the central directory only (no payload). */
+    private fun shippedDatabases(file: File): Set<String>? = runCatching {
+        ZipCrypto.entries(file.absolutePath) { name ->
+            !DeviceConverter.isExcludedName(name) && !ModuleFamily.unsupported(name)
+        }.filter { it.uncompressedSize > 0 && isDatabasePath(it.name) }
+            .map { archiveRelPath(it.name) }
+            .toSet()
+    }.getOrNull()
+
+    /**
+     * Ghost-only structural reconciliation fallback: every database the archive ships must already
+     * exist in an installed pack's manifest entries. Unlike [archiveConsumed] this does not require
+     * a source-string (SHA/path/name) match — it is used solely when that metadata is stale because
+     * the archive was repacked, renamed or came from a legacy build missing source metadata. It
+     * reads only the central directory, never rewrites a stored name or rule, and an archive with a
+     * missing database stays pending so it can be re-imported.
+     */
+    private fun structurallyConsumed(file: File, installed: List<InstalledPack>): Boolean {
+        if (!file.name.endsWith(".zip", true)) return false
+        val shipped = shippedDatabases(file) ?: return false
+        if (shipped.isEmpty()) return false
+        val have = installed.flatMap { pack -> pack.manifest.entries.map { archiveRelPath(it.path) } }.toSet()
         return shipped.all { it in have }
     }
 

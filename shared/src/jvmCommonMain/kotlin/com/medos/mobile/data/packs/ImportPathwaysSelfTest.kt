@@ -370,11 +370,55 @@ object ImportPathwaysSelfTest {
                     legacyAfter?.manifest?.rawSourceSha256 == installer.sha256(legacyZip) &&
                     legacyAfter.manifest.rawSourceName == legacyZip.name
 
+            // (g) C4 ghost source-string mismatch: a historic install records a stale source name and
+            //     SHA (repack/rename/legacy metadata), while every database the archive ships is
+            //     already installed. Structural reconciliation must retire the ghost pending row
+            //     WITHOUT rewriting the stored name/SHA, and the decision survives rescans and a
+            //     fresh installer (persisted ledger) — an idempotent, one-time reconciliation.
+            val ghostDir = File(work, "MedOs-ghost").apply { mkdirs() }
+            val ghostZip = writeZipIn(ghostDir, "ghost-archive.zip", null,
+                "qbanks/ghost.sqlite" to legacyBytes)
+            val ghostPackDir = File(store.root, "ghost-module").apply { mkdirs() }
+            File(ghostPackDir, PackJson.MANIFEST).writeText(
+                PackJson.format.encodeToString(
+                    PackManifest.serializer(),
+                    PackManifest(
+                        schemaVersion = PackJson.SCHEMA_VERSION, id = "ghost-module",
+                        title = "Ghost Module", summary = "installed from an older name",
+                        source = "older-name.zip", sourcePath = "",
+                        rawSourceSha256 = "stale-source-sha", rawSourceName = "older-name.zip",
+                        installBytes = legacyBytes.size.toLong(),
+                        entries = listOf(
+                            PackEntryInfo("data/qbanks/ghost.sqlite", legacyBytes.size.toLong(), "ghost", "stored"),
+                        ),
+                        tables = mapOf("data/qbanks/ghost.sqlite" to listOf(PackTableInfo("ghost", 1))),
+                    ),
+                ),
+            )
+            store.invalidate()
+            val ghostFirst = installer.pending(ghostDir.absolutePath)
+            val ghostSecond = installer.pending(ghostDir.absolutePath)
+            val ghostFresh = JvmPackInstaller(store).pending(ghostDir.absolutePath)
+            val ghostAfter = store.find("ghost-module")
+            // A changed archive (different mtime/size key) forces a fresh decision: its database is
+            // no longer installed, so it must stay pending instead of inheriting the ledger entry.
+            val changedGhostDir = File(work, "MedOs-ghost-changed").apply { mkdirs() }
+            val changedGhostZip = writeZipIn(changedGhostDir, "ghost-archive.zip", null,
+                "qbanks/ghost-renamed.sqlite" to legacyBytes)
+            changedGhostZip.setLastModified(ghostZip.lastModified() + 60_000L)
+            val changedGhostReason = installer.pendingDetailed(changedGhostDir.absolutePath)
+                .firstOrNull { it.file.name == changedGhostZip.name }?.reason
+            val ghostOk = ghostFirst.none { it.name == ghostZip.name } &&
+                ghostSecond == ghostFirst && ghostFresh == ghostFirst &&
+                ghostAfter?.manifest?.rawSourceName == "older-name.zip" &&
+                ghostAfter.manifest.rawSourceSha256 == "stale-source-sha" &&
+                changedGhostReason == PackPendingReason.UNKNOWN_ZIP
+
             check("issue 10 · manifest-less unknown still pending throughout",
-                afterDifferent.any { it.name == i10Unknown.name } && legacyMigrationOk,
+                afterDifferent.any { it.name == i10Unknown.name } && legacyMigrationOk && ghostOk,
                 "unknown=${afterDifferent.map { it.name }} · changed=$changedLegacyReason · " +
                     "legacyPending=${legacyStillPending.map { it.name }} · " +
-                    "sha=${legacyAfter?.manifest?.rawSourceSha256}")
+                    "sha=${legacyAfter?.manifest?.rawSourceSha256} · ghostOk=$ghostOk")
         } finally {
             work.deleteRecursively()
         }

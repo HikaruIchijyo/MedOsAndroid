@@ -2,6 +2,7 @@ package com.medos.mobile.data
 
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleGroupKind
+import com.medos.mobile.data.packs.PackPendingReason
 import com.medos.mobile.data.packs.PackEntryInfo
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
@@ -228,8 +229,17 @@ object ModuleGroupsSelfTest {
             check("generic DB ${d.packId} → ${expected.title}", actual == expected, "got ${actual?.title ?: "none"}")
         }
 
-        // Deterministic and side-effect free.
-        check("classify is deterministic", classify(mixed, mixedDbs) == index)
+        // Deterministic and side-effect free. The pending taxonomy stays verbatim: the ghost fix
+        // changes only when a reason is emitted, never the eight PENDING_* codes themselves.
+        val pendingCodes = setOf(
+            "PENDING_NEW_PACK", "PENDING_NEW_DATABASE", "PENDING_VERSION_CHANGED",
+            "PENDING_BYTES_CHANGED", "PENDING_UNKNOWN_ZIP", "PENDING_CONTAINER_NEW",
+            "PENDING_UNPARSEABLE_MANIFEST", "PENDING_OTHER",
+        )
+        check("classify is deterministic",
+            classify(mixed, mixedDbs) == index &&
+                PackPendingReason.values().map { it.code }.toSet() == pendingCodes &&
+                PackPendingReason.values().size == pendingCodes.size)
         check("classify is deterministic for routed DBs", classify(emptyList(), routedDbs) == routedIndex)
         check("classify does not mutate its inputs",
             mixed.map { it.manifest.title } == titlesBefore && mixedDbs.size == 2 && routedDbs.size == 12)
