@@ -1,9 +1,11 @@
 package com.medos.mobile.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,18 +14,45 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
+/**
+ * Let the sheet's own content scroll before the enclosing bottom sheet moves. Material 3's sheet
+ * consumes drags to resize itself; without this connection a swipe down over a long card shrinks the
+ * sheet instead of scrolling the card. At either edge the drag is left unconsumed so the sheet can
+ * still expand, collapse and dismiss as usual.
+ */
+private class ContentFirstScroll(private val state: ScrollableState) : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.Drag) return Offset.Zero
+        // Nested scroll deltas are in screen pixels; a scrollable state moves forward on the
+        // opposite sign. Returning the consumed amount in screen pixels keeps the sheet from also
+        // acting on the same gesture.
+        val consumed = state.dispatchRawDelta(-available.y)
+        return Offset(0f, -consumed)
+    }
+}
+
 /** Scrollable body shared by every sheet page. */
 @Composable
-fun SheetColumn(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
-)
+fun SheetColumn(content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberScrollState()
+    val connection = remember(state) { ContentFirstScroll(state) }
+    Column(
+        Modifier.fillMaxWidth().nestedScroll(connection).verticalScroll(state)
+            .padding(horizontal = 20.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+    )
+}
 
 /**
  * Lazy version of [SheetColumn] for long sheets. Eager Columns compose every card before the first
@@ -31,10 +60,15 @@ fun SheetColumn(content: @Composable ColumnScope.() -> Unit) = Column(
  * is on screen; keys keep them stable as packs and counts change underneath.
  */
 @Composable
-fun SheetList(content: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
-)
+fun SheetList(content: LazyListScope.() -> Unit) {
+    val state = rememberLazyListState()
+    val connection = remember(state) { ContentFirstScroll(state) }
+    LazyColumn(
+        Modifier.fillMaxWidth().nestedScroll(connection).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+    )
+}
 
 @Composable
 fun SheetHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
