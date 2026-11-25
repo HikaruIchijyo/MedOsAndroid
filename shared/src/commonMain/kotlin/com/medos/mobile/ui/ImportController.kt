@@ -66,6 +66,14 @@ class ImportController(
     var scanned by mutableStateOf(false)
         private set
 
+    /** True while a user-triggered rescan runs; drives the spinning refresh icon on the scan button. */
+    var scanning by mutableStateOf(false)
+        private set
+
+    /** One-line, user-visible result of the last rescan. Never contains a path or file contents. */
+    var scanStatus by mutableStateOf<String?>(null)
+        private set
+
     /** The file being imported right now, null when idle. */
     var busy by mutableStateOf<PackFile?>(null)
         private set
@@ -260,6 +268,10 @@ class ImportController(
         val p = packs ?: return
         if (rescanning || importing) return
         rescanning = true
+        // Visible feedback starts synchronously on the tap: the refresh icon spins and the sheet
+        // shows "Scanning…" while the IO work runs, then the real outcome replaces it.
+        scanning = true
+        scanStatus = "Scanning…"
         scope.launch {
             try {
                 // Identity includes the installed zip SHA: a re-import with the same id/version but
@@ -280,6 +292,8 @@ class ImportController(
                 // Only the display list changes. The import queue is owned by tryBegin and a rescan
                 // can never swap it out from under a running single-file import.
                 publishPending(pending, "rescan_done")
+                scanStatus = if (pending.isEmpty()) "Scanning complete · no new files found"
+                else "Scanning complete · found ${pending.size} new file${if (pending.size == 1) "" else "s"}"
                 val changed = after != before
                 data.logEvent(
                     Diagnostics.Phase.MODULE, "rescan",
@@ -296,6 +310,7 @@ class ImportController(
                 }
             } finally {
                 rescanning = false
+                scanning = false
             }
         }
     }

@@ -1,6 +1,11 @@
 package com.medos.mobile.ui.sheets
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +86,12 @@ fun ModulesSheet(
     onOpenPack: (List<InstalledPack>) -> Unit, onOpenDb: (GenericDbRef) -> Unit, onClose: () -> Unit,
 ) {
     val x = Med.extras
+    // One shared animation clock for the Rescan icon; it only turns while the scan is running.
+    val scanSpin = rememberInfiniteTransition(label = "rescan").animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing)),
+        label = "rescanSpin",
+    )
     // The single-file picker is the primary import action: one tap picks exactly one file, so a
     // folder full of archives can never be bulk-imported by accident.
     val pickFile = rememberFilePicker { path -> import.importPath(path) }
@@ -175,10 +187,18 @@ fun ModulesSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilledTonalButton(onClick = { import.rescan() }, enabled = !import.running) {
-                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                        FilledTonalButton(
+                            onClick = { import.rescan() },
+                            enabled = !import.running && !import.scanning,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh, null,
+                                Modifier.size(18.dp).graphicsLayer {
+                                    rotationZ = if (import.scanning) scanSpin.value else 0f
+                                },
+                            )
                             Spacer(Modifier.width(8.dp))
-                            Text("Rescan")
+                            Text(if (import.scanning) "Scanning…" else "Rescan")
                         }
                         if (import.found.isNotEmpty()) {
                             FilledTonalButton(onClick = { import.importAll() }, enabled = !import.running) {
@@ -188,7 +208,11 @@ fun ModulesSheet(
                             }
                         }
                     }
-                    if (import.scanned && import.found.isEmpty() && !import.running) {
+                    // The scan always says what it did: spinning icon + "Scanning…" while it runs,
+                    // then one honest line — no new files, or how many were found. Nothing here
+                    // guesses or invents content; the count is the real pending list.
+                    import.scanStatus?.let { Muted(it) }
+                    if (import.scanStatus == null && import.scanned && import.found.isEmpty() && !import.running) {
                         Muted("No new packs waiting.")
                     }
                 }
