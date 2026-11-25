@@ -65,15 +65,18 @@ import com.medos.mobile.data.AppData
 import com.medos.mobile.data.AppSettings
 import com.medos.mobile.data.AppViewModel
 import com.medos.mobile.data.EpubBook
+import com.medos.mobile.data.EpubRow
+import com.medos.mobile.data.EpubTextChunk
 import com.medos.mobile.data.LibraryFile
 import com.medos.mobile.data.ReaderFont
-import com.medos.mobile.data.SavedHighlight
+import com.medos.mobile.data.readingRows
 import com.medos.mobile.loadEpubBook
 import com.medos.mobile.ui.components.BottomDock
 import com.medos.mobile.ui.components.DockButton
 import com.medos.mobile.ui.components.DockDivider
 import com.medos.mobile.ui.components.LongPressText
 import com.medos.mobile.ui.highlightSaved
+import com.medos.mobile.ui.highlightsForChunk
 import com.medos.mobile.ui.sheets.ReaderToolsSheet
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +104,15 @@ fun EpubReaderScreen(
         value = withContext(Dispatchers.IO) { loadEpubBook(book.path) }
     }
     val count = epub?.chapters?.size ?: 0
+    // Heading + small body chunks. A whole chapter used to be one native TextView with thousands of
+    // spans; LazyColumn now only composes the few slices actually on screen.
+    val rows = remember(epub) { epub?.readingRows().orEmpty() }
+    val chapterAt = remember(rows) { IntArray(rows.size) { rows[it].chapter } }
+    fun itemForChapter(target: Int): Int {
+        if (count == 0) return 0
+        val wanted = target.coerceIn(0, count - 1)
+        return rows.indexOfFirst { it.chapter == wanted }.takeIf { it >= 0 } ?: 0
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var chapter by rememberSaveable(book.path) {
@@ -116,18 +128,19 @@ fun EpubReaderScreen(
 
     fun goTo(target: Int) {
         if (count == 0) return
-        chapter = target.coerceIn(0, count - 1)
-        scope.launch { listState.scrollToItem(chapter) }
+        val wanted = target.coerceIn(0, count - 1)
+        chapter = wanted
+        scope.launch { listState.scrollToItem(itemForChapter(wanted)) }
     }
 
-    // Restore the saved chapter once the book has parsed. The spine is one list item per chapter
-    // (heading + body inside the same item), so the item index is the chapter index.
+    // Restore the saved chapter once the book has parsed. Rows are heading + body slices, so the
+    // chapter is mapped to its first row instead of assuming one item per chapter.
     var restored by remember(book.path) { mutableStateOf(false) }
-    LaunchedEffect(count) {
-        if (count > 0 && !restored) {
+    LaunchedEffect(count, rows) {
+        if (count > 0 && !restored && rows.isNotEmpty()) {
             val target = (data.bookProgress[book.path]?.page ?: 0).coerceIn(0, count - 1)
             chapter = target
-            listState.scrollToItem(target)
+            listState.scrollToItem(itemForChapter(target))
             restored = true
         }
     }
@@ -139,11 +152,11 @@ fun EpubReaderScreen(
             data.rememberBookPosition(book.path, chapter, count)
         }
     }
-    // One scroll position for the whole book: the chapter under the top edge is the progress.
-    LaunchedEffect(count) {
+    // One scroll position for the whole book: the chapter owning the top row is the progress.
+    LaunchedEffect(count, chapterAt) {
         if (count == 0) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }.collect { index ->
-            val visible = index.coerceIn(0, count - 1)
+            val visible = chapterAt.getOrElse(index) { 0 }.coerceIn(0, count - 1)
             if (visible != chapter) chapter = visible
         }
     }
@@ -235,29 +248,43 @@ fun EpubReaderScreen(
                             start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp,
                         ),
                     ) {
-                        itemsIndexed(epub?.chapters.orEmpty()) { i, ch ->
-                            val chapterLocator = "$locatorPrefix$i"
-                            val saved = savedByChapter[chapterLocator].orEmpty()
-                            val marked = remember(ch.text, saved, findTerms) {
-                                highlightSaved(ch.text, saved, x.amber.fg, findTerms)
-                            }
-                            Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-                                Text(
-                                    ch.title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                                LongPressText(
-                                    text = marked,
-                                    source = source,
-                                    locator = chapterLocator,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontSize = body, lineHeight = line, fontFamily = family,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    ),
-                                )
-                                Spacer(Modifier.height(28.dp))
+                        itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                            when (row) {
+                                is EpubRow.Heading -> Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                                    Text(
+                                        row.title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                                }
+                                is EpubRow.Body -> {
+                                    val chapterText = epub?.chapters?.getOrNull(row.chapter)?.text.orEmpty()
+                                    val chapterLocator = "$locatorPrefix${row.chapter}"
+                                    val saved = savedByChapter[chapterLocator].orEmpty()
+                                    val bodyText = remember(chapterText, row.start, row.end) {
+                                        chapterText.substring(row.start, row.end)
+                                    }
+                                    val chunk = remember(bodyText, row.start, row.end) {
+                                        EpubTextChunk(row.start, row.end, bodyText)
+                                    }
+                                    val adapted = remember(chapterText, saved, chunk) {
+                                        highlightsForChunk(saved, chapterText, chunk)
+                                    }
+                                    val marked = remember(bodyText, adapted, findTerms) {
+                                        highlightSaved(bodyText, adapted, x.amber.fg, findTerms)
+                                    }
+                                    LongPressText(
+                                        text = marked,
+                                        source = source,
+                                        locator = chapterLocator,
+                                        offsetBase = row.start,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontSize = body, lineHeight = line, fontFamily = family,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }

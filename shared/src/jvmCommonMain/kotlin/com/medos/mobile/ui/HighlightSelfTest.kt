@@ -1,7 +1,12 @@
 package com.medos.mobile.ui
 
 import androidx.compose.ui.graphics.Color
+import com.medos.mobile.data.EpubBook
+import com.medos.mobile.data.EpubChapter
+import com.medos.mobile.data.EpubRow
 import com.medos.mobile.data.SavedHighlight
+import com.medos.mobile.data.readingRows
+import com.medos.mobile.data.splitEpubText
 
 /**
  * Guards the two selection bugs this replaced: a saved "it" must mark only the exact characters
@@ -40,6 +45,35 @@ object HighlightSelfTest {
         check(annotated.hasHighlightedWords("is it")) { "desktop captured words inside span" }
         check(!annotated.hasHighlightedWords("again")) { "desktop plain words must not offer removal" }
 
-        return "highlight self-test OK · exact range · legacy first-only · find paints all · menu gating"
+        // Folded in: EPUB reader chunking keeps chapter-relative highlight offsets working. Chunks
+        // are contiguous and lossless, an exact range spanning chunks paints each part once, and a
+        // legacy range-less highlight still paints only its first occurrence.
+        val chapter = "alpha beta gamma delta epsilon zeta"
+        val chunks = splitEpubText(chapter, 12)
+        check(chunks.joinToString("") { it.text } == chapter) { "chunk join changed the chapter text" }
+        check(chunks.zipWithNext().all { (a, b) -> a.end == b.start }) { "chunks are not contiguous" }
+        check(chunks.all { it.end - it.start == it.text.length }) { "chunk offsets do not match its text" }
+        val from = chapter.indexOf("gamma delta")
+        val to = from + "gamma delta".length
+        val spanning = SavedHighlight(
+            id = "span", kind = "Reader", source = "EPUB", anchor = "gamma delta",
+            startOffset = from, endOffset = to,
+        )
+        val painted = chunks.map { c -> highlightsForChunk(listOf(spanning), chapter, c) }
+        val paintedChars = painted.sumOf { list -> list.sumOf { it.endOffset - it.startOffset } }
+        check(painted.count { it.isNotEmpty() } >= 1 && paintedChars == to - from) {
+            "exact highlight lost or duplicated across chunks: $paintedChars"
+        }
+        val legacySpan = spanning.copy(startOffset = -1, endOffset = -1)
+        check(chunks.count { highlightsForChunk(listOf(legacySpan), chapter, it).isNotEmpty() } == 1) {
+            "legacy highlight repeated across chunks"
+        }
+        val book = EpubBook("Book", listOf(EpubChapter("One", "short"), EpubChapter("Two", chapter)))
+        val rows = book.readingRows(12)
+        check(rows.count { it is EpubRow.Heading } == 2 && rows.last().chapter == 1) {
+            "reading rows lost a chapter heading"
+        }
+
+        return "highlight self-test OK · exact range · legacy first-only · find paints all · epub chunks · menu gating"
     }
 }

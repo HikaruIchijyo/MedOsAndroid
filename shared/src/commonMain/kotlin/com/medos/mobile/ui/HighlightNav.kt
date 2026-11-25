@@ -6,6 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import com.medos.mobile.data.AppData
+import com.medos.mobile.data.EpubTextChunk
 import com.medos.mobile.data.SavedHighlight
 import kotlinx.datetime.Clock
 import kotlin.random.Random
@@ -110,6 +111,39 @@ fun savedHighlights(data: AppData, locator: String, source: String? = null): Lis
 /** All saved anchors for one exact locator (legacy callers that only need the words). */
 fun anchorsFor(data: AppData, locator: String): List<String> =
     savedHighlights(data, locator).map { it.anchor }
+
+/**
+ * Adapt chapter-level saved highlights to one reader chunk. Exact ranges are clipped to the slice
+ * and shifted into chunk coordinates; a highlight that spans two slices paints its part in each.
+ * Legacy highlights without a range keep the old "first matching words only" rule: they are painted
+ * only in the slice holding the first occurrence in the whole chapter, never repeated later.
+ */
+fun highlightsForChunk(
+    highlights: Collection<SavedHighlight>,
+    chapterText: String,
+    chunk: EpubTextChunk,
+): List<SavedHighlight> {
+    if (highlights.isEmpty() || chunk.start >= chunk.end) return emptyList()
+    return highlights.filter { it.anchor.length >= 2 }.mapNotNull { h ->
+        val from = h.startOffset
+        val to = h.endOffset
+        if (from in chapterText.indices && to > from && to <= chapterText.length) {
+            val start = maxOf(from, chunk.start)
+            val end = minOf(to, chunk.end)
+            if (start < end) {
+                h.copy(startOffset = start - chunk.start, endOffset = end - chunk.start)
+            } else null
+        } else {
+            val at = chapterText.indexOf(h.anchor, ignoreCase = true)
+            if (at >= chunk.start && at + h.anchor.length <= chunk.end) {
+                h.copy(
+                    startOffset = at - chunk.start,
+                    endOffset = at + h.anchor.length - chunk.start,
+                )
+            } else null
+        }
+    }
+}
 
 /**
  * Mark saved highlights on one screen. When a highlight remembers its exact character range only

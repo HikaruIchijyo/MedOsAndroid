@@ -67,7 +67,9 @@ expect fun PlatformSelectableText(
  * Readable text with a selection menu: Copy, Search globally, Highlight, Unhighlight and Add note.
  *
  * The menu itself is owned by [PlatformSelectableText]; this shared wrapper only turns the chosen
- * action into an app action and hosts the "Add note" dialog.
+ * action into an app action and hosts the "Add note" dialog. [offsetBase] shifts selection offsets
+ * from a text slice back into the document the locator points at (0 for whole documents). Desktop
+ * reports -1 offsets; those stay -1 so the anchor fallback keeps working.
  */
 @Composable
 fun LongPressText(
@@ -77,11 +79,13 @@ fun LongPressText(
     style: TextStyle = LocalTextStyle.current,
     locator: String? = null,
     maxLines: Int = Int.MAX_VALUE,
+    offsetBase: Int = 0,
 ) {
     val actions = LocalTextActions.current
     var noteFor by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     val place = locator?.takeIf { it.isNotBlank() } ?: source
+    fun documentOffset(value: Int) = if (value >= 0) value + offsetBase else value
 
     PlatformSelectableText(
         text = text,
@@ -94,7 +98,9 @@ fun LongPressText(
             when (chosen.action) {
                 SelectionAction.Copy -> Unit // handled natively by the platform's Copy item
                 SelectionAction.Search -> actions?.onSearch(chosen.text)
-                SelectionAction.Highlight -> actions?.onHighlight(chosen.text, source, place, chosen.start, chosen.end)
+                SelectionAction.Highlight -> actions?.onHighlight(
+                    chosen.text, source, place, documentOffset(chosen.start), documentOffset(chosen.end),
+                )
                 SelectionAction.Unhighlight -> actions?.onUnhighlight(chosen.text, source, place)
                 SelectionAction.Note -> { noteFor = chosen.text; note = "" }
             }
