@@ -3,7 +3,11 @@ package com.medos.mobile.ui
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * Disk format for the identities half of the cache: the small set of display identities every tile
@@ -19,6 +23,7 @@ private data class RepoIdentitiesFile(
     val genericDbs: List<SnapshotGenericDb> = emptyList(),
     val complete: Boolean = false,
     val packFingerprint: String = "",
+    val sectionFingerprints: Map<String, String> = emptyMap(),
 )
 
 /** Disk format for the clinical half: article/drug display identities, never bodies or rules. */
@@ -28,6 +33,7 @@ private data class RepoClinicalFile(
     val articles: List<SnapshotArticle> = emptyList(),
     val drugs: List<SnapshotDrug> = emptyList(),
     val packFingerprint: String = "",
+    val sectionFingerprints: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -37,6 +43,10 @@ private data class RepoClinicalFile(
  * file intact. A torn pair (identities without clinical, or a mismatched fingerprint) is treated as
  * a stale cache: identities still paint, but a live refresh is forced. Every failure means "no
  * cache", never an error on screen. A legacy single-file `repo-snapshot.json` is migrated on read.
+ *
+ * Both files are gzip-compressed on write — repeated saves overwrite the same bytes, so the cache
+ * never grows across reloads. Reads still accept the old plain-JSON files by sniffing the gzip magic
+ * bytes, so an existing install upgrades without a full wipe.
  */
 actual fun repoSnapshotCache(root: String): RepoSnapshotCache = FileRepoSnapshotCache(root)
 
@@ -64,6 +74,9 @@ private class FileRepoSnapshotCache(root: String) : RepoSnapshotCache {
                 // A torn pair may paint identities but must never skip the live refresh.
                 complete = identities.complete && !torn,
                 packFingerprint = identities.packFingerprint,
+                sectionFingerprints = identities.sectionFingerprints.ifEmpty {
+                    clinical?.sectionFingerprints.orEmpty()
+                },
             )
         }
         // Migration: an older single-file v3 cache is still readable. Its identities paint, but it
@@ -82,26 +95,46 @@ private class FileRepoSnapshotCache(root: String) : RepoSnapshotCache {
             genericDbs = snapshot.genericDbs,
             complete = snapshot.complete,
             packFingerprint = snapshot.packFingerprint,
+            sectionFingerprints = snapshot.sectionFingerprints,
         )
         val clinical = RepoClinicalFile(
             version = snapshot.version,
             articles = snapshot.articles,
             drugs = snapshot.drugs,
             packFingerprint = snapshot.packFingerprint,
+            sectionFingerprints = snapshot.sectionFingerprints,
         )
         writeAtomic(identitiesFile, RepoSnapshot.json.encodeToString(identities))
         writeAtomic(clinicalFile, RepoSnapshot.json.encodeToString(clinical))
     }
 
+    /** Decodes gzip when the 1f 8b magic is present, otherwise the legacy plain UTF-8 JSON. */
     private inline fun <reified T> readJson(file: File): T? = runCatching {
         if (!file.isFile) return null
-        RepoSnapshot.json.decodeFromString<T>(file.readText())
+        val bytes = file.readBytes()
+        val text = if (bytes.size >= 2 &&
+            bytes[0].toInt() and 0xff == 0x1f && bytes[1].toInt() and 0xff == 0x8b
+        ) {
+            GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader(Charsets.UTF_8).use {
+                it.readText()
+            }
+        } else {
+            String(bytes, Charsets.UTF_8)
+        }
+        RepoSnapshot.json.decodeFromString<T>(text)
     }.getOrNull()
 
+    /** Compresses to a temp file then renames over the target: bounded size, no torn writes. */
     private fun writeAtomic(file: File, text: String) {
         runCatching {
             val tmp = File(dir, file.name + ".tmp")
-            tmp.writeText(text)
+            val compressed = ByteArrayOutputStream().use { out ->
+                GZIPOutputStream(out).use { gzip ->
+                    gzip.write(text.toByteArray(Charsets.UTF_8))
+                }
+                out.toByteArray()
+            }
+            tmp.writeBytes(compressed)
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)

@@ -98,13 +98,20 @@ data class RepoSnapshot(
     val complete: Boolean = false,
     /** Sorted id + version + zipSha256 of the installed packs this snapshot was read from. */
     val packFingerprint: String = "",
+    /**
+     * Fingerprint of just the packs that feed each display section. On a pack change, only the
+     * sections whose fingerprint actually moved are re-read; the rest are reused from this cache.
+     * Additive and display-only: it never carries a dose, a body or a fabricated value.
+     */
+    val sectionFingerprints: Map<String, String> = emptyMap(),
 ) {
     companion object {
         /**
          * Bump when the shape or its meaning changes, so an old file is ignored instead of misread.
          * v3 adds display-only article/drug identities, the completeness flag and the installed-pack
          * fingerprint: a cached paint never stands in for live dosing data unless all three match.
-         * v3.1 adds cached generic-database evidence; additive fields read fine from an older file.
+         * v3.1 adds cached generic-database evidence and v3.2 per-section fingerprints; both are
+         * additive, so an older file still decodes and simply forces a full refresh once.
          */
         const val VERSION = 3
 

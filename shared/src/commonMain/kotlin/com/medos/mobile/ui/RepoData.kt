@@ -25,6 +25,7 @@ import com.medos.mobile.data.Source
 import com.medos.mobile.data.calculatorCatalog
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackTableInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -61,6 +62,54 @@ private fun contentDigest(value: String): String {
     return "${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}"
 }
 
+/** The independently reloadable slices of the identity snapshot. */
+internal object RepoCacheSections {
+    const val DOCUMENTS = "documents"
+    const val ARTICLES = "articles"
+    const val BANKS = "banks"
+    const val DRUGS = "drugs"
+    const val GLOSSARY = "glossary"
+    /** Metadata for every SQLite file; a change to any pack invalidates it. */
+    const val INDEX = "index"
+    val FAST: Set<String> = setOf(DOCUMENTS, ARTICLES, BANKS, DRUGS, GLOSSARY)
+}
+
+/**
+ * Per-section fingerprints, computed from the installed packs' own manifests only — no database is
+ * opened. A section is re-read from disk only when the packs that can feed it actually changed; an
+ * edit to a single question bank no longer forces documents, articles, drugs and the glossary to be
+ * parsed again. Filtered packs are chosen by the family/table evidence the installer already stored.
+ */
+internal fun repoSectionFingerprints(packs: List<InstalledPack>): Map<String, String> {
+    fun tables(p: InstalledPack): Set<String> = p.manifest.tables.values.asSequence()
+        .flatMap { it.asSequence() }.map { it.name.lowercase() }.toSet()
+    fun family(p: InstalledPack) = ModuleFamily.ofPack(p.id, p.title, p.manifest.source)
+
+    val isQbank = { p: InstalledPack ->
+        family(p) == ModuleFamily.QBANK || p.id.startsWith("qbank-", true) ||
+            tables(p).let { "questions" in it && "answers" in it }
+    }
+    val isDrug = { p: InstalledPack ->
+        family(p) == ModuleFamily.DRUGS || tables(p).any { it == "drugs" || it == "drug_reference" }
+    }
+    val isGlossary = { p: InstalledPack -> tables(p).any { "glossary" in it } }
+    val isReading = { p: InstalledPack ->
+        val f = family(p)
+        val t = tables(p)
+        f == ModuleFamily.UPTODATE || f == ModuleFamily.LIBRARY ||
+            f == ModuleFamily.UWORLD || f == ModuleFamily.AMBOSS ||
+            "topics" in t || ("toc" in t && "docs" in t) || "diseases" in t || "aliases" in t
+    }
+    return mapOf(
+        RepoCacheSections.DOCUMENTS to installedPackFingerprint(packs.filter(isReading)),
+        RepoCacheSections.ARTICLES to installedPackFingerprint(packs.filter { isReading(it) || isDrug(it) }),
+        RepoCacheSections.BANKS to installedPackFingerprint(packs.filter(isQbank)),
+        RepoCacheSections.DRUGS to installedPackFingerprint(packs.filter(isDrug)),
+        RepoCacheSections.GLOSSARY to installedPackFingerprint(packs.filter(isGlossary)),
+        RepoCacheSections.INDEX to installedPackFingerprint(packs),
+    )
+}
+
 /**
  * One snapshot of the heavy lists every screen needs: documents, drugs, question banks, the
  * glossary count and the integrity status.
@@ -83,6 +132,8 @@ class RepoData(
     private val cache: RepoSnapshotCache? = null,
     /** DB-index phase hook; opens nested databases, so it is never called during first paint. */
     private val nestedDiscovery: () -> Unit = {},
+    /** Published installed packs; used to fingerprint each section without opening any database. */
+    private val packsProvider: () -> List<InstalledPack> = { emptyList() },
     /** Published, IO-computed canonical fingerprint; empty by default for previews. */
     private val fingerprintProvider: () -> String = { "" },
 ) {
@@ -239,23 +290,42 @@ class RepoData(
     }
 
     /**
-     * Startup reads: identity lists only. Drug rules, renal data and interactions are deliberately
-     * NOT read here — [ensureLiveLists] loads them on the first dosing screen. One-shot per installed
-     * fingerprint; concurrent callers share one run.
+     * Identity reads only. Drug rules, renal data and interactions are deliberately NOT read here —
+     * [ensureLiveLists] loads them on the first dosing screen. One-shot per installed fingerprint;
+     * concurrent callers share one run. [sections] names the slices whose source packs changed; the
+     * rest are reused from the cache that [prime] just painted. An empty set still updates the
+     * fingerprint and snapshot bookkeeping without reopening any database.
      */
-    suspend fun ensureFastLists() {
+    suspend fun ensureFastLists(sections: Set<String>? = null) {
         val fp = fingerprintProvider()
-        if (fastFingerprint == fp && loaded) return
+        val todo = sections ?: RepoCacheSections.FAST
+        if (fastFingerprint == fp && loaded && todo.isEmpty()) return
         withContext(Dispatchers.IO) {
             liveMutex.withLock {
                 val current = fingerprintProvider()
-                if (fastFingerprint == current && loaded) return@withLock
+                if (fastFingerprint == current && loaded && todo.isEmpty()) return@withLock
                 val fastMark = Diagnostics.mark()
-                documents = repo.allDocuments()
-                clinicalArticles = repo.clinicalArticles()
-                quizBanks = repo.quizBanks()
-                drugs = repo.drugIdentities()
-                glossaryCount = repo.glossaryCount()
+                val reads = ArrayList<String>()
+                if (RepoCacheSections.DOCUMENTS in todo) {
+                    documents = repo.allDocuments()
+                    reads += "docs"
+                }
+                if (RepoCacheSections.ARTICLES in todo) {
+                    clinicalArticles = repo.clinicalArticles()
+                    reads += "articles"
+                }
+                if (RepoCacheSections.BANKS in todo) {
+                    quizBanks = repo.quizBanks()
+                    reads += "banks"
+                }
+                if (RepoCacheSections.DRUGS in todo) {
+                    drugs = repo.drugIdentities()
+                    reads += "drugs"
+                }
+                if (RepoCacheSections.GLOSSARY in todo) {
+                    glossaryCount = repo.glossaryCount()
+                    reads += "glossary"
+                }
                 loaded = true
                 stale = false
                 fastFingerprint = current
@@ -272,6 +342,7 @@ class RepoData(
                     RepoDiagnostic(
                         "load_fast", target = "snapshot",
                         kv = Diagnostics.sanitizeKv(
+                            "reads" to reads.joinToString(","),
                             "docs" to documents.size, "articles" to clinicalArticles.size,
                             "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
                             "fp" to shortHash(current),
@@ -328,28 +399,36 @@ class RepoData(
         repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
         val usableCache = prime()
         val fp = fingerprintProvider()
-        if (fastFingerprint == fp && loaded) {
-            // Cheap identity lists already match these packs (e.g. a second changes emission).
-        } else if (!usableCache) {
-            // Absent, old, incomplete or fingerprint-mismatched: refresh the cheap identity lists.
-            ensureFastLists()
+        val currentSections = repoSectionFingerprints(packsProvider())
+        val cachedSections = primedSnapshot?.sectionFingerprints.orEmpty()
+        // A complete, matching snapshot skips every read. Otherwise only the slices whose source
+        // packs actually changed are re-read; everything else stays as painted from the cache.
+        val dirty = when {
+            usableCache || (fastFingerprint == fp && loaded) -> emptySet()
+            else -> RepoCacheSections.FAST.filterTo(LinkedHashSet()) {
+                cachedSections[it] != currentSections[it]
+            }
         }
+        ensureFastLists(dirty)
         val fastDone = Diagnostics.mark()
         val gapMs = Diagnostics.elapsedMs(fastDone)
         repo.diagnostic(
             RepoDiagnostic(
                 "load_gap", target = "snapshot",
-                kv = Diagnostics.sanitizeKv("since_fast_ms" to gapMs), durMs = gapMs,
+                kv = Diagnostics.sanitizeKv("since_fast_ms" to gapMs, "reads" to dirty.joinToString(",")),
+                durMs = gapMs,
             ),
         )
         // Later phase: the DB metadata index. An empty list is safe until it lands — DB-dependent
         // gating (Tools, Sanford, DDx/Pathways evidence) simply appears a moment later. Nested
         // discovery opens SQLite files, so it belongs here, never in the fingerprint or first paint.
-        // A complete, matching snapshot already painted this evidence on first paint. The fingerprint
-        // includes each pack's zip SHA, so no database can have changed without invalidating that
-        // cache: reopening every SQLite file here (seconds on a large install) is pure waste.
+        // The index fingerprint covers every installed pack, so no database can have changed without
+        // invalidating it: reopening every SQLite file here (seconds on a large install) is waste.
         val indexMark = Diagnostics.mark()
-        if (usableCache) {
+        val indexFresh = usableCache ||
+            (primedSnapshot != null &&
+                cachedSections[RepoCacheSections.INDEX] == currentSections[RepoCacheSections.INDEX])
+        if (indexFresh) {
             dbIndexLoaded = true
             revision += 1
             repo.diagnostic(
@@ -410,6 +489,7 @@ class RepoData(
         version = RepoSnapshot.VERSION,
         complete = true,
         packFingerprint = fp,
+        sectionFingerprints = repoSectionFingerprints(packsProvider()),
         documents = documents.map { SnapshotDocument(it.id, it.title, it.subtitle) },
         banks = quizBanks.map { b ->
             SnapshotBank(

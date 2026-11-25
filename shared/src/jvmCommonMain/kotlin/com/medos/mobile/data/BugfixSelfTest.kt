@@ -13,9 +13,12 @@ import com.medos.mobile.data.packs.ResourceDbV3
 import com.medos.mobile.data.packs.ResourceManifestV3
 import com.medos.mobile.data.packs.ResourceV3Json
 import com.medos.mobile.ui.installedPackFingerprint
+import com.medos.mobile.ui.repoSectionFingerprints
+import com.medos.mobile.ui.RepoCacheSections
 import com.medos.mobile.ui.RepoData
 import com.medos.mobile.ui.RepoSnapshot
 import com.medos.mobile.ui.RepoSnapshotCache
+import com.medos.mobile.ui.repoSnapshotCache
 import com.medos.mobile.ui.SnapshotArticle
 import com.medos.mobile.ui.SnapshotBank
 import com.medos.mobile.ui.SnapshotDocument
@@ -23,6 +26,7 @@ import com.medos.mobile.ui.SnapshotDrug
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 
 /**
  * Task-specific coverage for the rewrite/data-core bug-fix pass: Item 1 (path-derived naming),
@@ -322,8 +326,46 @@ object BugfixSelfTest {
         val targeted = repoHit.detailReads == 1 && detailOne?.rules?.size == 1 &&
             detailTwo?.rules?.size == 1 && repoHit.liveReads == 2
 
+        // Incremental: with a mismatched overall fingerprint but only one stale section, just that
+        // section is re-read from the repository; the other four are reused from the painted cache.
+        val currentSections = repoSectionFingerprints(emptyList())
+        val partial = complete.copy(
+            packFingerprint = "old",
+            sectionFingerprints = currentSections + (RepoCacheSections.BANKS to "stale"),
+        )
+        val repoPartial = CountingRepo()
+        val rdPartial = RepoData(
+            repoPartial, MemorySnapshotCache(partial),
+            packsProvider = { emptyList() }, fingerprintProvider = { "fp" },
+        )
+        runBlocking { rdPartial.reload() }
+        val incremental = repoPartial.fastReads == 1 && rdPartial.loaded &&
+            rdPartial.quizBanks.single().name == "Live bank" &&
+            rdPartial.documents.single().title == "Cached doc"
+
+        // Disk cache: gzip magic on write, exact round-trip, no growth on rewrite, and a legacy
+        // plain-JSON single file still reads (marked incomplete so it refreshes once).
+        val root = createTempDirectory("medos-cache-selftest").toFile()
+        val disk = repoSnapshotCache(root.absolutePath)
+        val diskSnap = complete.copy(sectionFingerprints = currentSections)
+        disk.write(diskSnap)
+        val identities = File(root, ".cache/repo-identities.json")
+        val magic = identities.readBytes().copyOf(2)
+        val size1 = identities.length()
+        disk.write(diskSnap)
+        val size2 = identities.length()
+        val reread = disk.read()
+        val gzipOk = magic[0].toInt() and 0xff == 0x1f && magic[1].toInt() and 0xff == 0x8b &&
+            size1 == size2 && reread?.complete == true &&
+            reread.sectionFingerprints == currentSections && reread.documents.size == 1
+        val legacyRoot = createTempDirectory("medos-cache-legacy-selftest").toFile()
+        File(legacyRoot, ".cache").mkdirs()
+        File(legacyRoot, ".cache/repo-snapshot.json").writeText(RepoSnapshot.json.encodeToString(complete))
+        val legacyRead = repoSnapshotCache(legacyRoot.absolutePath).read()
+        val legacyOk = legacyRead != null && !legacyRead.complete && legacyRead.documents.size == 1
+
         return painted && mismatch && liveOnDemand && stalePaint && incomplete &&
-            oneShot && oneShotStable && resetOnChange && targeted
+            oneShot && oneShotStable && resetOnChange && targeted && incremental && gzipOk && legacyOk
     }
 
     /** Five cheap identity reads at startup, and the rule read once on demand. Synthetic data only. */

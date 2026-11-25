@@ -97,6 +97,7 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             repo,
             packs?.store?.root?.let { repoSnapshotCache(it) },
             fingerprintProvider = { import.installedFingerprint },
+            packsProvider = { import.installed },
             nestedDiscovery = { packs?.store?.discoverNestedOnIo() },
         )
     }
