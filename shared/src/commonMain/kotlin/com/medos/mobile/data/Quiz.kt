@@ -32,6 +32,14 @@ data class QuizBank(
      * the family label, so an imported NBME bank never lands in Core Qbanks.
      */
     val external: Boolean = false,
+    /**
+     * Stable identity of the source database this bank came from — never the install folder or pack
+     * id. Several packs/folders can belong to one source; External grouping uses this id so one
+     * source (e.g. "Medical Database") shows as a single group with its vendors beneath it.
+     */
+    val sourceId: String = "",
+    /** The source's own title, used verbatim as the External group label. */
+    val sourceTitle: String = "",
 ) {
     /** The bank's own subjects that actually hold imported questions. */
     val usableSubjects: List<QuizSubject> get() = subjects.filter { it.questionCount > 0 }

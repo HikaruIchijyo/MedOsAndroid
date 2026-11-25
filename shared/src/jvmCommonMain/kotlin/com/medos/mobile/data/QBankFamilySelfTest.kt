@@ -9,6 +9,7 @@ import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.QBankLane
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
+import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.data.packs.qbankLane
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -61,6 +62,32 @@ object QBankFamilySelfTest {
             qbankLane(QuizBank(10, "NBME", "medos-qbanks", 1, external = true)) == QBankLane.EXTERNAL)
         check("imported qbank-* pack stays in External",
             qbankLane(QuizBank(11, "Sample", "qbank-example", 1, external = true)) == QBankLane.EXTERNAL)
+
+        // External grouping is by source database id, never by the medos-data install folder. Two
+        // packs from one source merge into one source group; a different source gets its own group.
+        val external = listOf(
+            QuizBank(21, "NBME 1", "medos-data-a", 1, family = "NBME", external = true,
+                sourceId = "src-medical", sourceTitle = "Medical Database"),
+            QuizBank(22, "Prometric 1", "medos-data-b", 1, family = "Prometric", external = true,
+                sourceId = "src-medical", sourceTitle = "Medical Database"),
+            QuizBank(23, "NBME 2", "medos-data-c", 1, family = "NBME", external = true,
+                sourceId = "src-other", sourceTitle = "Other Database"),
+            QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld"),
+        )
+        val rows = qbankGroups(external)
+        val sourceRows = rows.filter { it.sourceId.isNotBlank() }
+        check("one source id gives one External source group",
+            sourceRows.map { it.sourceId } == listOf("src-medical", "src-other"),
+            sourceRows.map { it.sourceId }.joinToString())
+        check("source label is the source title, not the install folder",
+            rows.any { it.sourceId == "src-medical" && it.sourceTitle == "Medical Database" } &&
+                rows.none { it.sourceTitle.contains("medos-data", true) })
+        check("vendors from one source share that source group",
+            rows.filter { it.family == "NBME" }.size == 2)
+        check("Core vendors have no source layer",
+            rows.none { it.family == "UWorld" && it.sourceId.isNotBlank() })
+        check("Core and External lanes stay separate",
+            rows.count { it.lane != null } == 2)
 
         // ── Repository-level: incremental subject/family import, no restart ──────────────────────
         val work = createTempDirectory("medos-qbank-family-selftest").toFile()
@@ -165,6 +192,11 @@ object QBankFamilySelfTest {
             check("imported NBME bank keeps its real family", importedBank?.family == "NBME", importedBank?.family.orEmpty())
             check("imported NBME bank is marked external", importedBank?.external == true)
             check("imported NBME bank lands in External", importedBank?.let(::qbankLane) == QBankLane.EXTERNAL)
+            check("source identity comes from the source artifact",
+                importedBank?.sourceId == "synthetic-sha", importedBank?.sourceId.orEmpty())
+            check("source title comes from the source name, not the install folder",
+                importedBank?.sourceTitle == "nbme" && "medos-qbanks" !in importedBank?.sourceTitle.orEmpty(),
+                importedBank?.sourceTitle.orEmpty())
         } finally {
             work.deleteRecursively()
         }

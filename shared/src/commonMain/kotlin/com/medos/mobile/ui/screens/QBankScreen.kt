@@ -27,9 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
-import com.medos.mobile.data.packs.QBankLane
+import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.qbankFamilies
-import com.medos.mobile.data.packs.qbankLane
+import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.loadPackImage
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
@@ -90,18 +90,27 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     // First picker level. Saved state keeps the chosen source across a process death; a source
     // whose pack was uninstalled is dropped so we never show an empty family.
     var family by rememberSaveable { mutableStateOf<String?>(null) }
+    // External families are scoped to their source database, so the same vendor under two sources
+    // never merges into one bank list. Core leaves this null.
+    var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
     val families = remember(banks) { qbankFamilies(banks) }
 
     // A stale recent falls back here with a preselected family; consume that one-shot hint.
     LaunchedEffect(Unit) {
         data.activeQuizFamily?.let { hint ->
-            if (family == null) family = hint
+            if (family == null) {
+                family = hint
+                sourceId = banks.firstOrNull { it.family == hint }?.sourceId?.ifBlank { null }
+            }
             data.activeQuizFamily = null
         }
     }
 
     LaunchedEffect(families) {
-        if (family != null && family !in families) family = null
+        if (family != null && family !in families) {
+            family = null
+            sourceId = null
+        }
     }
 
     LaunchedEffect(rd.loaded) {
@@ -124,7 +133,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
 
     // Back walks subjects → banks → sources, then leaves Q-Bank to the parent.
     PlatformBackHandler(enabled = bank != null || family != null) {
-        if (bank != null) leaveBank() else family = null
+        if (bank != null) leaveBank() else { family = null; sourceId = null }
     }
 
     if (bank == null) {
@@ -148,15 +157,21 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                     onOpen("question")
                 },
                 onIncorrect = { onOpen("incorrect") },
-                onPick = { picked -> family = picked; query = "" },
+                onPick = { picked ->
+                    family = picked.family
+                    sourceId = picked.sourceId.ifBlank { null }
+                    query = ""
+                },
             )
         } else {
             BankPicker(
-                family = family!!, banks = banks.filter { it.family == family },
+                family = family!!, banks = banks.filter { b ->
+                    b.family == family && (sourceId == null || b.sourceId == sourceId)
+                },
                 repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
-                onBack = { family = null; query = "" },
+                onBack = { family = null; sourceId = null; query = "" },
                 onPick = { picked ->
                     data.activeQuizBankId = picked.id
                     data.activeQuizSubjectId = null
@@ -254,15 +269,6 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
 
 // ───────── Step 0: sources / families ─────────
 
-/** One display row in the family picker: exactly one of lane / step / family is set. */
-private data class FamilyRow(
-    val key: String,
-    val lane: String? = null,
-    val step: String? = null,
-    val family: String = "",
-    val banks: List<QuizBank> = emptyList(),
-)
-
 /**
  * The top level groups the many per-exam banks by their source family — NBME's assessment forms,
  * UWorld's steps, Mehlman's books — so a flat wall of 60 banks becomes a short list of sources.
@@ -272,7 +278,7 @@ private fun FamilyPicker(
     families: List<String>, banks: List<QuizBank>, loading: Boolean,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
     resume: QuizResume?, onBack: (() -> Unit)?,
-    onResume: (QuizResume) -> Unit, onIncorrect: () -> Unit, onPick: (String) -> Unit,
+    onResume: (QuizResume) -> Unit, onIncorrect: () -> Unit, onPick: (QBankGroup) -> Unit,
 ) {
     val x = Med.extras
     val tone = x.amber
@@ -280,54 +286,14 @@ private fun FamilyPicker(
     val shown = remember(families, banks, needle) {
         if (needle.isEmpty()) families
         else families.filter { f ->
-            f.contains(needle, true) || banks.any { it.family == f && it.name.contains(needle, true) }
+            f.contains(needle, true) || banks.any { b ->
+                b.family == f && (b.name.contains(needle, true) || b.sourceTitle.contains(needle, true))
+            }
         }
     }
-    // Two separate sections, assigned from each bank's own pack origin: Core Qbanks are our PC-data
-    // packs, External Qbanks are every other pack (e.g. an imported "Example Medical Database").
-    // Grouping per bank means a family can never pull banks from both lanes into one section.
-    // Inside a lane, PC-style Step headers appear only when the installed banks really carry that
-    // token; families with no Step token get no invented sub-header. Every heading here is a group
-    // label — no stored family/vendor name is rewritten or forced into a lane.
-    val grouped = remember(shown, banks) {
-        fun stepOf(text: String): String? = when {
-            text.contains("step 1", true) -> "Step 1"
-            text.contains("step 2", true) -> "Step 2 CK"
-            text.contains("step 3", true) -> "Step 3"
-            else -> null
-        }
-        val out = ArrayList<FamilyRow>()
-        val keep = shown.toSet()
-        val byLane = linkedMapOf<QBankLane, LinkedHashMap<String, MutableList<QuizBank>>>()
-        banks.forEach { bank ->
-            val f = bank.family
-            if (f.isBlank() || f !in keep) return@forEach
-            byLane.getOrPut(qbankLane(bank)) { linkedMapOf() }
-                .getOrPut(f) { ArrayList() } += bank
-        }
-        QBankLane.entries.forEach { lane ->
-            val families = byLane[lane].orEmpty()
-            if (families.isEmpty()) return@forEach
-            out += FamilyRow(key = "lane:${lane.name}", lane = lane.title)
-            val steps = linkedMapOf<String, MutableList<Pair<String, List<QuizBank>>>>()
-            val plain = ArrayList<Pair<String, List<QuizBank>>>()
-            families.forEach { (f, inFamily) ->
-                val label = stepOf(f) ?: inFamily.firstOrNull()?.name?.let(::stepOf)
-                val entry = f to inFamily
-                if (label == null) plain += entry else steps.getOrPut(label) { ArrayList() }.add(entry)
-            }
-            steps.forEach { (label, entries) ->
-                out += FamilyRow(key = "step:${lane.name}:$label", step = label)
-                entries.forEach { (f, inFamily) ->
-                    out += FamilyRow(key = "family:${lane.name}:$f", family = f, banks = inFamily)
-                }
-            }
-            plain.forEach { (f, inFamily) ->
-                out += FamilyRow(key = "family:${lane.name}:$f", family = f, banks = inFamily)
-            }
-        }
-        out
-    }
+    // Grouping is pure (QBankFamily.qbankGroups): Core → vendors; External → source database id →
+    // vendors. A source id is never the install folder/pack id, so one source shows as one group.
+    val grouped = remember(shown, banks) { qbankGroups(banks, shown.toSet()) }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
     // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
@@ -403,9 +369,10 @@ private fun FamilyPicker(
             }
             items(grouped, key = { it.key }) { row ->
                 when {
-                    row.lane != null -> SectionLabel(row.lane)
-                    row.step != null -> SectionLabel(row.step)
-                    else -> FamilyCard(row.family, row.banks, progress) { onPick(row.family) }
+                    row.lane != null -> SectionLabel(row.laneTitle)
+                    row.sourceId.isNotBlank() -> SectionLabel(row.sourceTitle)
+                    row.step.isNotBlank() -> SectionLabel(row.step)
+                    else -> FamilyCard(row.family, row.banks, progress) { onPick(row) }
                 }
             }
         }

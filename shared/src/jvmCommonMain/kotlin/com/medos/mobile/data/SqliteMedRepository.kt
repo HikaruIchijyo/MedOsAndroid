@@ -1175,7 +1175,24 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val pack: String, val rel: String, val name: String, val id: Int,
         val family: String, val iconPath: String?, val subject: String = "",
         val external: Boolean = false,
+        val sourceId: String = "", val sourceTitle: String = "",
     )
+
+    /**
+     * Identity of the source database a bank was read from. Install folders and pack ids are only
+     * containers: several `medos-data` folders can hold banks from one source. The recorded source
+     * artifact identity wins, then its own name/path, then the pack's own title — never the folder.
+     * Values come verbatim from the pack manifest; the display title only loses a file extension.
+     */
+    private fun sourceIdentity(pack: InstalledPack): Pair<String, String> {
+        val m = pack.manifest
+        val pathName = m.sourcePath.trim().substringAfterLast('/').substringAfterLast('\\')
+        val sourceName = m.rawSourceName.trim().ifBlank { pathName }.ifBlank { m.source.trim() }
+        val title = sourceName.ifBlank { m.title.trim() }.ifBlank { pack.id }
+        val id = m.rawSourceSha256.trim().ifBlank { title }
+        val label = title.substringBeforeLast('.', title).trim().ifBlank { title }
+        return id to label
+    }
 
     private var quizDbs: List<QuizDb>? = null
     private var quizBanksCache: List<QuizBank>? = null
@@ -1313,6 +1330,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             val packFamily = packFamilyEnum?.title ?: bankFamily(pack.title, pack.manifest.source)
             val genericPack = packFamilyEnum == null || packFamilyEnum == ModuleFamily.OTHER
             val imported = isImportedPack(pack)
+            val (sourceId, sourceTitle) = sourceIdentity(pack)
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
@@ -1338,7 +1356,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
-                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken, imported)
+                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken, imported, sourceId, sourceTitle)
             }
         }
         val sorted = out.sortedBy { it.name.lowercase() }
@@ -1400,7 +1418,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             QuizBank(
                 qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family,
                 rel = qdb.rel, subjectToken = qdb.subject, iconPath = qdb.iconPath,
-                external = qdb.external,
+                external = qdb.external, sourceId = qdb.sourceId, sourceTitle = qdb.sourceTitle,
             )
         }
         quizBanksCache = banks

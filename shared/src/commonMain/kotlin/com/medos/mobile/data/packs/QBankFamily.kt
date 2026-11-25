@@ -73,3 +73,76 @@ fun qbankLane(packId: String): QBankLane {
  */
 fun qbankLane(bank: QuizBank): QBankLane =
     if (bank.external) QBankLane.EXTERNAL else qbankLane(bank.packId)
+
+/**
+ * One display row of the Q-Bank picker: a lane header, an External source header, an optional Step
+ * header, or a family with its real banks. Pure so grouping can be checked without Compose.
+ */
+data class QBankGroup(
+    val key: String,
+    val lane: QBankLane? = null,
+    val laneTitle: String = "",
+    val sourceId: String = "",
+    val sourceTitle: String = "",
+    val step: String = "",
+    val family: String = "",
+    val banks: List<QuizBank> = emptyList(),
+)
+
+/**
+ * Group banks for the picker. Core (our original PC data) goes straight to vendor families;
+ * External is keyed by the source database id, never by the install folder or pack id, so several
+ * packs from one source show as one group with their vendors beneath it. Step headers appear only
+ * where the source's own text carries a Step token; no stored label is rewritten.
+ */
+fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<QBankGroup> {
+    fun stepOf(text: String): String? = when {
+        text.contains("step 1", true) -> "Step 1"
+        text.contains("step 2", true) -> "Step 2 CK"
+        text.contains("step 3", true) -> "Step 3"
+        else -> null
+    }
+    val byLane = linkedMapOf<QBankLane, LinkedHashMap<String, LinkedHashMap<String, MutableList<QuizBank>>>>()
+    banks.forEach { bank ->
+        val family = bank.family
+        if (family.isBlank() || (onlyFamilies != null && family !in onlyFamilies)) return@forEach
+        val lane = qbankLane(bank)
+        val source = if (lane == QBankLane.CORE) "" else bank.sourceId.ifBlank { bank.sourceTitle }.ifBlank { bank.packId }
+        byLane.getOrPut(lane) { linkedMapOf() }
+            .getOrPut(source) { linkedMapOf() }
+            .getOrPut(family) { ArrayList() } += bank
+    }
+    val out = ArrayList<QBankGroup>()
+    QBankLane.entries.forEach { lane ->
+        val sources = byLane[lane].orEmpty()
+        if (sources.isEmpty()) return@forEach
+        out += QBankGroup(key = "lane:${lane.name}", lane = lane, laneTitle = lane.title)
+        sources.forEach { (sourceId, families) ->
+            val label = families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty()
+            if (lane == QBankLane.EXTERNAL && sourceId.isNotBlank()) {
+                out += QBankGroup(
+                    key = "source:${lane.name}:$sourceId", sourceId = sourceId,
+                    sourceTitle = label.ifBlank { sourceId },
+                )
+            }
+            val prefix = if (sourceId.isBlank()) lane.name else "$lane.name:$sourceId"
+            val steps = linkedMapOf<String, MutableList<Pair<String, List<QuizBank>>>>()
+            val plain = ArrayList<Pair<String, List<QuizBank>>>()
+            families.forEach { (family, inFamily) ->
+                val step = stepOf(family) ?: inFamily.firstOrNull()?.name?.let(::stepOf)
+                val entry = family to inFamily
+                if (step == null) plain += entry else steps.getOrPut(step) { ArrayList() }.add(entry)
+            }
+            steps.forEach { (step, entries) ->
+                out += QBankGroup(key = "step:$prefix:$step", step = step)
+                entries.forEach { (family, inFamily) ->
+                    out += QBankGroup(key = "family:$prefix:$family", family = family, banks = inFamily)
+                }
+            }
+            plain.forEach { (family, inFamily) ->
+                out += QBankGroup(key = "family:$prefix:$family", family = family, banks = inFamily)
+            }
+        }
+    }
+    return out
+}

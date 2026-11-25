@@ -38,6 +38,9 @@ data class SnapshotBank(
     val subjectToken: String = "",
     /** Imported-pack origin; old cache files default to false until the live read replaces them. */
     val external: Boolean = false,
+    /** Source database identity/title; old cache files leave them blank until a live read paints them. */
+    val sourceId: String = "",
+    val sourceTitle: String = "",
 )
 
 /** Display identity of one Clinical row. The reader still fetches its body from the live repository. */
