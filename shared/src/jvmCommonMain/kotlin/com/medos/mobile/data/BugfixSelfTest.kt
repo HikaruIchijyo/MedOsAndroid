@@ -1,6 +1,7 @@
 package com.medos.mobile.data
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.data.packs.ModuleFamily
@@ -11,6 +12,7 @@ import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.ResourceDbV3
 import com.medos.mobile.data.packs.ResourceManifestV3
 import com.medos.mobile.data.packs.ResourceV3Json
+import com.medos.mobile.ui.installedPackFingerprint
 import com.medos.mobile.ui.RepoData
 import com.medos.mobile.ui.RepoSnapshot
 import com.medos.mobile.ui.RepoSnapshotCache
@@ -134,6 +136,9 @@ object BugfixSelfTest {
                 PackManifest(schemaVersion = PackJson.SCHEMA_VERSION, id = "owner", title = "Owner", installBytes = 1),
             ))
 
+            // Nested discovery is a later, DB-index phase; the app calls it explicitly before the
+            // metadata index. The cached snapshot is complete and immutable after this call.
+            store.discoverNestedOnIo()
             val installed = store.installed()
             val nestedPack = installed.firstOrNull { it.title == "Micromedex Pediatrics 2024" }
             val loosePack = installed.firstOrNull { it.id == "nested-owner-data-loose-sqlite" }
@@ -187,13 +192,34 @@ object BugfixSelfTest {
             val inlineOpenOk = inline.phaseTimeline.any { it.event == "reader_open" && "inline=true" in it.message }
             inline.activeSanfordDocumentId = null
             val inlineCloseOk = inline.activeSanfordDocumentId == null
+            // Watchdog: one simulated 701 ms stall, one structured line, duration and phase tag
+            // only. Content-hash sensitivity: the same pack id/version with different zip bytes (or
+            // legacy entry digests) must change the one canonical fingerprint.
+            MainThreadWatchdog.resetForTest()
+            val emitted = ArrayList<String>()
+            MainThreadWatchdog.record(701L) { ms ->
+                emitted += Diagnostics.format(
+                    Diagnostics.Phase.START, "main_thread_stall",
+                    kv = Diagnostics.sanitizeKv("stall_ms" to ms),
+                )
+            }
+            val watchdogOk = MainThreadWatchdog.stallCount == 1 &&
+                MainThreadWatchdog.lastStallMs == 701L && emitted.size == 1 &&
+                "stall_ms=701" in emitted.single() && "phase=start" in emitted.single()
+            val base = PackManifest(id = "p", version = "1", zipSha256 = "aaa")
+            val changed = base.copy(zipSha256 = "bbb")
+            val legacy = base.copy(zipSha256 = "", entries = listOf(PackEntryInfo("data/a.db", 1, "sha-a", "stored")))
+            val legacyChanged = legacy.copy(entries = listOf(PackEntryInfo("data/a.db", 1, "sha-b", "stored")))
+            fun fp(m: PackManifest) = installedPackFingerprint(listOf(InstalledPack(m, "dir", 0)))
+            val fingerprintOk = fp(base) != fp(changed) && fp(legacy) != fp(legacyChanged) &&
+                installedPackFingerprint(emptyList()).isEmpty()
             val sanitizersOk =
                 Diagnostics.sanitizeRelPath("/sdcard/MedOs/packs/vendor/a.sqlite") == "vendor/a.sqlite" &&
                     Diagnostics.sanitizeFileName("/sdcard/MedOs/packs/vendor/a.sqlite") == "a.sqlite" &&
                     Diagnostics.exceptionClass(IllegalStateException("secret path")) == "IllegalStateException" &&
                     "query=REDACTED" in Diagnostics.format(
                         Diagnostics.Phase.SEARCH, "probe", kv = Diagnostics.sanitizeKv("query" to "never logged"),
-                    ) && escapeOk && bridgeOk && inlineOpenOk && inlineCloseOk
+                    ) && escapeOk && bridgeOk && inlineOpenOk && inlineCloseOk && watchdogOk && fingerprintOk
             check("discovery · good DBs indexed, corrupt DB skipped",
                 peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" } &&
                     indexDiagnosticOk && sanitizersOk,

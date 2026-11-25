@@ -47,6 +47,13 @@ class ImportController(
     var installed by mutableStateOf<List<InstalledPack>>(emptyList())
         private set
 
+    /**
+     * The one canonical installed-pack fingerprint. Seeded with the deterministic empty value so a
+     * first composition never walks the packs folder; published atomically with [installed] on IO.
+     */
+    var installedFingerprint by mutableStateOf(installedPackFingerprint(emptyList()))
+        private set
+
     /** Files in the import folder that are new or newer than what is installed. */
     var found by mutableStateOf<List<PackFile>>(emptyList())
         private set
@@ -139,10 +146,13 @@ class ImportController(
      * [installed] (via LocalInstalledPacks), so a single assignment keeps every viewer on the same
      * view of the device; no screen ever calls store.installed() itself.
      */
-    private suspend fun publishInstalled(p: PackSources) {
+    private suspend fun publishInstalled(p: PackSources) = withContext(Dispatchers.IO) {
         val mark = Diagnostics.mark()
-        val snapshot = withContext(Dispatchers.IO) { p.store.installed() }
+        val snapshot = p.store.installed()
+        // The content-sensitive fingerprint is computed here on IO too, never during composition.
+        val fingerprint = installedPackFingerprint(snapshot)
         installed = snapshot
+        installedFingerprint = fingerprint
         data.logEvent(
             Diagnostics.Phase.MODULE, "packs_snapshot",
             kv = Diagnostics.sanitizeKv("installed" to snapshot.size),
@@ -249,10 +259,14 @@ class ImportController(
                 // Pathway 2: pick up hand-extracted folders on every device rescan, not just at
                 // startup, so unzipping files while the app is open still adopts them.
                 adoptUncompressed(p)
-                val now = withContext(Dispatchers.IO) { p.store.installed() }
+                val (now, nowFingerprint) = withContext(Dispatchers.IO) {
+                    val snapshot = p.store.installed()
+                    snapshot to installedPackFingerprint(snapshot)
+                }
                 val pending = withContext(Dispatchers.IO) { p.installer.pendingDetailed(p.importFolder) }
                 val after = now.map { "${it.id}:${it.manifest.version}:${it.manifest.zipSha256}" }.toSet()
                 installed = now
+                installedFingerprint = nowFingerprint
                 // Only the display list changes. The import queue is owned by tryBegin and a rescan
                 // can never swap it out from under a running single-file import.
                 publishPending(pending, "rescan_done")

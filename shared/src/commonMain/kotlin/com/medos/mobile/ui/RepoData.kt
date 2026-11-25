@@ -36,11 +36,29 @@ import kotlinx.coroutines.withContext
  */
 fun installedPackFingerprint(packs: List<InstalledPack>): String = packs
     .map { p ->
-        listOf(p.id, p.manifest.version, p.manifest.zipSha256)
+        // Legacy packs have no zip SHA: fall back to their manifest's per-file content digests so a
+        // changed payload still changes the one canonical fingerprint. Callers compute this on IO.
+        val content = p.manifest.zipSha256.ifBlank {
+            p.manifest.entries.sortedBy { it.path }
+                .joinToString("|") { "${it.path.length}:${it.path}:${it.bytes}:${it.sha256}" }
+                .let(::contentDigest)
+        }
+        listOf(p.id, p.manifest.version, content)
             .joinToString(":") { value -> "${value.length}:$value" }
     }
     .sorted()
     .joinToString(";")
+
+/** Bounded deterministic digest of a content identity string; never itself a log payload. */
+private fun contentDigest(value: String): String {
+    var h1 = 0x811c9dc5u
+    var h2 = 0x9e3779b9u
+    for (c in value) {
+        h1 = (h1 xor c.code.toUInt()) * 16777619u
+        h2 = (h2 xor c.code.toUInt().rotateRight(7)) * 2246822519u
+    }
+    return "${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}"
+}
 
 /**
  * One snapshot of the heavy lists every screen needs: documents, drugs, question banks, the
@@ -62,7 +80,9 @@ fun installedPackFingerprint(packs: List<InstalledPack>): String = packs
 class RepoData(
     private val repo: MedRepository,
     private val cache: RepoSnapshotCache? = null,
-    /** Supplied by `MedApp` from `packs.store.installed()`; empty by default for previews. */
+    /** DB-index phase hook; opens nested databases, so it is never called during first paint. */
+    private val nestedDiscovery: () -> Unit = {},
+    /** Published, IO-computed canonical fingerprint; empty by default for previews. */
     private val fingerprintProvider: () -> String = { "" },
 ) {
 
@@ -252,10 +272,13 @@ class RepoData(
             ),
         )
         // Later phase: the DB metadata index. An empty list is safe until it lands — DB-dependent
-        // gating (Tools, Sanford, DDx/Pathways evidence) simply appears a moment later. The bumped
-        // revision refreshes composition with the real snapshot.
+        // gating (Tools, Sanford, DDx/Pathways evidence) simply appears a moment later. Nested
+        // discovery opens SQLite files, so it belongs here, never in the fingerprint or first paint.
         val indexMark = Diagnostics.mark()
-        genericDbIndex = withContext(Dispatchers.IO) { repo.genericDbIndex() }
+        genericDbIndex = withContext(Dispatchers.IO) {
+            nestedDiscovery()
+            repo.genericDbIndex()
+        }
         dbIndexLoaded = true
         revision += 1
         repo.diagnostic(

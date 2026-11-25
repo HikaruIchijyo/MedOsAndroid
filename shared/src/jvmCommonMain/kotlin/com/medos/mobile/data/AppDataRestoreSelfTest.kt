@@ -35,8 +35,9 @@ object AppDataRestoreSelfTest {
         first.openNextAsTab = true
         first.openTab(OpenTab("reader:12", "Sepsis", "Clinical", "reader:12", OpenTab.KIND_READER))
 
-        // Second session: the constructor used to throw NPE here.
-        val second = AppData(store)
+        // Second session: the constructor used to throw NPE here. The app defers these reads to IO;
+        // the self-test drives the same ordered restore explicitly.
+        val second = AppData(store, restoreOnCreate = false).also { it.restoreAll() }
         // The logging setter writes once per real change and never on a no-op. Folded into the
         // existing "open tab" check below so the restore-path count stays the same.
         val logsBefore = second.logs.size

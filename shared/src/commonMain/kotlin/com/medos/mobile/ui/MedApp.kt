@@ -56,7 +56,11 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     val userStore = storage as? UserDataStore
     var dataRevision by remember { mutableStateOf(0) }
     val vm = remember(storage, dataRevision) { AppViewModel(storage) }
-    val data = remember(storage, dataRevision) { AppData(storage) }
+    // The nine saved-state reads are SQLite reads: the app defers them to IO and paints the shell
+    // only once the restored tab bookmarks the Router will read are available.
+    val data = remember(storage, dataRevision) { AppData(storage, restoreOnCreate = false) }
+    var restored by remember(dataRevision) { mutableStateOf(false) }
+    LaunchedEffect(data) { data.restoreAllOnIo(); restored = true }
     val settings = vm.settings
     val applyIcon = rememberAppIconSetter()
     val appLock = rememberAppLock()
@@ -77,18 +81,20 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             if (ImportForeground.active) ImportForeground.runningInBackground = true
         } else if (wentBackground && settings.appLock) { unlocked = false; wentBackground = false }
     }
-    // The heavy lists are read once, off the main thread, and shared by every screen. The last
-    // snapshot in the packs folder is painted first, so a restart shows content immediately.
-    val repoData = remember(repo, packs) {
-        RepoData(
-            repo,
-            packs?.store?.root?.let { repoSnapshotCache(it) },
-            fingerprintProvider = { installedPackFingerprint(packs?.store?.installed().orEmpty()) },
-        )
-    }
     // A process-lifetime scope: an import must not be cancelled by closing the Logs sheet, leaving
     // the Modules screen, or the Activity being recreated (plan C1).
     val import = remember(repo, packs, data) { ImportController(repo, packs, data, applicationScope()) }
+    // The heavy lists are read once, off the main thread, and shared by every screen. The last
+    // snapshot in the packs folder is painted first, so a restart shows content immediately. The
+    // fingerprint is a pure read of the controller's published state — never a pack scan here.
+    val repoData = remember(repo, packs, import) {
+        RepoData(
+            repo,
+            packs?.store?.root?.let { repoSnapshotCache(it) },
+            fingerprintProvider = { import.installedFingerprint },
+            nestedDiscovery = { packs?.store?.discoverNestedOnIo() },
+        )
+    }
     // Repository/RepoData diagnostics used to die in the no-op default sink. Install the bridge
     // before the first reload() below (effects run in declaration order), so a startup load is
     // visible in the phase timeline. kv/dur/out/reason/target are already bounded by the producer
@@ -103,6 +109,17 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         }
         onDispose { repo.setDiagnosticSink(null) }
     }
+    // One ticker for the process: report a main-thread block once, as a duration and a phase tag
+    // only. No stack samples, no content, no per-tick allocation beyond the time mark.
+    DisposableEffect(data) {
+        MainThreadWatchdog.install(applicationScope()) { stallMs ->
+            data.logEvent(
+                Diagnostics.Phase.START, "main_thread_stall",
+                kv = Diagnostics.sanitizeKv("stall_ms" to stallMs),
+            )
+        }
+        onDispose { }
+    }
     // One features_ready line per shell, from an effect — availableFeatures() itself stays pure.
     FeaturesReadyLog(data)
     // Onboarding's "Import full app data" opens the system file picker directly. importPath() starts
@@ -113,10 +130,14 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
 
     LaunchedEffect(settings.appIcon) { applyIcon(settings.appIcon.id) }
 
-    // Reloads on first composition and again whenever a pack is installed or removed, so an import
-    // shows up everywhere without restarting the app. All the disk reads happen on Dispatchers.IO.
-    LaunchedEffect(repo, repoData) {
-        repo.changes.collect { repoData.reload() }
+    // Reloads once the saved-state restore has landed, and again whenever a pack is installed or
+    // removed, so an import shows up everywhere without restarting the app. All disk reads happen
+    // on Dispatchers.IO; a restored tab is available before the shell builds its Router.
+    LaunchedEffect(repo, repoData, restored) {
+        if (!restored) return@LaunchedEffect
+        var seen = repo.changes.value
+        repoData.reload()
+        repo.changes.collect { change -> if (change != seen) { seen = change; repoData.reload() } }
     }
 
     // Seed diagnostics once, from what is actually installed — no invented history.
@@ -204,6 +225,9 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
                         },
                     )
                     settings.appLock && !unlocked -> AppLockScreen(appLock) { unlocked = true }
+                    // A single short IO wait before the first content frame: both shells read the
+                    // restored active tab when they are created, so create them only after it lands.
+                    !restored -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     else -> {
                         StorageAccessBanner()
                         BoxWithConstraints(Modifier.fillMaxSize().weight(1f)) {
@@ -404,10 +428,15 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val navigateBack: () -> Unit = {
         val openSheet = sheet
         when {
-            // The inline Sanford topic is owned by AppData, so Back closes it through the same
-            // API the screen uses; only a false result lets navigation continue.
+            // A sheet owns Back while it is open: dismiss it first, then (only when the sheet has
+            // actually closed) consume the hidden Sanford topic. The old order consumed the topic
+            // while the sheet stayed on screen (BUGFIX).
+            openSheet != null -> {
+                val next = previousSheet(openSheet)
+                closeSheet(next)
+                if (next == null && route == "drugs") data.consumeSanfordBack()
+            }
             route == "drugs" && data.consumeSanfordBack() -> Unit
-            openSheet != null -> closeSheet(previousSheet(openSheet))
             inQuestionBlock && !questionBlockFinished -> confirmLeaveQuiz = true
             router.canGoBack -> router.back()
             atTabRoot -> {

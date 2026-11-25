@@ -168,6 +168,18 @@ interface PackStore {
 
     fun installed(): List<InstalledPack>
 
+    /**
+     * Immutable cached view of the installed packs, built without opening any database. Composition
+     * and fingerprinting read this; stores without nested discovery simply return [installed].
+     */
+    fun installedSnapshot(): List<InstalledPack> = installed()
+
+    /**
+     * Later startup phase: discover databases nested under installed packs. This opens SQLite files,
+     * so it is never called from composition, fingerprinting or the first paint.
+     */
+    fun discoverNestedOnIo() {}
+
     fun find(id: String): InstalledPack?
 
     /** Absolute path of [relPath] inside pack [id], or null when the pack or file is missing. */

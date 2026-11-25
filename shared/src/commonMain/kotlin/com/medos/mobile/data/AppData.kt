@@ -74,7 +74,14 @@ class ReaderState {
  * App-wide mutable content. TODO: swap for repositories; the UI only depends on these shapes.
  * Everything that changes state also writes to [logs], so the Logs screen is always meaningful.
  */
-class AppData(private val storage: SettingsStorage? = null) {
+class AppData(
+    private val storage: SettingsStorage? = null,
+    /**
+     * False in the app: the nine saved-state reads are SQLite reads and must not run while the
+     * first frame is being composed. Tests and previews keep the old synchronous behaviour.
+     */
+    private val restoreOnCreate: Boolean = true,
+) {
     /** Starts empty — only real events from this session are recorded. Capped at 500 lines. */
     val logs = mutableStateListOf<LogEntry>()
     /**
@@ -607,7 +614,19 @@ class AppData(private val storage: SettingsStorage? = null) {
      * NPE on any device with saved book progress, highlights, bookmarks or notes — the app crashed
      * before its first frame while a fresh install (nothing to restore) worked fine.
      */
-    init { restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory(); restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights(); restoreQuizSession() }
+    init { if (restoreOnCreate) restoreAll() }
+
+    /**
+     * The nine restores, in their original order and with their original error semantics. Kept as a
+     * plain function so it can be called from an init block (previews/tests) or from [restoreAllOnIo].
+     */
+    internal fun restoreAll() {
+        restoreTabs(); restoreActiveBook(); restoreBookProgress(); restoreCalcHistory()
+        restoreRecentSearches(); restoreRecentItems(); restoreLibrary(); restoreHighlights(); restoreQuizSession()
+    }
+
+    /** App startup path: all saved-state reads on IO, off the main thread. */
+    suspend fun restoreAllOnIo() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { restoreAll() }
 
     private companion object {
         /** Stable identity for dedupe: the path-derived key wins over the stale numeric route. */

@@ -63,20 +63,52 @@ class JvmPackStore(override val root: String) : PackStore {
     /** Cached manifests for nested DBs that had no manifest of their own. */
     private val nestedSynthetic = HashMap<String, InstalledPack>()
 
-    override fun installed(): List<InstalledPack> = synchronized(lock) {
+    override fun installed(): List<InstalledPack> = installedSnapshot()
+
+    /**
+     * Top-level packs only: manifest reads under a short lock, never the DB-opening nested walk.
+     * The returned list is immutable and shared by composition and fingerprint publication.
+     */
+    override fun installedSnapshot(): List<InstalledPack> = synchronized(lock) {
         all?.let { return it }
         val dirs = rootDir().listFiles() ?: run { all = emptyList(); return emptyList() }
         val top = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
             .mapNotNull { dir -> read(dir) }
-        nested.clear()
-        nestedSynthetic.clear()
-        // Generic discovery: a pack may contain nested `data/<name>/` folders with their own
-        // manifest (e.g. a vendor database copied in verbatim), or loose SQLite files that no pack
-        // manifest declares. Register both in place — no special case, no re-import, no copy.
-        val discovered = top.flatMap { pack -> discoverNested(pack) }
-        val list = (top + discovered).distinctBy { it.id }.sortedBy { it.title.lowercase() }
+        val list = top.distinctBy { it.id }.sortedBy { it.title.lowercase() }
         all = list
         list
+    }
+
+    /**
+     * DB-index phase only: walk installed packs for nested manifests and loose SQLite files. The
+     * merged list replaces the cached snapshot in one assignment, so a reader of [installed] always
+     * sees a complete list. When called with an empty snapshot, first discovers all top-level packs
+     * from the directory structure so the cached list is complete.
+     */
+    override fun discoverNestedOnIo() {
+        var merged: List<InstalledPack> = emptyList()
+        synchronized(lock) {
+            val snapshot = all
+            // If all is still empty, discover top-level packs from the directory structure first.
+            if (snapshot == null || snapshot.isEmpty()) {
+                val dirs = rootDir().listFiles() ?: run { all = emptyList(); return }
+                val tops = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
+                    .mapNotNull { dir -> read(dir) }
+                nested.clear()
+                nestedSynthetic.clear()
+                val discovered = tops.flatMap { pack -> discoverNested(pack) }
+                merged = (tops + discovered).distinctBy { it.id }.sortedBy { it.title.lowercase() }
+                all = merged
+                return
+            }
+            val base = snapshot
+            nested.clear()
+            nestedSynthetic.clear()
+            val tops = base.filter { File(rootDir(), it.id).isDirectory }
+            val discovered = tops.flatMap { pack -> discoverNested(pack) }
+            merged = (base + discovered).distinctBy { it.id }.sortedBy { it.title.lowercase() }
+            all = merged
+        }
     }
 
     override fun find(id: String): InstalledPack? {
