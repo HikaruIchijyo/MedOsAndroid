@@ -255,7 +255,13 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
 // ───────── Step 0: sources / families ─────────
 
 /** One display row in the family picker: exactly one of lane / step / family is set. */
-private data class FamilyRow(val lane: String? = null, val step: String? = null, val family: String? = null)
+private data class FamilyRow(
+    val key: String,
+    val lane: String? = null,
+    val step: String? = null,
+    val family: String = "",
+    val banks: List<QuizBank> = emptyList(),
+)
 
 /**
  * The top level groups the many per-exam banks by their source family — NBME's assessment forms,
@@ -277,37 +283,48 @@ private fun FamilyPicker(
             f.contains(needle, true) || banks.any { it.family == f && it.name.contains(needle, true) }
         }
     }
-    // Two lanes by pack origin: Core Qbanks are the app's own PC-archive packs, External Qbanks are
-    // banks the user imported. Inside a lane, PC-style Step headers appear only when the installed
-    // banks really carry that token; families with no Step token get no invented sub-header.
-    // Every label here is a group heading — no stored family/vendor name is rewritten.
+    // Two separate sections, assigned from each bank's own pack origin: Core Qbanks are our PC-data
+    // packs, External Qbanks are every other pack (e.g. an imported "Example Medical Database").
+    // Grouping per bank means a family can never pull banks from both lanes into one section.
+    // Inside a lane, PC-style Step headers appear only when the installed banks really carry that
+    // token; families with no Step token get no invented sub-header. Every heading here is a group
+    // label — no stored family/vendor name is rewritten or forced into a lane.
     val grouped = remember(shown, banks) {
+        fun stepOf(text: String): String? = when {
+            text.contains("step 1", true) -> "Step 1"
+            text.contains("step 2", true) -> "Step 2 CK"
+            text.contains("step 3", true) -> "Step 3"
+            else -> null
+        }
         val out = ArrayList<FamilyRow>()
-        val byLane = linkedMapOf<String, MutableList<String>>()
-        shown.forEach { f ->
-            val packId = banks.firstOrNull { it.family == f }?.packId.orEmpty()
-            byLane.getOrPut(qbankLane(packId).title) { ArrayList() }.add(f)
+        val keep = shown.toSet()
+        val byLane = linkedMapOf<QBankLane, LinkedHashMap<String, MutableList<QuizBank>>>()
+        banks.forEach { bank ->
+            val f = bank.family
+            if (f.isBlank() || f !in keep) return@forEach
+            byLane.getOrPut(qbankLane(bank.packId)) { linkedMapOf() }
+                .getOrPut(f) { ArrayList() } += bank
         }
         QBankLane.entries.forEach { lane ->
-            val laneFamilies = byLane[lane.title].orEmpty()
-            if (laneFamilies.isEmpty()) return@forEach
-            out += FamilyRow(lane = lane.title)
-            val steps = linkedMapOf<String, MutableList<String>>()
-            val plain = ArrayList<String>()
-            laneFamilies.forEach { f ->
-                val label = when {
-                    f.contains("step 1", true) || banks.any { it.family == f && it.name.contains("step 1", true) } -> "Step 1"
-                    f.contains("step 2", true) || banks.any { it.family == f && it.name.contains("step 2", true) } -> "Step 2 CK"
-                    f.contains("step 3", true) || banks.any { it.family == f && it.name.contains("step 3", true) } -> "Step 3"
-                    else -> null
+            val families = byLane[lane].orEmpty()
+            if (families.isEmpty()) return@forEach
+            out += FamilyRow(key = "lane:${lane.name}", lane = lane.title)
+            val steps = linkedMapOf<String, MutableList<Pair<String, List<QuizBank>>>>()
+            val plain = ArrayList<Pair<String, List<QuizBank>>>()
+            families.forEach { (f, inFamily) ->
+                val label = stepOf(f) ?: inFamily.firstOrNull()?.name?.let(::stepOf)
+                val entry = f to inFamily
+                if (label == null) plain += entry else steps.getOrPut(label) { ArrayList() }.add(entry)
+            }
+            steps.forEach { (label, entries) ->
+                out += FamilyRow(key = "step:${lane.name}:$label", step = label)
+                entries.forEach { (f, inFamily) ->
+                    out += FamilyRow(key = "family:${lane.name}:$f", family = f, banks = inFamily)
                 }
-                if (label == null) plain += f else steps.getOrPut(label) { ArrayList() }.add(f)
             }
-            steps.forEach { (label, fs) ->
-                out += FamilyRow(step = label)
-                fs.forEach { out += FamilyRow(family = it) }
+            plain.forEach { (f, inFamily) ->
+                out += FamilyRow(key = "family:${lane.name}:$f", family = f, banks = inFamily)
             }
-            plain.forEach { out += FamilyRow(family = it) }
         }
         out
     }
@@ -384,18 +401,11 @@ private fun FamilyPicker(
             if (shown.isEmpty()) {
                 item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
             }
-            items(grouped, key = {
-                it.lane?.let { lane -> "lane:$lane" }
-                    ?: it.step?.let { step -> "step:$step" }
-                    ?: "family:${it.family.orEmpty()}"
-            }) { row ->
+            items(grouped, key = { it.key }) { row ->
                 when {
                     row.lane != null -> SectionLabel(row.lane)
                     row.step != null -> SectionLabel(row.step)
-                    else -> {
-                        val f = row.family.orEmpty()
-                        FamilyCard(f, banks.filter { it.family == f }, progress) { onPick(f) }
-                    }
+                    else -> FamilyCard(row.family, row.banks, progress) { onPick(row.family) }
                 }
             }
         }

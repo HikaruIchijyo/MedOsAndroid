@@ -43,15 +43,25 @@ fun qbankFamilies(banks: List<QuizBank>): List<String> =
 
 /**
  * The two lanes at the top of the Q-Bank picker. Assignment is by pack origin, never by rewriting
- * a stored vendor/family name: the app's own PC-archive packs carry the fixed [ModuleFamily] ids,
- * while a bank a user imported from a third-party zip gets its own id.
+ * a stored vendor/family name: a bank from our own PC-data archive carries a known [ModuleFamily]
+ * id (or an official `qbank-*` id), while a bank the user imported gets its own pack id. Nothing is
+ * forced into either lane — a lane simply lists the real banks whose packs belong to it.
  */
 enum class QBankLane(val title: String) {
     CORE("Core Qbanks"),
     EXTERNAL("External Qbanks"),
 }
 
-/** The lane a bank belongs to, read only from the pack id it already carries. */
-fun qbankLane(packId: String): QBankLane =
-    if (ModuleFamily.entries.any { it.id.equals(packId.trim(), true) }) QBankLane.CORE
-    else QBankLane.EXTERNAL
+/**
+ * The lane a bank belongs to, read only from the pack id it already carries.
+ *
+ * Core is our PC data: the fixed family packs plus the official independent qbank packs. The
+ * generic "Medical Databases" catch-all (`medos-data`) and every other/third-party pack — e.g. an
+ * "Example Medical Database" the user imported — stay in External, so the two sections never mix.
+ */
+fun qbankLane(packId: String): QBankLane {
+    val id = packId.trim()
+    val core = ModuleFamily.entries.any { it != ModuleFamily.OTHER && it.id.equals(id, true) } ||
+        id.startsWith("qbank-", true) || id.contains("-qbank", true)
+    return if (core) QBankLane.CORE else QBankLane.EXTERNAL
+}
