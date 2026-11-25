@@ -95,7 +95,9 @@ val LocalInstalledPacks = staticCompositionLocalOf<List<InstalledPack>> { emptyL
 fun availableFeatures(): List<Feature> {
     val installedPacks = LocalInstalledPacks.current
     val rd = LocalRepoData.current
-    val loaded = rd.loaded
+    // A stale cache paints identities instantly while a live refresh runs. Keep the full tile set
+    // for that window too, so newly installed packs do not make the bar blink during the refresh.
+    val loaded = rd.loaded && !rd.stale
     val genericDbs = rd.genericDbIndex
     // classify() is pure (two in-memory snapshots only); memoize it so a scroll never regroups.
     val hasTools = remember(installedPacks, genericDbs) {

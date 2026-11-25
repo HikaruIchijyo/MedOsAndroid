@@ -61,6 +61,29 @@ data class SnapshotDrug(
     val source: String = "",
 )
 
+/**
+ * Display evidence for one installed SQLite file, cached so DDx/Pathways/Tools/Sanford tiles can be
+ * derived on first paint without reopening any database. Table row counts are display estimates
+ * only and never feed dosing.
+ */
+@Serializable
+data class SnapshotGenericDb(
+    val packId: String = "",
+    val packTitle: String = "",
+    val relPath: String = "",
+    val bytes: Long = 0L,
+    val tables: List<String> = emptyList(),
+    val knownSchema: Boolean = false,
+    val schemaKind: String = "",
+)
+
+/**
+ * The full set of display identities the tiles need before any clinical load: documents, banks,
+ * article/drug identities, the glossary count and generic-database evidence. This is the in-memory
+ * contract the UI paints from; the disk layer may split it into separate files (see the JVM cache).
+ */
+typealias RepoIdentities = RepoSnapshot
+
 @Serializable
 data class RepoSnapshot(
     val version: Int = VERSION,
@@ -69,6 +92,8 @@ data class RepoSnapshot(
     val glossaryCount: Int = 0,
     val articles: List<SnapshotArticle> = emptyList(),
     val drugs: List<SnapshotDrug> = emptyList(),
+    /** Generic-database display evidence, so DB-gated tiles paint before the index phase lands. */
+    val genericDbs: List<SnapshotGenericDb> = emptyList(),
     /** false on every older file and on a partial write: such a cache may paint, but never skip live. */
     val complete: Boolean = false,
     /** Sorted id + version + zipSha256 of the installed packs this snapshot was read from. */
@@ -79,6 +104,7 @@ data class RepoSnapshot(
          * Bump when the shape or its meaning changes, so an old file is ignored instead of misread.
          * v3 adds display-only article/drug identities, the completeness flag and the installed-pack
          * fingerprint: a cached paint never stands in for live dosing data unless all three match.
+         * v3.1 adds cached generic-database evidence; additive fields read fine from an older file.
          */
         const val VERSION = 3
 

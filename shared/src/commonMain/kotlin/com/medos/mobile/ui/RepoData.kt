@@ -25,6 +25,7 @@ import com.medos.mobile.data.Source
 import com.medos.mobile.data.calculatorCatalog
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.PackTableInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -107,6 +108,15 @@ class RepoData(
         private set
 
     /**
+     * True when the painted identities came from a cache whose fingerprint does not match the packs
+     * installed now (or from a torn/migrated file). Identities still paint instantly; a live refresh
+     * is running in the background. Clinical identities may be shown, but dosing stays gated on
+     * [liveListsLoaded], never on this flag.
+     */
+    var stale by mutableStateOf(false)
+        private set
+
+    /**
      * True ONLY after the live repository read for the current installed-pack fingerprint. Cached
      * drugs carry no rules; dosing screens must gate on this flag, never on [loaded].
      */
@@ -144,7 +154,7 @@ class RepoData(
      * Returns true only for a complete v3 file whose fingerprint matches the packs installed now —
      * that is the sole condition under which [reload] may skip the five heavy reads.
      */
-    private suspend fun prime(): Boolean {
+    internal suspend fun prime(): Boolean {
         val fp = fingerprintProvider()
         if (!primed) {
             primed = true
@@ -188,6 +198,15 @@ class RepoData(
                 RealDrug(it.drugId, it.name, it.drugClass, emptyList(), emptyList(), emptyList(), it.source)
             }
             glossaryCount = snapshot.glossaryCount
+            // Paint cached DB evidence too, so DDx/Pathways/Tools/Sanford tiles are derived from the
+            // same instant snapshot instead of waiting for the later index phase.
+            genericDbIndex = snapshot.genericDbs.map { db ->
+                GenericDbRef(
+                    packId = db.packId, packTitle = db.packTitle, relPath = db.relPath, bytes = db.bytes,
+                    tables = db.tables.map { name -> PackTableInfo(name) },
+                    knownSchema = db.knownSchema, schemaKind = db.schemaKind,
+                )
+            }
             val usable = complete && match
             repo.diagnostic(
                 RepoDiagnostic(
@@ -205,9 +224,13 @@ class RepoData(
             )
         }
         val snapshot = primedSnapshot ?: return false
+        val currentFp = fingerprintProvider()
         val usable = snapshot.version == RepoSnapshot.VERSION && snapshot.complete &&
-            snapshot.packFingerprint == fp
-        if (usable) loaded = true
+            snapshot.packFingerprint == currentFp
+        // Flash first paint: any current-version cache paints its identities immediately. A
+        // mismatched/torn cache is marked stale and the caller still runs a background live refresh.
+        if (snapshot.version == RepoSnapshot.VERSION) loaded = true
+        stale = !usable
         return usable
     }
 
@@ -231,6 +254,7 @@ class RepoData(
                 drugs = repo.realDrugs()
                 glossaryCount = repo.glossaryCount()
                 loaded = true
+                stale = false
                 liveListsLoaded = true
                 liveFingerprint = fp
                 val snapshot = currentSnapshot(fp)
@@ -288,6 +312,13 @@ class RepoData(
                 durMs = Diagnostics.elapsedMs(indexMark),
             ),
         )
+        // The fast-phase snapshot was written before DB evidence existed. Once the index lands,
+        // rewrite it so the next cold start can derive every tile from identities alone.
+        if (liveListsLoaded && liveFingerprint == fingerprintProvider()) {
+            val withIndex = currentSnapshot(liveFingerprint.orEmpty())
+            primedSnapshot = withIndex
+            runCatching { cache?.write(withIndex) }
+        }
         // Integrity scan last: it reads every installed pack's manifest and must not delay the UI.
         val statusMark = Diagnostics.mark()
         status = withContext(Dispatchers.IO) { repo.dataStatus() }
@@ -334,6 +365,12 @@ class RepoData(
         },
         drugs = drugs.map { SnapshotDrug(it.drugId, it.name, it.drugClass, it.source) },
         glossaryCount = glossaryCount,
+        genericDbs = genericDbIndex.map { db ->
+            SnapshotGenericDb(
+                packId = db.packId, packTitle = db.packTitle, relPath = db.relPath, bytes = db.bytes,
+                tables = db.tables.map { it.name }, knownSchema = db.knownSchema, schemaKind = db.schemaKind,
+            )
+        },
     )
 
     /** Bounded, deterministic 8-hex digest — the raw fingerprint never reaches a log line. */

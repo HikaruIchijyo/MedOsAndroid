@@ -263,7 +263,7 @@ object BugfixSelfTest {
             rdHit.quizBanks.size == 1 && rdHit.drugs.size == 1 && rdHit.glossaryCount == 5 &&
             rdHit.documents.single().sections.isEmpty() && rdHit.drugs.single().rules.isEmpty() &&
             rdHit.clinicalArticles.single().title == "Cached article" &&
-            rdHit.loaded && !rdHit.liveListsLoaded && repoHit.liveReads == 0
+            rdHit.loaded && !rdHit.stale && !rdHit.liveListsLoaded && repoHit.liveReads == 0
 
         val repoMiss = CountingRepo()
         val cacheMiss = MemorySnapshotCache(complete)
@@ -271,7 +271,17 @@ object BugfixSelfTest {
         runBlocking { rdMiss.reload() }
         val mismatch = repoMiss.liveReads == 5 && rdMiss.liveListsLoaded && rdMiss.loaded &&
             cacheMiss.snapshot?.complete == true && cacheMiss.snapshot?.packFingerprint == "changed" &&
-            cacheMiss.snapshot?.articles?.size == 1 && cacheMiss.snapshot?.drugs?.size == 1
+            cacheMiss.snapshot?.articles?.size == 1 && cacheMiss.snapshot?.drugs?.size == 1 &&
+            // Generic-DB evidence is persisted in the identities cache so tiles derive on next paint.
+            cacheMiss.snapshot?.genericDbs?.any { "pathways" in it.tables } == true
+
+        // Flash first paint: a mismatched cache paints identities immediately, marked stale, before
+        // any of the five live reads run. Dosing still gates on liveListsLoaded, not on loaded/stale.
+        val repoStale = CountingRepo()
+        val rdStale = RepoData(repoStale, MemorySnapshotCache(complete)) { "changed" }
+        runBlocking { rdStale.prime() }
+        val stalePaint = rdStale.loaded && rdStale.stale && rdStale.documents.size == 1 &&
+            rdStale.genericDbIndex.isEmpty() && repoStale.liveReads == 0 && !rdStale.liveListsLoaded
 
         val repoOld = CountingRepo()
         val cacheOld = MemorySnapshotCache(complete.copy(complete = false))
@@ -286,7 +296,7 @@ object BugfixSelfTest {
         runBlocking { rdChanged.ensureLiveLists() }
         val resetOnChange = repoHit.liveReads == 10 && rdChanged.liveListsLoaded
 
-        return painted && mismatch && incomplete && oneShot && resetOnChange
+        return painted && mismatch && stalePaint && incomplete && oneShot && resetOnChange
     }
 
     /** Counts exactly the five startup reads, with harmless synthetic display identities. */
@@ -318,6 +328,10 @@ object BugfixSelfTest {
             liveReads++
             return 7
         }
+
+        override fun genericDbIndex(): List<GenericDbRef> = listOf(
+            GenericDbRef("p", "Pack", "data/x.db", 1, listOf(PackTableInfo("pathways"))),
+        )
     }
 
     private class MemorySnapshotCache(initial: RepoSnapshot?) : RepoSnapshotCache {
