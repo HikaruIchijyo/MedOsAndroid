@@ -24,6 +24,13 @@ expect fun SystemBarsEffect(darkTheme: Boolean)
 expect fun rememberShareAction(): (String) -> Unit
 
 /**
+ * Share a real file (Android: FileProvider content URI, desktop: clipboard text). Returns true when
+ * the share was handed off. Used for saved log files so a long log is not truncated into an intent extra.
+ */
+@Composable
+expect fun rememberShareFileAction(): (path: String) -> Boolean
+
+/**
  * Apply the chosen launcher icon by its id ("a", "b" or "c"). Android toggles the
  * launcher activity-aliases; desktop swaps the window and taskbar image. Safe to call repeatedly.
  */

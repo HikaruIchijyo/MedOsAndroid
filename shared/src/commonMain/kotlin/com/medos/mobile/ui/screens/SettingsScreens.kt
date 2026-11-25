@@ -667,6 +667,13 @@ fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
             SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics)
             SwitchCard(Icons.Rounded.VolumeUp, x.blue, "Sound effects", "Quiet UI sounds; turn off for a fully silent app", settings.sound, vm::setSound)
         } }
+        item { Section("Diagnostics") {
+            SwitchCard(
+                Icons.Rounded.Terminal, x.amber, "Debug logs",
+                "Include low-level timing and module events in Logs; the readable event log stays on either way",
+                settings.debugLogs, vm::setDebugLogs,
+            )
+        } }
     }
 }
 

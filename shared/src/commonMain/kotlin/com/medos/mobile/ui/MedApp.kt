@@ -62,6 +62,8 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     var restored by remember(dataRevision) { mutableStateOf(false) }
     LaunchedEffect(data) { data.restoreAllOnIo(); restored = true }
     val settings = vm.settings
+    // Logs stay human-readable by default; the structured phase trail is opt-in in Settings.
+    LaunchedEffect(settings.debugLogs) { data.debugLogs = settings.debugLogs }
     val applyIcon = rememberAppIconSetter()
     val appLock = rememberAppLock()
     // First run asks for an optional local name; App lock sits in front of the whole UI when on.

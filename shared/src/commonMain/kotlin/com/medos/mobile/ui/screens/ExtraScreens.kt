@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberShareAction
+import com.medos.mobile.rememberShareFileAction
+import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.LogCard
@@ -28,6 +30,9 @@ import com.medos.mobile.ui.sheets.icon
 import com.medos.mobile.ui.sheets.tone
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.Tone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -50,19 +55,41 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
     var filter by remember { mutableStateOf<LogLevel?>(null) }
     var q by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
-    val share = rememberShareAction()
+    val shareFile = rememberShareFileAction()
+    val scope = rememberCoroutineScope()
     val x = Med.extras
     val shown = logs.filter { (filter == null || it.level == filter) && (q.isBlank() || it.message.contains(q.trim(), true) || it.tag.contains(q.trim(), true)) }
+    // Save to the shared MedOs folder first; sharing the real file keeps a long log complete and
+    // avoids truncating it into a text intent extra. Nothing is removed from the screen by saving.
+    val exportLogs: (Boolean) -> Unit = { share ->
+        scope.launch {
+            val name = data.logsFileName()
+            val path = withContext(Dispatchers.IO) { saveMedOsFile(name, data.logsFileText()) }
+            if (path == null) {
+                status = "Could not save logs"
+                data.log(LogLevel.Warn, "Logs", "Save failed · storage refused the file")
+            } else {
+                val delivered = !share || shareFile(path)
+                status = if (share && delivered) "Saved and shared $name"
+                    else if (share) "Saved to MedOs/$name · no app accepted the share"
+                    else "Saved to MedOs/$name"
+                data.log(LogLevel.Info, "Logs", if (share && delivered) "Shared logs file" else "Saved logs file")
+            }
+        }
+    }
 
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             ScreenHeader("Logs", "${logs.size} events", onBack) {
                 IconButton({ clipboard.setText(AnnotatedString(data.logsAsText())); data.log(LogLevel.Info, "Logs", "Copied ${logs.size} events") }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy logs") }
-                IconButton({ share(data.logsAsText()) }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.Share, "Share logs") }
+                IconButton({ exportLogs(false) }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.Save, "Save logs") }
+                IconButton({ exportLogs(true) }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.Share, "Share logs") }
                 IconButton({ confirmClear = true }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Clear logs") }
             }
         }
+        status?.let { s -> item { MedCard { Muted(s, Modifier.padding(16.dp)) } } }
         if (confirmClear) item {
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

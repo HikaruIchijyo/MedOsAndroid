@@ -34,6 +34,15 @@ actual fun rememberShareAction(): (String) -> Unit {
 }
 
 @Composable
+actual fun rememberShareFileAction(): (String) -> Boolean {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    return { path -> runCatching {
+        clipboard.setText(androidx.compose.ui.text.AnnotatedString(java.io.File(path).readText()))
+        true
+    }.getOrDefault(false) }
+}
+
+@Composable
 actual fun rememberAppIconSetter(): (String) -> Unit = { id ->
     runCatching {
         // icon-a/b/c.png live in desktopApp/src/main/resources

@@ -185,6 +185,17 @@ object BugfixSelfTest {
             val bridgeOk = bridged.phaseTimeline.singleOrNull()?.let { e ->
                 e.phase == "module" && e.event == "db_index" && "k=dbs=2" in e.message && "dur=3" in e.message
             } == true
+            // Debug logs are opt-in: turning them off drops the structured trail but keeps the
+            // human-readable log, so the Logs screen stays useful by default. File names are
+            // generated from the clock and never carry content or an absolute path.
+            bridged.debugLogs = false
+            bridged.log(LogLevel.Info, "Logs", "readable event")
+            bridged.logEvent(Diagnostics.Phase.NAV, "hidden_event")
+            val debugGateOk = bridged.logs.size == 2 &&
+                bridged.phaseTimeline.none { it.event == "hidden_event" } &&
+                bridged.logsFileName().matches(Regex("MedOS-logs-\\d{8}-\\d{6}\\.txt")) &&
+                "readable event" in bridged.logsFileText() && "hidden_event" !in bridged.logsFileText()
+            bridged.debugLogs = true
             // The inline Sanford detail is app-owned state: opening it emits reader_open, closing it
             // clears the id so the shell's Back key can consume it first. Folded into this check.
             val inline = AppData()
@@ -219,7 +230,7 @@ object BugfixSelfTest {
                     Diagnostics.exceptionClass(IllegalStateException("secret path")) == "IllegalStateException" &&
                     "query=REDACTED" in Diagnostics.format(
                         Diagnostics.Phase.SEARCH, "probe", kv = Diagnostics.sanitizeKv("query" to "never logged"),
-                    ) && escapeOk && bridgeOk && inlineOpenOk && inlineCloseOk && watchdogOk && fingerprintOk
+                    ) && escapeOk && bridgeOk && debugGateOk && inlineOpenOk && inlineCloseOk && watchdogOk && fingerprintOk
             check("discovery · good DBs indexed, corrupt DB skipped",
                 peds != null && looseRef != null && index.none { it.relPath == "corrupt.sqlite" } &&
                     indexDiagnosticOk && sanitizersOk,

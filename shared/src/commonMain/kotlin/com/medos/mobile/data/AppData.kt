@@ -85,6 +85,12 @@ class AppData(
     /** Starts empty — only real events from this session are recorded. Capped at 500 lines. */
     val logs = mutableStateListOf<LogEntry>()
     /**
+     * Whether structured diagnostic lines (the `phase=…` wire format) are kept. The shell mirrors
+     * the persisted "Debug logs" setting here; tests and previews keep the full trail. Ordinary
+     * human-readable [log] events are always kept, so Logs stays useful with debug logging off.
+     */
+    var debugLogs by mutableStateOf(true)
+    /**
      * Short, separate timeline of structured phase events (64 entries, oldest first). Keeping it
      * apart from [logs] means a busy import cannot push a startup phase out of the diagnostic trail.
      */
@@ -364,6 +370,7 @@ class AppData(
         out: String = Diagnostics.Out.OK,
         reason: String = Diagnostics.Reason.NONE,
     ) {
+        if (!debugLogs) return
         val stamp = Diagnostics.stamp()
         val line = Diagnostics.format(phase, event, target, kv, durMs, out, reason, stamp)
         val level = when (out) {
@@ -390,6 +397,29 @@ class AppData(
 
     /** Oldest first: a timeline reads top-to-bottom, unlike the newest-first event log. */
     fun phaseTimelineAsText() = phaseTimeline.joinToString("\n") { it.message }
+
+    /** A stable, device-safe name for the exported log file; no content or path goes into it. */
+    fun logsFileName(): String {
+        val t = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+        return "MedOS-logs-${t.year}${pad2(t.monthNumber)}${pad2(t.dayOfMonth)}-" +
+            "${pad2(t.hour)}${pad2(t.minute)}${pad2(t.second)}.txt"
+    }
+
+    /**
+     * The file body is the same already-sanitised text the screen shows: no query text, medical
+     * content, secrets or absolute paths. The timeline is included only when debug logging is on.
+     */
+    fun logsFileText(): String = buildString {
+        appendLine("MedOS logs · ${logs.size} events")
+        if (debugLogs && phaseTimeline.isNotEmpty()) {
+            appendLine()
+            appendLine("Phase timeline · oldest first")
+            appendLine(phaseTimelineAsText())
+        }
+        appendLine()
+        appendLine("Events · newest first")
+        appendLine(logsAsText())
+    }
 
     fun saveCalcToHistory() {
         val v = calc.egfr ?: return

@@ -87,6 +87,26 @@ actual fun rememberShareAction(): (String) -> Unit {
 }
 
 @Composable
+actual fun rememberShareFileAction(): (String) -> Boolean {
+    val ctx = LocalContext.current
+    return remember(ctx) { { path: String ->
+        runCatching {
+            val file = java.io.File(path)
+            if (!file.isFile) return@runCatching false
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, file.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(send, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
+    } }
+}
+
+@Composable
 actual fun rememberAppIconSetter(): (String) -> Unit {
     val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     return remember(ctx) {

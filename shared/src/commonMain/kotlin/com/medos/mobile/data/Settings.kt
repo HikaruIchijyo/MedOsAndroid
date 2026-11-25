@@ -42,6 +42,8 @@ data class AppSettings(
     val haptics: Boolean = true,
     /** UI sounds (tab switch, answer feedback). Off is silent; no audio permission is needed. */
     val sound: Boolean = true,
+    /** Low-level structured diagnostic events in Logs. Off leaves the readable event log only. */
+    val debugLogs: Boolean = false,
     val showRecents: Boolean = true,
     /** No tabs at all until tabs are explicitly enabled in Developer options. */
     val tabOpenMode: TabOpenMode = TabOpenMode.Off,
@@ -94,6 +96,7 @@ class AppViewModel(private val storage: SettingsStorage) {
         appIcon = storage.read("app_icon")?.let { id -> AppIcon.entries.firstOrNull { it.id == id } } ?: AppIcon.Shield,
         haptics = storage.read("haptics")?.toBooleanStrictOrNull() ?: true,
         sound = storage.read("sound")?.toBooleanStrictOrNull() ?: true,
+        debugLogs = storage.read("debug_logs")?.toBooleanStrictOrNull() ?: false,
         showRecents = storage.read("show_recents")?.toBooleanStrictOrNull() ?: true,
         // A stored mode is honoured only when browserTabs is on; the gate at every use site keeps
         // old installs tab-free until someone deliberately enables tabs in Developer options.
@@ -123,6 +126,7 @@ class AppViewModel(private val storage: SettingsStorage) {
     fun setAppIcon(i: AppIcon) = save("app_icon", i.id) { copy(appIcon = i) }
     fun setHaptics(v: Boolean) = save("haptics", v.toString()) { copy(haptics = v) }
     fun setSound(v: Boolean) = save("sound", v.toString()) { copy(sound = v) }
+    fun setDebugLogs(v: Boolean) = save("debug_logs", v.toString()) { copy(debugLogs = v) }
     fun setRecents(v: Boolean) = save("show_recents", v.toString()) { copy(showRecents = v) }
     /** Tabs must be on before any non-Off mode can be selected. */
     fun setTabOpenMode(m: TabOpenMode) {
