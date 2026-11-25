@@ -43,6 +43,9 @@ actual fun rememberShareFileAction(): (String) -> Boolean {
 }
 
 @Composable
+actual fun rememberHaptics(): (HapticTick) -> Unit = { }
+
+@Composable
 actual fun rememberAppIconSetter(): (String) -> Unit = { id ->
     runCatching {
         // icon-a/b/c.png live in desktopApp/src/main/resources

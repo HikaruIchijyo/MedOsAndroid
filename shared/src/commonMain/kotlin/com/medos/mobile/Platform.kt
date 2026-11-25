@@ -30,6 +30,13 @@ expect fun rememberShareAction(): (String) -> Unit
 @Composable
 expect fun rememberShareFileAction(): (path: String) -> Boolean
 
+/** Two tactile levels; no duration or pattern is invented, the platform owns the feel. */
+enum class HapticTick { Selection, Confirm }
+
+/** Real vibration on Android (VIBRATE permission), a no-op on desktop. */
+@Composable
+expect fun rememberHaptics(): (HapticTick) -> Unit
+
 /**
  * Apply the chosen launcher icon by its id ("a", "b" or "c"). Android toggles the
  * launcher activity-aliases; desktop swaps the window and taskbar image. Safe to call repeatedly.

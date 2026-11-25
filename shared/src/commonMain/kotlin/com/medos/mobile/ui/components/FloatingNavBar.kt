@@ -21,12 +21,12 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.medos.mobile.HapticTick
+import com.medos.mobile.rememberHaptics
 import com.medos.mobile.ui.theme.LocalNavColors
 
 /** [idleIcon] (outlined) is shown when not selected, [icon] (filled) when selected. */
@@ -38,7 +38,7 @@ data class BarItem(val label: String, val icon: ImageVector, val idleIcon: Image
  */
 @Composable
 fun FloatingNavBar(items: List<BarItem>, haptics: Boolean, modifier: Modifier = Modifier) {
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberHaptics()
     val nav = LocalNavColors.current
     val shape = RoundedCornerShape(28.dp)
     Row(
@@ -55,7 +55,7 @@ fun FloatingNavBar(items: List<BarItem>, haptics: Boolean, modifier: Modifier = 
             Column(
                 Modifier.weight(weight).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(tile)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
-                        if (haptics && !item.selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (haptics && !item.selected) haptic(HapticTick.Selection)
                         item.onClick()
                     },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,

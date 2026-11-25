@@ -19,8 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
+import com.medos.mobile.HapticTick
 import com.medos.mobile.applicationScope
 import com.medos.mobile.exitApp
+import com.medos.mobile.rememberHaptics
 import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
 import com.medos.mobile.rememberFilePicker
@@ -427,7 +429,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             else -> null
         }
     }
+    val haptic = rememberHaptics()
     val navigateBack: () -> Unit = {
+        if (settings.haptics) haptic(HapticTick.Selection)
         val openSheet = sheet
         when {
             // A sheet owns Back while it is open: dismiss it first, then (only when the sheet has

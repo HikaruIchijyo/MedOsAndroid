@@ -107,6 +107,21 @@ actual fun rememberShareFileAction(): (String) -> Boolean {
 }
 
 @Composable
+actual fun rememberHaptics(): (HapticTick) -> Unit {
+    val view = LocalView.current
+    return remember(view) { { tick: HapticTick ->
+        val constant = when (tick) {
+            HapticTick.Selection -> android.view.HapticFeedbackConstants.CLOCK_TICK
+            HapticTick.Confirm -> android.view.HapticFeedbackConstants.CONTEXT_CLICK
+        }
+        // View-level haptics work on every API level, unlike Compose's TextHandleMove which most
+        // devices ignore. The global "haptic feedback" setting is still respected.
+        view.performHapticFeedback(constant)
+        Unit
+    } }
+}
+
+@Composable
 actual fun rememberAppIconSetter(): (String) -> Unit {
     val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     return remember(ctx) {
