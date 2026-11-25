@@ -73,8 +73,8 @@ private fun peekPreview(repo: MedRepository, route: String?): String {
         }
         r.startsWith("glossary:") -> repo.glossaryDefinition(r.removePrefix("glossary:")).orEmpty()
         r.startsWith("drug:") -> {
-            val id = r.removePrefix("drug:").toIntOrNull()
-            repo.realDrugs().firstOrNull { it.drugId == id }?.let { d ->
+            val id = r.removePrefix("drug:").toIntOrNull() ?: return ""
+            repo.drugDetail(id)?.let { d ->
                 listOfNotNull(
                     d.drugClass.takeIf { it.isNotBlank() },
                     d.rules.firstOrNull()?.notes?.takeIf { !it.isNullOrBlank() },

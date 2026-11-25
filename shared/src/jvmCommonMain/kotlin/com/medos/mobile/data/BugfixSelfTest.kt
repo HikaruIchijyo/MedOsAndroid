@@ -305,8 +305,14 @@ object BugfixSelfTest {
         runBlocking { rdChanged.ensureLiveLists() }
         val resetOnChange = repoHit.liveReads == 2 && rdChanged.liveListsLoaded
 
+        // One monograph is read by id and cached; opening it never triggers the global rule load.
+        val detailOne = runBlocking { rdHit.drugDetail(7) }
+        val detailTwo = runBlocking { rdHit.drugDetail(7) }
+        val targeted = repoHit.detailReads == 1 && detailOne?.rules?.size == 1 &&
+            detailTwo?.rules?.size == 1 && repoHit.liveReads == 2
+
         return painted && mismatch && liveOnDemand && stalePaint && incomplete &&
-            oneShot && oneShotStable && resetOnChange
+            oneShot && oneShotStable && resetOnChange && targeted
     }
 
     /** Five cheap identity reads at startup, and the rule read once on demand. Synthetic data only. */
@@ -314,6 +320,8 @@ object BugfixSelfTest {
         var fastReads = 0
             private set
         var liveReads = 0
+            private set
+        var detailReads = 0
             private set
 
         override fun allDocuments(): List<ReaderDocument> {
@@ -346,6 +354,19 @@ object BugfixSelfTest {
                 population = "", reviewStatus = "", rxReady = false, sourceName = null,
             )
             return listOf(RealDrug(7, "Live drug", "Class", listOf(rule), emptyList(), emptyList(), "src"))
+        }
+
+        override fun drugDetail(id: Int): RealDrug? {
+            detailReads++
+            if (id != 7) return null
+            val rule = RealDoseRule(
+                indication = "dose", fixedMg = null, perKgLowMg = null, perKgHighMg = null,
+                doseUnit = "mg", doseBasis = null, divisionsPerDay = null, frequencyCode = null,
+                maxPerDayMg = null, maxPerDoseMg = null, maxPerKgDayMg = null, maxPerKgDoseMg = null,
+                minAgeYears = null, maxAgeYears = null, maxWeightKg = null, route = null,
+                population = "", reviewStatus = "", rxReady = false, sourceName = null,
+            )
+            return RealDrug(7, "Live drug", "Class", listOf(rule), emptyList(), emptyList(), "src")
         }
 
         override fun glossaryCount(): Int {

@@ -35,7 +35,6 @@ import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.hasSanfordEvidence
-import com.medos.mobile.ui.rememberLiveDosing
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.components.*
@@ -1061,11 +1060,12 @@ private fun ClinicalArticlePane(
     }
     if (article.source == ClinicalSource.Drugs) {
         val rd = LocalRepoData.current
-        val live = rememberLiveDosing(rd)
-        val drug = remember(live, rd.drugs, article.id) {
-            val id = article.id.removePrefix("drug:").toIntOrNull()
-            if (live) rd.drugs.firstOrNull { it.drugId == id } else null
-        }
+        val id = remember(article.id) { article.id.removePrefix("drug:").toIntOrNull() }
+        val identity = remember(rd.drugs, id) { rd.drugs.firstOrNull { it.drugId == id } }
+        // One targeted read per drug. No global realDrugs() load and no refresh gate: the cached
+        // identity is enough for the header while the verbatim rules arrive on IO.
+        val detail by produceState<RealDrug?>(null, rd, id) { value = id?.let { rd.drugDetail(it) } }
+        val drug = detail ?: identity
         Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("DRUG REFERENCE", style = MaterialTheme.typography.labelSmall, color = tone.fg)
@@ -1073,16 +1073,12 @@ private fun ClinicalArticlePane(
             Muted(article.system)
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!live) {
-                        Muted("Refreshing dosing data…")
-                    } else {
-                        Text("${drug?.rules?.size ?: 0} dosing rules", style = MaterialTheme.typography.titleMedium)
-                        if (drug != null) {
-                            Muted("${drug.interactions.size} interactions · ${drug.renal.size} renal adjustments")
-                            Muted("Source: ${drug.source}")
-                        } else {
-                            Muted("The drug pack is no longer installed.")
-                        }
+                    Text("${drug?.rules?.size ?: 0} dosing rules", style = MaterialTheme.typography.titleMedium)
+                    if (drug != null) {
+                        Muted("${drug.interactions.size} interactions · ${drug.renal.size} renal adjustments")
+                        Muted("Source: ${drug.source}")
+                    } else if (rd.loaded) {
+                        Muted("The drug pack is no longer installed.")
                     }
                 }
             }
@@ -1298,29 +1294,23 @@ fun DrugScreen(
     val x = Med.extras
     val rd = LocalRepoData.current
     val drugs = rd.drugs
-    // Cached drugs are identities only: never treat their empty rules as final. Ask for the live
-    // read on demand and show a refresh state until it lands.
-    val live = rememberLiveDosing(rd)
-    // A drug opened from a link must be that drug. Falling back to the first monograph in the pack
-    // would show a different medicine under the requested name, which is the worst kind of wrong.
-    val requested = remember(live, drugs, drugId) {
-        if (live) drugId?.let { id -> drugs.firstOrNull { it.drugId == id } } else null
+    // A link must open exactly that drug; never fall back to the first monograph under its name.
+    var selectedId by remember(drugs, drugId) {
+        mutableStateOf(drugId ?: drugs.firstOrNull()?.drugId)
     }
-    var missing by remember(live, drugs, drugId) {
-        mutableStateOf(live && drugId != null && drugs.isNotEmpty() && requested == null)
+    val identity = remember(drugs, selectedId) { drugs.firstOrNull { it.drugId == selectedId } }
+    // Targeted, id-filtered read: opening one monograph no longer loads every drug and its rules.
+    // The cached identity paints the header instantly while the verbatim rules land on IO.
+    val detail by produceState<RealDrug?>(null, rd, selectedId) {
+        value = selectedId?.let { rd.drugDetail(it) }
     }
-    var drug by remember(live, drugs, drugId) {
-        mutableStateOf(if (live) requested ?: drugs.firstOrNull() else null)
-    }
-    // Picking a monograph by hand clears the "not found" state the link left behind.
-    val pickDrug: (RealDrug) -> Unit = { d -> drug = d; missing = false }
+    val drug = detail ?: identity
+    val missing = drugId != null && rd.loaded && drugs.isNotEmpty() && identity == null && detail == null
     var population by remember { mutableStateOf(DosePopulation.Adult) }
-    val rules = remember(live, drug, population) {
-        if (!live) emptyList() else drug?.let { rulesForPopulation(it, population) } ?: emptyList()
-    }
-    // Each monograph is a tab of its own; switching the chip row opens another one.
-    LaunchedEffect(live, drug?.drugId, missing) {
-        if (!live || missing) return@LaunchedEffect
+    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
+    // Each monograph is a tab of its own; the searchable picker switches to another one.
+    LaunchedEffect(drug?.drugId, missing) {
+        if (missing) return@LaunchedEffect
         val d = drug ?: return@LaunchedEffect
         val first = d.rules.firstOrNull()
         data.openTab(
@@ -1341,16 +1331,9 @@ fun DrugScreen(
         data.addRecent(ContentItem(d.name, Source.Drugs, "Drug", d.drugClass, route = "drug:${d.drugId}"))
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader(if (live) drug?.name ?: "Drug" else "Drug", if (live) drug?.drugClass ?: "" else "", onBack) { TabBadge() } }
-        if (!live) {
-            item {
-                MedCard {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Refreshing dosing data…", style = MaterialTheme.typography.bodyMedium)
-                        Muted("The verbatim rules are read from the installed drug pack on demand.")
-                    }
-                }
-            }
+        item { ScreenHeader(drug?.name ?: "Drug", drug?.drugClass ?: "", onBack) { TabBadge() } }
+        if (drugs.isEmpty() && !rd.loaded) {
+            // Cold start before identities paint: the header is quiet; no refresh popup.
         } else if (drugs.isEmpty()) {
             item {
                 MedCard {
@@ -1368,10 +1351,10 @@ fun DrugScreen(
                 }
             }
             item { SectionLabel("Drugs in this pack") }
-            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(false, { pickDrug(d) }, { Text(d.name) }) } } }
+            item { SearchableDrugPicker(drugs = drugs, selectedId = null, onPick = { d -> selectedId = d.drugId }) }
         } else {
             item { SectionLabel("Drug") }
-            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(d == drug, { pickDrug(d) }, { Text(d.name) }) } } }
+            item { SearchableDrugPicker(drugs = drugs, selectedId = selectedId, onPick = { d -> selectedId = d.drugId; tab = tabs[0] }) }
             item { SectionLabel("Population / dose basis") }
             item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
             item { Segmented(tabs, tab, { it }, { tab = it }) }

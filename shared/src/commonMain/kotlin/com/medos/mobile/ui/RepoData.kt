@@ -150,6 +150,8 @@ class RepoData(
     private var fastFingerprint: String? = null
     /** Fingerprint the live dosing-rule read was made for; never reused across a pack change. */
     private var liveFingerprint: String? = null
+    /** Per-drug detail reads, keyed by fingerprint + id. Dropped whenever the packs change. */
+    private val detailCache = HashMap<Pair<String, Int>, RealDrug>()
 
     /**
      * Paint the previous session's display identities before the packs are opened.
@@ -257,8 +259,11 @@ class RepoData(
                 loaded = true
                 stale = false
                 fastFingerprint = current
-                // Any pack change invalidates previously read dosing rules.
-                if (liveFingerprint != current) liveListsLoaded = false
+                // Any pack change invalidates previously read dosing rules and per-drug detail.
+                if (liveFingerprint != current) {
+                    liveListsLoaded = false
+                    detailCache.clear()
+                }
                 val snapshot = currentSnapshot(current)
                 primedSnapshot = snapshot
                 runCatching { cache?.write(snapshot) }
@@ -303,6 +308,19 @@ class RepoData(
                 )
             }
         }
+    }
+
+    /**
+     * Targeted monograph read used by detail screens. Never calls [MedRepository.realDrugs]: one id
+     * is read on IO, cached for this fingerprint, and reused while the user flips tabs.
+     */
+    suspend fun drugDetail(id: Int): RealDrug? {
+        val fp = fingerprintProvider()
+        val key = fp to id
+        detailCache[key]?.let { return it }
+        val detail = withContext(Dispatchers.IO) { repo.drugDetail(id) }
+        if (detail != null) detailCache[key] = detail
+        return detail
     }
 
     suspend fun reload() {

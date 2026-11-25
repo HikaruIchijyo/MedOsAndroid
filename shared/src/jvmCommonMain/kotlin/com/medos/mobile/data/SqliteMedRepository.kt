@@ -1050,6 +1050,111 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return out
     }
 
+    /**
+     * Read exactly one monograph by id. Detail screens call this so opening a drug never loads the
+     * ~2,663 identities plus every rule. Each child query is filtered by drug_id; the rule mapping
+     * is identical to [realDrugs] so a dose shown here is byte-for-byte the same source rule.
+     */
+    override fun drugDetail(id: Int): RealDrug? {
+        val db = drugsDb() ?: return null
+        var base: RealDrug? = null
+        db.rows(
+            "SELECT drug_id, generic_name, COALESCE(drug_class, '') FROM drugs WHERE drug_id = ?",
+            listOf(id),
+        ) { st ->
+            if (st.step()) {
+                base = RealDrug(
+                    drugId = st.getLong(0).toInt(), name = st.getText(1), drugClass = st.getText(2),
+                    rules = emptyList(), renal = emptyList(), interactions = emptyList(),
+                    source = "Drug reference",
+                )
+            }
+        }
+        val drug = base ?: return null
+        val rules = ArrayList<RealDoseRule>()
+        db.rows(
+            """
+             SELECT COALESCE(i.indication_text, ''), r.fixed_dose_low, r.fixed_dose_high,
+                    r.mg_per_kg_low, r.mg_per_kg_high, COALESCE(r.dose_unit, ''), r.dose_basis,
+                    r.divisions_per_day, r.frequency_code, r.max_mg_per_day, r.max_mg_per_dose,
+                    r.max_mg_per_kg_day, r.max_mg_per_kg_dose, r.min_age_years, r.max_age_years,
+                    r.max_weight_kg, r.route, COALESCE(r.population, ''), COALESCE(r.review_status, ''),
+                    COALESCE(r.rx_ready, 0), r.source_name, r.notes
+               FROM drug_dosing_rules r
+               LEFT JOIN drug_indications i ON i.id = r.indication_id
+              WHERE r.drug_id = ?
+              ORDER BY r.source_priority DESC, r.id
+            """.trimIndent(),
+            listOf(id),
+        ) { st ->
+            while (st.step()) {
+                val notes = st.textOrNull(21)
+                rules += RealDoseRule(
+                    indication = st.getText(0).ifBlank { "Dosing instruction" },
+                    fixedMg = st.doubleOrNull(1) ?: st.doubleOrNull(2),
+                    perKgLowMg = st.doubleOrNull(3),
+                    perKgHighMg = st.doubleOrNull(4),
+                    doseUnit = st.getText(5).ifBlank { "mg" },
+                    doseBasis = st.textOrNull(6),
+                    divisionsPerDay = st.doubleOrNull(7),
+                    frequencyCode = st.textOrNull(8),
+                    maxPerDayMg = st.doubleOrNull(9),
+                    maxPerDoseMg = st.doubleOrNull(10),
+                    maxPerKgDayMg = st.doubleOrNull(11),
+                    maxPerKgDoseMg = st.doubleOrNull(12),
+                    minAgeYears = st.doubleOrNull(13),
+                    maxAgeYears = st.doubleOrNull(14),
+                    maxWeightKg = st.doubleOrNull(15),
+                    route = st.textOrNull(16),
+                    population = st.getText(17),
+                    reviewStatus = st.getText(18),
+                    rxReady = st.getLong(19) != 0L,
+                    sourceName = st.textOrNull(20),
+                    fixedHighMg = st.doubleOrNull(2),
+                    notes = notes,
+                )
+            }
+        }
+        val renal = ArrayList<RealRenalAdjust>()
+        db.rows(
+            """
+             SELECT crcl_min, crcl_max, adjustment_factor, adjustment_text
+               FROM drug_renal_adjust
+              WHERE drug_id = ? AND adjustment_text IS NOT NULL AND adjustment_text <> ''
+              ORDER BY id
+            """.trimIndent(),
+            listOf(id),
+        ) { st ->
+            while (st.step()) {
+                renal += RealRenalAdjust(
+                    crclMin = st.doubleOrNull(0), crclMax = st.doubleOrNull(1),
+                    factor = st.doubleOrNull(2), text = st.getText(3),
+                )
+            }
+        }
+        val interactions = ArrayList<String>()
+        db.rows(
+            """
+             SELECT interacting_name, COALESCE(severity, ''), mechanism
+               FROM drug_interactions_quick
+              WHERE drug_id = ?
+              ORDER BY severity, id
+            """.trimIndent(),
+            listOf(id),
+        ) { st ->
+            while (st.step()) {
+                val severity = st.getText(1)
+                val mechanism = st.textOrNull(2)
+                interactions += buildString {
+                    append(st.getText(0))
+                    if (severity.isNotBlank()) append(" · ").append(severity)
+                    if (!mechanism.isNullOrBlank()) append(" — ").append(mechanism)
+                }
+            }
+        }
+        return drug.copy(rules = rules, renal = renal, interactions = interactions)
+    }
+
     // ───────────── quiz ─────────────
 
     private data class QuizDb(

@@ -179,6 +179,14 @@ interface MedRepository {
     fun realDrugs(): List<RealDrug>
 
     /**
+     * One drug with its verbatim rules, renal adjustments and interactions, read by id alone.
+     * Detail screens use this instead of [realDrugs] so opening a monograph never loads the whole
+     * pack. The default keeps lightweight implementations working; the SQLite repository overrides
+     * it with a targeted, id-filtered query.
+     */
+    fun drugDetail(id: Int): RealDrug? = realDrugs().firstOrNull { it.drugId == id }
+
+    /**
      * Which search sources are installed AND readable on this device. Search itself hides
      * unopenable sources so it never shows ghost hits; this exposes the same gate to the UI, which
      * can then say *why* a term found nothing instead of leaving the user guessing.
@@ -323,6 +331,7 @@ object EmptyMedRepository : MedRepository {
     override fun glossaryDefinition(term: String): String? = null
     override fun drugIdentities(): List<RealDrug> = emptyList()
     override fun realDrugs(): List<RealDrug> = emptyList()
+    override fun drugDetail(id: Int): RealDrug? = null
     override fun searchSourceHealth(): List<Pair<String, Boolean>> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()

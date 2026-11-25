@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.LocalRepoData
-import com.medos.mobile.ui.rememberLiveDosing
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.*
 
@@ -33,20 +32,21 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
     val x = Med.extras
     val rd = LocalRepoData.current
     val drugs = rd.drugs
-    // A cached snapshot paints drug identities only. Never pass empty/cached rules to the engine:
-    // ask for the live read on demand and keep this screen in a refreshing state until it lands.
-    val live = rememberLiveDosing(rd)
-    var drug by remember(live, drugs) { mutableStateOf(if (live) drugs.firstOrNull() else null) }
-    var population by remember { mutableStateOf(DosePopulation.Adult) }
-    val rules = remember(live, drug, population) {
-        if (live) drug?.let { rulesForPopulation(it, population) } ?: emptyList() else emptyList()
+    // One targeted read for the chosen drug replaces the global live-rules load and its refresh
+    // gate. Cached identities paint instantly; verbatim rules fill in when the id-filtered read lands.
+    var selectedId by remember(drugs) { mutableStateOf(drugs.firstOrNull()?.drugId) }
+    val identity = remember(drugs, selectedId) { drugs.firstOrNull { it.drugId == selectedId } }
+    val detail by produceState<RealDrug?>(null, rd, selectedId) {
+        value = selectedId?.let { rd.drugDetail(it) }
     }
-    var rule by remember(live, drug, population) { mutableStateOf(rules.firstOrNull()) }
+    val drug = detail ?: identity
+    var population by remember { mutableStateOf(DosePopulation.Adult) }
+    val rules = remember(drug, population) { drug?.let { rulesForPopulation(it, population) } ?: emptyList() }
+    var rule by remember(drug, population) { mutableStateOf(rules.firstOrNull()) }
     var weight by remember { mutableStateOf("") }
     var crcl by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
-    val result = remember(live, drug, rule, weight, crcl) {
-        if (!live) return@remember null
+    val result = remember(drug, rule, weight, crcl) {
         val d = drug ?: return@remember null
         val r = rule ?: return@remember null
         RealDoseEngine.compute(d, r, weight.toDoubleOrNull(), crcl.toDoubleOrNull())
@@ -56,14 +56,8 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = listPadding(main = false, bottomBar = true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { ScreenHeader("Dose calculator", "Real drug reference · verify before prescribing", onBack) }
-            if (!live) {
-                item {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text("Refreshing dosing data…", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+            if (drugs.isEmpty() && !rd.loaded) {
+                // Cold start before identities paint: stay quiet instead of showing a refresh popup.
             } else if (drugs.isEmpty()) {
                 item {
                     MedCard {
@@ -73,7 +67,7 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
                 }
             } else {
                 item { SectionLabel("Drug") }
-                item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(drugs) { d -> FilterChip(d == drug, { drug = d }, { Text(d.name) }) } } }
+                item { SearchableDrugPicker(drugs = drugs, selectedId = selectedId, onPick = { d -> selectedId = d.drugId }) }
                 item { SectionLabel("Population / dose basis") }
                 item { Segmented(DosePopulation.entries, population, { it.label }, { population = it }) }
                 item { SectionLabel("Indication / rule") }
