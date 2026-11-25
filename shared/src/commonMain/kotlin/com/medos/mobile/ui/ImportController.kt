@@ -119,6 +119,13 @@ class ImportController(
     private var pendingQueue: List<PackFile> = emptyList()
 
     /**
+     * Fingerprint captured synchronously when the batch was claimed. Compared with the published
+     * fingerprint at the end: a ZIP that unpacked no databases changed nothing and must not trigger
+     * a full repository reload. Fixed at claim time so a password pause cannot shift the baseline.
+     */
+    private var batchStartFingerprint: String = installedPackFingerprint(emptyList())
+
+    /**
      * One guard for every import entry point. It is a plain field, not Compose state: it flips on
      * the caller's thread *before* the coroutine launches, so two taps in the same frame cannot both
      * start an import and a scan cannot overwrite a one-shot queue mid-flight. This is the race that
@@ -202,8 +209,11 @@ class ImportController(
             // files are already on the device, so adopt it automatically — no "Import all" needed.
             val adopted = adoptUncompressed(p)
             if (adopted > 0) {
-                repo.invalidate()
-                refresh()
+                // Publish the new fingerprint before invalidating: the reload triggered by
+                // repo.changes must see the adopted packs, or it paints the old identity lists.
+                val fp = installedFingerprint
+                publishInstalled(p)
+                if (installedFingerprint != fp) repo.invalidate()
             }
             val list = withContext(Dispatchers.IO) { p.installer.pendingDetailed(p.importFolder) }
             publishPending(list, "scan_done")
@@ -320,6 +330,7 @@ class ImportController(
         if (importing || queue.isEmpty()) return false
         importing = true
         pendingQueue = queue
+        batchStartFingerprint = installedFingerprint
         batchTotal = queue.size
         batchDone = 0
         if (showSheet) sheetOpen = true
@@ -406,10 +417,22 @@ class ImportController(
                 kv = Diagnostics.sanitizeKv("ok" to okCount, "failed" to failedCount),
                 out = if (failedCount == 0) Diagnostics.Out.OK else Diagnostics.Out.WARN,
             )
-            // Once per batch: dropping the repository caches reloads every heavy list, so doing it
-            // per file would make a 20-pack import reload them 20 times.
-            repo.invalidate()
-            refresh()
+            // Publish the installed view FIRST, then compare fingerprints. A batch of ZIPs that
+            // unpacked no databases changes nothing: invalidating unconditionally used to force a
+            // full multi-second re-index for a no-op import. The changes flow that triggers the
+            // reload now sees the new fingerprint, so ensureFastLists() cannot be skipped on stale.
+            publishInstalled(p)
+            val changed = installedFingerprint != batchStartFingerprint
+            data.logEvent(
+                Diagnostics.Phase.IMPORT, "import_refresh",
+                kv = Diagnostics.sanitizeKv(
+                    "changed" to changed, "installed" to installed.size,
+                    "ok" to okCount, "failed" to failedCount,
+                ),
+                out = if (changed) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+                reason = if (changed) Diagnostics.Reason.PACK_LIST_CHANGED else Diagnostics.Reason.NONE,
+            )
+            if (changed) repo.invalidate()
         } finally {
             // The lock belongs to the batch, held from tryBegin until it is truly done. A pending
             // password deliberately keeps it so no second import can start while the dialog is up.
@@ -572,8 +595,9 @@ class ImportController(
                 target = Diagnostics.sanitizeFileName(pack.title),
                 out = if (ok) Diagnostics.Out.OK else Diagnostics.Out.FAIL,
             )
-            repo.invalidate()
+            // Publish the new fingerprint before invalidating so the reload sees the removal.
             publishInstalled(p)
+            repo.invalidate()
         }
     }
 
