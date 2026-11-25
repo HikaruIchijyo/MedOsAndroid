@@ -1637,9 +1637,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             if (seen >= MAX_GENERIC_DBS) break
             for ((rel, declared) in pack.manifest.tables) {
                 if (seen >= MAX_GENERIC_DBS) break
-                // A corrupt/encrypted/unknown DB can throw from sqlite_master or count(*) at step()
-                // time — rows() only guards prepare(), so the exception used to escape reload() and
-                // crash the app. Guard the whole per-file read and skip just that file: one bad DB
+                // Skip non-SQLite payloads by file signature BEFORE opening a connection. Indexes
+                // such as umls.sqlite / book_chapter_index.sqlite are not SQLite databases; opening
+                // them threw at step() time and cost a full exception path on every cold start.
+                if (!isSqliteFile(pack, rel)) {
+                    warnGenericDb("${pack.id}:$rel", null)
+                    skipped++
+                    continue
+                }
+                // A corrupt/encrypted/unknown DB can still throw from sqlite_master or count(*) at
+                // step() time — rows() only guards prepare(), so the exception used to escape reload()
+                // and crash the app. Guard the whole per-file read and skip just that file: one bad DB
                 // must never stop the other packs from being indexed (BUGFIX).
                 val ref = runCatching { genericDbRef(pack, rel, declared) }
                     .onFailure { warnGenericDb("${pack.id}:$rel", it); skipped++ }
@@ -1699,15 +1707,34 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         )
     }
 
-    /** Warn to stdout (logcat on Android): a skipped DB is reported, never fabricated into data. */
-    private fun warnGenericDb(where: String, error: Throwable) {
-        println("MedOS WARN: skipped unreadable database $where — ${error.message ?: error::class.simpleName}")
+    /**
+     * True only when the file begins with SQLite's on-disk magic. This is cheap path evidence that
+     * keeps index-only payloads out of the DB scanner; the absolute path is never logged.
+     */
+    private fun isSqliteFile(pack: InstalledPack, rel: String): Boolean {
+        val path = store.file(pack.id, rel) ?: return false
+        return runCatching {
+            java.io.RandomAccessFile(path, "r").use { f ->
+                val magic = ByteArray(16)
+                if (f.read(magic) != magic.size) false
+                else magic.contentEquals(SQLITE_MAGIC)
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Report a skipped database through sanitized diagnostics only. Never print to stdout/logcat and
+     * never include [Throwable.message], which can carry absolute paths or query text. [error] is
+     * null when the file failed the signature check rather than throwing.
+     */
+    private fun warnGenericDb(where: String, error: Throwable?) {
         diagnostic(
             RepoDiagnostic(
                 "db_index_skip",
                 target = Diagnostics.sanitizeRelPath(where.substringAfter(':', where)),
-                kv = Diagnostics.sanitizeKv("class" to Diagnostics.exceptionClass(error)),
-                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.LOAD_ERROR,
+                kv = Diagnostics.sanitizeKv("class" to (error?.let(Diagnostics::exceptionClass) ?: "NOT_SQLITE")),
+                out = if (error == null) Diagnostics.Out.SKIP else Diagnostics.Out.FAIL,
+                reason = if (error == null) Diagnostics.Reason.NOT_SQLITE else Diagnostics.Reason.LOAD_ERROR,
             ),
         )
     }
@@ -1781,6 +1808,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         /** Bounds for the metadata-only DB index: no corrupt/encrypted file can stall the UI. */
         private const val MAX_GENERIC_DBS = 120
         private const val MAX_GENERIC_TABLES = 60
+
+        /** SQLite's 16-byte on-disk signature, used to skip index-only payloads before opening. */
+        private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray()
 
         /**
          * FTS5 input from a person, not SQL: every token is quoted so a stray `-`, `*` or `"` is a

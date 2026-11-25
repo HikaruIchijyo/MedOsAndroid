@@ -52,6 +52,7 @@ object Diagnostics {
         const val SEARCH_CANCEL = "SEARCH_CANCEL"
         const val SEARCH_EXCEPTION = "SEARCH_EXCEPTION"
         const val NAV_STALE_ROUTE = "NAV_STALE_ROUTE"
+        const val NOT_SQLITE = "NOT_SQLITE"
         const val LOAD_ERROR = "LOAD_ERROR"
         const val IMPORT_BAD_FILE = "IMPORT_BAD_FILE"
         const val IMPORT_PASSWORD = "IMPORT_PASSWORD"

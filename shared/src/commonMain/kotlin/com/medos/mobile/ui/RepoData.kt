@@ -327,20 +327,36 @@ class RepoData(
         // Later phase: the DB metadata index. An empty list is safe until it lands — DB-dependent
         // gating (Tools, Sanford, DDx/Pathways evidence) simply appears a moment later. Nested
         // discovery opens SQLite files, so it belongs here, never in the fingerprint or first paint.
+        // A complete, matching snapshot already painted this evidence on first paint. The fingerprint
+        // includes each pack's zip SHA, so no database can have changed without invalidating that
+        // cache: reopening every SQLite file here (seconds on a large install) is pure waste.
         val indexMark = Diagnostics.mark()
-        genericDbIndex = withContext(Dispatchers.IO) {
-            nestedDiscovery()
-            repo.genericDbIndex()
+        if (usableCache) {
+            dbIndexLoaded = true
+            revision += 1
+            repo.diagnostic(
+                RepoDiagnostic(
+                    "load_db_index", target = "snapshot",
+                    kv = Diagnostics.sanitizeKv("dbs" to genericDbIndex.size, "cached" to true),
+                    durMs = Diagnostics.elapsedMs(indexMark),
+                    out = Diagnostics.Out.SKIP, reason = Diagnostics.Reason.PACK_READY,
+                ),
+            )
+        } else {
+            genericDbIndex = withContext(Dispatchers.IO) {
+                nestedDiscovery()
+                repo.genericDbIndex()
+            }
+            dbIndexLoaded = true
+            revision += 1
+            repo.diagnostic(
+                RepoDiagnostic(
+                    "load_db_index", target = "snapshot",
+                    kv = Diagnostics.sanitizeKv("dbs" to genericDbIndex.size, "cached" to false),
+                    durMs = Diagnostics.elapsedMs(indexMark),
+                ),
+            )
         }
-        dbIndexLoaded = true
-        revision += 1
-        repo.diagnostic(
-            RepoDiagnostic(
-                "load_db_index", target = "snapshot",
-                kv = Diagnostics.sanitizeKv("dbs" to genericDbIndex.size),
-                durMs = Diagnostics.elapsedMs(indexMark),
-            ),
-        )
         // The fast-phase snapshot was written before DB evidence existed. Once the index lands,
         // rewrite it so the next cold start can derive every tile from identities alone.
         if (fastFingerprint == fingerprintProvider() && loaded) {
