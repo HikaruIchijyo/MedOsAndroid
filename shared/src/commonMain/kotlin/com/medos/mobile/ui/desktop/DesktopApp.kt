@@ -31,6 +31,7 @@ import com.medos.mobile.ui.availableFeatures
 import com.medos.mobile.ui.saveTextHighlight
 import com.medos.mobile.ui.removeTextHighlight
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.StartupImport
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
@@ -93,9 +94,20 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     val calc = data.calc
     val repoData = LocalRepoData.current
 
-    // An import opens its log in the drawer, like the phone opens its sheet.
+    // An import opens its log in the drawer, like the phone opens its sheet. The intent flag is
+    // observed here too; it stays raised until the user dismisses the drawer.
+    LaunchedEffect(StartupImport.raiseImportUi) {
+        if (StartupImport.raiseImportUi) {
+            StartupImport.raiseImportUi = false
+            drawer = SheetPage.Import()
+        }
+    }
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) drawer = SheetPage.Import() }
-    val closeDrawer: (SheetPage?) -> Unit = { import.sheetOpen = false; drawer = it }
+    val closeDrawer: (SheetPage?) -> Unit = {
+        StartupImport.raiseImportUi = false
+        import.sheetOpen = false
+        drawer = it
+    }
 
     // Same resolution as the phone: numeric ids first, then the owning recent's path key so a
     // re-import that renumbers ids still opens the right bank instead of an empty screen.

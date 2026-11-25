@@ -177,16 +177,18 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     LaunchedEffect(StartupImport.incomingPath) {
         val path = StartupImport.incomingPath ?: return@LaunchedEffect
         StartupImport.incomingPath = null
-        // Open the Import sheet at once so the whole import — progress and final result — is
-        // visible; the same effect the shells use turns this flag into the sheet/drawer.
-        import.sheetOpen = true
+        // Raise the Import UI through the one pending flag both shells observe. Setting the
+        // sheet directly here raced with the shells' own sheet state and could leave the import
+        // running with nothing on screen.
+        StartupImport.raiseImportUi = true
         import.importPath(path)
     }
     LaunchedEffect(StartupImport.incomingError) {
         val error = StartupImport.incomingError ?: return@LaunchedEffect
         StartupImport.incomingError = null
         data.log(LogLevel.Error, "Import", error)
-        // Staging failed before any import began: show it even though no sheet is open.
+        // Staging failed before any import began: show it in the Import UI anyway.
+        StartupImport.raiseImportUi = true
         import.reportVisibleError(error)
     }
 
@@ -421,9 +423,20 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
     val activeTab = if (route in pinnedRoutes) route else parent
 
-    // An import opens its log sheet by itself, over whatever the user is looking at.
+    // An import opens its log sheet by itself, over whatever the user is looking at. The pending
+    // flag from an intent-opened file is observed here too, so even an early rejection is visible.
+    LaunchedEffect(StartupImport.raiseImportUi) {
+        if (StartupImport.raiseImportUi) {
+            StartupImport.raiseImportUi = false
+            sheet = SheetPage.Import()
+        }
+    }
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) sheet = SheetPage.Import() }
-    val closeSheetLatest = rememberUpdatedState<(SheetPage?) -> Unit> { p -> import.sheetOpen = false; sheet = p }
+    val closeSheetLatest = rememberUpdatedState<(SheetPage?) -> Unit> { p ->
+        StartupImport.raiseImportUi = false
+        import.sheetOpen = false
+        sheet = p
+    }
     val closeSheet: (SheetPage?) -> Unit = remember { { p: SheetPage? -> closeSheetLatest.value(p) } }
 
     // A restored content tab can be the only entry on the stack (the app reopens the last tab at

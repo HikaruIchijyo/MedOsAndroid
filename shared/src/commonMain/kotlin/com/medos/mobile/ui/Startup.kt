@@ -23,4 +23,11 @@ object StartupImport {
 
     /** A staging failure (unreadable URI, not a zip, too large), logged once by [MedApp]. */
     var incomingError: String? by mutableStateOf(null)
+
+    /**
+     * One pending request to raise the Import UI. Both shells watch it, so an intent-opened file
+     * shows its progress and result even when the import itself rejects the file before claiming the
+     * import lock. The shells clear it only when the user dismisses the sheet/drawer.
+     */
+    var raiseImportUi by mutableStateOf(false)
 }
