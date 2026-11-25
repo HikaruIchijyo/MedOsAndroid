@@ -30,7 +30,7 @@ import com.medos.mobile.data.PackEntryKind
 import com.medos.mobile.data.packEntryKind
 import com.medos.mobile.discoverModelFiles
 import com.medos.mobile.data.packs.ModuleGroupKind
-import com.medos.mobile.data.packs.classify
+import com.medos.mobile.ui.LocalModuleIndex
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.MedCard
@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 fun ToolsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
     val packs = LocalPacks.current
     val rd = LocalRepoData.current
+    val moduleIndex = LocalModuleIndex.current
     val x = Med.extras
     var rows by remember { mutableStateOf<List<ToolRow>>(emptyList()) }
     var query by remember { mutableStateOf("") }
@@ -61,8 +62,8 @@ fun ToolsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
         val found = withContext(Dispatchers.IO) {
             val out = ArrayList<ToolRow>()
             val store = packs?.store
-            val group = classify(store?.installed().orEmpty(), rd.genericDbIndex)
-                .groups.firstOrNull { it.kind == ModuleGroupKind.TOOLS }
+            // Use the shared index: store.installed() re-read every manifest on each Tools visit.
+            val group = moduleIndex.groups.firstOrNull { it.kind == ModuleGroupKind.TOOLS }
             group?.packs?.forEach { pack ->
                 pack.manifest.entries.forEach { entry ->
                     val kind = packEntryKind(entry.path)

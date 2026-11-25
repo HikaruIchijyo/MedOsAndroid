@@ -240,6 +240,7 @@ class RepoData(
                     // list is still grouped until a live read replaces it.
                     family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
                     iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
+                    external = b.external,
                 )
             }
             clinicalArticles = snapshot.articles.map { a ->
@@ -497,6 +498,7 @@ class RepoData(
                 subjects = b.subjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                 systems = b.systems.map { SnapshotSystem(it.id, it.name, it.questionCount) },
                 family = b.family, iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
+                external = b.external,
             )
         },
         articles = clinicalArticles.map { a ->

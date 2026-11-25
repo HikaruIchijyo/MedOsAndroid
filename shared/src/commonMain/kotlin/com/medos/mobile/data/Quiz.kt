@@ -26,6 +26,12 @@ data class QuizBank(
     val subjectToken: String = "",
     /** Pack-relative path of a pack-supplied icon image beside this bank's database, when present. */
     val iconPath: String? = null,
+    /**
+     * True when the pack was converted from a source the user imported, even if it reuses a known
+     * family id such as `medos-qbanks`. Lane assignment reads this origin instead of guessing from
+     * the family label, so an imported NBME bank never lands in Core Qbanks.
+     */
+    val external: Boolean = false,
 ) {
     /** The bank's own subjects that actually hold imported questions. */
     val usableSubjects: List<QuizSubject> get() = subjects.filter { it.questionCount > 0 }

@@ -302,7 +302,7 @@ private fun FamilyPicker(
         banks.forEach { bank ->
             val f = bank.family
             if (f.isBlank() || f !in keep) return@forEach
-            byLane.getOrPut(qbankLane(bank.packId)) { linkedMapOf() }
+            byLane.getOrPut(qbankLane(bank)) { linkedMapOf() }
                 .getOrPut(f) { ArrayList() } += bank
         }
         QBankLane.entries.forEach { lane ->

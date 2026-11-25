@@ -36,6 +36,8 @@ data class SnapshotBank(
     /** Pack-relative database path and path-derived token keep recents resolvable after a cache paint. */
     val rel: String = "",
     val subjectToken: String = "",
+    /** Imported-pack origin; old cache files default to false until the live read replaces them. */
+    val external: Boolean = false,
 )
 
 /** Display identity of one Clinical row. The reader still fetches its body from the live repository. */

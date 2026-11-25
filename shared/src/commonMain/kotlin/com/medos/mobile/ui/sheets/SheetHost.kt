@@ -16,10 +16,10 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleGroup
-import com.medos.mobile.data.packs.classify
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.pinnedFeatures
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.LocalModuleIndex
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.SheetHandle
@@ -114,11 +114,8 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     val data = env.data
     val openNewTab = LocalOpenNewTab.current
     val clipboard = LocalClipboardManager.current
-    // Pure, in-memory grouping of the already-loaded snapshots: no disk read, repository call or
-    // state write in composition. Recomputes only when the installed packs or generic DBs change.
-    val installed = env.import.installed
-    val genericDbs = LocalRepoData.current.genericDbIndex
-    val moduleIndex = remember(installed, genericDbs) { classify(installed, genericDbs) }
+    // Reuse the shell's single grouping: classifying here made opening any sheet re-walk all packs.
+    val moduleIndex = LocalModuleIndex.current
     when (p) {
         SheetPage.More -> MoreSheet(
             env.unpinned, moduleIndex.mainModuleCount, moduleIndex.hidden.sumOf { it.count }, data.logs.size,

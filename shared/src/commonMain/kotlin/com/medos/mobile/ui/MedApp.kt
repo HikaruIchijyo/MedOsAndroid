@@ -28,6 +28,7 @@ import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.data.*
+import com.medos.mobile.data.packs.classify
 import com.medos.mobile.ui.components.BarItem
 import com.medos.mobile.ui.components.edgeSwipeBack
 import com.medos.mobile.ui.components.FloatingNavBar
@@ -126,8 +127,6 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         }
         onDispose { }
     }
-    // One features_ready line per shell, from an effect — availableFeatures() itself stays pure.
-    FeaturesReadyLog(data)
     // Onboarding's "Import full app data" opens the system file picker directly. importPath() starts
     // exactly that one file and raises the Import sheet itself, so no intermediate scan screen is
     // involved and a folder full of other ZIPs can never be bulk-imported by accident.
@@ -203,6 +202,13 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         }
     }
 
+    // The shell groups the two loaded snapshots once and shares the result. Screens, sheets and
+    // feature gating all read this index; rebuilding it per call made opening the More sheet re-walk
+    // every installed manifest on the UI thread.
+    val installedPacks = import.installed
+    val moduleIndex = remember(installedPacks, repoData.genericDbIndex) {
+        classify(installedPacks, repoData.genericDbIndex)
+    }
     MedTheme(settings.themeMode, settings.dynamicColor, settings.accent) {
         // One icon choice reaches every place the mark is drawn, plus the launcher (above).
         CompositionLocalProvider(
@@ -210,11 +216,14 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             LocalPacks provides packs,
             // The cached snapshot is the ONLY installed list composition reads. ImportController
             // refreshes it off the IO thread; no composable walks the packs folder any more.
-            LocalInstalledPacks provides import.installed,
+            LocalInstalledPacks provides installedPacks,
+            LocalModuleIndex provides moduleIndex,
             LocalRepoData provides repoData,
             LocalUserDataStore provides userStore,
             LocalDataRestored provides { dataRevision++ },
         ) {
+            // Inside the provider so the features_ready count sees the same index as the shell.
+            FeaturesReadyLog(data)
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 when {
                     showOnboarding -> OnboardingScreen(
@@ -414,7 +423,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
 
     // An import opens its log sheet by itself, over whatever the user is looking at.
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) sheet = SheetPage.Import() }
-    val closeSheet: (SheetPage?) -> Unit = { import.sheetOpen = false; sheet = it }
+    val closeSheetLatest = rememberUpdatedState<(SheetPage?) -> Unit> { p -> import.sheetOpen = false; sheet = p }
+    val closeSheet: (SheetPage?) -> Unit = remember { { p: SheetPage? -> closeSheetLatest.value(p) } }
 
     // A restored content tab can be the only entry on the stack (the app reopens the last tab at
     // startup). Back from there must close that tab and land on Home — otherwise back is disabled,
@@ -534,9 +544,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // With browser tabs disabled there is no multi-tab switcher to show on the headers.
     val visibleTabHost = if (settings.browserTabs) tabHost else null
 
-    // A top-level destination is a tab: switching to it resets history instead of stacking
-    // it, so back (button or edge swipe) never walks through the tabs you visited.
-    val open: (String) -> Unit = { r ->
+    // Stable callback identities matter: a sheet opening recomposes this shell, and a fresh lambda
+    // for every screen would invalidate the whole route content. rememberUpdatedState keeps the
+    // bodies current while the references handed to screens stay the same.
+    val openLatest = rememberUpdatedState<(String) -> Unit> { r ->
         // A topic list (DDx/Pathways) asks for its reader to be pushed so Back returns to the list.
         // Consume the one-shot request here, before any tab decision, so "Always open in tab" cannot
         // turn that reader into a tab with no way back.
@@ -554,25 +565,32 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             if (focused) router.tab(r) else router.push(r)
         }
     }
-    val openNewTab: (String) -> Unit = { r ->
+    val open = remember { { r: String -> openLatest.value(r) } }
+    val openNewTabLatest = rememberUpdatedState<(String) -> Unit> { r ->
         // With browser tabs off, a long-press still just opens the item in place.
         data.openNextAsTab = settings.browserTabs
         if (settings.browserTabs && r in availableRoutes) router.tab(r) else router.push(r)
     }
+    val openNewTab = remember { { r: String -> openNewTabLatest.value(r) } }
     // Detail screens used to get a bare router.back(), which did nothing when the browser route was
     // the only entry on the stack — the screen looked frozen and the only way out was to kill the
     // app. Route all backs through the same guarded handler the system back button uses.
-    val back: () -> Unit = navigateBack
+    val backLatest = rememberUpdatedState(navigateBack)
+    val back: () -> Unit = remember { { backLatest.value() } }
     // The generic pack/table/file browser is gone: a module tap opens a metadata-only sheet, so
     // there is no SQLite-loading screen to get stuck and no browser-specific back handler.
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
-    val onSheet: (SheetPage) -> Unit = { sheet = it }
+    val onSheetLatest = rememberUpdatedState { p: SheetPage -> sheet = p }
+    val onSheet: (SheetPage) -> Unit = remember { { p: SheetPage -> onSheetLatest.value(p) } }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
     // add a note, without each screen having to know how those actions are wired.
-    val textActions = remember(data, open, route) {
+    val routeLatest = rememberUpdatedState(route)
+    val textActions = remember(data, open) {
         TextActions(
             onSearch = { text -> open("search:$text") },
-            onHighlight = { text, source, locator, start, end -> saveTextHighlight(data, route, text, source, locator, start, end) },
+            onHighlight = { text, source, locator, start, end ->
+                saveTextHighlight(data, routeLatest.value, text, source, locator, start, end)
+            },
             onUnhighlight = { text, source, locator -> removeTextHighlight(data, text, source, locator) },
             onNote = { source, note -> data.addNote(source, note) },
         )
@@ -709,7 +727,14 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             ) { FloatingNavBar(items, settings.haptics) }
 
             AppSheetHost(sheet, data, settings, vm, repo, import, available.filter { it !in pinned }, onPage = closeSheet,
-                onNavigate = { r, from -> if (from != null) sheetOrigin = r to from; open(r) },
+                // The More sheet is a launcher, not a parent: leaving it for a full screen must not
+                // leave an origin behind, or Back would resurrect More over the screen just opened
+                // (Modules → More → closed More → Home). Its own sheet pages still have their stack.
+                onNavigate = { r, from ->
+                    if (from == SheetPage.More) sheetOrigin = null
+                    else if (from != null) sheetOrigin = r to from
+                    open(r)
+                },
                 onTabClosed = { id -> router.closeTabRoute(id) })
         }
 

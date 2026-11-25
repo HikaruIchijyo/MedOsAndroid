@@ -6,8 +6,10 @@ import com.medos.mobile.data.packs.PackEntryInfo
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
+import com.medos.mobile.data.packs.QBankLane
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
+import com.medos.mobile.data.packs.qbankLane
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
@@ -50,6 +52,15 @@ object QBankFamilySelfTest {
         check("qbankFamilies deduplicates, sorts and drops blanks",
             families == listOf("SampleVendor", "UWorld"), families.joinToString())
         check("qbankFamilies of empty input is empty", qbankFamilies(emptyList()).isEmpty())
+
+        // A known id alone is not origin: the converter reuses family ids for user imports, so an
+        // imported NBME bank must stay in External without renaming its stored family.
+        check("known PC-data pack id stays in Core",
+            qbankLane(QuizBank(9, "NBME", "medos-qbanks", 1)) == QBankLane.CORE)
+        check("imported NBME pack stays in External",
+            qbankLane(QuizBank(10, "NBME", "medos-qbanks", 1, external = true)) == QBankLane.EXTERNAL)
+        check("imported qbank-* pack stays in External",
+            qbankLane(QuizBank(11, "Sample", "qbank-example", 1, external = true)) == QBankLane.EXTERNAL)
 
         // ── Repository-level: incremental subject/family import, no restart ──────────────────────
         val work = createTempDirectory("medos-qbank-family-selftest").toFile()
@@ -121,6 +132,39 @@ object QBankFamilySelfTest {
             val key1 = QuizRecent.key(ethics, ethicsSubject, ethics.family)
             val key2 = QuizRecent.key(ethics.copy(), ethicsSubject.copy(), ethics.family)
             check("recents key resolves stably", key1 == key2 && key1.isNotBlank(), "$key1 vs $key2")
+
+            // An imported NBME archive reuses the shipped family id. Its manifest origin, not the
+            // id or the vendor label, must put the bank in External Qbanks.
+            val importedRoot = File(work, "imported-packs")
+            val importedDir = File(importedRoot, "medos-qbanks").apply { mkdirs() }
+            val importedRel = "data/NBME_Form1/Form1.db"
+            val sourceDb = File(work, "imported-nbme.db")
+            driver.open(sourceDb.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
+                conn.prepare("CREATE TABLE Answers(id INTEGER, qid INTEGER)").use { it.step() }
+                conn.prepare("CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                conn.prepare("INSERT INTO Questions VALUES(1, 1, 1)").use { it.step() }
+                conn.prepare("INSERT INTO Subjects VALUES(1, 'Form 1', 1)").use { it.step() }
+            }
+            val bytes = sourceDb.readBytes()
+            File(importedDir, importedRel).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+            val importedManifest = PackManifest(
+                schemaVersion = PackJson.SCHEMA_VERSION, id = "medos-qbanks", title = "Question Banks",
+                source = "nbme.zip", licence = "imported by the user",
+                rawSourceName = "nbme.zip", rawSourceSha256 = "synthetic-sha",
+                installBytes = bytes.size.toLong(),
+                entries = listOf(PackEntryInfo(importedRel, bytes.size.toLong(), "test", "stored")),
+                tables = mapOf(importedRel to listOf(
+                    PackTableInfo("Questions", 1), PackTableInfo("Answers", 0), PackTableInfo("Subjects", 1),
+                )),
+            )
+            File(importedDir, PackJson.MANIFEST).writeText(
+                PackJson.format.encodeToString(PackManifest.serializer(), importedManifest),
+            )
+            val importedBank = SqliteMedRepository(JvmPackStore(importedRoot.absolutePath)).quizBanks().singleOrNull()
+            check("imported NBME bank keeps its real family", importedBank?.family == "NBME", importedBank?.family.orEmpty())
+            check("imported NBME bank is marked external", importedBank?.external == true)
+            check("imported NBME bank lands in External", importedBank?.let(::qbankLane) == QBankLane.EXTERNAL)
         } finally {
             work.deleteRecursively()
         }

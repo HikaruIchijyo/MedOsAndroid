@@ -4,7 +4,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.AppFlags
@@ -12,7 +11,7 @@ import com.medos.mobile.data.AppSettings
 import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleGroupKind
-import com.medos.mobile.data.packs.classify
+import com.medos.mobile.data.packs.ModuleIndex
 
 /**
  * Every top-level destination. Any of them can be pinned to the bottom bar; the rest live in More.
@@ -83,6 +82,13 @@ fun hasSanfordEvidence(dbs: List<GenericDbRef>): Boolean = dbs.any { db ->
 val LocalInstalledPacks = staticCompositionLocalOf<List<InstalledPack>> { emptyList() }
 
 /**
+ * One module index per app, built once from the two in-memory snapshots and shared by the shell,
+ * sheets and screens. Several places used to call classify() independently, so opening a sheet
+ * reopened every manifest and re-grouped the whole library on the UI thread.
+ */
+val LocalModuleIndex = staticCompositionLocalOf<ModuleIndex> { ModuleIndex(emptyList(), emptyList()) }
+
+/**
  * Destinations that have something to show on this device. A screen whose database or pack is not
  * installed is hidden rather than offered as an empty shell. While the first content scan is still
  * running we keep the full list for one frame, so the bar does not flash empty and then refill.
@@ -99,10 +105,9 @@ fun availableFeatures(): List<Feature> {
     // for that window too, so newly installed packs do not make the bar blink during the refresh.
     val loaded = rd.loaded && !rd.stale
     val genericDbs = rd.genericDbIndex
-    // classify() is pure (two in-memory snapshots only); memoize it so a scroll never regroups.
-    val hasTools = remember(installedPacks, genericDbs) {
-        classify(installedPacks, genericDbs).groups.any { it.kind == ModuleGroupKind.TOOLS }
-    }
+    // The shell already grouped the same snapshots; reusing that index keeps sheet opens off the
+    // classifier's path. Previews without a provider get the empty default.
+    val hasTools = LocalModuleIndex.current.groups.any { it.kind == ModuleGroupKind.TOOLS }
     if (!loaded) return Feature.visible.filter { it.showTile }
     val installed = installedPacks.map { it.id.lowercase() }.toSet()
     val hasDocuments = rd.documents.isNotEmpty()

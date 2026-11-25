@@ -1174,6 +1174,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private data class QuizDb(
         val pack: String, val rel: String, val name: String, val id: Int,
         val family: String, val iconPath: String?, val subject: String = "",
+        val external: Boolean = false,
     )
 
     private var quizDbs: List<QuizDb>? = null
@@ -1280,6 +1281,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             ?: images.minByOrNull { it.bytes }?.path
     }
 
+    /**
+     * A pack the user imported, as recorded by the converter at install time. The converter groups
+     * imports by family, so an imported NBME archive can carry the same `medos-qbanks` id as our
+     * shipped PC-data pack. The manifest's own origin fields — never the vendor/family name — decide
+     * which lane the bank belongs to.
+     */
+    private fun isImportedPack(pack: InstalledPack): Boolean {
+        val m = pack.manifest
+        return m.licence.equals("imported by the user", true) ||
+            m.rawSourceSha256.isNotBlank() || m.rawSourceName.isNotBlank() ||
+            m.installedFrom.isNotBlank()
+    }
+
     /** Every installed pack's database that has the Q-Bank `Questions`/`Answers` pair. */
     private fun discoverQuizDbs(): List<QuizDb> {
         quizDbs?.let { return it }
@@ -1298,6 +1312,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             val packFamilyEnum = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)
             val packFamily = packFamilyEnum?.title ?: bankFamily(pack.title, pack.manifest.source)
             val genericPack = packFamilyEnum == null || packFamilyEnum == ModuleFamily.OTHER
+            val imported = isImportedPack(pack)
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
@@ -1323,7 +1338,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
-                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken)
+                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken, imported)
             }
         }
         val sorted = out.sortedBy { it.name.lowercase() }
@@ -1385,6 +1400,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             QuizBank(
                 qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family,
                 rel = qdb.rel, subjectToken = qdb.subject, iconPath = qdb.iconPath,
+                external = qdb.external,
             )
         }
         quizBanksCache = banks

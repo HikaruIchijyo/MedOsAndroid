@@ -33,9 +33,9 @@ import com.medos.mobile.data.packs.ModuleGroup
 import com.medos.mobile.data.packs.ModuleGroupKind
 import com.medos.mobile.data.packs.ModuleIndex
 import com.medos.mobile.data.packs.PackFileKind
-import com.medos.mobile.data.packs.classify
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.LocalModuleIndex
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sizeLabel
@@ -784,9 +784,8 @@ fun GenericDbDetailSheet(
  */
 @Composable
 fun ModulesScreen(import: ImportController, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) {
-    val installed = import.installed
-    val genericDbs = LocalRepoData.current.genericDbIndex
-    val moduleIndex = remember(installed, genericDbs) { classify(installed, genericDbs) }
+    // One index is built by the shell; the full-screen route must not rebuild it on every open.
+    val moduleIndex = LocalModuleIndex.current
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         ModulesSheet(
             import = import, moduleIndex = moduleIndex, back = true, onBack = onBack,

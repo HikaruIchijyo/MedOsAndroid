@@ -65,3 +65,11 @@ fun qbankLane(packId: String): QBankLane {
         id.startsWith("qbank-", true) || id.contains("-qbank", true)
     return if (core) QBankLane.CORE else QBankLane.EXTERNAL
 }
+
+/**
+ * Lane for a real bank: an imported pack is External even when the converter grouped it under a
+ * known family id (e.g. an imported NBME archive stored as `medos-qbanks`). The pack-id rule is only
+ * the fallback for callers that have no bank-level origin.
+ */
+fun qbankLane(bank: QuizBank): QBankLane =
+    if (bank.external) QBankLane.EXTERNAL else qbankLane(bank.packId)
