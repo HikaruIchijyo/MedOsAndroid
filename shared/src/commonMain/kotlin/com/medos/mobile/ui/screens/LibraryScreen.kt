@@ -230,7 +230,7 @@ fun LibraryScreen(
                 "${shelf.count { it.file.available }} on device · ${sizeText(shelf.filter { it.file.available }.sumOf { it.file.bytes })}",
                 onBack,
             ) {
-                FilledTonalIconButton({ onSheet(SheetPage.Modules(back = false)) }) {
+                FilledTonalIconButton({ onOpen("modules") }) {
                     Icon(Icons.Rounded.Add, "Add books")
                 }
             }
@@ -489,7 +489,7 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
 
         item {
             if (!book.available) {
-                MedCard(onClick = { onSheet(SheetPage.Modules(back = false)) }) {
+                MedCard(onClick = { onOpen("modules") }) {
                     Row(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,

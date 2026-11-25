@@ -21,7 +21,7 @@ import com.medos.mobile.ui.theme.Med
 fun MoreSheet(
     unpinned: List<Feature>, mainModules: Int, searchFeeds: Int, logCount: Int,
     canPin: Boolean, onTogglePin: (String) -> Unit,
-    onOpenPage: (SheetPage) -> Unit, onNavigate: (String) -> Unit, onClose: () -> Unit,
+    onNavigate: (String) -> Unit, onClose: () -> Unit,
 ) {
     val x = Med.extras
     SheetColumn {
@@ -58,7 +58,7 @@ fun MoreSheet(
                     searchFeeds == 0 -> "$mainModules main modules"
                     else -> "$mainModules main modules · $searchFeeds search feeds"
                 },
-                { onOpenPage(SheetPage.Modules()) },
+                { onNavigate("modules") },
             )
             ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "$logCount events · filter, copy and clear", { onNavigate("logs") })
             // Backup & restore lives in Settings › Your data only. Keeping a second copy here made

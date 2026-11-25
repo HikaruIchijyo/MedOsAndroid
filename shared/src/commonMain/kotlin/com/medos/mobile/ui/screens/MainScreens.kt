@@ -153,7 +153,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                             LoadingNote("Checking the installed packs…")
                         } else {
                             ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
-                                onSheet(SheetPage.Modules(back = false))
+                                onOpen("modules")
                             })
                         }
                     }

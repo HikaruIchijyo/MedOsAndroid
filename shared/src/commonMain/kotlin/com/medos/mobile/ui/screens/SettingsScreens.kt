@@ -81,7 +81,7 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         item {
             Section("Your data") {
                 ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
-                ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onSheet(SheetPage.Modules(back = false)) })
+                ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onOpen("modules") })
                 ItemCard(Icons.Rounded.Build, x.blue, "Convert data packs", "Turn readable databases in a folder into MedOS packs", { onOpen("convert") })
                 ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
                 ItemCard(Icons.Rounded.DeleteForever, x.rose, "Delete all data", "Packs, logs, notes, settings and progress", { onOpen("settings/data") })

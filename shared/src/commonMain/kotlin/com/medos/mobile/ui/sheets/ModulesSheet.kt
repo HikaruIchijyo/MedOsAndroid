@@ -27,6 +27,7 @@ import com.medos.mobile.data.packs.ModuleGroup
 import com.medos.mobile.data.packs.ModuleGroupKind
 import com.medos.mobile.data.packs.ModuleIndex
 import com.medos.mobile.data.packs.PackFileKind
+import com.medos.mobile.data.packs.classify
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalRepoData
@@ -748,5 +749,27 @@ fun GenericDbDetailSheet(
         }
 
         Button(onClose, Modifier.fillMaxWidth()) { Text("Done") }
+    }
+}
+
+/**
+ * Full-screen Modules destination on the phone. The same bounded, read-only module view the sheet
+ * shows, wrapped as an ordinary route so Back, deep links and pinning behave like every other
+ * screen. Metadata taps still open sheets on top of this route; no database is ever opened as a
+ * route, so the old "can't close the database" loop stays impossible.
+ */
+@Composable
+fun ModulesScreen(import: ImportController, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) {
+    val installed = import.installed
+    val genericDbs = LocalRepoData.current.genericDbIndex
+    val moduleIndex = remember(installed, genericDbs) { classify(installed, genericDbs) }
+    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        ModulesSheet(
+            import = import, moduleIndex = moduleIndex, back = true, onBack = onBack,
+            onOpenGroup = { onSheet(SheetPage.ModuleGroupDetail(it, back = false)) },
+            onOpenPack = { onSheet(SheetPage.ModuleDetails(it, back = false)) },
+            onOpenDb = { onSheet(SheetPage.GenericDb(it, back = false)) },
+            onClose = onBack,
+        )
     }
 }

@@ -432,8 +432,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // dropped the user on Home instead of returning to the Modules list.
     val previousSheet: (SheetPage) -> SheetPage? = { p ->
         when (p) {
-            is SheetPage.ModuleDetails -> SheetPage.Modules(p.back)
-            is SheetPage.GenericDb -> SheetPage.Modules(p.back)
+            // A detail sheet opened from the full-screen Modules route has a route underneath, not
+            // another sheet: Back dismisses it. Only sheets from the More stack step back to Modules.
+            is SheetPage.ModuleDetails -> if (p.back) SheetPage.Modules(true) else null
+            is SheetPage.ModuleGroupDetail -> if (p.back) SheetPage.Modules(true) else null
+            is SheetPage.GenericDb -> if (p.back) SheetPage.Modules(true) else null
             is SheetPage.Modules -> if (p.back) SheetPage.More else null
             is SheetPage.Logs -> SheetPage.More
             SheetPage.UserData -> SheetPage.More
@@ -633,6 +636,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                     r == "anatomy" -> AnatomyScreen(data, backIfDetail(r) ?: back, open)
                     r == "anatomy3d" -> Anatomy3DScreen(data, open, backIfDetail(r) ?: back)
                     r == "tools" -> ToolsScreen(open, backIfDetail(r) ?: back)
+                    r == "modules" -> ModulesScreen(import, onSheet, back)
                     // data:/file:/table: intentionally have no route: opening a database from a
                     // module is impossible by design. Modules show metadata; content is read by the
                     // app's own study screens (reader, drugs, glossary, Q-Bank).

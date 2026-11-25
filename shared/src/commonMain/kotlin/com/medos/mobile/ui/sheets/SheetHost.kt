@@ -101,6 +101,12 @@ class SheetEnv(
     val onPage: (SheetPage?) -> Unit, val onNavigate: (String) -> Unit, val onClose: () -> Unit,
     /** Lets the shell drop a closed tab's route from its back-stack so Back cannot reopen it. */
     val onTabClosed: (String) -> Unit = {},
+    /**
+     * On the phone Modules is a full screen, so metadata sheets opened from it have a route (not a
+     * Modules sheet) underneath: Back on such a sheet just dismisses it. The desktop drawer still
+     * keeps the sheet-stack behaviour (false).
+     */
+    val modulesIsRoute: Boolean = false,
 )
 
 @Composable
@@ -118,7 +124,7 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             env.unpinned, moduleIndex.mainModuleCount, moduleIndex.hidden.sumOf { it.count }, data.logs.size,
             canPin = env.settings.pinnedFeatures().size < MaxPinned,
             onTogglePin = { route -> env.vm.togglePin(route) },
-            onOpenPage = env.onPage, onNavigate = env.onNavigate, onClose = env.onClose,
+            onNavigate = env.onNavigate, onClose = env.onClose,
         )
         is SheetPage.Modules -> ModulesSheet(
             env.import, moduleIndex, p.back,
@@ -130,25 +136,31 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
             onOpenDb = { db -> env.onPage(SheetPage.GenericDb(db, p.back)) },
             onClose = env.onClose,
         )
-        is SheetPage.ModuleDetails -> ModuleDetailsSheet(
-            p.packs,
-            onBack = { env.onPage(SheetPage.Modules(p.back)) },
-            onClose = env.onClose,
-        )
-        is SheetPage.ModuleGroupDetail -> ModuleGroupDetailSheet(
-            env.import, p.group,
-            onBack = { env.onPage(SheetPage.Modules(p.back)) },
-            onClose = env.onClose,
-            onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
-            onOpenDb = { db -> env.onPage(SheetPage.GenericDb(db, p.back)) },
-        )
+        is SheetPage.ModuleDetails -> {
+            val backToModules: () -> Unit =
+                if (env.modulesIsRoute && !p.back) env.onClose else { { env.onPage(SheetPage.Modules(p.back)) } }
+            ModuleDetailsSheet(p.packs, onBack = backToModules, onClose = env.onClose)
+        }
+        is SheetPage.ModuleGroupDetail -> {
+            val backToModules: () -> Unit =
+                if (env.modulesIsRoute && !p.back) env.onClose else { { env.onPage(SheetPage.Modules(p.back)) } }
+            ModuleGroupDetailSheet(
+                env.import, p.group,
+                onBack = backToModules,
+                onClose = env.onClose,
+                onOpenPack = { packs -> env.onPage(SheetPage.ModuleDetails(packs, p.back)) },
+                onOpenDb = { db -> env.onPage(SheetPage.GenericDb(db, p.back)) },
+            )
+        }
         is SheetPage.GenericDb -> {
             // Section link reuses the existing module-group sheet — no new route is introduced.
             val section = dbSection(p.db)
             val sectionGroup = moduleIndex.groups.firstOrNull { it.kind == section }
+            val backToModules: () -> Unit =
+                if (env.modulesIsRoute && !p.back) env.onClose else { { env.onPage(SheetPage.Modules(p.back)) } }
             GenericDbDetailSheet(
                 p.db,
-                onBack = { env.onPage(SheetPage.Modules(p.back)) },
+                onBack = backToModules,
                 onClose = env.onClose,
                 onOpenSection = sectionGroup?.let { g -> { env.onPage(SheetPage.ModuleGroupDetail(g, p.back)) } },
             )
@@ -245,6 +257,7 @@ fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: App
         data, settings, vm, repo, import, unpinned, onPage,
         onNavigate = { r -> onPage(null); onNavigate(r, page) },
         onClose = { onPage(null); close() }, onTabClosed = onTabClosed,
+        modulesIsRoute = true,
     )
 
     ModalBottomSheet(
