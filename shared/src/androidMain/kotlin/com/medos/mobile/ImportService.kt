@@ -65,7 +65,7 @@ class ImportService : Service() {
                 }
                 started = true
                 instance = this
-                val label = intent.getStringExtra(EXTRA_LABEL).orEmpty()
+                val label = Diagnostics.sanitizeFileName(intent.getStringExtra(EXTRA_LABEL).orEmpty())
                 createChannel()
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 wakeLock = runCatching {
@@ -115,8 +115,13 @@ class ImportService : Service() {
         percent: Int = -1,
         indeterminate: Boolean = false,
     ) {
-        val openIntent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val openIntent = (packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)).apply {
+            // A notification tap must never replay the VIEW/SEND extras that originally started an
+            // import: MainActivity would stage and import the file a second time.
+            data = null
+            removeExtra(Intent.EXTRA_STREAM)
+        }
         val open = PendingIntent.getActivity(
             this, 0, openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

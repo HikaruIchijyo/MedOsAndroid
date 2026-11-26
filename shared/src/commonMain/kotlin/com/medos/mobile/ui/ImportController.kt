@@ -95,13 +95,18 @@ class ImportController(
     /** Newest first. Mirrored to `/sdcard/MedOs/import.log` so it survives the app. */
     val log = mutableStateListOf<String>()
 
-    /** True while the import log sheet should be on screen (opened automatically by an import). */
+    /**
+     * The single flag both shells observe to open their own Import sheet/drawer. Raised by every
+     * entry point (root intent effects, picker, Modules buttons) *before* work starts, and cleared
+     * only when the user dismisses that sheet. Keeping one flag means an early rejection is just as
+     * visible as a running import, with no competing dialog on top of the sheet.
+     */
     var sheetOpen by mutableStateOf(false)
 
     /**
      * A one-shot, user-visible failure from a file opened via intent/picker that could not be
-     * imported. Unlike the log, this is shown as a dialog even when no sheet is open, so an
-     * Open-with/Share-to import is never a silent no-op.
+     * imported. Shown as a sanitized line inside [com.medos.mobile.ui.sheets.ImportSheet], which the
+     * shared flag above opens, so an Open-with/Share-to import is never a silent no-op.
      */
     var visibleError by mutableStateOf<String?>(null)
         private set
@@ -360,11 +365,14 @@ class ImportController(
     /** Import a single file chosen in the system picker, independent of the folder scan. */
     fun importPath(path: String) {
         val file = java.io.File(path)
+        // Only a base name reaches user-visible text: a staged path or a shared display name may
+        // contain control characters or folder segments we must not echo back to the sheet.
+        val safeName = Diagnostics.sanitizeFileName(file.name)
         if (!file.isFile) {
-            val msg = "FAILED · ${file.name} is not a file"
+            val msg = "FAILED · $safeName is not a file"
             line(msg); reportVisibleError(msg)
             data.logEvent(
-                Diagnostics.Phase.IMPORT, "import_rejected", target = Diagnostics.sanitizeFileName(file.name),
+                Diagnostics.Phase.IMPORT, "import_rejected", target = safeName,
                 out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
             )
             return
@@ -376,10 +384,10 @@ class ImportController(
             else -> null
         }
         if (kind == null) {
-            val msg = "FAILED · ${file.name} is not a pack .zip or SQLite database"
+            val msg = "FAILED · $safeName is not a pack .zip or SQLite database"
             line(msg); reportVisibleError(msg)
             data.logEvent(
-                Diagnostics.Phase.IMPORT, "import_rejected", target = Diagnostics.sanitizeFileName(file.name),
+                Diagnostics.Phase.IMPORT, "import_rejected", target = safeName,
                 out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
             )
             return

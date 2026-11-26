@@ -180,22 +180,23 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
 
     // Open-with / Share-to (e.g. a qbank.zip tapped in Telegram): import exactly the staged file.
     // This lives at the app root so a zip opened while locked or during onboarding is still handled;
-    // clearing the one-shot signal before the call makes a replay harmless.
+    // clearing the one-shot signal before the call makes a replay harmless. Both shells watch the
+    // single sheetOpen flag, so never set their sheet state from here (that raced with the shell's
+    // own state and could leave the import running with nothing on screen). No sibling-zip scan:
+    // this path owns one staged file only.
     LaunchedEffect(StartupImport.incomingPath) {
         val path = StartupImport.incomingPath ?: return@LaunchedEffect
         StartupImport.incomingPath = null
-        // Raise the Import UI through the one pending flag both shells observe. Setting the
-        // sheet directly here raced with the shells' own sheet state and could leave the import
-        // running with nothing on screen.
-        StartupImport.raiseImportUi = true
+        import.sheetOpen = true
         import.importPath(path)
     }
     LaunchedEffect(StartupImport.incomingError) {
         val error = StartupImport.incomingError ?: return@LaunchedEffect
         StartupImport.incomingError = null
+        // Same single flag on the failure path: raise it BEFORE reporting, so an early rejection
+        // opens the Import UI that shows the sanitized error line.
+        import.sheetOpen = true
         data.log(LogLevel.Error, "Import", error)
-        // Staging failed before any import began: show it in the Import UI anyway.
-        StartupImport.raiseImportUi = true
         import.reportVisibleError(error)
     }
 
@@ -259,15 +260,6 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
                             else PhoneApp(settings, vm, data, repo, import)
                         }
                     }
-                }
-                // An intent-opened file that could not be staged/imported is never silent.
-                import.visibleError?.let { message ->
-                    AlertDialog(
-                        onDismissRequest = { import.dismissVisibleError() },
-                        title = { Text("Import failed") },
-                        text = { Text(message) },
-                        confirmButton = { TextButton({ import.dismissVisibleError() }) { Text("OK") } },
-                    )
                 }
             }
         }
@@ -430,17 +422,11 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
     val activeTab = if (route in pinnedRoutes) route else parent
 
-    // An import opens its log sheet by itself, over whatever the user is looking at. The pending
-    // flag from an intent-opened file is observed here too, so even an early rejection is visible.
-    LaunchedEffect(StartupImport.raiseImportUi) {
-        if (StartupImport.raiseImportUi) {
-            StartupImport.raiseImportUi = false
-            sheet = SheetPage.Import()
-        }
-    }
+    // An import opens its log sheet by itself, over whatever the user is looking at. This shell
+    // only observes the one shared flag: the root effects raise it on stage success OR failure,
+    // and it is cleared here when the user dismisses the Import sheet.
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) sheet = SheetPage.Import() }
     val closeSheetLatest = rememberUpdatedState<(SheetPage?) -> Unit> { p ->
-        StartupImport.raiseImportUi = false
         import.sheetOpen = false
         sheet = p
     }

@@ -13,21 +13,19 @@ object StartupImport {
     var requested by mutableStateOf(false)
 
     /**
-     * A single zip staged by an Open-with/Share-to intent (Telegram, Files, Gmail). The platform
+     * A single file staged by an Open-with/Share-to intent (Telegram, Files, Gmail). The platform
      * shell copies the content-URI stream to app-private cache and sets this; [MedApp] clears it
-     * before calling `ImportController.importPath`, so one tap imports exactly one file. It is
-     * deliberately independent of [requested]: that flag only triggers a folder *scan*, which must
-     * never bulk-import other archives lying beside the one the user opened.
+     * and raises the one `ImportController.sheetOpen` flag BEFORE calling `importPath`, so one tap
+     * imports exactly one file and its progress/result are visible even if the file is rejected
+     * before the importer claims its lock. Deliberately independent of [requested]: that flag only
+     * triggers a folder *scan*, which must never bulk-import archives beside the one the user opened.
      */
     var incomingPath: String? by mutableStateOf(null)
 
-    /** A staging failure (unreadable URI, not a zip, too large), logged once by [MedApp]. */
-    var incomingError: String? by mutableStateOf(null)
-
     /**
-     * One pending request to raise the Import UI. Both shells watch it, so an intent-opened file
-     * shows its progress and result even when the import itself rejects the file before claiming the
-     * import lock. The shells clear it only when the user dismisses the sheet/drawer.
+     * A staging failure (unreadable URI, not a pack, too large). [MedApp] clears it, raises the same
+     * one Import sheet flag synchronously, and reports it as a sanitized line in `ImportSheet` —
+     * an intent-opened file is never a silent no-op.
      */
-    var raiseImportUi by mutableStateOf(false)
+    var incomingError: String? by mutableStateOf(null)
 }

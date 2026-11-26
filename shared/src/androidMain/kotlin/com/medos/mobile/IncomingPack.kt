@@ -1,40 +1,41 @@
 package com.medos.mobile
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.medos.mobile.data.Diagnostics
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Outcome of staging one pack that another app handed us. Exactly one of the two is non-null. */
 data class StagedPack(val path: String?, val error: String?)
 
+/** Guards against two replayed intents staging (and therefore importing) the same file twice. */
+private val stagingIncoming = AtomicBoolean(false)
+
 /**
- * Copy the single zip from an Open-with (ACTION_VIEW) or Share-to (ACTION_SEND) intent into
- * app-private cache.
+ * Copy one content Uri from an Open-with/Share-to intent into app-private cache.
+ *
+ * The caller extracts and clears the single Uri from the Intent *synchronously* before calling
+ * here, so a rotation/replayed intent cannot stage it twice. This helper takes the Uri, not the
+ * Intent, for exactly that reason; the extra atomic guard also drops a duplicate delivered in the
+ * same frame. ClipData/SEND_MULTIPLE are ignored deliberately — one tap imports one file.
  *
  * Why copy at all: the read grant a chat app gives us with a `content://` Uri is temporary and tied
  * to this Activity. The import runs later, on a background coroutine, so the bytes must be ours by
- * then. App-private cache needs no storage permission and is invisible to the folder scanner, so
- * a staged file can never be mistaken for a pack waiting in `/sdcard/MedOs`.
- *
- * One file only: `ClipData` and SEND_MULTIPLE are ignored deliberately. The caller reports the
- * imported result through the existing in-app import log; this helper only validates the envelope.
+ * then. App-private cache needs no storage permission and is invisible to the folder scanner, so a
+ * staged file can never be mistaken for a pack waiting in `/sdcard/MedOs`.
  */
-fun stageIncomingPack(context: Context, intent: Intent, onResult: (StagedPack) -> Unit) {
-    @Suppress("DEPRECATION")
-    val uri: Uri? = when (intent.action) {
-        Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        else -> intent.data
-    }
-    if (uri == null) return // no file in the intent: leave the app exactly as it was
-
+fun stageIncomingPack(context: Context, uri: Uri, onResult: (StagedPack) -> Unit) {
+    if (!stagingIncoming.compareAndSet(false, true)) return
     applicationScope().launch {
         val result = runCatching { copyIncoming(context, uri) }
-            .getOrElse { StagedPack(null, "Could not open the shared file: ${it.message ?: "unknown error"}") }
+            // Exception messages can carry paths/query text: report the class only.
+            .getOrElse { StagedPack(null, "Could not open the shared file (${Diagnostics.exceptionClass(it)})") }
+        stagingIncoming.set(false)
         onResult(result)
     }
 }
@@ -84,7 +85,7 @@ private fun copyIncoming(context: Context, uri: Uri): StagedPack {
         return StagedPack(out.absolutePath, null)
     } catch (t: Throwable) {
         out.delete()
-        return StagedPack(null, "Could not copy the shared file: ${t.message ?: "unknown error"}")
+        return StagedPack(null, "Could not copy the shared file (${Diagnostics.exceptionClass(t)})")
     }
 }
 

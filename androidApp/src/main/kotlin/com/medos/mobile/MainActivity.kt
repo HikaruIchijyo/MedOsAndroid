@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -100,28 +99,33 @@ class MainActivity : ComponentActivity() {
         if (stagedIncoming != null && hasStorageAccess()) publishIncoming()
     }
 
-    /** Stage one shared zip (VIEW data Uri or SEND EXTRA_STREAM) and clear the intent so it is once. */
+    /**
+     * Take the single incoming Uri out of the Intent before anything else happens. Clearing data and
+     * EXTRA_STREAM synchronously is what stops a rotation or a replayed intent from staging — and
+     * therefore importing — the same file a second time. A native file path is staged too (e.g. a
+     * file manager that sends `file://`); ClipData/SEND_MULTIPLE are ignored: one tap, one file.
+     */
     private fun handleIncoming(incoming: Intent) {
         @Suppress("DEPRECATION")
-        val hasFile = incoming.data != null || incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) != null
-        if (!hasFile) return
-        stageIncomingPack(applicationContext, incoming) { result ->
+        val uri: Uri? = when (incoming.action) {
+            Intent.ACTION_SEND -> incoming.getParcelableExtra(Intent.EXTRA_STREAM)
+            else -> incoming.data
+        }
+        incoming.data = null
+        incoming.removeExtra(Intent.EXTRA_STREAM)
+        setIntent(incoming)
+        if (uri == null) return
+
+        stageIncomingPack(applicationContext, uri) { result ->
             runOnUiThread {
                 when {
-                    result.error != null -> {
-                        Toast.makeText(this, result.error, Toast.LENGTH_LONG).show()
-                        StartupImport.incomingError = result.error
-                    }
+                    result.error != null -> StartupImport.incomingError = result.error
                     result.path != null -> {
                         stagedIncoming = result.path
                         if (hasStorageAccess()) publishIncoming()
                         else AndroidEnv.requestStorageAccess?.invoke()
                     }
                 }
-                // Consume the Uri: a rotation or a repeated onNewIntent must not import it twice.
-                incoming.data = null
-                incoming.removeExtra(Intent.EXTRA_STREAM)
-                setIntent(incoming)
             }
         }
     }

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
@@ -84,6 +85,33 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
             },
             onClose,
         )
+
+        // An intent-opened file can be rejected before an import ever starts (staging failure, not
+        // a pack, unreadable file). The same sheetOpen flag that opens this sheet raised it, so show
+        // the reason inline — a raw toast/dialog vanished or raced with the sheet coming up.
+        import.visibleError?.let { rawError ->
+            val error = Diagnostics.sanitizeFileName(rawError)
+            MedCard {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconChip(Icons.Rounded.Error, x.rose, size = 38.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Import could not start", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    IconButton(onClick = { import.dismissVisibleError() }) {
+                        Icon(Icons.Rounded.Close, "Dismiss error")
+                    }
+                }
+            }
+        }
 
         if (import.running) {
             MedCard {
