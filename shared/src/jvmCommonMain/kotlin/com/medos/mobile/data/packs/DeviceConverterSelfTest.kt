@@ -139,7 +139,7 @@ object DeviceConverterSelfTest {
             check(nestedAfter == nestedBefore) { "nested bank id changed: $nestedBefore → $nestedAfter" }
             check(storeA.file(nestedBefore, "form.db")?.let { File(it).isFile } == true) { "nested file route broke after rename" }
 
-            // ── B: an imported folder collides with another pack's readable name ──
+            // ── B: a published family id folder collides with another pack's readable name ──
             val rootB = File(scratch, "b").apply { mkdirs() }
             val occupied = File(rootB, "Question Banks").apply { mkdirs() }
             val occupiedRel = "data/other.db"
@@ -152,13 +152,28 @@ object DeviceConverterSelfTest {
 
             val storeB = JvmPackStore(rootB.absolutePath)
             storeB.migrateFolderNames()
-            val imported = storeB.find("medos-qbanks") ?: error("imported pack id changed")
-            check(imported.manifest.origin == "imported") { "user pack was classified first-party: ${imported.manifest.origin}" }
-            check(File(imported.directory).name == "Question Banks-2" && imported.manifest.folderName == "Question Banks-2") {
-                "duplicate readable folder was not made unique: ${File(imported.directory).name}"
+            val familyPack = storeB.find("medos-qbanks") ?: error("family pack id changed")
+            check(familyPack.manifest.origin == "first_party") {
+                "published family id was not classified first-party: ${familyPack.manifest.origin}"
+            }
+            check(File(familyPack.directory).name == "Question Banks-2" && familyPack.manifest.folderName == "Question Banks-2") {
+                "duplicate readable folder was not made unique: ${File(familyPack.directory).name}"
             }
             check(storeB.file("medos-qbanks", importedRel) != null && storeB.file("other-pack", occupiedRel) != null) {
                 "a collision broke one of the two packs"
+            }
+
+            // ── D: no catalog and no canonical name: origin stays blank for the repo to decide ──
+            val rootD = File(scratch, "d").apply { mkdirs() }
+            val unknownOld = File(rootD, "user-bank").apply { mkdirs() }
+            val unknownRel = "data/user.db"
+            writeDb(File(unknownOld, unknownRel))
+            writeManifest(unknownOld, "user-bank", "User Bank", unknownRel)
+            val storeD = JvmPackStore(rootD.absolutePath)
+            storeD.migrateFolderNames()
+            val unknown = storeD.find("user-bank") ?: error("unknown pack id changed during migration")
+            check(unknown.manifest.origin.isBlank()) {
+                "no-catalog migration stamped an origin: ${unknown.manifest.origin}"
             }
 
             // ── C: a rename that cannot succeed keeps the old folder and all of its data ──
@@ -177,7 +192,7 @@ object DeviceConverterSelfTest {
                 "failed rename was not reported: $warned"
             }
 
-            return "readable-folder migration self-test OK · first-party + imported renamed, nested id stable, collision suffixed, blocked rename kept the old folder"
+            return "readable-folder migration self-test OK · first-party + family ids, no-catalog origin left blank, nested id stable, collision suffixed, blocked rename kept the old folder"
         } finally {
             scratch.deleteRecursively()
         }
@@ -223,7 +238,7 @@ object DeviceConverterSelfTest {
             val after = File(renamed, PackJson.MANIFEST).readText()
             val expected = ResourceV3Json.format.encodeToString(
                 ResourceManifestV3.serializer(),
-                manifestV3.copy(origin = "imported", folderName = "V3 Migration Bank"),
+                manifestV3.copy(folderName = "V3 Migration Bank"),
             )
             check(after == expected) { "v3 manifest changed beyond identity fields:\nexpected $expected\nactual   $after" }
             val v3 = ResourceV3Json.format.decodeFromString<ResourceManifestV3>(after)
@@ -233,8 +248,8 @@ object DeviceConverterSelfTest {
             check(v3.files == manifestV3.files && v3.dbs == manifestV3.dbs &&
                 v3.source == manifestV3.source && v3.health == manifestV3.health
             ) { "v3 content/health metadata was lost: $v3" }
-            check(v3.origin == "imported" && v3.folderName == "V3 Migration Bank") {
-                "identity fields were not added: ${v3.origin}/${v3.folderName}"
+            check(v3.origin.isBlank() && v3.folderName == "V3 Migration Bank") {
+                "no-catalog migration stamped an origin: ${v3.origin}/${v3.folderName}"
             }
             // The compatibility view the UI reads must still show the real warning text.
             check(store.find(manifestV3.id)?.manifest?.healthWarnings?.any { "FTS5 rebuilt" in it } == true) {
@@ -251,6 +266,74 @@ object DeviceConverterSelfTest {
             check(goodManifest.readText() == expected) { "an unchanged v3 manifest was rewritten" }
 
             return "v3 migration preservation self-test OK · schema/files/dbs/source/health intact, identity backfilled, unchanged manifest left alone"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * The origin backfill repairs only manifests a historic migration mis-stamped. A published
+     * family id becomes first_party; the generic family and genuine user ids stay imported. The v3
+     * case asserts the patch is textual: schema/files/dbs/source/health survive untouched.
+     */
+    fun runOriginBackfill(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-origin-backfill-selftest").toFile()
+        try {
+            val root = File(scratch, "packs").apply { mkdirs() }
+            val bytes = "backfill payload".toByteArray()
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(bytes).joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+            val rel = "data/backfill.db"
+            val v3 = ResourceManifestV3(
+                schema = ResourceV3Json.SCHEMA, schemaVersion = ResourceV3Json.SCHEMA_VERSION,
+                id = "medos-qbanks", type = "qbank", title = "Question Banks",
+                files = listOf(ResourceFileV3(path = "files/$rel", bytes = bytes.size.toLong(), sha256 = sha, method = "stored", role = "db")),
+                dbs = listOf(ResourceDbV3(path = "files/$rel", role = "qbank", schemaKind = "qbank", tables = mapOf("Questions" to 3), sourceSha = sha, sourceTitle = "NBME")),
+                source = ResourceSourceV3(archive = "qbanks.zip", builtAt = "2026-01-02", builder = "medos-build"),
+                health = ResourceHealthV3(warnings = listOf(ResourceWarningV3(kind = "index", path = rel, reason = "FTS5 rebuilt", payload = "3"))),
+                installBytes = bytes.size.toLong(), origin = "imported", folderName = "Readable Bank",
+            )
+            fun writeV3(dirName: String, text: String) {
+                val dir = File(root, dirName).apply { mkdirs() }
+                File(dir, rel).apply { parentFile?.mkdirs(); writeBytes(bytes) }
+                File(dir, PackJson.MANIFEST).writeText(text)
+            }
+            fun writeLegacy(dirName: String, id: String, origin: String) {
+                val dir = File(root, dirName).apply { mkdirs() }
+                File(dir, PackJson.MANIFEST).writeText(
+                    PackJson.format.encodeToString(
+                        PackManifest.serializer(),
+                        PackManifest(schemaVersion = PackJson.SCHEMA_VERSION, id = id, title = id, origin = origin),
+                    ),
+                )
+            }
+            val v3Text = ResourceV3Json.format.encodeToString(ResourceManifestV3.serializer(), v3)
+            writeV3("medos-qbanks", v3Text) // already readable folder: only origin is patched
+            writeLegacy("medical-databases", "medos-data", "imported")
+            writeLegacy("user-bank", "user-bank", "imported")
+            writeLegacy("canonical", "qbank-nbme", "first_party")
+
+            val store = JvmPackStore(root.absolutePath)
+            store.backfillOrigins()
+
+            check(File(root, ".origin-backfill-v1").isFile) { "backfill marker was not written" }
+            val afterText = File(File(root, "medos-qbanks"), PackJson.MANIFEST).readText()
+            val expected = ResourceV3Json.format.encodeToString(
+                ResourceManifestV3.serializer(), v3.copy(origin = "first_party"),
+            )
+            check(afterText == expected) { "v3 manifest changed beyond origin:\nexpected $expected\nactual   $afterText" }
+            check(store.find("medos-data")?.manifest?.origin == "imported") { "generic family was rewritten" }
+            check(store.find("user-bank")?.manifest?.origin == "imported") { "user pack was rewritten" }
+            check(store.find("qbank-nbme")?.manifest?.origin == "first_party") { "first_party pack was rewritten" }
+            check(store.file("medos-qbanks", rel)?.let { File(it).isFile } == true) { "v3 file route broke" }
+
+            // One shot: a later launch must not touch a manifest even if its origin looks stale.
+            File(File(root, "medos-qbanks"), PackJson.MANIFEST).writeText(v3Text)
+            store.backfillOrigins()
+            check(File(File(root, "medos-qbanks"), PackJson.MANIFEST).readText() == v3Text) {
+                "backfill ran twice"
+            }
+            return "origin backfill self-test OK · family id repaired, v3 metadata intact, generic + user ids untouched, one shot"
         } finally {
             scratch.deleteRecursively()
         }

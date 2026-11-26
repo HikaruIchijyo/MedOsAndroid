@@ -28,10 +28,12 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
+import com.medos.mobile.data.packs.QBankLane
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
-import com.medos.mobile.loadPackImage
+import com.medos.mobile.data.packs.qbankLane
+import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,7 +61,9 @@ private fun BankIcon(packId: String, iconPath: String?, fallback: ImageVector, t
     val absolute = remember(packs, packId, iconPath) {
         iconPath?.let { packs?.store?.file(packId, it) }
     }
-    val bitmap = remember(absolute) { absolute?.let { loadPackImage(it) } }
+    // A card is 40 dp: a full-resolution decode here stalled the first scroll on every visible
+    // card. Decode to the size we actually draw, still memoised by path.
+    val bitmap = remember(absolute) { absolute?.let { loadPackImageScaled(it, 96) } }
     if (bitmap != null) {
         Image(
             bitmap, contentDescription = null,
@@ -95,6 +99,13 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     // never merges into one bank list. Core leaves this null.
     var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
     val families = remember(banks) { qbankFamilies(banks) }
+
+    // Duration-only, like more_sheet_first_open: one structured line for the time from the first
+    // composition to the picker becoming interactive. No content, no new setting.
+    val opened = remember { Diagnostics.mark() }
+    LaunchedEffect(Unit) {
+        data.logEvent(Diagnostics.Phase.NAV, "qbank_first_open", durMs = Diagnostics.elapsedMs(opened))
+    }
 
     // A stale recent falls back here with a preselected family; consume that one-shot hint.
     LaunchedEffect(Unit) {
@@ -295,11 +306,19 @@ private fun FamilyPicker(
     // Grouping is pure (QBankFamily.qbankGroups): Core → vendors; External → source database id →
     // vendors. A source id is never the install folder/pack id, so one source shows as one group.
     val grouped = remember(shown, banks) { qbankGroups(banks, shown.toSet()) }
+    // Lane counts come from the same visible rows the grouping uses, so the headers make the
+    // Core/External split explicit without a second source of truth.
+    val laneCounts = remember(shown, banks) {
+        val visibleFamilies = shown.toSet()
+        val visible = banks.filter { it.family in visibleFamilies }
+        QBankLane.entries.associateWith { lane -> visible.count { qbankLane(it) == lane } }
+    }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
     // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
-    // the review list never disagree.
-    val wrong = progress.allWrongIds().count { (bankId, _) -> banks.any { it.id == bankId } }
+    // the review list never disagree. wrongCount() is the per-bank form of allWrongIds(): the old
+    // cross product scanned up to 5000 records for each of 77 banks on every recomposition.
+    val wrong = banks.sumOf { progress.wrongCount(it.id) }
     val resumeBank = resume?.let { saved -> banks.firstOrNull { it.id == saved.bankId } }
     val resumeSubject = resumeBank?.usableSubjects?.firstOrNull { it.id == resume?.subjectId }
 
@@ -370,7 +389,7 @@ private fun FamilyPicker(
             }
             items(grouped, key = { it.key }) { row ->
                 when {
-                    row.lane != null -> SectionLabel(row.laneTitle)
+                    row.lane != null -> SectionLabel("${row.laneTitle} · ${laneCounts[row.lane] ?: 0} banks")
                     row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
                     row.step.isNotBlank() -> SectionLabel(row.step)
                     else -> FamilyCard(row.family, row.banks, progress) { onPick(row) }

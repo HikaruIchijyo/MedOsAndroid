@@ -171,9 +171,9 @@ object QBankFamilySelfTest {
             val originRoot = File(work, "origin-packs").apply { mkdirs() }
             fun addOriginPack(
                 dir: String, id: String, title: String, rel: String, family: String, subject: String,
-                origin: String, sourceSha: String, sourceTitle: String,
+                origin: String, sourceSha: String, sourceTitle: String, root: File = originRoot,
             ) {
-                val packDir = File(originRoot, dir).apply { mkdirs() }
+                val packDir = File(root, dir).apply { mkdirs() }
                 val dbFile = File(packDir, rel).apply { parentFile?.mkdirs() }
                 driver.open(dbFile.absolutePath).use { conn ->
                     conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
@@ -223,6 +223,23 @@ object QBankFamilySelfTest {
                 importedBanks.all { it.sourceTitle == "Medical Database" } &&
                     importedBanks.none { "medical-database.zip" in it.sourceTitle || "medos-" in it.sourceTitle },
                 importedBanks.map { it.sourceTitle }.joinToString())
+
+            // A manifest with no origin (no catalog on the device) is decided by the id fallback,
+            // not forced into External: a family id stays Core, a user id stays External.
+            val fallbackRoot = File(work, "fallback-packs").apply { mkdirs() }
+            addOriginPack("medos-uworld", "medos-uworld", "UWorld", "data/UWorld_Blank/U.db",
+                "UWorld", "Blank", "", "blank-core", "UWorld Core", root = fallbackRoot)
+            addOriginPack("user-bank", "user-bank", "User Bank", "data/User_Blank/U.db",
+                "Sample", "Blank", "", "blank-external", "User Bank", root = fallbackRoot)
+            val fallbackBanks = SqliteMedRepository(JvmPackStore(fallbackRoot.absolutePath)).quizBanks()
+            val blankCore = fallbackBanks.firstOrNull { it.sourceId == "blank-core" }
+            val blankExternal = fallbackBanks.firstOrNull { it.sourceId == "blank-external" }
+            check("blank origin on a family id falls back to Core",
+                blankCore != null && blankCore.origin == "first_party" && qbankLane(blankCore) == QBankLane.CORE,
+                "${blankCore?.packId}/${blankCore?.origin}")
+            check("blank origin on a user id falls back to External",
+                blankExternal != null && blankExternal.origin == "imported" && qbankLane(blankExternal) == QBankLane.EXTERNAL,
+                "${blankExternal?.packId}/${blankExternal?.origin}")
         } finally {
             work.deleteRecursively()
         }

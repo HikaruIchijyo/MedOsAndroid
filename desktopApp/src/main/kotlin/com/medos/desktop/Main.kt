@@ -46,6 +46,7 @@ private fun ciSelfTests() {
         "converter" to { DeviceConverterSelfTest.run() },
         "folder-migration" to { DeviceConverterSelfTest.runFolderMigration() },
         "v3-migration" to { DeviceConverterSelfTest.runV3MigrationPreservation() },
+        "origin-backfill" to { DeviceConverterSelfTest.runOriginBackfill() },
         "repository" to { RepositorySelfTest.run() },
         "diseases" to { RepositorySelfTest.runDiseases() },
         "search-health" to { RepositorySelfTest.runSearchSourceHealth() },

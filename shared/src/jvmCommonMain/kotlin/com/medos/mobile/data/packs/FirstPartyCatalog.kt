@@ -71,7 +71,23 @@ internal object FirstPartyCatalog {
         "idx-umls-lite" to "UMLS Lite",
         "idx-umls" to "UMLS Full",
         "lib-books" to "Medical Books",
+        // Published family ids. A legacy install keeps the id as its folder name and a fresh build
+        // ships `<id>.zip`; matching either as an archive name identifies our own module without a
+        // catalog file. The generic medos-data catch-all is deliberately excluded.
+        "medos-amboss" to "AMBOSS",
+        "medos-uworld" to "UWorld",
+        "medos-uptodate" to "UpToDate",
+        "medos-drugs" to "Drugs & Pharmacology",
+        "medos-library" to "Library & Indexes",
+        "medos-qbanks" to "Question Banks",
     )
+
+    /** Mirrors the repository's blank-origin fallback: a published family id or official qbank id. */
+    internal fun isPublishedId(id: String): Boolean {
+        val value = id.trim()
+        return ModuleFamily.entries.any { it != ModuleFamily.OTHER && it.id.equals(value, true) } ||
+            value.startsWith("qbank-", true) || value.contains("-qbank", true)
+    }
 
     /**
      * Classify an incoming ZIP. [sha] is the ZIP's own SHA-256; [id] is the manifest id when one is

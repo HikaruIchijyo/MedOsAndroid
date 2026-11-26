@@ -553,8 +553,36 @@ class JvmPackStore(override val root: String) : PackStore {
 
     // ───────────── one-time readable-folder migration ─────────────
 
+    /**
+     * One-shot repair for installs the first folder migration mis-stamped. With no catalog file on
+     * the device that migration wrote origin="imported" into every manifest, so all family packs
+     * landed in External. Only manifests explicitly marked imported and carrying a published id are
+     * changed; a v3 manifest is patched as text, never round-tripped through the legacy serializer.
+     */
+    internal fun backfillOrigins() {
+        val marker = File(rootDir(), ".origin-backfill-v1")
+        synchronized(lock) {
+            if (marker.isFile) return
+            val root = rootDir()
+            root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { dir ->
+                val manifestFile = File(dir, PackJson.MANIFEST)
+                if (!manifestFile.isFile) return@forEach
+                val original = runCatching { manifestFile.readText() }.getOrNull() ?: return@forEach
+                val manifest = parseManifest(original) ?: return@forEach
+                if (!manifest.origin.equals("imported", true)) return@forEach
+                if (!FirstPartyCatalog.isPublishedId(manifest.id)) return@forEach
+                val patched = patchManifestIdentity(original, "first_party", "")
+                if (patched != original) runCatching { manifestFile.writeText(patched) }
+            }
+            runCatching { marker.writeText(java.time.Instant.now().toString()) }
+            invalidate()
+        }
+    }
+
     /** Old installs used `<root>/<id>`; rewrite them to readable names without changing any id. */
     internal fun migrateFolderNames() {
+        // Separate marker: a device that already ran the folder migration still needs this repair.
+        backfillOrigins()
         val marker = File(rootDir(), ".folder-migration-v1")
         synchronized(lock) {
             if (marker.isFile) return
@@ -578,7 +606,9 @@ class JvmPackStore(override val root: String) : PackStore {
                 val catalog = if (manifest.origin.isBlank()) {
                     FirstPartyCatalog.classifyInstalled(zipSha, manifest.id, dir.name, root.absolutePath)
                 } else null
-                val origin = manifest.origin.ifBlank { if (catalog != null) "first_party" else "imported" }
+                // A missing catalog file is not evidence of a user import. Stay blank and let the
+                // repository's id fallback decide, instead of pinning a wrong origin permanently.
+                val origin = if (manifest.origin.isBlank() && catalog != null) "first_party" else manifest.origin
                 val preferred = manifest.folderName.ifBlank { manifest.title }
                 val base = FirstPartyCatalog.folderTitle(catalog, preferred, manifest.id)
                 val desired = uniqueReadableFolder(root, base, manifest.id, dir.name, used)
@@ -1525,7 +1555,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val catalog = FirstPartyCatalog.classify(
             dir, ref?.zipSha ?: fingerprint, id, store.root,
         )
-        val origin = if (catalog != null) "first_party" else "imported"
+        // No catalog on the device proves nothing about where the pack came from. Leave the field
+        // blank so the repository's id fallback decides, rather than stamping a lasting "imported".
+        val origin = if (catalog != null) "first_party" else ""
         val folder = resolveFolderName(
             id, FirstPartyCatalog.folderTitle(catalog, title, id), title,
         )
@@ -1662,7 +1694,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
             skipIfSame(manifest.id, manifest.version, incomingSha, zipFile.name)?.let { return it }
             val catalog = FirstPartyCatalog.classify(zipFile, incomingSha, manifest.id, store.root)
-            val origin = if (catalog != null) "first_party" else "imported"
+            // No catalog on the device proves nothing about where the pack came from. Leave the field
+            // blank so the repository's id fallback decides, rather than stamping a lasting "imported".
+            val origin = if (catalog != null) "first_party" else ""
             val folder = resolveFolderName(
                 manifest.id, FirstPartyCatalog.folderTitle(catalog, manifest.title, manifest.id), manifest.title,
             )
@@ -1918,7 +1952,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         progress(ImportProgress(zipFile.name, "checking", 0, 0, 0, 0))
         skipIfSame(id, version, incomingSha, zipFile.name)?.let { return it }
         val catalog = FirstPartyCatalog.classify(zipFile, incomingSha, id, store.root)
-        val origin = if (catalog != null) "first_party" else "imported"
+        // No catalog on the device proves nothing about where the pack came from. Leave the field
+        // blank so the repository's id fallback decides, rather than stamping a lasting "imported".
+        val origin = if (catalog != null) "first_party" else ""
         val folder = resolveFolderName(
             id, FirstPartyCatalog.folderTitle(catalog, title, id), title,
         )
@@ -2122,7 +2158,9 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
         skipIfSame(v3.id, v3.version, incomingSha, zipFile.name)?.let { return it }
         val catalog = FirstPartyCatalog.classify(zipFile, incomingSha, v3.id, store.root)
-        val origin = if (catalog != null) "first_party" else "imported"
+        // No catalog on the device proves nothing about where the pack came from. Leave the field
+        // blank so the repository's id fallback decides, rather than stamping a lasting "imported".
+        val origin = if (catalog != null) "first_party" else ""
         val folder = resolveFolderName(
             v3.id, FirstPartyCatalog.folderTitle(catalog, v3.title, v3.id), v3.title,
         )
