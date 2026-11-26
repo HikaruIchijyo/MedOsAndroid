@@ -120,14 +120,18 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
         SheetPage.More -> {
             // Build the sheet's inputs once per opening. The lazy list reads the counts inside its
             // own keyed item, so a new log line cannot recompose the whole sheet or its tile rows.
-            val more = remember(moduleIndex, data, env) {
+            // The log count itself is a per-opening snapshot: data.logs is a mutable state list and
+            // reading its size inside the provider invalidated the Data item on every diagnostic
+            // event (which startup emits in bursts), adding a frame to the first scroll.
+            val logCount = remember(data) { data.logs.size }
+            val more = remember(moduleIndex, data, env, logCount) {
                 MoreSheetInfo(
                     unpinned = env.unpinned,
                     counts = {
                         MoreCounts(
                             mainModules = moduleIndex.mainModuleCount,
                             searchFeeds = moduleIndex.hidden.sumOf { it.count },
-                            logCount = data.logs.size,
+                            logCount = logCount,
                         )
                     },
                     canPin = env.settings.pinnedFeatures().size < MaxPinned,

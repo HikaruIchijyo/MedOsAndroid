@@ -281,8 +281,10 @@ object BugfixSelfTest {
 
     /**
      * Folded assertion: a complete, matching v3 snapshot restores all five identity lists and runs
-     * none of the five heavy reads; an incomplete or mismatched one runs all five and writes a new
-     * complete snapshot. ensureLiveLists() is one-shot per fingerprint and resets on a pack change.
+     * none of the five heavy reads; an incomplete or mismatched one runs the needed reads and writes
+     * a new complete snapshot. A mismatched snapshot paints only bank/drug titles for Q-Bank and
+     * dosing continuity, never stale clinical identities. ensureLiveLists() is one-shot per
+     * fingerprint and resets on a pack change.
      */
     private fun cacheFastPathOk(): Boolean {
         val complete = RepoSnapshot(
@@ -323,12 +325,15 @@ object BugfixSelfTest {
         val liveOnDemand = repoMiss.liveReads == 1 && rdMiss.liveListsLoaded &&
             rdMiss.drugs.single().rules.isNotEmpty() && repoMiss.fastReads == 5
 
-        // Flash first paint: a mismatched cache paints identities immediately, marked stale, before
-        // any of the five cheap reads run. Dosing still gates on liveListsLoaded, not on loaded/stale.
+        // Flash first paint: a mismatched cache paints bank/drug titles immediately, marked stale,
+        // before any cheap read runs. Clinical identities stay empty until live reads land, so a
+        // stale topic/article can never be shown as current. Dosing still gates on liveListsLoaded.
         val repoStale = CountingRepo()
         val rdStale = RepoData(repoStale, MemorySnapshotCache(complete)) { "changed" }
         runBlocking { rdStale.prime() }
-        val stalePaint = rdStale.loaded && rdStale.stale && rdStale.documents.size == 1 &&
+        val stalePaint = rdStale.loaded && rdStale.stale && rdStale.documents.isEmpty() &&
+            rdStale.clinicalArticles.isEmpty() && rdStale.quizBanks.single().name == "Cached bank" &&
+            rdStale.drugs.single().name == "Cached drug" &&
             rdStale.genericDbIndex.isEmpty() && repoStale.fastReads == 0 && !rdStale.liveListsLoaded
 
         val repoOld = CountingRepo()
@@ -353,7 +358,8 @@ object BugfixSelfTest {
             detailTwo?.rules?.size == 1 && repoHit.liveReads == 2
 
         // Incremental: with a mismatched overall fingerprint but only one stale section, just that
-        // section is re-read from the repository; the other four are reused from the painted cache.
+        // section is re-read from the repository; the other four are not reopened. Clinical identities
+        // are deliberately not carried over from a mismatched snapshot, so they stay empty here.
         val currentSections = repoSectionFingerprints(emptyList())
         val partial = complete.copy(
             packFingerprint = "old",
@@ -367,7 +373,7 @@ object BugfixSelfTest {
         runBlocking { rdPartial.reload() }
         val incremental = repoPartial.fastReads == 1 && rdPartial.loaded &&
             rdPartial.quizBanks.single().name == "Live bank" &&
-            rdPartial.documents.single().title == "Cached doc"
+            rdPartial.documents.isEmpty() && rdPartial.clinicalArticles.isEmpty()
 
         // Disk cache: gzip magic on write, exact round-trip, no growth on rewrite, and a legacy
         // plain-JSON single file still reads (marked incomplete so it refreshes once).

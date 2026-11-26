@@ -54,6 +54,14 @@ class ImportController(
     var installedFingerprint by mutableStateOf(installedPackFingerprint(emptyList()))
         private set
 
+    /**
+     * True once the first IO snapshot has published [installed] and [installedFingerprint] together.
+     * The seed fingerprint is the empty-pack value, so a repo reload must not trust it before this
+     * latch flips — otherwise a completed cache is judged stale against an empty pack list.
+     */
+    var installedReady by mutableStateOf(false)
+        private set
+
     /** Files in the import folder that are new or newer than what is installed. */
     var found by mutableStateOf<List<PackFile>>(emptyList())
         private set
@@ -173,6 +181,8 @@ class ImportController(
         val fingerprint = installedPackFingerprint(snapshot)
         installed = snapshot
         installedFingerprint = fingerprint
+        // Flip only after both assignments above, so any effect waiting on the latch sees a pair.
+        installedReady = true
         data.logEvent(
             Diagnostics.Phase.MODULE, "packs_snapshot",
             kv = Diagnostics.sanitizeKv("installed" to snapshot.size),

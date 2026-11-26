@@ -46,6 +46,8 @@ import com.medos.mobile.ui.screens.*
 import com.medos.mobile.ui.sheets.*
 import com.medos.mobile.ui.theme.MedTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Windows at least this wide get the desktop shell (also tablets, foldables, ChromeOS, desktop JVM). */
 private val DesktopBreakpoint = 840.dp
@@ -141,6 +143,16 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     // on Dispatchers.IO; a restored tab is available before the shell builds its Router.
     LaunchedEffect(repo, repoData, restored) {
         if (!restored) return@LaunchedEffect
+        // The controller reads the installed list on IO (~1 s on a large install). Waiting for its
+        // latch makes the real fingerprint available before prime() reads the cache: otherwise a
+        // matching snapshot is judged against the empty seed and the five heavy lists reload. A
+        // bounded wait (or no wait at all with no packs) keeps a broken/first-run store from holding
+        // the shell empty forever.
+        if (packs != null && !import.installedReady) {
+            withTimeoutOrNull(3_000L) {
+                snapshotFlow { import.installedReady }.first { it }
+            }
+        }
         var seen = repo.changes.value
         repoData.reload()
         repo.changes.collect { change -> if (change != seen) { seen = change; repoData.reload() } }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.medos.mobile.data.ClinicalArticle
 import com.medos.mobile.data.ClinicalSource
@@ -212,12 +213,15 @@ class RepoData(
      * that is the sole condition under which [reload] may skip the five heavy reads.
      */
     internal suspend fun prime(): Boolean {
-        val fp = fingerprintProvider()
         if (!primed) {
             primed = true
             val mark = Diagnostics.mark()
             val snapshot = withContext(Dispatchers.IO) { runCatching { cache?.read() }.getOrNull() }
             primedSnapshot = snapshot
+            // The IO read can take a second on a cold start; the installed-pack fingerprint may
+            // have landed while it ran. Read it NOW, not before the read, or a matching snapshot is
+            // written off against the empty seed fingerprint and all five lists reload for nothing.
+            val fp = fingerprintProvider()
             val complete = snapshot != null && snapshot.version == RepoSnapshot.VERSION && snapshot.complete
             val match = snapshot != null && snapshot.packFingerprint == fp
             if (snapshot == null || snapshot.version != RepoSnapshot.VERSION) {
@@ -231,45 +235,54 @@ class RepoData(
                 )
                 return false
             }
-            // Paint-only: documents keep empty sections; drugs keep no rules; nothing is invented.
-            documents = snapshot.documents.map { ReaderDocument(it.id, it.title, it.subtitle, emptyList()) }
-            quizBanks = snapshot.banks.map { b ->
-                QuizBank(
-                    id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
-                    subjects = b.subjects.map { QuizSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
-                    systems = b.systems.map { QuizSystem(it.id, it.name, it.questionCount) },
-                    // Old snapshot files have no family; derive one from the name so the cached
-                    // list is still grouped until a live read replaces it.
-                    family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
-                    iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
-                    // Old snapshots have no origin; migrate from the legacy flag and pack id.
-                    origin = b.origin.ifBlank {
-                        if (b.external || qbankLane(b.packId) == QBankLane.EXTERNAL) "imported" else "first_party"
-                    },
-                    external = b.external, sourceId = b.sourceId, sourceTitle = b.sourceTitle,
-                )
-            }
-            clinicalArticles = snapshot.articles.map { a ->
-                ClinicalArticle(
-                    id = a.id,
-                    source = ClinicalSource(a.sourceKey, a.sourceLabel, a.sourceShortLabel, a.sourceVisibleTab),
-                    system = a.system, title = a.title, subtitle = a.subtitle, route = a.route,
-                )
-            }
-            drugs = snapshot.drugs.map {
-                RealDrug(it.drugId, it.name, it.drugClass, emptyList(), emptyList(), emptyList(), it.source)
-            }
-            glossaryCount = snapshot.glossaryCount
-            // Paint cached DB evidence too, so DDx/Pathways/Tools/Sanford tiles are derived from the
-            // same instant snapshot instead of waiting for the later index phase.
-            genericDbIndex = snapshot.genericDbs.map { db ->
-                GenericDbRef(
-                    packId = db.packId, packTitle = db.packTitle, relPath = db.relPath, bytes = db.bytes,
-                    tables = db.tables.map { name -> PackTableInfo(name) },
-                    knownSchema = db.knownSchema, schemaKind = db.schemaKind,
-                )
-            }
             val usable = complete && match
+            // Paint-only: documents keep empty sections; drugs keep no rules; nothing is invented.
+            // One snapshot commit for all five lists: five separate state writes here made the
+            // first More scroll recompose every tile while the diagnostic trail was being filled.
+            Snapshot.withMutableSnapshot {
+                // A mismatched cache is not trusted for clinical identities — stale topic/article
+                // bodies would be shown until the live read lands. Banks and titles still paint so
+                // Q-Bank recents and deep links keep working through the refresh.
+                if (usable) {
+                    documents = snapshot.documents.map { ReaderDocument(it.id, it.title, it.subtitle, emptyList()) }
+                    clinicalArticles = snapshot.articles.map { a ->
+                        ClinicalArticle(
+                            id = a.id,
+                            source = ClinicalSource(a.sourceKey, a.sourceLabel, a.sourceShortLabel, a.sourceVisibleTab),
+                            system = a.system, title = a.title, subtitle = a.subtitle, route = a.route,
+                        )
+                    }
+                }
+                quizBanks = snapshot.banks.map { b ->
+                    QuizBank(
+                        id = b.id, name = b.name, packId = b.packId, questionCount = b.questionCount,
+                        subjects = b.subjects.map { QuizSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
+                        systems = b.systems.map { QuizSystem(it.id, it.name, it.questionCount) },
+                        // Old snapshot files have no family; derive one from the name so the cached
+                        // list is still grouped until a live read replaces it.
+                        family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
+                        iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
+                        // Old snapshots have no origin; migrate from the legacy flag and pack id.
+                        origin = b.origin.ifBlank {
+                            if (b.external || qbankLane(b.packId) == QBankLane.EXTERNAL) "imported" else "first_party"
+                        },
+                        external = b.external, sourceId = b.sourceId, sourceTitle = b.sourceTitle,
+                    )
+                }
+                drugs = snapshot.drugs.map {
+                    RealDrug(it.drugId, it.name, it.drugClass, emptyList(), emptyList(), emptyList(), it.source)
+                }
+                glossaryCount = snapshot.glossaryCount
+                // Paint cached DB evidence too, so DDx/Pathways/Tools/Sanford tiles are derived from the
+                // same instant snapshot instead of waiting for the later index phase.
+                genericDbIndex = snapshot.genericDbs.map { db ->
+                    GenericDbRef(
+                        packId = db.packId, packTitle = db.packTitle, relPath = db.relPath, bytes = db.bytes,
+                        tables = db.tables.map { name -> PackTableInfo(name) },
+                        knownSchema = db.knownSchema, schemaKind = db.schemaKind,
+                    )
+                }
+            }
             repo.diagnostic(
                 RepoDiagnostic(
                     "cache_prime", target = "snapshot",
@@ -343,7 +356,10 @@ class RepoData(
                 }
                 val snapshot = currentSnapshot(current)
                 primedSnapshot = snapshot
-                runCatching { cache?.write(snapshot) }
+                // With no published installed list (previews, a first run still reading packs) the
+                // seed fingerprint is the empty value. Writing that as a "complete" snapshot would
+                // poison the next cold start with a cache tied to no packs at all.
+                if (current.isNotBlank()) runCatching { cache?.write(snapshot) }
                 revision += 1
                 repo.diagnostic(
                     RepoDiagnostic(
@@ -462,11 +478,14 @@ class RepoData(
             )
         }
         // The fast-phase snapshot was written before DB evidence existed. Once the index lands,
-        // rewrite it so the next cold start can derive every tile from identities alone.
-        if (fastFingerprint == fingerprintProvider() && loaded) {
-            val withIndex = currentSnapshot(fastFingerprint.orEmpty())
-            primedSnapshot = withIndex
-            runCatching { cache?.write(withIndex) }
+        // rewrite it so the next cold start can derive every tile from identities alone. Same rule
+        // as the fast write: never publish a "complete" cache for the empty seed fingerprint.
+        fastFingerprint?.takeIf { it.isNotBlank() }?.let { identity ->
+            if (identity == fingerprintProvider() && loaded) {
+                val withIndex = currentSnapshot(identity)
+                primedSnapshot = withIndex
+                runCatching { cache?.write(withIndex) }
+            }
         }
         // Integrity scan last: it reads every installed pack's manifest and must not delay the UI.
         val statusMark = Diagnostics.mark()
