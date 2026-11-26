@@ -43,7 +43,11 @@ data class PackTableInfo(val name: String, val rows: Long? = null)
  * token, keep today's naming". Present with defaults so every older manifest still decodes.
  */
 @Serializable
-data class PackContentMeta(val family: String = "", val subject: String = "")
+data class PackContentMeta(
+    val family: String = "", val subject: String = "",
+    /** Identity and display title of the source database this DB was copied from. */
+    val sourceSha: String = "", val sourceTitle: String = "",
+)
 
 @Serializable
 data class PackProvenance(val source: String = "", val files: Int = 0, val bytes: Long = 0)
@@ -74,6 +78,10 @@ data class PackManifest(
     /** Path-derived family/subject naming metadata; blank for legacy packs and paths with no token. */
     val family: String = "",
     val subject: String = "",
+    /** Where this pack came from: `first_party` or `imported`. Blank is treated as imported until migrated. */
+    val origin: String = "",
+    /** Install-time source folder name, kept as evidence only; never used for grouping or labels. */
+    val folderName: String = "",
     /** Per-database naming metadata, keyed by the DB's pack-relative path. */
     val dbMeta: Map<String, PackContentMeta> = emptyMap(),
     val capabilities: List<String> = emptyList(),

@@ -2,8 +2,10 @@ package com.medos.mobile.data.packs
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -37,6 +39,172 @@ internal fun parsePackManifest(text: String): PackManifest? {
     val manifest = v3 ?: runCatching { PackJson.format.decodeFromString<PackManifest>(text) }.getOrNull()
         ?: return null
     return manifest.takeIf { JvmPackStore.validId(it.id) }
+}
+
+/** One safe path segment for an install folder: no separators, dot segments or control characters. */
+internal fun safeFolderName(raw: String, fallback: String): String {
+    val cleaned = raw.trim().replace('\\', '/').substringAfterLast('/')
+        .replace(Regex("[\\u0000-\\u001f:*?\"<>|]"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+        .trim('.').take(76).trim().trim('.')
+    return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") fallback else cleaned
+}
+
+/** Unique folder for a new/replaced pack; a pack already installed under [id] keeps its folder. */
+internal fun uniqueFolderName(root: File, base: String, id: String): String {
+    var candidate = base
+    var suffix = 2
+    while (true) {
+        val dir = File(root, candidate)
+        if (!dir.exists()) return candidate
+        val same = runCatching {
+            File(dir, PackJson.MANIFEST).takeIf { it.isFile }?.let { parsePackManifest(it.readText())?.id }
+        }.getOrNull() == id
+        if (same) return candidate
+        candidate = "$base-$suffix"
+        suffix++
+    }
+}
+
+/**
+ * Spans of a JSON object's top-level values, plus the two insertion points needed to add a field
+ * without reformatting anything. See [patchJsonFields] for why migration works on text, not objects.
+ */
+private data class JsonFieldSpans(
+    val values: Map<String, Pair<Int, Int>>,
+    val rootEnd: Int,
+    val lastValueEnd: Int,
+)
+
+/** Locate the top-level fields of a JSON object without decoding or rewriting its contents. */
+private fun jsonFieldSpans(text: String): JsonFieldSpans {
+    val values = LinkedHashMap<String, Pair<Int, Int>>()
+    val open = text.indexOf('{')
+    if (open < 0) return JsonFieldSpans(values, -1, -1)
+    val n = text.length
+    var i = open + 1
+    var depth = 1
+    var key: String? = null
+    var valueStart = -1
+    var rootEnd = -1
+    var lastEnd = -1
+
+    fun stringEnd(from: Int): Int {
+        var j = from + 1
+        var escaped = false
+        while (j < n) {
+            val c = text[j]
+            if (escaped) escaped = false
+            else if (c == '\\') escaped = true
+            else if (c == '"') return j + 1
+            j++
+        }
+        return n
+    }
+
+    fun finish(at: Int) {
+        val k = key ?: return
+        if (valueStart < 0) return
+        var end = at
+        while (end > valueStart && text[end - 1].isWhitespace()) end--
+        values[k] = valueStart to end
+        lastEnd = end
+        key = null
+        valueStart = -1
+    }
+
+    while (i < n) {
+        when (text[i]) {
+            '"' -> {
+                val end = stringEnd(i)
+                // Only a string at the root's property position is a key; strings inside values
+                // and inside nested objects/arrays are skipped with their enclosing token.
+                if (depth == 1 && key == null) {
+                    key = runCatching {
+                        PackJson.format.parseToJsonElement(text.substring(i, end)).jsonPrimitive.content
+                    }.getOrNull()
+                }
+                i = end
+            }
+            ':' -> { if (valueStart < 0) valueStart = i + 1; i++ }
+            '{', '[' -> { depth++; i++ }
+            '}', ']' -> {
+                depth--
+                if (depth == 0) { rootEnd = i; finish(i); break }
+                i++
+            }
+            ',' -> { if (depth == 1) finish(i); i++ }
+            else -> i++
+        }
+    }
+    return JsonFieldSpans(values, rootEnd, lastEnd)
+}
+
+private fun jsonString(value: String): String = PackJson.format.encodeToString(serializer<String>(), value)
+
+/**
+ * Replace/insert only the named top-level fields, leaving every other byte of [text] untouched.
+ * A migration must not round-trip a manifest through [PackManifest]: doing so turns a v3 resource
+ * into a legacy v2 one and permanently drops `schema`, `files`, `dbs`, `source` and `health`.
+ */
+private fun patchJsonFields(text: String, patches: Map<String, String>): String {
+    if (patches.isEmpty()) return text
+    val spans = jsonFieldSpans(text)
+    if (spans.rootEnd < 0) return text
+    val edits = ArrayList<Triple<Int, Int, String>>()
+    patches.forEach { (key, encoded) ->
+        val range = spans.values[key]
+        if (range != null && text.substring(range.first, range.second) != encoded) {
+            edits += Triple(range.first, range.second, encoded)
+        }
+    }
+    val missing = patches.filterKeys { it !in spans.values }
+    if (missing.isNotEmpty()) {
+        val at = if (spans.lastValueEnd >= 0) spans.lastValueEnd else spans.rootEnd
+        val addition = (if (spans.lastValueEnd >= 0) "," else "") +
+            missing.entries.joinToString(",") { (key, encoded) -> "${jsonString(key)}:$encoded" }
+        edits += Triple(at, at, addition)
+    }
+    var out = text
+    edits.sortedByDescending { it.first }.forEach { (start, end, replacement) ->
+        out = out.substring(0, start) + replacement + out.substring(end)
+    }
+    return out
+}
+
+/** Backfill identity fields in place; returns [original] untouched when neither needs changing. */
+internal fun patchManifestIdentity(original: String, origin: String, folderName: String): String {
+    val obj = runCatching { PackJson.format.parseToJsonElement(original).jsonObject }.getOrNull()
+        ?: return original
+    fun current(key: String) = runCatching { obj[key]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty()
+    val patches = LinkedHashMap<String, String>()
+    if (origin.isNotBlank() && origin != current("origin")) patches["origin"] = jsonString(origin)
+    if (folderName.isNotBlank() && folderName != current("folderName")) patches["folderName"] = jsonString(folderName)
+    return patchJsonFields(original, patches)
+}
+
+/** Append a migration warning to a pack's own health, in whichever format its manifest uses. */
+private fun appendManifestWarning(original: String, line: String): String {
+    val obj = runCatching { PackJson.format.parseToJsonElement(original).jsonObject }.getOrNull()
+        ?: return original
+    val v3 = runCatching { obj["schema"]?.jsonPrimitive?.contentOrNull }.getOrNull() == ResourceV3Json.SCHEMA ||
+        runCatching { obj["schemaVersion"]?.jsonPrimitive?.contentOrNull }.getOrNull() == "3"
+    // PackManifest serializes this field as "health_warnings"; the v3 health object is unchanged.
+    val healthKey = if (v3) "health" else "health_warnings"
+    val range = jsonFieldSpans(original).values[healthKey]
+    if (v3) {
+        val health = if (range != null) runCatching {
+            ResourceV3Json.format.decodeFromString<ResourceHealthV3>(original.substring(range.first, range.second))
+        }.getOrNull() ?: ResourceHealthV3() else ResourceHealthV3()
+        val updated = health.copy(warnings = health.warnings + ResourceWarningV3(kind = "folder-migration", reason = line))
+        val encoded = ResourceV3Json.format.encodeToString(ResourceHealthV3.serializer(), updated)
+        return patchJsonFields(original, mapOf("health" to encoded))
+    }
+    val warnings = if (range != null) runCatching {
+        PackJson.format.decodeFromString<List<String>>(original.substring(range.first, range.second))
+    }.getOrDefault(emptyList()) else emptyList()
+    val encoded = PackJson.format.encodeToString(serializer<List<String>>(), warnings + line)
+    return patchJsonFields(original, mapOf(healthKey to encoded))
 }
 
 /**
@@ -105,7 +273,7 @@ class JvmPackStore(override val root: String) : PackStore {
             val base = snapshot
             nested.clear()
             nestedSynthetic.clear()
-            val tops = base.filter { File(rootDir(), it.id).isDirectory }
+            val tops = base.filter { File(it.directory).parentFile?.canonicalFile == rootDir().canonicalFile }
             val discovered = tops.flatMap { pack -> discoverNested(pack) }
             merged = (base + discovered).distinctBy { it.id }.sortedBy { it.title.lowercase() }
             all = merged
@@ -117,12 +285,18 @@ class JvmPackStore(override val root: String) : PackStore {
         return installed().firstOrNull { it.id == id }
     }
 
-    /** Canonical directory of a registered pack, top-level or nested. */
+    /** Canonical directory of a registered pack, top-level or nested — never guessed from the id. */
     private fun packDir(id: String): File? {
-        val top = File(rootDir(), id)
-        if (top.isDirectory) return top.canonicalFile
-        return nested[id]?.canonicalFile
+        val registered = find(id)?.directory?.let { File(it) }
+        if (registered != null && registered.isDirectory &&
+            registered.parentFile?.canonicalFile == rootDir().canonicalFile
+        ) return registered.canonicalFile
+        nested[id]?.canonicalFile?.let { if (it.isDirectory) return it }
+        return null
     }
+
+    /** Exposed to the installer so metadata always follows a renamed folder. */
+    internal fun directoryFor(id: String): File? = packDir(id)
 
     override fun file(id: String, relPath: String): String? {
         if (!validId(id)) return null
@@ -220,17 +394,19 @@ class JvmPackStore(override val root: String) : PackStore {
         if (!validId(id)) return false
         val pack = find(id) ?: return false
         // A discovered nested DB lives inside another pack: deleting it would silently destroy that
-        // pack's data. Removal is only allowed for a canonical <root>/<id> pack folder.
-        if (pack.directory != File(rootDir(), id).absolutePath) return false
-        val dir = File(pack.directory)
+        // pack's data. Only a top-level pack folder may be removed; its readable name is cosmetic.
+        val dir = File(pack.directory).canonicalFile
+        if (dir.parentFile?.canonicalFile != rootDir().canonicalFile || nested.containsKey(id)) return false
         val ok = dir.isDirectory && dir.deleteRecursively()
         invalidate()
         return ok
     }
 
     override fun isNested(id: String): Boolean {
+        if (nested.containsKey(id)) return true
         val pack = find(id) ?: return false
-        return pack.directory != File(rootDir(), id).absolutePath
+        val dir = File(pack.directory).canonicalFile
+        return dir.parentFile?.canonicalFile != rootDir().canonicalFile
     }
 
     override fun invalidate() = synchronized(lock) {
@@ -251,13 +427,19 @@ class JvmPackStore(override val root: String) : PackStore {
         val files = runCatching { packDir.walkTopDown().maxDepth(5).take(6000).toList() }
             .getOrDefault(emptyList())
         val root = rootDir().canonicalFile
-        fun stableId(file: File): String {
+        // A migration records pre-rename ids here, so a readable folder cannot change a nested
+        // bank's identity (and the recents/deep links built from it).
+        val rememberedIds = readNestedIds(pack)
+        fun stableId(file: File, relInOwner: String): String {
+            relInOwner.takeIf { it.isNotBlank() }?.let { rememberedIds[it] }?.let { return it }
             val rel = runCatching { root.toPath().relativize(file.canonicalFile.toPath()).toString() }
                 .getOrDefault(file.name).replace('\\', '/')
             val slug = rel.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
                 .replace(Regex("-+"), "-").take(54).trim('-')
             return "nested-" + slug.ifEmpty { "db" }
         }
+        fun ownerRel(file: File): String = runCatching { packDir.toPath().relativize(file.toPath()).toString() }
+            .getOrDefault(file.name).replace('\\', '/')
         val covered = HashSet<String>()
         for (entry in pack.manifest.entries) covered += File(packDir, entry.path).canonicalFile.path
         val out = ArrayList<InstalledPack>()
@@ -268,13 +450,14 @@ class JvmPackStore(override val root: String) : PackStore {
             if (nested.values.any { it.canonicalFile.path == dir.canonicalFile.path }) continue
             val text = runCatching { mf.readText() }.getOrNull() ?: continue
             val manifest = parseManifest(text) ?: continue
-            val id = stableId(dir)
+            val id = stableId(dir, ownerRel(dir))
             if (!validId(id)) continue
             nested[id] = dir
             val m = manifest.copy(
                 id = id,
                 title = manifest.title.ifBlank { titleForLocal(dir.name) },
                 sourcePath = manifest.sourcePath.ifBlank { pack.manifest.sourcePath },
+                origin = manifest.origin.ifBlank { pack.manifest.origin },
             )
             val bytes = if (m.installBytes > 0) m.installBytes
             else runCatching { dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
@@ -285,12 +468,14 @@ class JvmPackStore(override val root: String) : PackStore {
         // 2) Loose SQLite files no manifest declares. Unreadable databases get no screen.
         for (db in files.filter { it.isFile && isDbName(it.name) }) {
             if (db.canonicalFile.path in covered) continue
-            val id = stableId(db)
+            val rel = ownerRel(db)
+            val id = stableId(db, rel)
             if (!validId(id) || out.any { it.id == id }) continue
-            val rel = runCatching { packDir.toPath().relativize(db.toPath()).toString() }
-                .getOrDefault(db.name).replace('\\', '/')
-            val tables = runCatching { JvmPackInstaller(this).tableNames(db) }.getOrDefault(emptyList())
+            val installer = JvmPackInstaller(this)
+            val tables = runCatching { installer.tableNames(db) }.getOrDefault(emptyList())
             if (tables.isEmpty()) continue
+            val sourceSha = runCatching { installer.sha256(db) }.getOrDefault("")
+            val sourceTitle = displaySourceTitle(db.name)
             // Record the path-derived family/subject once, here, so a loose DB carries the same
             // metadata as a compat-imported one (no live reparsing, no second source of truth).
             // Blank when the path has no usable family/subject token — nothing is invented.
@@ -304,7 +489,10 @@ class JvmPackStore(override val root: String) : PackStore {
                 tables = mapOf(rel to tables),
                 family = tokens?.first.orEmpty(),
                 subject = tokens?.second.orEmpty(),
-                dbMeta = tokens?.let { mapOf(rel to PackContentMeta(it.first, it.second)) } ?: emptyMap(),
+                origin = pack.manifest.origin,
+                dbMeta = mapOf(rel to PackContentMeta(
+                    tokens?.first.orEmpty(), tokens?.second.orEmpty(), sourceSha, sourceTitle,
+                )),
             )
             // The manifest's `rel` is relative to the owner pack root, so resolve `file()` there.
             nested[id] = packDir
@@ -334,12 +522,14 @@ class JvmPackStore(override val root: String) : PackStore {
         byDir[dir.name]?.let { if (it.mtime == mtime && it.length == length) return it.pack }
         val text = runCatching { manifestFile.readText() }.getOrNull() ?: return null
         val manifest0 = parseManifest(text) ?: return null
-        if (manifest0.id.isBlank() || manifest0.id != dir.name) return null
+        if (manifest0.id.isBlank()) return null
         val installFile = File(dir, ".install.json")
         val manifest = if (installFile.isFile) {
             runCatching {
                 val obj = Json { ignoreUnknownKeys = true }.parseToJsonElement(installFile.readText()).jsonObject
                 manifest0.copy(
+                    origin = manifest0.origin.ifBlank { obj["origin"]?.jsonPrimitive?.contentOrNull.orEmpty() },
+                    folderName = manifest0.folderName.ifBlank { obj["folderName"]?.jsonPrimitive?.contentOrNull.orEmpty() },
                     zipSha256 = manifest0.zipSha256.ifBlank { obj["zipSha256"]?.jsonPrimitive?.contentOrNull.orEmpty() },
                     rawSourceSha256 = manifest0.rawSourceSha256.ifBlank {
                         obj["raw_source_sha256"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -359,6 +549,158 @@ class JvmPackStore(override val root: String) : PackStore {
         val pack = InstalledPack(manifest, dir.absolutePath, bytes)
         byDir[dir.name] = Cached(mtime, length, pack)
         return pack
+    }
+
+    // ───────────── one-time readable-folder migration ─────────────
+
+    /** Old installs used `<root>/<id>`; rewrite them to readable names without changing any id. */
+    internal fun migrateFolderNames() {
+        val marker = File(rootDir(), ".folder-migration-v1")
+        synchronized(lock) {
+            if (marker.isFile) return
+            val root = rootDir()
+            val warnings = ArrayList<String>()
+            val used = HashSet<String>()
+            root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { used += it.name }
+            val dirs = root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
+            for (dir in dirs) {
+                val manifestFile = File(dir, PackJson.MANIFEST)
+                if (!manifestFile.isFile) continue
+                val original = runCatching { manifestFile.readText() }.getOrNull() ?: continue
+                val manifest = parseManifest(original) ?: continue
+
+                // Keep nested bank ids from the old root-relative path before the folder changes.
+                val nestedIds = legacyNestedIds(dir, root)
+                if (nestedIds.isNotEmpty()) writeNestedIds(dir, nestedIds)
+
+                val installMeta = readMetaMap(dir)
+                val zipSha = manifest.zipSha256.ifBlank { installMeta["zipSha256"].orEmpty() }
+                val catalog = if (manifest.origin.isBlank()) {
+                    FirstPartyCatalog.classifyInstalled(zipSha, manifest.id, dir.name, root.absolutePath)
+                } else null
+                val origin = manifest.origin.ifBlank { if (catalog != null) "first_party" else "imported" }
+                val preferred = manifest.folderName.ifBlank { manifest.title }
+                val base = FirstPartyCatalog.folderTitle(catalog, preferred, manifest.id)
+                val desired = uniqueReadableFolder(root, base, manifest.id, dir.name, used)
+                // Patch the manifest text: a v3 pack survives with schema/files/dbs/source/health
+                // intact, and an already-correct manifest is not rewritten at all.
+                val newText = patchManifestIdentity(original, origin, desired)
+                if (desired == dir.name) {
+                    if (newText != original) runCatching { manifestFile.writeText(newText) }
+                    used += desired
+                    continue
+                }
+                val target = File(root, desired)
+                if (target.exists()) {
+                    recordMigrationWarning(dir, desired, warnings, "target already exists")
+                    continue
+                }
+                // Move the folder aside first: a failed second rename can always put it back, so
+                // no failure path ever deletes the old pack.
+                val staged = File(root, ".old-${manifest.id}-${System.nanoTime()}")
+                if (!dir.renameTo(staged)) {
+                    recordMigrationWarning(dir, desired, warnings, "rename failed")
+                    continue
+                }
+                if (!runCatching { File(staged, PackJson.MANIFEST).writeText(newText) }.isSuccess) {
+                    staged.renameTo(dir)
+                    recordMigrationWarning(dir, desired, warnings, "manifest rewrite failed")
+                    continue
+                }
+                if (!staged.renameTo(target)) {
+                    runCatching { File(staged, PackJson.MANIFEST).writeText(original) }
+                    if (!staged.renameTo(dir)) {
+                        warnings += "${dir.name} → $desired: rollback failed; pack is at ${staged.name}"
+                    }
+                    recordMigrationWarning(dir, desired, warnings, "rename failed")
+                    continue
+                }
+                used -= dir.name
+                used += desired
+            }
+            if (warnings.isNotEmpty()) {
+                runCatching {
+                    File(root, ".folder-migration-warnings.log").appendText(
+                        warnings.joinToString("\n", postfix = "\n"),
+                    )
+                }
+            }
+            runCatching { marker.writeText(java.time.Instant.now().toString()) }
+            invalidate()
+        }
+    }
+
+    /** Report a skipped rename both in the pack's own health and in the migration log. */
+    private fun recordMigrationWarning(
+        dir: File, desired: String, warnings: MutableList<String>, reason: String,
+    ) {
+        val line = "${dir.name} → $desired: $reason; kept the old folder"
+        warnings += line
+        val manifestFile = File(dir, PackJson.MANIFEST)
+        runCatching {
+            // Append to the original text. Encoding a parsed PackManifest here would downgrade a
+            // v3 pack to v2 when a rename is blocked — the old folder must keep its real manifest.
+            manifestFile.writeText(appendManifestWarning(manifestFile.readText(), line))
+        }
+    }
+
+    private fun readMetaMap(dir: File): Map<String, String> {
+        val f = File(dir, ".install.json")
+        if (!f.isFile) return emptyMap()
+        val obj = runCatching { Json.parseToJsonElement(f.readText()) }.getOrNull() as? JsonObject ?: return emptyMap()
+        return obj.mapValues { (_, v) -> runCatching { v.jsonPrimitive.content }.getOrDefault("") }
+    }
+
+    private fun legacyNestedIds(dir: File, root: File): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val files = runCatching { dir.walkTopDown().maxDepth(5).take(6000).toList() }.getOrDefault(emptyList())
+        for (file in files) {
+            val isNestedManifest = file.name == PackJson.MANIFEST && file.parentFile != dir
+            if (!isNestedManifest && !isDbName(file.name)) continue
+            // A nested manifest is identified by its DIRECTORY; a loose DB by the file itself.
+            val subject = if (isNestedManifest) file.parentFile ?: file else file
+            val relOwner = runCatching { dir.toPath().relativize(subject.canonicalFile.toPath()).toString() }
+                .getOrDefault(subject.name).replace('\\', '/')
+            val relRoot = runCatching { root.toPath().relativize(subject.canonicalFile.toPath()).toString() }
+                .getOrDefault(subject.name).replace('\\', '/')
+            out[relOwner] = stableNestedId(relRoot)
+        }
+        return out
+    }
+
+    private fun stableNestedId(rel: String): String {
+        val slug = rel.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            .replace(Regex("-+"), "-").take(54).trim('-')
+        return "nested-" + slug.ifEmpty { "db" }
+    }
+
+    private fun writeNestedIds(dir: File, ids: Map<String, String>) {
+        val text = runCatching {
+            PackJson.format.encodeToString(serializer<Map<String, String>>(), ids)
+        }.getOrNull() ?: return
+        runCatching { File(dir, ".nested-ids.json").writeText(text) }
+    }
+
+    private fun readNestedIds(pack: InstalledPack): Map<String, String> {
+        val f = File(pack.directory, ".nested-ids.json")
+        if (!f.isFile) return emptyMap()
+        return runCatching {
+            PackJson.format.decodeFromString(serializer<Map<String, String>>(), f.readText())
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun uniqueReadableFolder(
+        root: File, raw: String, id: String, oldName: String, used: Set<String>,
+    ): String {
+        val cleaned = safeFolderName(raw, id)
+        if (cleaned.equals(oldName, true)) return oldName
+        var candidate = cleaned
+        var suffix = 2
+        while (used.any { it.equals(candidate, true) }) {
+            candidate = "$cleaned-$suffix"
+            suffix++
+        }
+        return candidate
     }
 
     private fun parseManifest(text: String): PackManifest? = parsePackManifest(text)
@@ -619,8 +961,8 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
      * entry, row or media file is changed, and nothing is invented when the SHA is unknown.
      */
     internal fun rememberRawSource(id: String, sourceName: String, sourceSha: String) {
-        val dir = File(File(store.root), id)
-        if (!dir.isDirectory || (sourceSha.isBlank() && sourceName.isBlank())) return
+        val dir = store.directoryFor(id)
+        if (dir == null || !dir.isDirectory || (sourceSha.isBlank() && sourceName.isBlank())) return
         val old = readInstallMeta(id) ?: InstallMeta()
         writeInstallMeta(
             dir, old.copy(
@@ -1180,6 +1522,13 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val ref = sources[manifestKey(text, id, version)]?.firstOrNull { it.payload == signature }
         skipIfSame(id, version, fingerprint, dir.name)?.let { return it }
         if (ref != null) skipIfSame(id, version, ref.zipSha, dir.name)?.let { return it }
+        val catalog = FirstPartyCatalog.classify(
+            dir, ref?.zipSha ?: fingerprint, id, store.root,
+        )
+        val origin = if (catalog != null) "first_party" else "imported"
+        val folder = resolveFolderName(
+            id, FirstPartyCatalog.folderTitle(catalog, title, id), title,
+        )
 
         val root = File(store.root).apply { mkdirs() }
         val needed = manifest.installBytes + (manifest.installBytes / 10)
@@ -1217,9 +1566,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     version = version, id = id, sourceName = dir.name,
                     installedAt = java.time.Instant.now().toString(),
                     containerSha = ref?.containerSha.orEmpty(),
+                    origin = origin, folderName = folder,
                 ),
             )
-            val moved = moveIntoPlace(tmp, id)
+            val moved = moveIntoPlace(tmp, id, folder)
             if (moved != null) return moved
             val verb = if (prev != null) "Updated" else "Installed"
             return PackImportResult(id, true, "$verb $title (uncompressed folder)", bytes, copied)
@@ -1296,7 +1646,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             if (manifestText.contains("\"schema\"") && manifestText.contains("medos.resource.v3")) {
                 return importV3Zip(zip, zipFile, manifestText, progress, containerSha)
             }
-            val manifest = runCatching {
+            var manifest = runCatching {
                 PackJson.format.decodeFromString<PackManifest>(manifestText)
             }.getOrNull() ?: return PackImportResult("", false, "The manifest in ${zipFile.name} could not be read")
             if (manifest.schemaVersion == 3) {
@@ -1311,6 +1661,12 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             progress(ImportProgress(zipFile.name, "checking", 0, manifest.entries.size, 0, manifest.installBytes))
             val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
             skipIfSame(manifest.id, manifest.version, incomingSha, zipFile.name)?.let { return it }
+            val catalog = FirstPartyCatalog.classify(zipFile, incomingSha, manifest.id, store.root)
+            val origin = if (catalog != null) "first_party" else "imported"
+            val folder = resolveFolderName(
+                manifest.id, FirstPartyCatalog.folderTitle(catalog, manifest.title, manifest.id), manifest.title,
+            )
+            manifest = withDbIdentity(manifest.copy(origin = origin, folderName = folder))
 
             val expected = manifest.entries.associateBy { it.path }
             if (expected.size != manifest.entries.size) {
@@ -1381,8 +1737,14 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 )
 
                 val prev = store.find(manifest.id)
-                writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = manifest.version, id = manifest.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(), containerSha = containerSha))
-                val moved = moveIntoPlace(tmp, manifest.id)
+                writeInstallMeta(
+                    tmp, InstallMeta(
+                        zipSha256 = incomingSha, version = manifest.version, id = manifest.id,
+                        sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(),
+                        containerSha = containerSha, origin = origin, folderName = folder,
+                    ),
+                )
+                val moved = moveIntoPlace(tmp, manifest.id, folder)
                 if (moved != null) return moved
                 val verb = if (prev != null) "Updated" else "Installed"
                 val detail = if (prev != null && prev.manifest.version.isNotBlank() && prev.manifest.version != manifest.version) " (${prev.manifest.version} → ${manifest.version})" else ""
@@ -1402,6 +1764,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         /** SHA-256 of the raw source artifact, for a manifest-less ZIP or loose database import. */
         @kotlinx.serialization.SerialName("raw_source_sha256") val rawSourceSha256: String = "",
         @kotlinx.serialization.SerialName("raw_source_name") val rawSourceName: String = "",
+        /** Published or imported origin; kept in metadata so an old manifest still decodes right. */
+        val origin: String = "",
+        /** Readable install folder; ids and routes never depend on this value. */
+        val folderName: String = "",
     )
 
     private fun zipSha256(file: File): String {
@@ -1414,13 +1780,56 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }
 
     private fun readInstallMeta(id: String): InstallMeta? {
-        val f = File(File(store.root), "$id/.install.json")
+        val dir = store.directoryFor(id) ?: return null
+        val f = File(dir, ".install.json")
         if (!f.isFile) return null
         return runCatching { PackJson.format.decodeFromString(InstallMeta.serializer(), f.readText()) }.getOrNull()
     }
 
     private fun writeInstallMeta(dir: File, meta: InstallMeta) {
         runCatching { File(dir, ".install.json").writeText(PackJson.format.encodeToString(InstallMeta.serializer(), meta)) }
+    }
+
+    /**
+     * Pick a stable, readable folder. Reinstalls keep the folder already recorded for this id; a
+     * collision gets a numeric suffix so no pack can overwrite another one's files.
+     */
+    private fun resolveFolderName(id: String, preferred: String, fallbackTitle: String): String {
+        val existing = store.find(id)
+        if (existing != null) {
+            val current = File(existing.directory).name.takeIf { it.isNotBlank() && !it.startsWith(".") }
+                ?: existing.manifest.folderName
+            if (current.isNotBlank()) return safeFolderName(current, id)
+        }
+        val cleaned = safeFolderName(preferred.ifBlank { fallbackTitle }.ifBlank { id }, id)
+        val used = HashSet<String>()
+        File(store.root).listFiles()?.forEach { if (it.isDirectory) used += it.name }
+        if (store.find(cleaned) != null) used += cleaned
+        var candidate = cleaned
+        var suffix = 2
+        while (used.any { it.equals(candidate, true) }) {
+            candidate = "$cleaned-$suffix"
+            suffix++
+        }
+        return candidate
+    }
+
+    /** Fill per-DB source identity from the pack's own entries and metadata; never from a ZIP name. */
+    private fun withDbIdentity(manifest: PackManifest): PackManifest {
+        val paths = manifest.databasePaths
+        val meta = LinkedHashMap(manifest.dbMeta)
+        paths.forEach { rel ->
+            val old = meta[rel] ?: PackContentMeta()
+            val sourceSha = old.sourceSha.ifBlank {
+                manifest.entries.firstOrNull { it.path == rel }?.sha256.orEmpty()
+            }
+            val own = listOf(old.family, old.subject).filter { it.isNotBlank() }.joinToString(" ")
+            val sourceTitle = old.sourceTitle.ifBlank { own }
+                .ifBlank { if (paths.size == 1) manifest.title else "" }
+                .ifBlank { displaySourceTitle(rel) }
+            meta[rel] = old.copy(sourceSha = sourceSha, sourceTitle = sourceTitle)
+        }
+        return manifest.copy(dbMeta = meta)
     }
 
     private fun findInstalledByZipSha(zipSha: String): InstalledPack? {
@@ -1508,6 +1917,11 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         val desc = jstr("description").ifBlank { jstr("summary") }.ifBlank { hints.description }
         progress(ImportProgress(zipFile.name, "checking", 0, 0, 0, 0))
         skipIfSame(id, version, incomingSha, zipFile.name)?.let { return it }
+        val catalog = FirstPartyCatalog.classify(zipFile, incomingSha, id, store.root)
+        val origin = if (catalog != null) "first_party" else "imported"
+        val folder = resolveFolderName(
+            id, FirstPartyCatalog.folderTitle(catalog, title, id), title,
+        )
 
         val root = File(store.root).apply { mkdirs() }
         val tmp = File(root, ".import-$id-${System.nanoTime()}")
@@ -1566,13 +1980,20 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 license = jstr("license"), icon = "", capabilities = cap,
                 files = v3Files, dbs = v3Dbs,
                 source = ResourceSourceV3(archive = zipFile.name, builtAt = java.time.LocalDate.now().toString(), builder = "medos-compat-import"),
-                installBytes = bytes, health = ResourceHealthV3(warnings = listOf(ResourceWarningV3(kind="compat-import", reason="Imported from external pack format; normalized to MedOS v3")))
+                installBytes = bytes, health = ResourceHealthV3(warnings = listOf(ResourceWarningV3(kind="compat-import", reason="Imported from external pack format; normalized to MedOS v3"))),
+                origin = origin, folderName = folder,
             )
             val manifestTextOut = ResourceV3Json.format.encodeToString(ResourceManifestV3.serializer(), manifest)
             File(tmp, PackJson.MANIFEST).writeText(manifestTextOut)
             val prev = store.find(id)
-            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = version, id = id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(), containerSha = containerSha))
-            val moved = moveIntoPlace(tmp, id)
+            writeInstallMeta(
+                tmp, InstallMeta(
+                    zipSha256 = incomingSha, version = version, id = id,
+                    sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(),
+                    containerSha = containerSha, origin = origin, folderName = folder,
+                ),
+            )
+            val moved = moveIntoPlace(tmp, id, folder)
             if (moved != null) return moved
             val verb = if (prev != null) "Updated" else "Installed"
             return PackImportResult(id, true, "$verb $title (external format normalized)", bytes, files)
@@ -1689,7 +2110,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         zip: java.util.zip.ZipFile, zipFile: File, manifestText: String,
         progress: (ImportProgress) -> Unit, containerSha: String = "",
     ): PackImportResult {
-        val v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(manifestText) }
+        var v3 = runCatching { ResourceV3Json.format.decodeFromString<ResourceManifestV3>(manifestText) }
             .getOrNull() ?: return PackImportResult("", false, "The v3 manifest in ${zipFile.name} could not be read")
         if (v3.schemaVersion != ResourceV3Json.SCHEMA_VERSION && v3.schema != ResourceV3Json.SCHEMA) {
             return PackImportResult(v3.id, false, "Unsupported v3 schema: ${v3.schema} ${v3.schemaVersion}")
@@ -1700,6 +2121,23 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         progress(ImportProgress(zipFile.name, "checking", 0, v3.files.size, 0, v3.installBytes))
         val incomingSha = runCatching { zipSha256(zipFile) }.getOrDefault("")
         skipIfSame(v3.id, v3.version, incomingSha, zipFile.name)?.let { return it }
+        val catalog = FirstPartyCatalog.classify(zipFile, incomingSha, v3.id, store.root)
+        val origin = if (catalog != null) "first_party" else "imported"
+        val folder = resolveFolderName(
+            v3.id, FirstPartyCatalog.folderTitle(catalog, v3.title, v3.id), v3.title,
+        )
+        val shaByPath = v3.files.associate { it.path.removePrefix("files/") to it.sha256 }
+        v3 = v3.copy(
+            origin = origin, folderName = folder,
+            dbs = v3.dbs.map { db ->
+                val rel = db.path.removePrefix("files/")
+                val own = listOf(db.family, db.subject).filter { it.isNotBlank() }.joinToString(" ")
+                db.copy(
+                    sourceSha = db.sourceSha.ifBlank { shaByPath[rel].orEmpty() },
+                    sourceTitle = db.sourceTitle.ifBlank { own }.ifBlank { v3.title }.ifBlank { displaySourceTitle(rel) },
+                )
+            },
+        )
         val expected = v3.files.associateBy { it.path }
         if (expected.size != v3.files.size) {
             return PackImportResult(v3.id, false, "The manifest lists the same file twice")
@@ -1758,11 +2196,19 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             if (missing.isNotEmpty()) {
                 return PackImportResult(v3.id, false, "The pack is missing ${missing.size} file(s), e.g. ${missing.first()}")
             }
-            // Keep the original v3 manifest for forward compatibility.
-            File(tmp, PackJson.MANIFEST).writeText(manifestText)
+            // Keep the v3 format for forward compatibility; origin and source identity ride along.
+            File(tmp, PackJson.MANIFEST).writeText(
+                ResourceV3Json.format.encodeToString(ResourceManifestV3.serializer(), v3),
+            )
             val prev = store.find(v3.id)
-            writeInstallMeta(tmp, InstallMeta(zipSha256 = incomingSha, version = v3.version, id = v3.id, sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(), containerSha = containerSha))
-            val moved = moveIntoPlace(tmp, v3.id)
+            writeInstallMeta(
+                tmp, InstallMeta(
+                    zipSha256 = incomingSha, version = v3.version, id = v3.id,
+                    sourceName = zipFile.name, installedAt = java.time.Instant.now().toString(),
+                    containerSha = containerSha, origin = origin, folderName = folder,
+                ),
+            )
+            val moved = moveIntoPlace(tmp, v3.id, folder)
             if (moved != null) return moved
             val verb = if (prev != null) "Updated" else "Installed"
             val detail = if (prev != null && prev.manifest.version.isNotBlank() && prev.manifest.version != v3.version) " (${prev.manifest.version} → ${v3.version})" else ""
@@ -1842,6 +2288,7 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             }
 
             val title = titleFor(source.name.substringBeforeLast('.'))
+            val folder = resolveFolderName(id, title, title)
             val manifest = PackManifest(
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = id,
@@ -1855,11 +2302,22 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                 entries = entries,
                 tables = mapOf(rel to tables),
                 provenance = listOf(PackProvenance(source.name, entries.size, entries.sumOf { it.bytes })),
+                origin = "imported",
+                folderName = folder,
+                dbMeta = mapOf(rel to PackContentMeta(sourceSha = sha, sourceTitle = title)),
             )
             File(tmp, PackJson.MANIFEST).writeText(
                 PackJson.format.encodeToString(PackManifest.serializer(), manifest),
             )
-            moveIntoPlace(tmp, id)?.let { return it }
+            writeInstallMeta(
+                tmp, InstallMeta(
+                    zipSha256 = sha, sourceName = source.name, rawSourceSha256 = sha,
+                    rawSourceName = source.name, id = id,
+                    installedAt = java.time.Instant.now().toString(),
+                    origin = "imported", folderName = folder,
+                ),
+            )
+            moveIntoPlace(tmp, id, folder)?.let { return it }
             return PackImportResult(
                 id, true, "Imported ${manifest.title}", manifest.installBytes, entries.size,
             )
@@ -1875,8 +2333,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     internal fun commitPack(
         tmp: File, id: String, bytes: Long, files: Int, title: String,
         rawSourceSha256: String = "", rawSourceName: String = "",
+        origin: String = "imported", folderName: String = "",
     ): PackImportResult {
-        if (rawSourceSha256.isNotBlank() || rawSourceName.isNotBlank()) {
+        val safeFolder = safeFolderName(folderName.ifBlank { id }, id)
+        if (rawSourceSha256.isNotBlank() || rawSourceName.isNotBlank() || folderName.isNotBlank()) {
             writeInstallMeta(
                 tmp, InstallMeta(
                     id = id,
@@ -1884,11 +2344,13 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
                     sourceName = rawSourceName,
                     rawSourceSha256 = rawSourceSha256,
                     rawSourceName = rawSourceName,
+                    origin = origin,
+                    folderName = safeFolder,
                     installedAt = java.time.Instant.now().toString(),
                 ),
             )
         }
-        val failure = moveIntoPlace(tmp, id)
+        val failure = moveIntoPlace(tmp, id, safeFolder)
         if (failure != null) return failure
         return PackImportResult(id, true, "Converted and installed $title", bytes, files)
     }
@@ -1983,9 +2445,10 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         .ifBlank { fileName }
 
     /** Swaps the temp folder into place, keeping the old pack if anything fails. */
-    private fun moveIntoPlace(tmp: File, id: String): PackImportResult? {
+    private fun moveIntoPlace(tmp: File, id: String, folderName: String = id): PackImportResult? {
         val root = tmp.parentFile ?: return PackImportResult(id, false, "Could not install the pack")
-        val target = File(root, id)
+        val safe = safeFolderName(folderName.ifBlank { id }, id)
+        val target = File(root, uniqueFolderName(root, safe, id))
         val old = File(root, ".old-$id-${System.nanoTime()}")
         if (target.exists() && !target.renameTo(old)) {
             return PackImportResult(id, false, "Could not replace the installed $id pack")

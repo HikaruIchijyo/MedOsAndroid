@@ -45,6 +45,15 @@ object DeviceConverterSelfTest {
 
             val installed = store.find("my-reference-db") ?: error("pack not installed")
             check(installed.manifest.entries.size == 1) { "manifest should list one file" }
+            check(installed.manifest.origin == "imported") { "loose database was not marked imported: ${installed.manifest.origin}" }
+            check(installed.manifest.folderName == "My Reference" && File(installed.directory).name == "My Reference") {
+                "unreadable install folder: ${installed.manifest.folderName} at ${File(installed.directory).name}"
+            }
+            val dbMeta = installed.manifest.dbMeta["data/My Reference.db"]
+            val sourceSha = JvmPackInstaller(store).sha256(source)
+            check(dbMeta?.sourceSha == sourceSha && dbMeta?.sourceTitle == "My Reference") {
+                "source identity missing from manifest: $dbMeta (expected sha $sourceSha)"
+            }
             val dbPath = store.file("my-reference-db", "data/My Reference.db") ?: error("converted DB missing")
             val count = driver.open(dbPath).use { conn ->
                 conn.prepare("SELECT count(*) FROM notes").use { st -> if (st.step()) st.getLong(0) else -1 }
@@ -61,6 +70,187 @@ object DeviceConverterSelfTest {
             check(packs.listFiles().orEmpty().none { it.name.startsWith(".convert-") }) { "temp folder left after cancel" }
 
             return "converter self-test OK · discovered ${found[0].name} → ${installed.title} · $count rows · stages=${stages.joinToString("/")} · ${rawArchiveChecks(scratch)}"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * Legacy installs used the pack id as the folder name and carried no origin. Renaming them must
+     * not change a single pack id, bank id, file route or nested discovery result — the folder is
+     * cosmetic. Synthetic packs only; no device, network or real medical data.
+     */
+    fun runFolderMigration(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-folder-migration-selftest").toFile()
+        try {
+            fun writeDb(file: File) {
+                file.parentFile?.mkdirs()
+                BundledSQLiteDriver().open(file.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
+                    conn.prepare("CREATE TABLE Answers(id INTEGER, qid INTEGER)").use { it.step() }
+                    conn.prepare("CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                }
+            }
+            fun writeManifest(dir: File, id: String, title: String, rel: String) {
+                val file = File(dir, rel)
+                File(dir, PackJson.MANIFEST).writeText(
+                    PackJson.format.encodeToString(
+                        PackManifest.serializer(),
+                        PackManifest(
+                            schemaVersion = PackJson.SCHEMA_VERSION, id = id, title = title,
+                            entries = listOf(PackEntryInfo(rel, file.length(), "", "stored")),
+                            tables = mapOf(rel to listOf(
+                                PackTableInfo("Questions", 1), PackTableInfo("Answers", 0), PackTableInfo("Subjects", 1),
+                            )),
+                        ),
+                    ),
+                )
+            }
+
+            // ── A: a published qbank folder, with a nested manifest whose id must not drift ──
+            val rootA = File(scratch, "a").apply { mkdirs() }
+            val legacy = File(rootA, "qbank-nbme").apply { mkdirs() }
+            val rel = "data/NBME_Form1/Form1.db"
+            writeDb(File(legacy, rel))
+            writeManifest(legacy, "qbank-nbme", "NBME Assessments", rel)
+            val nestedDir = File(legacy, "data/NBME_Form1/Nested").apply { mkdirs() }
+            writeDb(File(nestedDir, "form.db"))
+            writeManifest(nestedDir, "nested-form", "Nested Form", "form.db")
+
+            val storeA = JvmPackStore(rootA.absolutePath)
+            storeA.discoverNestedOnIo()
+            val nestedBefore = storeA.installed().firstOrNull { it.manifest.title == "Nested Form" }?.id
+                ?: error("nested manifest was not discovered before migration")
+            check(storeA.file("qbank-nbme", rel) != null) { "legacy folder could not resolve its file" }
+
+            storeA.migrateFolderNames()
+
+            val renamed = File(rootA, "NBME Assessments")
+            check(renamed.isDirectory && !legacy.exists()) { "legacy folder was not renamed: ${rootA.listFiles()?.map { it.name }}" }
+            val firstParty = storeA.find("qbank-nbme") ?: error("pack id changed during migration")
+            check(firstParty.manifest.origin == "first_party") { "canonical qbank was not classified first-party: ${firstParty.manifest.origin}" }
+            check(firstParty.manifest.folderName == "NBME Assessments" && File(firstParty.directory).name == "NBME Assessments") {
+                "folderName does not match the renamed folder: ${firstParty.manifest.folderName}"
+            }
+            check(storeA.file("qbank-nbme", rel)?.let { File(it).isFile } == true) { "file(id, rel) broke after rename" }
+            storeA.invalidate()
+            storeA.discoverNestedOnIo()
+            val nestedAfter = storeA.installed().firstOrNull { it.manifest.title == "Nested Form" }?.id
+            check(nestedAfter == nestedBefore) { "nested bank id changed: $nestedBefore → $nestedAfter" }
+            check(storeA.file(nestedBefore, "form.db")?.let { File(it).isFile } == true) { "nested file route broke after rename" }
+
+            // ── B: an imported folder collides with another pack's readable name ──
+            val rootB = File(scratch, "b").apply { mkdirs() }
+            val occupied = File(rootB, "Question Banks").apply { mkdirs() }
+            val occupiedRel = "data/other.db"
+            writeDb(File(occupied, occupiedRel))
+            writeManifest(occupied, "other-pack", "Question Banks", occupiedRel)
+            val importedOld = File(rootB, "medos-qbanks").apply { mkdirs() }
+            val importedRel = "data/nbme.db"
+            writeDb(File(importedOld, importedRel))
+            writeManifest(importedOld, "medos-qbanks", "Question Banks", importedRel)
+
+            val storeB = JvmPackStore(rootB.absolutePath)
+            storeB.migrateFolderNames()
+            val imported = storeB.find("medos-qbanks") ?: error("imported pack id changed")
+            check(imported.manifest.origin == "imported") { "user pack was classified first-party: ${imported.manifest.origin}" }
+            check(File(imported.directory).name == "Question Banks-2" && imported.manifest.folderName == "Question Banks-2") {
+                "duplicate readable folder was not made unique: ${File(imported.directory).name}"
+            }
+            check(storeB.file("medos-qbanks", importedRel) != null && storeB.file("other-pack", occupiedRel) != null) {
+                "a collision broke one of the two packs"
+            }
+
+            // ── C: a rename that cannot succeed keeps the old folder and all of its data ──
+            val rootC = File(scratch, "c").apply { mkdirs() }
+            File(rootC, "Medical Database").writeText("occupied by an unrelated file")
+            val blockedOld = File(rootC, "medos-data").apply { mkdirs() }
+            val blockedRel = "data/form.db"
+            writeDb(File(blockedOld, blockedRel))
+            writeManifest(blockedOld, "medos-data", "Medical Database", blockedRel)
+            val storeC = JvmPackStore(rootC.absolutePath)
+            storeC.migrateFolderNames()
+            check(blockedOld.isDirectory && File(blockedOld, PackJson.MANIFEST).isFile) { "failed rename deleted the old folder" }
+            check(storeC.file("medos-data", blockedRel)?.let { File(it).isFile } == true) { "failed rename broke file routing" }
+            val warned = storeC.find("medos-data")?.manifest?.healthWarnings.orEmpty()
+            check(warned.any { "kept the old folder" in it } && File(rootC, ".folder-migration-warnings.log").isFile) {
+                "failed rename was not reported: $warned"
+            }
+
+            return "readable-folder migration self-test OK · first-party + imported renamed, nested id stable, collision suffixed, blocked rename kept the old folder"
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * A real v3 manifest must survive folder migration unchanged except for the two identity
+     * fields, and one that already has them must not be rewritten at all. Round-tripping a v3 pack
+     * through the legacy serializer would drop schema/files/dbs/source/health permanently.
+     */
+    fun runV3MigrationPreservation(): String {
+        val scratch = kotlin.io.path.createTempDirectory("medos-v3-migration-selftest").toFile()
+        try {
+            val rel = "data/v3.db"
+            val bytes = "real v3 payload".toByteArray()
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(bytes).joinToString("") { b -> ((b.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+            val manifestV3 = ResourceManifestV3(
+                schema = ResourceV3Json.SCHEMA,
+                schemaVersion = ResourceV3Json.SCHEMA_VERSION,
+                id = "v3-migration-bank", type = "qbank", title = "V3 Migration Bank",
+                files = listOf(ResourceFileV3(path = "files/$rel", bytes = bytes.size.toLong(), sha256 = sha, method = "stored", role = "db")),
+                dbs = listOf(ResourceDbV3(path = "files/$rel", role = "qbank", schemaKind = "qbank", tables = mapOf("Questions" to 9), sourceSha = sha, sourceTitle = "V3 Database Title")),
+                source = ResourceSourceV3(archive = "v3-bank.zip", sourcePaths = listOf("incoming/v3-bank.zip"), builtAt = "2026-01-02", builder = "medos-build"),
+                health = ResourceHealthV3(warnings = listOf(ResourceWarningV3(kind = "index", path = rel, reason = "FTS5 rebuilt", payload = "9"))),
+                installBytes = bytes.size.toLong(),
+            )
+            val original = ResourceV3Json.format.encodeToString(ResourceManifestV3.serializer(), manifestV3)
+
+            // ── a legacy id folder holding a real v3 pack ──
+            val root = File(scratch, "packs").apply { mkdirs() }
+            val old = File(root, manifestV3.id).apply { mkdirs() }
+            File(old, rel).apply { parentFile?.mkdirs(); writeBytes(bytes) }
+            File(old, PackJson.MANIFEST).writeText(original)
+
+            val store = JvmPackStore(root.absolutePath)
+            store.migrateFolderNames()
+
+            val renamed = File(root, "V3 Migration Bank")
+            check(renamed.isDirectory && !old.exists()) {
+                "v3 pack folder was not renamed: ${root.listFiles()?.map { it.name }}"
+            }
+            val after = File(renamed, PackJson.MANIFEST).readText()
+            val expected = ResourceV3Json.format.encodeToString(
+                ResourceManifestV3.serializer(),
+                manifestV3.copy(origin = "imported", folderName = "V3 Migration Bank"),
+            )
+            check(after == expected) { "v3 manifest changed beyond identity fields:\nexpected $expected\nactual   $after" }
+            val v3 = ResourceV3Json.format.decodeFromString<ResourceManifestV3>(after)
+            check(v3.schema == ResourceV3Json.SCHEMA && v3.schemaVersion == ResourceV3Json.SCHEMA_VERSION) {
+                "v3 schema was downgraded: ${v3.schema}/${v3.schemaVersion}"
+            }
+            check(v3.files == manifestV3.files && v3.dbs == manifestV3.dbs &&
+                v3.source == manifestV3.source && v3.health == manifestV3.health
+            ) { "v3 content/health metadata was lost: $v3" }
+            check(v3.origin == "imported" && v3.folderName == "V3 Migration Bank") {
+                "identity fields were not added: ${v3.origin}/${v3.folderName}"
+            }
+            // The compatibility view the UI reads must still show the real warning text.
+            check(store.find(manifestV3.id)?.manifest?.healthWarnings?.any { "FTS5 rebuilt" in it } == true) {
+                "health warnings vanished from the compatibility view"
+            }
+            check(store.file(manifestV3.id, rel)?.let { File(it).isFile } == true) { "v3 file route broke" }
+
+            // ── already correct in a readable folder: not a single byte may change ──
+            val unchangedRoot = File(scratch, "unchanged").apply { mkdirs() }
+            val good = File(unchangedRoot, "V3 Migration Bank").apply { mkdirs() }
+            File(good, rel).apply { parentFile?.mkdirs(); writeBytes(bytes) }
+            val goodManifest = File(good, PackJson.MANIFEST).apply { writeText(expected) }
+            JvmPackStore(unchangedRoot.absolutePath).migrateFolderNames()
+            check(goodManifest.readText() == expected) { "an unchanged v3 manifest was rewritten" }
+
+            return "v3 migration preservation self-test OK · schema/files/dbs/source/health intact, identity backfilled, unchanged manifest left alone"
         } finally {
             scratch.deleteRecursively()
         }

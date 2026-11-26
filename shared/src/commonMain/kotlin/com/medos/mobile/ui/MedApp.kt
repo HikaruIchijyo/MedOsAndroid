@@ -27,6 +27,7 @@ import com.medos.mobile.rememberHaptics
 import com.medos.mobile.rememberAppIconSetter
 import com.medos.mobile.rememberAppLock
 import com.medos.mobile.rememberFilePicker
+import com.medos.mobile.migratePackFolders
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.classify
 import com.medos.mobile.ui.components.BarItem
@@ -167,6 +168,12 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     LaunchedEffect(StartupImport.requested) {
         if (StartupImport.requested) {
             StartupImport.requested = false
+            // Legacy folders must be renamed before any scan reads them; a store created earlier
+            // holds a stale directory list, so drop it too. Both run off the main thread.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                migratePackFolders(import.packsRoot)
+                packs?.store?.invalidate()
+            }
             import.scanAtStartup()
         }
     }

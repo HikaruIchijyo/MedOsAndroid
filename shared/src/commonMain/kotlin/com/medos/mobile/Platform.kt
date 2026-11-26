@@ -182,6 +182,12 @@ expect fun discoverModelFiles(folder: String): List<LibraryFile>
 /** List readable source files in a folder without opening the large databases. */
 expect fun discoverConvertSources(folder: String, packsRoot: String): List<ConvertItem>
 
+/**
+ * One-time structural upkeep: rename legacy `<packs>/<id>` folders to readable names, backfill
+ * origin/folderName metadata and keep nested bank ids stable. Called once before the startup scan.
+ */
+expect fun migratePackFolders(packsRoot: String)
+
 /** Launch the platform's on-device converter runner (Android foreground service / desktop coroutine). */
 expect fun startConverterWork(sources: List<String>, packsRoot: String)
 

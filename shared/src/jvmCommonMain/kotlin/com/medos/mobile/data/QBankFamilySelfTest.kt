@@ -2,11 +2,13 @@ package com.medos.mobile.data
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.medos.mobile.data.packs.JvmPackStore
+import com.medos.mobile.data.packs.PackContentMeta
 import com.medos.mobile.data.packs.PackEntryInfo
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.QBankLane
+import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
@@ -54,25 +56,26 @@ object QBankFamilySelfTest {
             families == listOf("SampleVendor", "UWorld"), families.joinToString())
         check("qbankFamilies of empty input is empty", qbankFamilies(emptyList()).isEmpty())
 
-        // A known id alone is not origin: the converter reuses family ids for user imports, so an
-        // imported NBME bank must stay in External without renaming its stored family.
-        check("known PC-data pack id stays in Core",
-            qbankLane(QuizBank(9, "NBME", "medos-qbanks", 1)) == QBankLane.CORE)
-        check("imported NBME pack stays in External",
-            qbankLane(QuizBank(10, "NBME", "medos-qbanks", 1, external = true)) == QBankLane.EXTERNAL)
-        check("imported qbank-* pack stays in External",
-            qbankLane(QuizBank(11, "Sample", "qbank-example", 1, external = true)) == QBankLane.EXTERNAL)
+        // Origin is the only lane input: a family id or vendor name never decides where data came from.
+        check("first_party bank stays in Core",
+            qbankLane(QuizBank(9, "NBME", "medos-qbanks", 1, origin = "first_party")) == QBankLane.CORE)
+        check("imported NBME bank stays in External",
+            qbankLane(QuizBank(10, "NBME", "medos-qbanks", 1, origin = "imported")) == QBankLane.EXTERNAL)
+        check("imported qbank-* bank stays in External",
+            qbankLane(QuizBank(11, "Sample", "qbank-example", 1, origin = "imported")) == QBankLane.EXTERNAL)
+        check("legacy flag never decides the lane",
+            qbankLane(QuizBank(12, "NBME", "medos-qbanks", 1, origin = "first_party", external = true)) == QBankLane.CORE)
 
         // External grouping is by source database id, never by the medos-data install folder. Two
         // packs from one source merge into one source group; a different source gets its own group.
         val external = listOf(
-            QuizBank(21, "NBME 1", "medos-data-a", 1, family = "NBME", external = true,
+            QuizBank(21, "NBME 1", "medos-data-a", 1, family = "NBME", origin = "imported",
+                sourceId = "src-medical", sourceTitle = "medos-Medical Database"),
+            QuizBank(22, "Prometric 1", "medos-data-b", 1, family = "Prometric", origin = "imported",
                 sourceId = "src-medical", sourceTitle = "Medical Database"),
-            QuizBank(22, "Prometric 1", "medos-data-b", 1, family = "Prometric", external = true,
-                sourceId = "src-medical", sourceTitle = "Medical Database"),
-            QuizBank(23, "NBME 2", "medos-data-c", 1, family = "NBME", external = true,
+            QuizBank(23, "NBME 2", "medos-data-c", 1, family = "NBME", origin = "imported",
                 sourceId = "src-other", sourceTitle = "Other Database"),
-            QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld"),
+            QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld", origin = "first_party"),
         )
         val rows = qbankGroups(external)
         val sourceRows = rows.filter { it.sourceId.isNotBlank() }
@@ -84,6 +87,9 @@ object QBankFamilySelfTest {
                 rows.none { it.sourceTitle.contains("medos-data", true) })
         check("vendors from one source share that source group",
             rows.filter { it.family == "NBME" }.size == 2)
+        check("source labels strip paths and install prefixes",
+            displaySourceTitle("INCOMING-medos-data/files/Medical Database.db") == "Medical Database" &&
+                displaySourceTitle("/sdcard/MedOs/medos-Form 1.zip") == "Form 1")
         check("Core vendors have no source layer",
             rows.none { it.family == "UWorld" && it.sourceId.isNotBlank() })
         check("Core and External lanes stay separate",
@@ -160,43 +166,63 @@ object QBankFamilySelfTest {
             val key2 = QuizRecent.key(ethics.copy(), ethicsSubject.copy(), ethics.family)
             check("recents key resolves stably", key1 == key2 && key1.isNotBlank(), "$key1 vs $key2")
 
-            // An imported NBME archive reuses the shipped family id. Its manifest origin, not the
-            // id or the vendor label, must put the bank in External Qbanks.
-            val importedRoot = File(work, "imported-packs")
-            val importedDir = File(importedRoot, "medos-qbanks").apply { mkdirs() }
-            val importedRel = "data/NBME_Form1/Form1.db"
-            val sourceDb = File(work, "imported-nbme.db")
-            driver.open(sourceDb.absolutePath).use { conn ->
-                conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
-                conn.prepare("CREATE TABLE Answers(id INTEGER, qid INTEGER)").use { it.step() }
-                conn.prepare("CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
-                conn.prepare("INSERT INTO Questions VALUES(1, 1, 1)").use { it.step() }
-                conn.prepare("INSERT INTO Subjects VALUES(1, 'Form 1', 1)").use { it.step() }
+            // Origin, not a reused family id, decides the lane. Two medos-data packs carrying the
+            // same source DB SHA collapse to one External source; the DB's own title beats the ZIP.
+            val originRoot = File(work, "origin-packs").apply { mkdirs() }
+            fun addOriginPack(
+                dir: String, id: String, title: String, rel: String, family: String, subject: String,
+                origin: String, sourceSha: String, sourceTitle: String,
+            ) {
+                val packDir = File(originRoot, dir).apply { mkdirs() }
+                val dbFile = File(packDir, rel).apply { parentFile?.mkdirs() }
+                driver.open(dbFile.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
+                    conn.prepare("CREATE TABLE Answers(id INTEGER, qid INTEGER)").use { it.step() }
+                    conn.prepare("CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                    conn.prepare("INSERT INTO Questions VALUES(1, 1, 1)").use { it.step() }
+                    conn.prepare("INSERT INTO Subjects VALUES(1, '$subject', 1)").use { it.step() }
+                }
+                val manifest = PackManifest(
+                    schemaVersion = PackJson.SCHEMA_VERSION, id = id, title = title,
+                    source = "medical-database.zip", origin = origin,
+                    rawSourceName = "medical-database.zip", rawSourceSha256 = "zip-sha",
+                    installBytes = dbFile.length(),
+                    entries = listOf(PackEntryInfo(rel, dbFile.length(), "entry-sha", "stored")),
+                    tables = mapOf(rel to listOf(
+                        PackTableInfo("Questions", 1), PackTableInfo("Answers", 0), PackTableInfo("Subjects", 1),
+                    )),
+                    dbMeta = mapOf(rel to PackContentMeta(family, subject, sourceSha, sourceTitle)),
+                )
+                File(packDir, PackJson.MANIFEST).writeText(
+                    PackJson.format.encodeToString(PackManifest.serializer(), manifest),
+                )
             }
-            val bytes = sourceDb.readBytes()
-            File(importedDir, importedRel).apply { parentFile?.mkdirs() }.writeBytes(bytes)
-            val importedManifest = PackManifest(
-                schemaVersion = PackJson.SCHEMA_VERSION, id = "medos-qbanks", title = "Question Banks",
-                source = "nbme.zip", licence = "imported by the user",
-                rawSourceName = "nbme.zip", rawSourceSha256 = "synthetic-sha",
-                installBytes = bytes.size.toLong(),
-                entries = listOf(PackEntryInfo(importedRel, bytes.size.toLong(), "test", "stored")),
-                tables = mapOf(importedRel to listOf(
-                    PackTableInfo("Questions", 1), PackTableInfo("Answers", 0), PackTableInfo("Subjects", 1),
-                )),
-            )
-            File(importedDir, PackJson.MANIFEST).writeText(
-                PackJson.format.encodeToString(PackManifest.serializer(), importedManifest),
-            )
-            val importedBank = SqliteMedRepository(JvmPackStore(importedRoot.absolutePath)).quizBanks().singleOrNull()
-            check("imported NBME bank keeps its real family", importedBank?.family == "NBME", importedBank?.family.orEmpty())
-            check("imported NBME bank is marked external", importedBank?.external == true)
-            check("imported NBME bank lands in External", importedBank?.let(::qbankLane) == QBankLane.EXTERNAL)
-            check("source identity comes from the source artifact",
-                importedBank?.sourceId == "synthetic-sha", importedBank?.sourceId.orEmpty())
-            check("source title comes from the source name, not the install folder",
-                importedBank?.sourceTitle == "nbme" && "medos-qbanks" !in importedBank?.sourceTitle.orEmpty(),
-                importedBank?.sourceTitle.orEmpty())
+            addOriginPack("medos-qbanks", "medos-qbanks", "NBME", "data/NBME_Form1/Form1.db",
+                "NBME", "Form 1", "first_party", "core-source", "NBME Core")
+            addOriginPack("medos-data-a", "medos-data-a", "Question Banks", "data/NBME_Form1/Form1.db",
+                "NBME", "Form 1", "imported", "shared-source", "Medical Database")
+            addOriginPack("medos-data-b", "medos-data-b", "Question Banks", "data/Prometric_Form2/Form2.db",
+                "Prometric", "Form 2", "imported", "shared-source", "Medical Database")
+
+            val originBanks = SqliteMedRepository(JvmPackStore(originRoot.absolutePath)).quizBanks()
+            val coreBank = originBanks.firstOrNull { it.origin == "first_party" }
+            check("first_party bank with source metadata stays in Core",
+                coreBank != null && qbankLane(coreBank) == QBankLane.CORE &&
+                    coreBank.sourceId == "core-source" && coreBank.sourceTitle == "NBME Core",
+                "${coreBank?.family}/${coreBank?.sourceId}/${coreBank?.sourceTitle}")
+            val importedBanks = originBanks.filter { it.origin == "imported" }
+            check("two medos-data packs share one source id",
+                importedBanks.size == 2 && importedBanks.all { it.sourceId == "shared-source" },
+                importedBanks.map { "${it.packId}/${it.sourceId}" }.joinToString())
+            val importedGroups = qbankGroups(importedBanks)
+            check("two medos-data packs collapse to one External group",
+                importedGroups.count { it.sourceId == "shared-source" } == 1 &&
+                    importedGroups.count { it.family == "NBME" || it.family == "Prometric" } == 2,
+                importedGroups.map { "${it.key}:${it.family}" }.joinToString())
+            check("source title comes from DB metadata, not the ZIP",
+                importedBanks.all { it.sourceTitle == "Medical Database" } &&
+                    importedBanks.none { "medical-database.zip" in it.sourceTitle || "medos-" in it.sourceTitle },
+                importedBanks.map { it.sourceTitle }.joinToString())
         } finally {
             work.deleteRecursively()
         }

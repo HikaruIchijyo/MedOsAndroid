@@ -26,10 +26,11 @@ data class QuizBank(
     val subjectToken: String = "",
     /** Pack-relative path of a pack-supplied icon image beside this bank's database, when present. */
     val iconPath: String? = null,
+    /** Pack origin: `first_party` or `imported`. This is the only input to lane assignment. */
+    val origin: String = "",
     /**
-     * True when the pack was converted from a source the user imported, even if it reuses a known
-     * family id such as `medos-qbanks`. Lane assignment reads this origin instead of guessing from
-     * the family label, so an imported NBME bank never lands in Core Qbanks.
+     * Legacy cache field. Old snapshots still carry it, but lanes read [origin]; new snapshots keep
+     * it only for backward compatibility.
      */
     val external: Boolean = false,
     /**

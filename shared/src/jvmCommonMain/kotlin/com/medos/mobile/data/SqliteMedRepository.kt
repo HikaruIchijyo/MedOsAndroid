@@ -1174,7 +1174,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private data class QuizDb(
         val pack: String, val rel: String, val name: String, val id: Int,
         val family: String, val iconPath: String?, val subject: String = "",
-        val external: Boolean = false,
+        val origin: String = "",
         val sourceId: String = "", val sourceTitle: String = "",
     )
 
@@ -1184,14 +1184,32 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
      * artifact identity wins, then its own name/path, then the pack's own title — never the folder.
      * Values come verbatim from the pack manifest; the display title only loses a file extension.
      */
-    private fun sourceIdentity(pack: InstalledPack): Pair<String, String> {
+    private fun sourceIdentity(pack: InstalledPack, rel: String): Pair<String, String> {
         val m = pack.manifest
-        val pathName = m.sourcePath.trim().substringAfterLast('/').substringAfterLast('\\')
-        val sourceName = m.rawSourceName.trim().ifBlank { pathName }.ifBlank { m.source.trim() }
-        val title = sourceName.ifBlank { m.title.trim() }.ifBlank { pack.id }
-        val id = m.rawSourceSha256.trim().ifBlank { title }
-        val label = title.substringBeforeLast('.', title).trim().ifBlank { title }
-        return id to label
+        val meta = m.dbMeta[rel]
+        // The DB artifact is the identity: a shared source DB in several packs is one source.
+        val id = meta?.sourceSha.orEmpty().trim().ifBlank {
+            m.entries.firstOrNull { it.path == rel }?.sha256.orEmpty().trim()
+        }
+        fun clean(raw: String): String {
+            val name = raw.trim().substringAfterLast('/').substringAfterLast('\\')
+            val stem = listOf(".sqlite3", ".sqlite", ".db", ".zip")
+                .firstOrNull { name.endsWith(it, true) }
+                ?.let { name.dropLast(it.length) } ?: name
+            val unprefixed = when {
+                stem.startsWith("medos-", true) -> stem.drop(6)
+                stem.startsWith("incoming-", true) -> stem.drop(9)
+                else -> stem
+            }
+            return unprefixed.trim()
+        }
+        val title = clean(meta?.sourceTitle.orEmpty())
+            .ifBlank { clean(m.vendor) }
+            .ifBlank { clean(m.title) }
+            .ifBlank { clean(rel.substringAfterLast('/').substringAfterLast('\\')) }
+            .ifBlank { clean(pack.title) }
+            .ifBlank { "Medical Database" }
+        return id to title
     }
 
     private var quizDbs: List<QuizDb>? = null
@@ -1304,11 +1322,15 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
      * shipped PC-data pack. The manifest's own origin fields — never the vendor/family name — decide
      * which lane the bank belongs to.
      */
-    private fun isImportedPack(pack: InstalledPack): Boolean {
-        val m = pack.manifest
-        return m.licence.equals("imported by the user", true) ||
-            m.rawSourceSha256.isNotBlank() || m.rawSourceName.isNotBlank() ||
-            m.installedFrom.isNotBlank()
+    private fun packOrigin(pack: InstalledPack): String {
+        val declared = pack.manifest.origin.trim().lowercase()
+        if (declared == "first_party" || declared == "imported") return declared
+        // Migration for manifests written before the field existed: a catalog id or an official
+        // qbank id names our own data; anything else was brought in by the user.
+        val id = pack.id.trim()
+        val catalog = ModuleFamily.entries.any { it != ModuleFamily.OTHER && it.id.equals(id, true) } ||
+            id.startsWith("qbank-", true) || id.contains("-qbank", true)
+        return if (catalog) "first_party" else "imported"
     }
 
     /** Every installed pack's database that has the Q-Bank `Questions`/`Answers` pair. */
@@ -1329,8 +1351,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             val packFamilyEnum = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)
             val packFamily = packFamilyEnum?.title ?: bankFamily(pack.title, pack.manifest.source)
             val genericPack = packFamilyEnum == null || packFamilyEnum == ModuleFamily.OTHER
-            val imported = isImportedPack(pack)
-            val (sourceId, sourceTitle) = sourceIdentity(pack)
+            val origin = packOrigin(pack)
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
                 val file = rel.substringAfterLast('/').substringBeforeLast('.')
@@ -1342,6 +1363,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     ?: if (genericPack) ModuleFamily.subjectTokens(rel)?.let { PackContentMeta(it.first, it.second) }
                     else null
                 val subjectToken = meta?.subject.orEmpty()
+                val (sourceId, sourceTitle) = sourceIdentity(pack, rel)
                 val vendor = vendorLabel(rel)
                 // Data-first: manifest/path metadata decides new families; the legacy alias list
                 // inside familyTitle keeps shipped vendor labels byte-for-byte unchanged.
@@ -1356,7 +1378,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1
-                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken, imported, sourceId, sourceTitle)
+                out += QuizDb(pack.id, rel, name, id, family, iconPath, subjectToken, origin, sourceId, sourceTitle)
             }
         }
         val sorted = out.sortedBy { it.name.lowercase() }
@@ -1418,7 +1440,8 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             QuizBank(
                 qdb.id, qdb.name, qdb.pack, total, subjects, systems, qdb.family,
                 rel = qdb.rel, subjectToken = qdb.subject, iconPath = qdb.iconPath,
-                external = qdb.external, sourceId = qdb.sourceId, sourceTitle = qdb.sourceTitle,
+                origin = qdb.origin, external = qdb.origin == "imported",
+                sourceId = qdb.sourceId, sourceTitle = qdb.sourceTitle,
             )
         }
         quizBanksCache = banks

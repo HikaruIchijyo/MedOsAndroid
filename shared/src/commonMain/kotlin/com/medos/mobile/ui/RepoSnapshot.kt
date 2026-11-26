@@ -36,7 +36,9 @@ data class SnapshotBank(
     /** Pack-relative database path and path-derived token keep recents resolvable after a cache paint. */
     val rel: String = "",
     val subjectToken: String = "",
-    /** Imported-pack origin; old cache files default to false until the live read replaces them. */
+    /** Pack origin: `first_party` or `imported`; old cache files migrate it on paint. */
+    val origin: String = "",
+    /** Legacy cache flag, kept so older snapshots still decode; lanes read [origin]. */
     val external: Boolean = false,
     /** Source database identity/title; old cache files leave them blank until a live read paints them. */
     val sourceId: String = "",

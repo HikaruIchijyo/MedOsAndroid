@@ -27,6 +27,10 @@ data class ResourceDbV3(
      */
     val family: String = "",
     val subject: String = "",
+    /** Identity of the source database artifact; defaults to this file's manifest hash. */
+    val sourceSha: String = "",
+    /** This database's own display title, never its ZIP or install folder. */
+    val sourceTitle: String = "",
 )
 
 @Serializable
@@ -73,12 +77,18 @@ data class ResourceManifestV3(
     val source: ResourceSourceV3 = ResourceSourceV3(),
     val installBytes: Long = 0,
     val health: ResourceHealthV3 = ResourceHealthV3(),
+    /** `first_party` for a published module, `imported` for anything the user supplied. */
+    val origin: String = "",
+    /** Readable install folder; the stable [id] never depends on it. */
+    val folderName: String = "",
 ) {
     val databasePaths: List<String>
         get() = files.filter { it.role == "db" || it.path.endsWith(".db") || it.path.endsWith(".sqlite") || it.path.endsWith(".sqlite3") }
             .map { it.path.removePrefix("files/") }
 
-    fun toPackManifest(): PackManifest = PackManifest(
+    fun toPackManifest(): PackManifest {
+        val shaByPath = files.associate { it.path.removePrefix("files/") to it.sha256 }
+        return PackManifest(
         schemaVersion = 2, // compatibility view for legacy code paths
         id = id,
         title = title.ifBlank { id },
@@ -103,15 +113,25 @@ data class ResourceManifestV3(
         vendor = vendor,
         family = family,
         subject = subject,
+        origin = origin,
+        folderName = folderName,
         dbMeta = dbs.associate { db ->
-            db.path.removePrefix("files/") to PackContentMeta(db.family, db.subject)
+            val rel = db.path.removePrefix("files/")
+            val own = listOf(db.family, db.subject).filter { it.isNotBlank() }.joinToString(" ")
+            val sourceTitle = db.sourceTitle.ifBlank { own }.ifBlank { title }.ifBlank { displaySourceTitle(rel) }
+            rel to PackContentMeta(
+                family = db.family, subject = db.subject,
+                sourceSha = db.sourceSha.ifBlank { shaByPath[rel].orEmpty() },
+                sourceTitle = sourceTitle,
+            )
         },
         capabilities = capabilities,
         healthWarnings = health.warnings.map { w ->
             listOfNotNull(w.kind.takeIf { it.isNotBlank() }, w.reason.takeIf { it.isNotBlank() }, w.path.takeIf { it.isNotBlank() }?.let { "path=$it" })
                 .joinToString(": ")
         },
-    )
+        )
+    }
 }
 
 object ResourceV3Json {

@@ -44,6 +44,8 @@ import java.io.File
 private fun ciSelfTests() {
     val tests = listOf(
         "converter" to { DeviceConverterSelfTest.run() },
+        "folder-migration" to { DeviceConverterSelfTest.runFolderMigration() },
+        "v3-migration" to { DeviceConverterSelfTest.runV3MigrationPreservation() },
         "repository" to { RepositorySelfTest.run() },
         "diseases" to { RepositorySelfTest.runDiseases() },
         "search-health" to { RepositorySelfTest.runSearchSourceHealth() },

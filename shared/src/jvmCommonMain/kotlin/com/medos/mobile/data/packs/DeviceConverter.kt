@@ -361,6 +361,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                 temps += famTmp
                 val files = ArrayList<PackEntryInfo>()
                 val tableMap = LinkedHashMap<String, List<PackTableInfo>>()
+                val sourceMeta = LinkedHashMap<String, PackContentMeta>()
                 val provenance = ArrayList<PackProvenance>()
                 var installedBytes = 0L
                 var okHere = 0
@@ -391,6 +392,9 @@ class DeviceConverter(private val store: JvmPackStore) {
                         // CRC is checked inside ZipCrypto while the entry streams; we hash in the
                         // same pass. The file lands directly at its final relative path.
                         var (bytes, sha) = copyZipEntryHashed(db, out)
+                        // Hash of the source DATABASE artifact, captured before any spellfix
+                        // rewrite. Several packs can carry the same source DB; they are one source.
+                        val sourceSha = sha
                         check()
                         var spellfix = false
                         if (readSchema(out).any(::needsDesktopConversion)) {
@@ -443,6 +447,12 @@ class DeviceConverter(private val store: JvmPackStore) {
                         if (dbTables.isEmpty()) throw IllegalStateException("$short has no tables; it is not a SQLite database")
                         files += PackEntryInfo(rel, bytes, sha, "stored")
                         tableMap[rel] = dbTables
+                        val tokens = ModuleFamily.subjectTokens(rel)
+                        sourceMeta[rel] = PackContentMeta(
+                            family = tokens?.first.orEmpty(), subject = tokens?.second.orEmpty(),
+                            sourceSha = sourceSha,
+                            sourceTitle = installer.titleFor(short.substringBeforeLast('.')),
+                        )
                         provenance += PackProvenance(short, 1, db.size)
                         installedBytes += bytes
                         okHere++
@@ -540,6 +550,10 @@ class DeviceConverter(private val store: JvmPackStore) {
                         entries = files,
                         tables = tableMap,
                         provenance = provenance,
+                        // A loose PC-data archive is user content no matter which family it holds.
+                        origin = "imported",
+                        folderName = family.title,
+                        dbMeta = sourceMeta,
                     )
                     File(famTmp, PackJson.MANIFEST).writeText(
                         PackJson.format.encodeToString(PackManifest.serializer(), manifest),
@@ -549,6 +563,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                     val result = installer.commitPack(
                         famTmp, family.id, installedBytes, okHere + okMedia, family.title,
                         rawSourceSha256 = sourceSha, rawSourceName = source.name,
+                        origin = "imported", folderName = family.title,
                     )
                     if (result.ok) {
                         installedDbs += okHere
@@ -844,10 +859,11 @@ class DeviceConverter(private val store: JvmPackStore) {
         try {
             val rel = relativePath(source.name)
             val p = prepareDatabase(source, File(tmp, rel), rel, onProgress, check, step, source.name)
+            val title = installer.titleFor(source.name.substringBeforeLast('.'))
             val manifest = PackManifest(
                 schemaVersion = PackJson.SCHEMA_VERSION,
                 id = id,
-                title = installer.titleFor(source.name.substringBeforeLast('.')),
+                title = title,
                 summary = if (p.spellfix) "Compacted on device from ${source.name} · spellfix1 index removed"
                           else "Compacted on device from ${source.name}",
                 source = source.name,
@@ -860,6 +876,9 @@ class DeviceConverter(private val store: JvmPackStore) {
                 entries = listOf(PackEntryInfo(rel, p.bytes, p.sha, "stored")),
                 tables = mapOf(rel to p.tables),
                 provenance = listOf(PackProvenance(source.name, 1, p.rawBytes)),
+                origin = "imported",
+                folderName = title,
+                dbMeta = mapOf(rel to PackContentMeta(sourceSha = sourceSha, sourceTitle = title)),
             )
             File(tmp, PackJson.MANIFEST).writeText(
                 PackJson.format.encodeToString(PackManifest.serializer(), manifest),
@@ -867,8 +886,9 @@ class DeviceConverter(private val store: JvmPackStore) {
             check()
             step("installing", source.length())
             val result = installer.commitPack(
-                tmp, id, p.bytes, 1, manifest.title,
+                tmp, id, p.bytes, 1, title,
                 rawSourceSha256 = sourceSha, rawSourceName = source.name,
+                origin = "imported", folderName = title,
             )
             return Outcome(source.absolutePath, result.ok, result.message, bytes = result.bytes, files = result.files)
         } catch (e: Cancelled) {

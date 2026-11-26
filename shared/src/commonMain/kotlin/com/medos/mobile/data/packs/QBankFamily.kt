@@ -67,12 +67,26 @@ fun qbankLane(packId: String): QBankLane {
 }
 
 /**
- * Lane for a real bank: an imported pack is External even when the converter grouped it under a
- * known family id (e.g. an imported NBME archive stored as `medos-qbanks`). The pack-id rule is only
- * the fallback for callers that have no bank-level origin.
+ * Lane for a real bank, read only from its recorded origin. A known family id or vendor name says
+ * nothing about where the data came from: an imported NBME archive may reuse `medos-qbanks`. The
+ * pack-id rule remains only for callers that have no bank (legacy snapshots).
  */
 fun qbankLane(bank: QuizBank): QBankLane =
-    if (bank.external) QBankLane.EXTERNAL else qbankLane(bank.packId)
+    if (bank.origin.equals("first_party", true)) QBankLane.CORE else QBankLane.EXTERNAL
+
+/** Display-safe source label: never a path, install-folder prefix or archive name. */
+fun displaySourceTitle(raw: String): String {
+    val name = raw.trim().substringAfterLast('/').substringAfterLast('\\')
+    val stem = listOf(".sqlite3", ".sqlite", ".db", ".zip")
+        .firstOrNull { name.endsWith(it, true) }
+        ?.let { name.dropLast(it.length) } ?: name
+    val unprefixed = when {
+        stem.startsWith("medos-", true) -> stem.drop(6)
+        stem.startsWith("incoming-", true) -> stem.drop(9)
+        else -> stem
+    }
+    return unprefixed.trim().ifBlank { "Medical Database" }
+}
 
 /**
  * One display row of the Q-Bank picker: a lane header, an External source header, an optional Step
@@ -107,7 +121,8 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
         val family = bank.family
         if (family.isBlank() || (onlyFamilies != null && family !in onlyFamilies)) return@forEach
         val lane = qbankLane(bank)
-        val source = if (lane == QBankLane.CORE) "" else bank.sourceId.ifBlank { bank.sourceTitle }.ifBlank { bank.packId }
+        // Never group by the install folder or pack id: only the source DB identity joins packs.
+        val source = if (lane == QBankLane.CORE) "" else bank.sourceId.trim()
         byLane.getOrPut(lane) { linkedMapOf() }
             .getOrPut(source) { linkedMapOf() }
             .getOrPut(family) { ArrayList() } += bank
@@ -118,11 +133,11 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
         if (sources.isEmpty()) return@forEach
         out += QBankGroup(key = "lane:${lane.name}", lane = lane, laneTitle = lane.title)
         sources.forEach { (sourceId, families) ->
-            val label = families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty()
-            if (lane == QBankLane.EXTERNAL && sourceId.isNotBlank()) {
+            val label = displaySourceTitle(families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty())
+            if (lane == QBankLane.EXTERNAL) {
                 out += QBankGroup(
                     key = "source:${lane.name}:$sourceId", sourceId = sourceId,
-                    sourceTitle = label.ifBlank { sourceId },
+                    sourceTitle = label,
                 )
             }
             val prefix = if (sourceId.isBlank()) lane.name else "$lane.name:$sourceId"

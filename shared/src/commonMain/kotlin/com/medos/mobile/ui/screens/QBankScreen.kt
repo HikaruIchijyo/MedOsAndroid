@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
+import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.loadPackImage
@@ -370,7 +371,7 @@ private fun FamilyPicker(
             items(grouped, key = { it.key }) { row ->
                 when {
                     row.lane != null -> SectionLabel(row.laneTitle)
-                    row.sourceId.isNotBlank() -> SectionLabel(row.sourceTitle)
+                    row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
                     row.step.isNotBlank() -> SectionLabel(row.step)
                     else -> FamilyCard(row.family, row.banks, progress) { onPick(row) }
                 }

@@ -379,6 +379,11 @@ actual fun discoverConvertSources(folder: String, packsRoot: String): List<Conve
             it.kind == com.medos.mobile.data.packs.PackFileKind.Zip, it.isRawData)
     }
 
+actual fun migratePackFolders(packsRoot: String) {
+    if (packsRoot.isBlank()) return
+    com.medos.mobile.data.packs.JvmPackStore(packsRoot).migrateFolderNames()
+}
+
 actual fun startConverterWork(sources: List<String>, packsRoot: String) {
     val ctx = AndroidEnv.appContext ?: return
     runCatching {

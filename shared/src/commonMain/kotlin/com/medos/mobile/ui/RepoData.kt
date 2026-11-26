@@ -27,6 +27,8 @@ import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackTableInfo
+import com.medos.mobile.data.packs.QBankLane
+import com.medos.mobile.data.packs.qbankLane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -240,6 +242,10 @@ class RepoData(
                     // list is still grouped until a live read replaces it.
                     family = b.family.ifBlank { b.name.trim().split(Regex("\\s+")).firstOrNull().orEmpty() },
                     iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
+                    // Old snapshots have no origin; migrate from the legacy flag and pack id.
+                    origin = b.origin.ifBlank {
+                        if (b.external || qbankLane(b.packId) == QBankLane.EXTERNAL) "imported" else "first_party"
+                    },
                     external = b.external, sourceId = b.sourceId, sourceTitle = b.sourceTitle,
                 )
             }
@@ -498,7 +504,8 @@ class RepoData(
                 subjects = b.subjects.map { SnapshotSubject(it.id, it.name, it.sourceCount, it.questionCount, it.bankId) },
                 systems = b.systems.map { SnapshotSystem(it.id, it.name, it.questionCount) },
                 family = b.family, iconPath = b.iconPath, rel = b.rel, subjectToken = b.subjectToken,
-                external = b.external, sourceId = b.sourceId, sourceTitle = b.sourceTitle,
+                origin = b.origin, external = b.external,
+                sourceId = b.sourceId, sourceTitle = b.sourceTitle,
             )
         },
         articles = clinicalArticles.map { a ->
