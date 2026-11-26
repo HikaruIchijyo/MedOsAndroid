@@ -26,6 +26,24 @@ medical data.**
 
 ---
 
+## 🚀 Quickstart
+
+1. **Install the current APK** from [Releases](https://github.com/HikaruIchijyo/MedOsApp/releases).
+2. **Bring your data:** copy your `.zip` packs anywhere under **`/sdcard/MedOs/modules/`** — the scan
+   recurses, so group folders such as `qbanks/` are fine. On desktop use **`~/MedOs/`**. Raw source
+   zips, category containers, single `.db` files and folders you unzipped by hand all import. To
+   author packs yourself, start with [📐 Data schemas](docs/SCHEMAS.md).
+3. Open **Settings → Modules** (or let the launch import find them) and grant file access if asked.
+   A pack shared or opened from Files or Telegram raises the Import sheet by itself.
+4. **Verification comes first:** every file is checked against the manifest, then the pack is swapped
+   in atomically. Nothing appears until it passes; a failure is reported, never half-installed.
+5. **Settings → Backup & restore** saves your progress to one readable JSON file and restores from
+   any saved file.
+
+> The standalone dose calculator is hidden for now; the drug list, monographs and dosing rules remain available.
+
+---
+
 ## ✨ Highlights
 
 | | Feature | What it does |
@@ -34,8 +52,8 @@ medical data.**
 | 🔎 | **Global search** | FTS5 across every installed pack, with a `LIKE` fallback — only results the app can actually open. |
 | 📖 | **Reader & library** | Full clinical reference topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
 | 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
-| 🧮 | **191 calculators** | The full built-in catalog: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II → Fomepizole dosing → Lung blast injury and more. |
-| 📝 | **Q-Bank** | Installed question banks decrypted **on device** with source answers, explanations and real hints; data-first families with subject counts. |
+| 🧮 | **193 calculators** | 193 runnable specs / 193 catalog entries across 20 categories: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II → Fomepizole dosing → Lung blast injury and more. |
+| 📝 | **Q-Bank** | Question banks decrypted **on device** with source answers, explanations and real hints. The picker splits **Core** (published first-party packs, `origin=first_party`) from **External** (packs you imported, `origin=imported`). External groups by the **source database id**, so several packs from one source collapse into one group — never by install folder, pack id, vendor, licence or archive name. Lane headers show the visible bank counts. |
 | 📚 | **Glossary** | 33k real terms with FTS5 search. |
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
 | 📄 | **PDF reader** | Read PDFs in-app with page navigation, pinch zoom, drag-to-highlight and notes saved on the device. |
@@ -50,7 +68,8 @@ medical data.**
 | 📥 | **Open-with / Share-to import** | Share a pack from Files or Telegram: the Import sheet opens with progress and a visible result; nothing fails silently. Q-Bank recents survive a re-import that renumbers banks. Newly imported packs are recognised in the same session — no restart or manual rescan. |
 | 🗃 | **Category-container import** | Structural detection of flat member-zip containers — no marker, no archive rebuild. Each refs/library part imports individually, in either order; one bad member never aborts the rest. The published set is exactly **25 files**: 18 original Q-bank zips + 7 containers. |
 | 🧰 | **Metadata-only Tools screen** | Lists installed TOOLS assets and generic TOOLS DBs by name / type / size / pack. Only real `.glb` rows open the existing viewer; every other row is informational — no `data:` / `file:` / `table:` browser. |
-| 🧭 | **Data integrity** | One ordered `SchemaRegistry` covers all **122 databases** across every installed structure: import-time role detection, reader recognition and module routing read the same table. A `ScreenCoverage` destination→module contract and self-tests (schema-registry, import-rewire, qbank-family, screen-coverage) keep screens honest. |
+| 🧭 | **Data integrity** | One ordered `SchemaRegistry` covers every installed structure, checked by 120 self-test assertions: import-time role detection, reader recognition and module routing read the same table. A `ScreenCoverage` destination→module contract and self-tests (schema-registry, import-rewire, qbank-family, screen-coverage) keep screens honest. |
+| 🧪 | **25 offline self-tests** | One `--ci-selftests` gate runs converter, import, Q-Bank, schema and screen-coverage checks on the JVM — no device, network or medical data. |
 
 <details>
 <summary><b>📲 What works on the phone today</b></summary>
@@ -58,7 +77,7 @@ medical data.**
 - **Search** queries the `indexes` pack's `entries_fts` and the glossary's own index.
 - **Reader** loads a topic's title, outline, disclosure and full body on demand from the pack's SQLite file. Library books open from real files; the selected book is remembered.
 - **Drugs** lists every drug of `drug-core` with its verbatim dosing rules; unreviewed source doses are marked `UNCONFIRMED`.
-- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts installed question-bank cells (legacy PBKDF2 + AES-CBC and AES-GCM) in the app. Questions with a real hint show a "Show hint" button; none is invented. The family → bank → subject picker derives titles from installed metadata/path (legacy aliases only for shipped vendors) and shows a total subject count per family.
+- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts installed question-bank cells (legacy PBKDF2 + AES-CBC and AES-GCM) in the app. Questions with a real hint show a "Show hint" button; none is invented. The family → bank → subject picker derives titles from installed metadata/path (legacy aliases only for shipped vendors), shows a total subject count per family and splits banks into **Core** and **External** lanes with counts. External groups by source database, and a group's title comes from that database's own manifest/metadata — not the archive or folder name.
 - **PDF books** open in the in-app reader: navigate pages, pinch or use the toolbar to zoom, drag to highlight in four colours, and tap a highlight to add a note or remove it. Notes are kept in `/sdcard/MedOs/pdf-notes`; the PDF file is never modified.
 - **Long-press text** in a topic, question or glossary entry to copy it, search globally with **only the selected text**, highlight the exact selection or add a note. Saved highlights keep their source location and show in accent colour; in landscape the menu sits above the text.
 - **Anatomy** opens the installed GLB models in a dependency-free in-app viewer and shows the searchable `anatomy_defs.json` atlas in-app.
@@ -67,6 +86,7 @@ medical data.**
 - **Settings** are grouped into Profile, Personalise, Navigation, Your data and About, with a dedicated Reader toolkit page.
 - **Tools** is a metadata-only screen: installed TOOLS assets and generic TOOLS DBs show name / type / size / pack; only real `.glb` models open the in-app viewer. It is gated on installed content and reuses the same module classification as the rest of the app.
 - **Backup** writes `MedOS-backup-YYYYMMDD-HHMM.json` to `/sdcard/MedOs`; restore lists those files and replaces user state after confirmation.
+- **Logs** read oldest-first, newest at the bottom, in the sheet, the full Logs screen and exports.
 - Navigation uses the shared `Router`, Android system back and swipe-from-left-edge back, so every screen has a way out.
 
 </details>
@@ -74,7 +94,7 @@ medical data.**
 <details>
 <summary><b>🖥 Same screens on desktop</b></summary>
 
-The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<id>/` installed. Source packs use the MedOS v3 manifest (`schema: medos.resource.v3`), normalised on import into the installed v2-shape manifest; legacy v2 packs still import. What works on the phone is compiled and checked on the desktop target in CI. The offline `./gradlew :desktopApp:run --args='--ci-selftests'` runs 22 self-tests covering the converter, source and category-container import, FTS modules, GLB parsing, calculators, backup, highlights, search UI, app-data restore, Q-Bank progress, module grouping, the schema registry, import rewiring, Q-Bank families and screen coverage.
+The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack layout — `~/MedOs/<pack>.zip` imported, `~/MedOs/packs/<readable-title>/` installed. Source packs use the MedOS v3 manifest (`schema: medos.resource.v3`), normalised on import into the installed v2-shape manifest; legacy v2 packs still import. What works on the phone is compiled and checked on the desktop target in CI. The offline `./gradlew :desktopApp:run --args='--ci-selftests'` runs **25 self-tests** (25/25) covering the converter, folder migration, v3-migration preservation, origin backfill, repository naming, diseases, search source health, user packs, v3 packs, import pathways, category containers, encrypted ZIPs, calculators, backup, Anki/PDF export, highlights, search UI, app-data restore, Q-Bank progress and families, module grouping, the schema registry, import rewiring and screen coverage. FTS probing and GLB parsing are **not** part of that gate — run `--fts-selftest`, `--rawzip-fts-selftest` and `--glb-selftest` separately.
 
 </details>
 
@@ -82,17 +102,47 @@ The desktop shell (`desktopApp/`) boots the same `shared/` UI with the same pack
 <summary><b>🧪 Self-tests</b></summary>
 
 ```sh
-./gradlew :desktopApp:run --args='--ci-selftests'           # all 22 offline self-tests (CI gate)
-./gradlew :desktopApp:run --args='--calc-selftest'          # every formula runs
-./gradlew :desktopApp:run --args='--backup-selftest'        # save → list → read → decode → restore
-./gradlew :desktopApp:run --args='--converter-selftest'     # build a real pack and verify it
-./gradlew :desktopApp:run --args='--rawzip-selftest'        # import a raw source zip directly
-./gradlew :desktopApp:run --args='--container-import-selftest'  # structural category-container import
-./gradlew :desktopApp:run --args='--rawzip-fts-selftest'    # old FTS4 zip keeps its search index
-./gradlew :desktopApp:run --args='--fts-selftest'           # probe bundled FTS3/FTS4/spellfix1
-./gradlew :desktopApp:run --args='--glb-selftest'           # parse a synthetic GLB
+./gradlew :desktopApp:run --args='--ci-selftests'              # all 25 offline self-tests (CI gate, 25/25)
+./gradlew :desktopApp:run --args='--calc-selftest'             # every formula runs
+./gradlew :desktopApp:run --args='--bugfix-selftest'           # cache, logs and review-flow regressions
+./gradlew :desktopApp:run --args='--converter-selftest'        # build a real pack and verify it
+./gradlew :desktopApp:run --args='--rawzip-selftest'           # import a raw source zip directly
+./gradlew :desktopApp:run --args='--import-pathways-selftest'  # zip, unzipped folder and subject zip
+./gradlew :desktopApp:run --args='--container-import-selftest' # structural category-container import
 ./gradlew :desktopApp:run --args='--qbank-selftest=/path/to/<your-question-bank>.db'
 ```
+
+`--ci-selftests` includes the **origin-backfill** repair check (published family ids mis-stamped as
+`imported` by an early migration are restored to `first_party` once); it has no standalone flag.
+
+<details>
+<summary>Other flags</summary>
+
+```sh
+--rawzip-fts-selftest      # old FTS4 zip keeps its search index
+--rawzip-grouping-selftest # family grouping inside one raw zip
+--rawzip-folder-selftest   # folder-grouped raw zip
+--fts-selftest             # probe bundled FTS3/FTS4/spellfix1
+--spellfix-selftest        # spellfix index is stripped on Android
+--glb-selftest             # parse a synthetic GLB
+--lazy-media-selftest      # lazy media decode
+--backup-selftest          # save → list → read → decode → restore
+--encrypted-zip-selftest   # password and three-key forms
+--v3-pack-selftest         # v3 manifest install
+--repo-selftest            # repository naming
+--disease-selftest         # disease reference
+--search-health-selftest   # ghost-hit check
+--search-ui-selftest       # search UI filters
+--user-pack-selftest       # third-party pack fixture
+--anki-export-selftest     # Anki note export
+--pdf-export-selftest      # PDF export
+--highlight-selftest       # exact-range highlighting
+--appdata-selftest         # app-data restore
+--utd-selftest             # UpToDate screen
+--external-qbank-check <zip> # end-to-end third-party bank
+```
+
+</details>
 
 Android builds need the local AAPT2 override:
 `./gradlew :androidApp:assembleDebug --offline -Pandroid.aapt2FromMavenOverride=/usr/bin/aapt2`.
@@ -101,33 +151,73 @@ Android builds need the local AAPT2 override:
 
 ---
 
-## 🚀 Get started
+## 📥 Install & verify data
 
-1. Install the current APK from [Releases](https://github.com/HikaruIchijyo/MedOsApp/releases).
-2. **Bring your own data:** copy your `.zip` packs to **`/sdcard/MedOs/modules/`** (anywhere under `/sdcard/MedOs` works — the scan recurses; `~/MedOs` on desktop). To author packs yourself, start with [📐 Data schemas](docs/SCHEMAS.md).
-3. Open **Settings → Modules** (or let the launch import find them) and grant file access if asked.
-4. Pick a pack — content appears as soon as verification finishes. Import logs go to `/sdcard/MedOs/import.log`.
-5. **Settings → Backup & restore** saves your progress to a real file, and restores from any saved file.
+Packs arrive as MedOS **v3** (`schema: medos.resource.v3`) or as legacy v2 zips. On install a v3
+manifest is normalised **once** into the installed v2-shape `manifest.json` the readers use, with its
+v3 metadata preserved. Every file is re-read for its SHA-256 and byte size; only when all of them
+pass is the old install renamed aside, the verified temp folder moved into place and the old copy
+deleted. A rejected or interrupted import leaves the previous version exactly as it was.
 
-> The standalone dose calculator is hidden for now; the drug list, monographs and dosing rules remain available.
-
-### 🗂 Where the data lives
-
-Nothing medical is bundled in the APK. The content you install comes from a **25-file set** —
-18 individual question-bank zips plus 7 category containers — placed in `/sdcard/MedOs/modules/`.
-A container is a plain STORE-mode zip with no root manifest; the importer detects it by structure
-and installs each member individually, in either order. One bad member never blocks the rest.
-
-| Kind | Where it lands |
+| Arrival | What happens |
 |---|---|
-| Question banks | one installable zip per bank |
-| Clinical reference and drugs | a reference container |
-| Books and libraries | a library container |
-| Indexes and terminology | an index container |
-| Tools and assets | a tools container |
+| Published v3 `.zip` | verified file-by-file, normalised, installed |
+| Legacy v2 `.zip` | imported directly into the same installed shape |
+| Raw source zip / category container | every readable database installed individually; flat member zips detected by structure, no marker or archive rebuild |
+| Single `.db` / `.sqlite` / `.sqlite3` | wrapped in a generated pack, copied verbatim with `-wal`/`-shm`, id and version derived from the file |
+| Unzipped folder with `manifest.json` | adopted automatically, verified, then skipped by fingerprint on later scans |
 
-Every container imports on its own, in either order. See [📦 Publishing](docs/PUBLISHING.md) and
-the [import contract](docs/COMPAT-IMPORT.md) for the exact file list.
+The published set is exactly **25 files** — 18 original Q-bank zips plus 7 containers (`indexes`,
+`tools`, `large-index`, `library-part1`, `library-part2`, `refs-part1`, `refs-part2`). Every part
+imports on its own, in either order; one bad member never blocks the rest. Installed folders get
+**readable titles** (`Question Banks`, `AMBOSS`, …) while the pack **id stays stable**, so bank ids,
+recents and deep links survive a folder migration. See [📦 Publishing](docs/PUBLISHING.md) and the
+[import contract](docs/COMPAT-IMPORT.md) for the exact file list.
+
+---
+
+## 🗂 Where the data lives
+
+Nothing medical is bundled in the APK — everything below is content you placed there.
+
+| Kind | Path |
+|---|---|
+| Zip inbox (phone) | `/sdcard/MedOs/` and `/sdcard/MedOs/modules/` (the scan recurses) |
+| Installed pack (phone) | `/sdcard/MedOs/packs/<readable-title>/manifest.json` + `data/…` |
+| Installed pack (desktop) | `~/MedOs/packs/<readable-title>/` |
+| Import log | `/sdcard/MedOs/import.log` (oldest first, newest at the bottom) |
+| Backup | `MedOS-backup-YYYYMMDD-HHMM.json` in `/sdcard/MedOs` |
+
+The folder title is **cosmetic** and was migrated once from the old `<id>` folder form; the pack id,
+bank ids, recents and deep links do not change. Anything the migration could not rename is recorded
+in `.folder-migration-warnings.log` in the packs root.
+
+---
+
+## 🛠 Troubleshooting
+
+**An import was rejected — why?** Open the Import sheet or read `/sdcard/MedOs/import.log`. Lines are
+oldest-first with the newest at the bottom, so the last lines explain the failure. A size/hash
+mismatch or an unexpected file aborts that pack only; the already-installed version stays exactly as
+it was.
+
+**My encrypted archive asks for a password.** Enter the archive password, or its three recovered
+hex keys. The secret stays in memory for that import only — never in a log, a pack or settings. A
+wrong password is reported with a retry; **Skip** leaves that file pending and carries on with the
+rest.
+
+**Several packs show as one External group.** That is deliberate: grouping is by the source database
+id, so two packs from the same source collapse into one group. The group title comes from that
+database's own manifest/metadata (`sourceTitle` / path-derived family), falling back to the pack's
+vendor/title and then the database file name — never from the ZIP or install-folder name.
+
+**A pack's folder was renamed.** Only the folder name changed — ids, recents and deep links stay
+stable. A folder the migration could not rename keeps its old name and is listed in
+`.folder-migration-warnings.log`.
+
+**Where did a nested database go?** It appears in **Settings → Modules → Databases · N** with file,
+size, tables and row counts, derived from the source path. A module tap never opens a generic row
+browser (Phase 9 invariant).
 
 ---
 

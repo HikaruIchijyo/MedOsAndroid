@@ -90,8 +90,9 @@ Some third-party qbanks — for example a sample ethics-pack zip — ship the **
 readable question/answer/explanation text and **no marker**. `QBankCrypto.decrypt()` now tries legacy
 AES first and, only when that fails and the cell actually looks like readable text (word spaces,
 HTML, punctuation), returns the literal cell. Genuinely corrupt encrypted cells still show the
-friendly "could not be decrypted" message. The bank is titled from the DB's zip folder
-(`data/<example-vendor>/<subject>.db` → **Example Vendor Subject**) when no known vendor word matches.
+friendly "could not be decrypted" message. The bank's family and source title come from the
+database's own manifest/metadata (its path-derived family token and `sourceTitle`), falling back to
+the pack's vendor/title and then the database file name — never from the ZIP or install-folder name.
 
 Check any external qbank end-to-end (import → reader → real question text) with:
 

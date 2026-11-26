@@ -5,7 +5,7 @@ Q-Bank review flow with its floating start dock, real Peek previews, PDF long-pr
 highlighting, settings tidy-up and new ZIP-import entry points. Focus on the sections below.
 
 ## Calculators
-1. Open **Calculators** — the title shows the full catalog count (191). Search works; category
+1. Open **Calculators** — the title shows the full catalog count (193). Search works; category
    chips filter (Dosing / Infusions, Toxicology, Pharmacokinetics, etc.). Open a calculator and
    confirm every field starts **empty** — no invented weight, age or reference number is prefilled,
    and the grey example text is only a hint. Leave the form untouched and confirm there is no result.

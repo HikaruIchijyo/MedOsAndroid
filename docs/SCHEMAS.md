@@ -4,7 +4,7 @@
 stored here.** Every topic, question, drug, glossary term, image or 3-D model you see comes from a
 content pack **you** supply and import. See `docs/ARCHITECTURE.md:95`,
 `docs/DATABASES.md:3-7`, `shared/src/commonMain/kotlin/com/medos/mobile/data/MedRepository.kt:10-12`,
-and `README.md:18-22`.
+and the "bring your own data" callout in the README.
 
 Use only content you have the right to possess and share: the desktop kit handbook states that MedOS
 software is not a grant of rights to third-party books, articles, question banks, images or
@@ -32,7 +32,7 @@ my-pack.zip
 
 The importer also accepts legacy v2 zips, external zips/folders with a known schema, and individual
 folders/DBs (`docs/PACK-SPEC.md:79-85`). The on-device converter can build packs from source
-databases without a computer (`README.md:44`).
+databases without a computer (see the converter row in the README).
 
 ## 2. Schema roles the app detects
 
@@ -47,7 +47,7 @@ table tokens live in `SchemaRegistry.kt` and must be matched there byte-for-byte
 intentionally does not duplicate them, so a code change can never leave a stale contract here.
 
 Unknown-but-valid databases are still imported and listed in Modules as metadata only; there is
-**no generic row browser** (`docs/ARCHITECTURE.md:96`, `README.md:45`, `README.md:64`).
+**no generic row browser** (`docs/ARCHITECTURE.md:96`).
 
 ## 3. Q-Bank schema (the most common one to author)
 
@@ -77,7 +77,7 @@ CREATE TABLE Systems(id INTEGER, name TEXT, count INTEGER);
 
 Evidence: `docs/DATABASES.md:59-63`, `shared/src/jvmCommonMain/kotlin/com/medos/mobile/data/
 RepositorySelfTest.kt:42-47`, `docs/PACK-SPEC.md:67`. Extra detail is optional and read verbatim when
-present; nothing is invented or filled in (`docs/ARCHITECTURE.md:95`, `README.md:18-22`).
+present; nothing is invented or filled in (`docs/ARCHITECTURE.md:95`).
 
 **Search conversion matters.** PC Q-Banks use FTS4 `Search` plus a `spell` (spellfix1) table. FTS4
 must be built as FTS5 with the same columns, `tokenize='porter unicode61'` and, where useful,
@@ -86,8 +86,8 @@ must be built as FTS5 with the same columns, `tokenize='porter unicode61'` and, 
 (`docs/DATABASES.md:12-19`, `:90`).
 
 Encrypted cells are decrypted **on device** from the source answers — legacy PBKDF2 + AES-CBC
-and AES-GCM (`README.md:57`). You never send a password to us; the
-converter asks for it in memory only (`README.md:57`, `docs/PACK-SPEC.md:3-16`).
+and AES-GCM. You never send a password to us; the
+converter asks for it in memory only (`docs/PACK-SPEC.md:3-16`).
 
 ## 4. Other data types you can author
 
@@ -100,12 +100,12 @@ converter asks for it in memory only (`README.md:57`, `docs/PACK-SPEC.md:3-16`).
 | Diseases | `diseases(document_id, disease_name, source, primary_system, content_preview, clinical_synthesis_json, treatment_pearls_json)` + optional `disease_algorithms` | `RepositorySelfTest.kt:100`, `SchemaRegistry.kt:183-187`, `docs/DATABASES.md:43` |
 | differential | `differential(id1, id2, id1diagnosis, id2diagnosis, signs, tests)`, `diagnoses(id, diagnosisName, ismain)` | `docs/DATABASES.md:74-77`, `SchemaRegistry.kt:171-176` |
 | Global search feed | `entries(id, source, kind, external_id, title, subtitle, href, search_text, preview_json, weight)` + `entries_fts` (FTS5) | `docs/DATABASES.md:33-37`, `RepositorySelfTest.kt:240` |
-| Anatomy / tools | `assets`, `models` table tokens plus real `.glb`/`.gltf` files; only GLB rows open the viewer | `SchemaRegistry.kt:198-203`, `README.md:48`, `README.md:64` |
-| Books / PDFs | Real `.pdf`/`.epub` files under `files/`, optional chapter index (`books`, `headings`, `heading_fts`) | `docs/PACK-SPEC.md:75`, `SchemaRegistry.kt:118-123`, `README.md:37` |
-| Calculators | No data needed — 55 formula specs, 22 score specs and a 191-entry catalog are built in | `CalcSpecs.kt:102-691`, `CalcScores.kt:29+`, `CalcSpecs.kt:965-1287`, `README.md:33` |
+| Anatomy / tools | `assets`, `models` table tokens plus real `.glb`/`.gltf` files; only GLB rows open the viewer | `SchemaRegistry.kt:198-203` |
+| Books / PDFs | Real `.pdf`/`.epub` files under `files/`, optional chapter index (`books`, `headings`, `heading_fts`) | `docs/PACK-SPEC.md:75`, `SchemaRegistry.kt:118-123` |
+| Calculators | No data needed — 193 runnable specs / 193 catalog entries across 20 categories are built in | `CalcSpecs.kt:102-691`, `CalcScores.kt:29`, `CalcSpecs.kt:965-1300` |
 
 Review status is surfaced, not silently trusted: unreviewed drug doses stay `UNCONFIRMED`
-(`README.md:32`, `README.md:56`, `docs/DRUG_DATA.md:41`).
+(`docs/DRUG_DATA.md:41`).
 
 ## 5. Verify your own data
 
@@ -118,9 +118,9 @@ Run the offline self-tests before shipping a pack:
 ```
 
 `--ci-selftests` already includes the schema-registry and screen-coverage checks
-(`desktopApp/src/main/kotlin/com/medos/desktop/Main.kt:64`, `:67`).
+(`desktopApp/src/main/kotlin/com/medos/desktop/Main.kt:67`, `:70`).
 
-Evidence: `docs/ARCHITECTURE.md:107`, `README.md:81-90`, `README.md:73`. The installer verifies
+Evidence: `docs/ARCHITECTURE.md:107`. The installer verifies
 every `files[].sha256` and `bytes` after extraction, and a bad required DB or manifest fails the
 install without touching the old resource (`docs/PACK-SPEC.md:87-90`).
 

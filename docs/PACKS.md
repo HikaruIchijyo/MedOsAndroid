@@ -89,9 +89,14 @@ is preserved through the conversion in `dbMeta`.
 | | Path |
 |---|---|
 | phone, zip inbox | `/sdcard/MedOs/*.zip` |
-| phone, installed | `/sdcard/MedOs/packs/<id>/manifest.json` + `data/…` |
+| phone, installed | `/sdcard/MedOs/packs/<readable-title>/manifest.json` + `data/…` |
 | phone, import log | `/sdcard/MedOs/import.log` |
-| desktop | `~/MedOs/` with the same layout |
+| desktop | `~/MedOs/` with the same layout (`~/MedOs/packs/<readable-title>/` installed) |
+
+The installed folder name is **cosmetic**: a one-time migration renamed old `<id>` folders to
+readable titles without changing any pack id, bank id, recent or deep link. A folder the migration
+could not rename keeps its old name and is recorded in `.folder-migration-warnings.log` in the packs
+root.
 
 Packs are ordinary files on shared storage: they can be copied over USB, inspected
 with any SQLite tool, backed up, and deleted. Nothing is copied into the app's private
