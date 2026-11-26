@@ -37,20 +37,27 @@ import androidx.compose.ui.unit.dp
  */
 private class ContentFirstScroll(private val state: ScrollableState) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (source != NestedScrollSource.Drag) return Offset.Zero
+        if (source != NestedScrollSource.Drag || available.y == 0f) return Offset.Zero
         // Nested scroll deltas are in screen pixels; a scrollable state moves forward on the
         // opposite sign. Returning the consumed amount in screen pixels keeps the sheet from also
         // acting on the same gesture.
         val consumed = state.dispatchRawDelta(-available.y)
-        return Offset(0f, -consumed)
+        // At a scroll edge nothing is consumed: reuse the shared zero instead of allocating an
+        // Offset on every frame of the first drag.
+        return if (consumed == 0f) Offset.Zero else Offset(0f, -consumed)
     }
 }
+
+/** One connection per scrollable state, reused by every drag frame. */
+@Composable
+private fun rememberContentFirstScroll(state: ScrollableState): ContentFirstScroll =
+    remember(state) { ContentFirstScroll(state) }
 
 /** Scrollable body shared by every sheet page. */
 @Composable
 fun SheetColumn(content: @Composable ColumnScope.() -> Unit) {
     val state = rememberScrollState()
-    val connection = remember(state) { ContentFirstScroll(state) }
+    val connection = rememberContentFirstScroll(state)
     Column(
         Modifier.fillMaxWidth().nestedScroll(connection).verticalScroll(state)
             .padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -65,7 +72,7 @@ fun SheetColumn(content: @Composable ColumnScope.() -> Unit) {
  */
 @Composable
 fun SheetList(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
-    val connection = remember(state) { ContentFirstScroll(state) }
+    val connection = rememberContentFirstScroll(state)
     LazyColumn(
         Modifier.fillMaxWidth().nestedScroll(connection).padding(horizontal = 20.dp).padding(bottom = 24.dp),
         state = state,

@@ -117,12 +117,30 @@ fun SheetPageContent(p: SheetPage, env: SheetEnv) {
     // Reuse the shell's single grouping: classifying here made opening any sheet re-walk all packs.
     val moduleIndex = LocalModuleIndex.current
     when (p) {
-        SheetPage.More -> MoreSheet(
-            env.unpinned, moduleIndex.mainModuleCount, moduleIndex.hidden.sumOf { it.count }, data.logs.size,
-            canPin = env.settings.pinnedFeatures().size < MaxPinned,
-            onTogglePin = { route -> env.vm.togglePin(route) },
-            onNavigate = env.onNavigate, onClose = env.onClose,
-        )
+        SheetPage.More -> {
+            // Build the sheet's inputs once per opening. The lazy list reads the counts inside its
+            // own keyed item, so a new log line cannot recompose the whole sheet or its tile rows.
+            val more = remember(moduleIndex, data, env) {
+                MoreSheetInfo(
+                    unpinned = env.unpinned,
+                    counts = {
+                        MoreCounts(
+                            mainModules = moduleIndex.mainModuleCount,
+                            searchFeeds = moduleIndex.hidden.sumOf { it.count },
+                            logCount = data.logs.size,
+                        )
+                    },
+                    canPin = env.settings.pinnedFeatures().size < MaxPinned,
+                    onTogglePin = { route -> env.vm.togglePin(route) },
+                    onNavigate = env.onNavigate,
+                    onClose = env.onClose,
+                    onTiming = { event, durMs ->
+                        data.logEvent(Diagnostics.Phase.START, event, durMs = durMs)
+                    },
+                )
+            }
+            MoreSheet(more)
+        }
         is SheetPage.Modules -> ModulesSheet(
             env.import, moduleIndex, p.back,
             onBack = { if (p.back) env.onPage(SheetPage.More) else env.onClose() },
