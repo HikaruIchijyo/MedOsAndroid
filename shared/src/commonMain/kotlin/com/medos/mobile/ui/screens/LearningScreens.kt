@@ -15,11 +15,10 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.data.*
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.QBANK_INSTALL_HINT
+import com.medos.mobile.ui.QuizQuestionLoads
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.Tone
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Flashcards are the spaced-repetition view of questions the user has already answered: due cards
@@ -44,15 +43,11 @@ fun FlashcardsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Uni
 
     LaunchedEffect(repo, dueByBank) {
         loading = true
-        val loaded = withContext(Dispatchers.IO) {
-            val out = mutableListOf<QuizQuestion>()
-            for ((bankId, ids) in dueByBank) {
-                val wanted = ids.toSet()
-                out += repo.quizQuestions(bankId, null, null, Int.MAX_VALUE).filter { it.id in wanted }
-            }
-            out
+        val out = mutableListOf<QuizQuestion>()
+        for ((bankId, ids) in dueByBank) {
+            out += QuizQuestionLoads.ids(repo, bankId, ids.toSet())
         }
-        questions = loaded
+        questions = out
         loading = false
         revealed = false
     }

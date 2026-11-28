@@ -33,6 +33,7 @@ import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.QuizQuestionLoads
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.rememberPackImage
@@ -52,6 +53,17 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 
 @Composable
 private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bottomBar = bottomBar)
+
+/** First-frame state of a question block: never claim "no questions" before the read finishes. */
+private data class QuestionLoad(val loading: Boolean, val questions: List<QuizQuestion>) {
+    val empty: Boolean get() = !loading && questions.isEmpty()
+
+    companion object {
+        val Loading = QuestionLoad(true, emptyList())
+        val Empty = QuestionLoad(false, emptyList())
+        fun ready(questions: List<QuizQuestion>) = QuestionLoad(false, questions)
+    }
+}
 
 /**
  * Figures a question references, resolved against files inside the installed pack. When the source
@@ -117,27 +129,57 @@ fun QuestionScreen(
 
     // Read only this block, on IO. Decrypting the entire bank just to show 40 questions was the
     // 3–5 second wait before the first prompt: the repository now limits both the question rows
-    // and the answers/refs it decrypts, so the first frame is immediate. A redo block is the one
-    // exception: it must scan the whole bank to pick out just the ids that were answered wrongly.
+    // and the answers/refs it decrypts. The first page is published as soon as it lands, so the
+    // player can show a prompt while later pages (or the redo id set) are still being read.
     val redoIds = data.quizRedoIds
     val blockSize = data.activeQuizBlockSize
-    val questions by produceState(emptyList<QuizQuestion>(), repo, bankId, subjectId, systemId, blockSize, redoIds, mixedIds) {
-        value = withContext(Dispatchers.IO) {
-            if (bankId == null) emptyList()
-            else {
-                val loaded = repo.quizQuestions(
-                    bankId, if (mixed) null else subjectId, systemId,
-                    if (redoIds != null || blockSize == -1) Int.MAX_VALUE else blockSize,
-                    subjectIds = mixedIds.takeIf { it.isNotEmpty() },
+    val loadState by produceState(QuestionLoad.Loading, repo, bankId, subjectId, systemId, blockSize, redoIds, mixedIds) {
+        val mark = Diagnostics.mark()
+        var painted = false
+        fun publishPage(page: List<QuizQuestion>) {
+            if (page.isEmpty()) return
+            if (!painted) {
+                painted = true
+                data.logEvent(
+                    Diagnostics.Phase.NAV, "question_first_paint",
+                    kv = Diagnostics.sanitizeKv(
+                        "bank" to bankId, "questions" to (value.questions.size + page.size),
+                    ),
+                    durMs = Diagnostics.elapsedMs(mark),
                 )
-                if (redoIds == null) loaded
-                else {
-                    val wanted = redoIds.toSet()
-                    loaded.filter { it.id in wanted }
-                }
             }
+            value = QuestionLoad.ready(value.questions + page)
+        }
+        value = QuestionLoad.Loading
+        val loaded = when {
+            bankId == null -> emptyList()
+            redoIds != null -> QuizQuestionLoads.ids(repo, bankId, redoIds.toSet(), ::publishPage)
+            else -> QuizQuestionLoads.block(
+                repo, bankId,
+                subjectId = if (mixed) null else subjectId,
+                systemId = systemId,
+                subjectIds = mixedIds.takeIf { it.isNotEmpty() },
+                blockSize = blockSize,
+                onPage = ::publishPage,
+            )
+        }
+        if (loaded.isEmpty()) {
+            if (!painted) {
+                data.logEvent(
+                    Diagnostics.Phase.NAV, "question_first_paint",
+                    kv = Diagnostics.sanitizeKv("bank" to bankId, "questions" to 0),
+                    durMs = Diagnostics.elapsedMs(mark),
+                    out = Diagnostics.Out.WARN,
+                    reason = if (bankId == null) Diagnostics.Reason.NO_PACK else Diagnostics.Reason.NONE,
+                )
+            }
+            value = QuestionLoad.Empty
+        } else {
+            value = QuestionLoad.ready(loaded)
         }
     }
+    val questions = loadState.questions
+    val loadingQuestions = loadState.loading
     val total = questions.size
     LaunchedEffect(bankId, subjectId, systemId, questions) {
         if (bankId == null || subjectId == null) {
@@ -210,6 +252,7 @@ fun QuestionScreen(
                     when {
                         finished -> if (mixed) "Mixed · block complete" else "Block complete"
                         redoIds != null -> "Incorrect answers · redo"
+                        loadingQuestions -> "Loading questions"
                         total == 0 -> "Question"
                         mixed -> "Mixed · ${idx + 1}/$total"
                         else -> "Question ${idx + 1} of $total"
@@ -304,7 +347,13 @@ fun QuestionScreen(
                 if (q?.sourceId?.isNotBlank() == true) item {
                     StatusBadge(q.sourceId.orEmpty(), tone.fg, tone.bg)
                 }
-                if (q == null) {
+                if (loadingQuestions) {
+                    item {
+                        MedCard {
+                            Text("Loading questions…", Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                } else if (loadState.empty || q == null) {
                     item {
                         MedCard {
                             Text("No question is available for this subject. Go back and choose another one.",

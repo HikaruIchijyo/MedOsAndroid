@@ -240,6 +240,11 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
             LocalRepoData provides repoData,
             LocalUserDataStore provides userStore,
             LocalDataRestored provides { dataRevision++ },
+            LocalUiDiagnostics provides { d ->
+                data.logEvent(
+                    d.phase, d.event, d.target, d.kv, d.durMs, d.out, d.reason,
+                )
+            },
         ) {
             // Inside the provider so the features_ready count sees the same index as the shell.
             FeaturesReadyLog(data)

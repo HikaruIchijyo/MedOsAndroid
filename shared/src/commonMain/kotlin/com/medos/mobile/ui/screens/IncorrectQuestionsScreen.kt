@@ -23,6 +23,7 @@ import com.medos.mobile.data.*
 import com.medos.mobile.saveMedOsFile
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.QBANK_INSTALL_HINT
+import com.medos.mobile.ui.QuizQuestionLoads
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import kotlinx.coroutines.Dispatchers
@@ -80,9 +81,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
         val loaded = withContext(Dispatchers.IO) {
             val out = mutableListOf<WrongEntry>()
             for ((bank, ids) in wrongByBank) {
-                val wanted = ids.toSet()
-                repo.quizQuestions(bank.id, null, null, Int.MAX_VALUE)
-                    .filter { it.id in wanted }
+                QuizQuestionLoads.ids(repo, bank.id, ids.toSet())
                     .forEach { out += WrongEntry(bank, it) }
             }
             out

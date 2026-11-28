@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.loadPackImageScaled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -19,13 +20,26 @@ import kotlinx.coroutines.withContext
 @Composable
 fun rememberPackImage(path: String?, maxDimension: Int): ImageBitmap? {
     val bitmap = remember(path, maxDimension) { mutableStateOf<ImageBitmap?>(null) }
+    val report = LocalUiDiagnostics.current
     LaunchedEffect(path, maxDimension) {
         val target = path ?: run {
             bitmap.value = null
             return@LaunchedEffect
         }
+        val mark = Diagnostics.mark()
         val decoded = withContext(Dispatchers.IO) { loadPackImageScaled(target, maxDimension) }
-        if (isActive) bitmap.value = decoded
+        if (isActive) {
+            bitmap.value = decoded
+            report(
+                UiDiagnostic(
+                    phase = Diagnostics.Phase.MODULE, event = "image_decode",
+                    target = Diagnostics.sanitizeRelPath(target),
+                    kv = Diagnostics.sanitizeKv("max" to maxDimension, "decoded" to (decoded != null)),
+                    durMs = Diagnostics.elapsedMs(mark),
+                    out = if (decoded != null) Diagnostics.Out.OK else Diagnostics.Out.WARN,
+                ),
+            )
+        }
     }
     return bitmap.value
 }

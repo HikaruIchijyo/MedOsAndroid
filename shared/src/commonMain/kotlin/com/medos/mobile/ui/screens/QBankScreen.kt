@@ -46,6 +46,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.QuizQuestionLoads
 import com.medos.mobile.ui.rememberPackImage
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
@@ -553,7 +554,7 @@ private fun ExportCard(repo: MedRepository, data: AppData, banks: List<QuizBank>
                             var files = 0
                             var notes = 0
                             for (bank in banks) {
-                                val questions = repo.quizQuestions(bank.id, limit = Int.MAX_VALUE)
+                                val questions = QuizQuestionLoads.all(repo, bank.id)
                                 val out = export(bank, questions, stamp) ?: continue
                                 if (saveMedOsFile(out.first, out.second) != null) {
                                     files++
