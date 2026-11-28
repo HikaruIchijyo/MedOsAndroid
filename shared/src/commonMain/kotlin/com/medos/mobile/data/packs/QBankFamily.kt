@@ -85,6 +85,35 @@ fun sourceScope(bank: QuizBank): String {
     return bank.packId.trim()
 }
 
+/** The source label used only to qualify an ambiguous title, never to rewrite a bank name. */
+fun sourceQualifier(bank: QuizBank): String {
+    val fromTitle = bank.sourceTitle.takeIf { it.isNotBlank() }?.let(::displaySourceTitle).orEmpty()
+    if (fromTitle.isNotBlank()) return fromTitle
+    val id = bank.sourceId.trim()
+    if (id.isNotBlank()) return id
+    return bank.packId.trim()
+}
+
+/** Add a source qualifier only when a title is duplicated across sources. Pure. */
+fun qualifiedTitle(title: String, qualifier: String, ambiguous: Boolean): String =
+    if (ambiguous && qualifier.isNotBlank()) "$title ($qualifier)" else title
+
+/** Titles that appear under more than one source scope; the title itself is never changed. */
+private fun ambiguousTitles(banks: List<QuizBank>, titleOf: (QuizBank) -> String): Set<String> {
+    val scopes = HashMap<String, MutableSet<String>>()
+    banks.forEach { bank ->
+        val title = titleOf(bank)
+        if (title.isNotBlank()) scopes.getOrPut(title) { HashSet() }.add(sourceScope(bank))
+    }
+    return scopes.filterValues { it.size > 1 }.keys
+}
+
+/** Bank labels for the picker: raw names stay plain unless the same name exists in two sources. */
+fun qualifiedBankTitles(banks: List<QuizBank>): Map<Int, String> {
+    val ambiguous = ambiguousTitles(banks) { it.name }
+    return banks.associate { it.id to qualifiedTitle(it.name, sourceQualifier(it), it.name in ambiguous) }
+}
+
 /**
  * One display row of the Q-Bank picker: a source header, an optional Step header, or a family with
  * its real banks. Pure so grouping can be checked without Compose.
@@ -96,6 +125,8 @@ data class QBankGroup(
     val step: String = "",
     val family: String = "",
     val banks: List<QuizBank> = emptyList(),
+    /** Family label after source disambiguation; blank on source/step headers. */
+    val displayTitle: String = "",
 )
 
 /**
@@ -124,10 +155,20 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
         text.contains("step 3", true) -> "Step 3"
         else -> null
     }
+    val eligible = banks.filter { bank ->
+        bank.family.isNotBlank() && (onlyFamilies == null || bank.family in onlyFamilies)
+    }
+    val ambiguousFamilies = ambiguousTitles(eligible) { it.family }
+    fun familyDisplay(family: String, inFamily: List<QuizBank>): String =
+        qualifiedTitle(
+            family,
+            inFamily.firstOrNull()?.let(::sourceQualifier).orEmpty(),
+            family in ambiguousFamilies,
+        )
+
     val bySource = LinkedHashMap<String, LinkedHashMap<String, MutableList<QuizBank>>>()
-    banks.forEach { bank ->
+    eligible.forEach { bank ->
         val family = bank.family
-        if (family.isBlank() || (onlyFamilies != null && family !in onlyFamilies)) return@forEach
         bySource.getOrPut(sourceScope(bank)) { linkedMapOf() }
             .getOrPut(family) { ArrayList() } += bank
     }
@@ -142,6 +183,20 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
     val out = ArrayList<QBankGroup>()
     sources.forEach { (scope, families) ->
         out += QBankGroup(key = "source:$scope", sourceId = scope, sourceTitle = labelFor(scope, families))
+        fun emitFamilies(entries: List<Pair<String, List<QuizBank>>>) {
+            entries.sortedWith { a, b ->
+                alphaThenKey(
+                    familyDisplay(a.first, a.second), familyDisplay(b.first, b.second),
+                    "family:$scope:${a.first}", "family:$scope:${b.first}",
+                )
+            }.forEach { (family, inFamily) ->
+                out += QBankGroup(
+                    key = "family:$scope:$family", sourceId = scope,
+                    family = family, banks = inFamily,
+                    displayTitle = familyDisplay(family, inFamily),
+                )
+            }
+        }
         val steps = LinkedHashMap<String, MutableList<Pair<String, List<QuizBank>>>>()
         val plain = ArrayList<Pair<String, List<QuizBank>>>()
         families.forEach { (family, inFamily) ->
@@ -153,23 +208,9 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
             alphaThenKey(a.key, b.key, "step:$scope:${a.key}", "step:$scope:${b.key}")
         }.forEach { (step, entries) ->
             out += QBankGroup(key = "step:$scope:$step", sourceId = scope, step = step)
-            entries.sortedWith { a, b ->
-                alphaThenKey(a.first, b.first, "family:$scope:${a.first}", "family:$scope:${b.first}")
-            }.forEach { (family, inFamily) ->
-                out += QBankGroup(
-                    key = "family:$scope:$family", sourceId = scope,
-                    family = family, banks = inFamily,
-                )
-            }
+            emitFamilies(entries)
         }
-        plain.sortedWith { a, b ->
-            alphaThenKey(a.first, b.first, "family:$scope:${a.first}", "family:$scope:${b.first}")
-        }.forEach { (family, inFamily) ->
-            out += QBankGroup(
-                key = "family:$scope:$family", sourceId = scope,
-                family = family, banks = inFamily,
-            )
-        }
+        emitFamilies(plain)
     }
     return out
 }

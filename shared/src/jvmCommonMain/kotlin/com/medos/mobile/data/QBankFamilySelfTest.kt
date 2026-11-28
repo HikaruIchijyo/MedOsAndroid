@@ -13,7 +13,10 @@ import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
+import com.medos.mobile.data.packs.qualifiedBankTitles
+import com.medos.mobile.data.packs.qualifiedTitle
 import com.medos.mobile.data.packs.sortedBanks
+import com.medos.mobile.data.packs.sourceQualifier
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
@@ -130,6 +133,41 @@ object QBankFamilySelfTest {
         check("family rows are tappable and uniquely keyed",
             rows.filter { it.family.isNotBlank() }.all { it.banks.isNotEmpty() && it.key.startsWith("family:") } &&
                 rows.map { it.key }.toSet().size == rows.size)
+
+        // A duplicate title only gains a source suffix when it spans more than one source. The
+        // qualifier comes from source metadata, never from the bank name or the install folder.
+        check("source qualifier uses the DB title, not a path or prefix",
+            sourceQualifier(QuizBank(70, "Form 1", "medos-data-a", 1,
+                sourceTitle = "medos-Medical Database.db", sourceId = "src-a")) == "Medical Database" &&
+                sourceQualifier(QuizBank(70, "Form 1", "medos-data-a", 1, sourceId = "src-a")) == "src-a" &&
+                sourceQualifier(QuizBank(70, "Form 1", "medos-data-a", 1)) == "medos-data-a")
+        check("qualifiedTitle adds a suffix only for cross-source duplicates",
+            qualifiedTitle("Form 1", "Medical Database", true) == "Form 1 (Medical Database)" &&
+                qualifiedTitle("Form 1", "Medical Database", false) == "Form 1" &&
+                qualifiedTitle("Form 1", "", true) == "Form 1")
+        val dupBanks = listOf(
+            QuizBank(71, "Form 1", "p", 1, family = "NBME", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
+            QuizBank(72, "Form 1", "p", 1, family = "NBME", sourceId = "src-b", sourceTitle = "Other Database"),
+            QuizBank(73, "Form 1", "p", 1, family = "NBME", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
+            QuizBank(74, "Unique Bank", "p", 1, family = "NBME", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
+        )
+        val dupTitles = qualifiedBankTitles(dupBanks)
+        check("duplicate bank names are qualified by source, same-source copies keep that source",
+            dupTitles[71] == "Form 1 (Medical Database)" &&
+                dupTitles[72] == "Form 1 (Other Database)" &&
+                dupTitles[73] == "Form 1 (Medical Database)",
+            dupTitles.toString())
+        check("unique bank names stay verbatim", dupTitles[74] == "Unique Bank")
+        val dupRows = qbankGroups(dupBanks).filter { it.family == "NBME" }
+        check("ambiguous family rows carry a display suffix, bank names stay raw",
+            dupRows.first { it.sourceId == "src-a" }.displayTitle == "NBME (Medical Database)" &&
+                dupRows.first { it.sourceId == "src-b" }.displayTitle == "NBME (Other Database)" &&
+                dupRows.first { it.sourceId == "src-a" }.banks.map { it.name } ==
+                    listOf("Form 1", "Form 1", "Unique Bank"),
+            dupRows.map { "${it.sourceId}:${it.displayTitle}" }.joinToString())
+        check("single-source family rows keep their plain title",
+            qbankGroups(listOf(QuizBank(75, "Form 1", "p", 1, family = "NBME", sourceId = "src-a")))
+                .first { it.family == "NBME" }.displayTitle == "NBME")
 
         // BUG 1: a family tap resolves through the row's source scope. The same "NBME" family in
         // three sources must give exactly one bank per tap, never a merged list. This is the pure

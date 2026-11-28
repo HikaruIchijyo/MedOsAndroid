@@ -32,6 +32,7 @@ import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
+import com.medos.mobile.data.packs.qualifiedBankTitles
 import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.saveMedOsFile
@@ -97,6 +98,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     // could survive with a different scope and merge two sources' banks.
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val groups = remember(banks) { qbankGroups(banks) }
+    val bankTitles = remember(banks) { qualifiedBankTitles(banks) }
     val selected = remember(groups, selectedKey) {
         groups.firstOrNull { it.key == selectedKey && it.family.isNotBlank() }
     }
@@ -178,8 +180,8 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         } else {
             val row = selected!!
             BankPicker(
-                family = row.family, banks = banksForGroup(banks, row),
-                repo = repo, data = data,
+                family = row.displayTitle.ifBlank { row.family }, banks = banksForGroup(banks, row),
+                titles = bankTitles, repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
                 onBack = { selectedKey = null; query = "" },
@@ -383,7 +385,7 @@ private fun FamilyPicker(
                 // Family rows carry their source scope for selection, so they must be tested as
                 // families first — otherwise the source/step header branches swallow them.
                 when {
-                    row.family.isNotBlank() -> FamilyCard(row.family, row.banks, progress) { onPick(row) }
+                    row.family.isNotBlank() -> FamilyCard(row.displayTitle.ifBlank { row.family }, row.banks, progress) { onPick(row) }
                     row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
                     row.step.isNotBlank() -> SectionLabel(row.step)
                 }
@@ -428,7 +430,8 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
 
 @Composable
 private fun BankPicker(
-    family: String, banks: List<QuizBank>, repo: MedRepository, data: AppData,
+    family: String, banks: List<QuizBank>, titles: Map<Int, String>,
+    repo: MedRepository, data: AppData,
     loading: Boolean, query: String, onQuery: (String) -> Unit,
     progress: QuizProgress, onBack: (() -> Unit)?, onPick: (QuizBank) -> Unit,
 ) {
@@ -438,7 +441,8 @@ private fun BankPicker(
     val shown = remember(banks, needle) {
         val matching = if (needle.isEmpty()) banks
         else banks.filter { b ->
-            b.name.contains(needle, true) || b.subjects.any { it.name.contains(needle, true) }
+            (titles[b.id] ?: b.name).contains(needle, true) ||
+                b.subjects.any { it.name.contains(needle, true) }
         }
         sortedBanks(matching)
     }
@@ -481,7 +485,7 @@ private fun BankPicker(
                 item { Muted("No bank or subject matches “$needle”.", Modifier.padding(16.dp)) }
             }
             items(shown, key = { it.id }) { b ->
-                BankCard(b, progress, { onPick(b) })
+                BankCard(titles[b.id] ?: b.name, b, progress, { onPick(b) })
             }
         }
         if (banks.isNotEmpty()) item { ExportCard(repo, data, banks) }
@@ -573,7 +577,7 @@ private fun ExportCard(repo: MedRepository, data: AppData, banks: List<QuizBank>
 }
 
 @Composable
-private fun BankCard(bank: QuizBank, progress: QuizProgress, onClick: () -> Unit) {
+private fun BankCard(title: String, bank: QuizBank, progress: QuizProgress, onClick: () -> Unit) {
     val x = Med.extras
     val tone = x.amber
     val answered = progress.answered(bank.id)
@@ -583,7 +587,7 @@ private fun BankCard(bank: QuizBank, progress: QuizProgress, onClick: () -> Unit
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BankIcon(bank.packId, bank.iconPath, Icons.Rounded.Quiz, tone)
                 Column(Modifier.weight(1f)) {
-                    Text(bank.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Muted("${bank.usableSubjects.size} subjects · ${thousands(bank.questionCount)} questions")
                 }
                 Text("${answered * 100 / bank.questionCount.coerceAtLeast(1)}%", style = MaterialTheme.typography.labelLarge, color = tone.fg)
