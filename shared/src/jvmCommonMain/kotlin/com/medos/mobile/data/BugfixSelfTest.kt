@@ -70,8 +70,8 @@ object BugfixSelfTest {
                 RepoSnapshot.VERSION == 3 && cacheFastPathOk,
             "${mapped.family}/${mapped.subject} · ${mapped.dbMeta} · cache=${RepoSnapshot.VERSION} · fastpath=$cacheFastPathOk")
 
-        // ── Bug 2 · single-DB Mehlman packs keep the number from their own DB/folder name ──
-        val namingWork = createTempDirectory("medos-mehlman-naming").toFile()
+        // ── Bug 2 · single-DB packs keep the distinguishing token from their own DB/folder path ──
+        val namingWork = createTempDirectory("medos-single-db-naming").toFile()
         try {
             val packsRoot = File(namingWork, "packs").apply { mkdirs() }
             fun writeQBankPack(id: String, title: String, rel: String) {
@@ -105,9 +105,14 @@ object BugfixSelfTest {
             writeQBankPack("qbank-mehlman-8", "Mehlman 8", "data/mehlman-8-2025/mehlman-8-2025.db")
             writeQBankPack("generic-mehlman-7", "Question Banks", "data/mehlman-7-2025/mehlman-7-2025.db")
             writeQBankPack("generic-mehlman-8", "Question Banks", "data/mehlman-8-2025/mehlman-8-2025.db")
+            writeQBankPack("qbank-amboss-step1", "Question Banks", "data/Amboss - USMLE Step 12025/ambossqb-USMLE Step 12025.db")
+            writeQBankPack("qbank-amboss-step2", "Question Banks", "data/Amboss - USMLE Step 2 CK2025/ambossqb-USMLE Step 2 CK2025.db")
+            writeQBankPack("qbank-amboss-step3", "Question Banks", "data/Amboss - USMLE Step 32025/ambossqb-USMLE Step 32025.db")
             writeQBankPack("qbank-uworld-name", "Question Banks", "data/qbank/step1/uworldSTEP1-2026-march.db")
             writeQBankPack("qbank-nbme-name", "Question Banks", "data/qbank/nbme/nbme-form-1.db")
-            writeQBankPack("qbank-amboss-name", "Question Banks", "data/qbank/amboss/ambossqb-USMLE Step 12025.db")
+            // Folder-derived labels already name their token: no token may be appended twice.
+            writeQBankPack("qbank-folder-numeric", "Question Banks", "data/Vendor_7/db.db")
+            writeQBankPack("qbank-folder-step1", "Question Banks", "data/qbank/step1/custom.db")
             val names = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath)).quizBanks()
                 .associate { it.packId to it.name }
             val nameDetail = names.entries.sortedBy { it.key }.joinToString { "${it.key}=${it.value}" }
@@ -115,9 +120,21 @@ object BugfixSelfTest {
             check("naming · Mehlman 8 first-party pack", names["qbank-mehlman-8"] == "Mehlman 8", nameDetail)
             check("naming · Mehlman 7 generic pack", names["generic-mehlman-7"] == "Mehlman 7", nameDetail)
             check("naming · Mehlman 8 generic pack", names["generic-mehlman-8"] == "Mehlman 8", nameDetail)
-            check("naming · UWorld unchanged", names["qbank-uworld-name"] == "UWorld", nameDetail)
-            check("naming · NBME unchanged", names["qbank-nbme-name"] == "NBME", nameDetail)
-            check("naming · AMBOSS unchanged", names["qbank-amboss-name"] == "AMBOSS", nameDetail)
+            check("naming · UWorld carries Step token", names["qbank-uworld-name"] == "UWorld Step 1", nameDetail)
+            check("naming · NBME carries Form token", names["qbank-nbme-name"] == "NBME Form 1", nameDetail)
+            val ambossNames = listOf("qbank-amboss-step1", "qbank-amboss-step2", "qbank-amboss-step3")
+                .map { names[it].orEmpty() }
+            check("naming · AMBOSS Step 1/2/3 distinct with tokens",
+                ambossNames == listOf("AMBOSS Step 1", "AMBOSS Step 2", "AMBOSS Step 3") &&
+                    ambossNames.toSet().size == 3, nameDetail)
+            check("naming · UWorld/NBME/AMBOSS tokens distinct across vendors",
+                names["qbank-uworld-name"] != names["qbank-nbme-name"] &&
+                    names["qbank-uworld-name"] != ambossNames[0] &&
+                    names["qbank-nbme-name"] != ambossNames[0], nameDetail)
+            check("naming · folder label with numeric token not duplicated",
+                names["qbank-folder-numeric"] == "Vendor 7", nameDetail)
+            check("naming · folder label with spelled Step1 not duplicated",
+                names["qbank-folder-step1"] == "Step1", nameDetail)
         } finally {
             namingWork.deleteRecursively()
         }

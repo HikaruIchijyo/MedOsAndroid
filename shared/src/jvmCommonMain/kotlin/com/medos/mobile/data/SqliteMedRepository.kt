@@ -1235,13 +1235,35 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     /**
-     * The Mehlman pack number, read only from digits in the DB file/folder name. A four-digit year
-     * such as `2025` is a source year, not a pack number, so it is skipped.
+     * A distinguishing token read only from the DB file/folder name — never from the vendor word or
+     * a generic pack title. Examples: `Step 1`, `Form 1`, or a pack number such as `7`. A four-digit
+     * year such as `2025` is a source year, not a distinguishing token, so it is skipped.
      */
-    private fun mehlmanToken(text: String): String? {
-        val candidates = Regex("(?<![0-9])[0-9]+(?![0-9])").findAll(text.replace('\\', '/'))
-            .map { it.value }
-        return candidates.firstOrNull { it.length != 4 }
+    private fun pathToken(text: String): String? {
+        val path = text.replace('\\', '/')
+        // A spelled-out exam/form label is more readable than the bare digits that may follow it
+        // (e.g. `STEP1-2026`, `nbme-form-1`, or `Step 12025` where the year is glued on). Skip a
+        // four-digit year so the label carries the exam form, not the source year.
+        val labelled = Regex("(?i)(?:usmle[ \\-]*)?(step|form)[ \\-_]?([0-9]+[a-z]?)")
+            .findAll(path).mapNotNull { m ->
+                var digits = m.groupValues[2].takeWhile { it.isDigit() }
+                val letter = m.groupValues[2].removePrefix(digits)
+                // A run like `12025` is a step/form number glued to a four-digit source year.
+                // Strip the trailing year so the token is the exam form, not the year.
+                if (digits.length > 2) {
+                    val year = Regex("(19|20)[0-9]{2}$").find(digits)?.value
+                    if (year != null) digits = digits.removeSuffix(year)
+                }
+                if (digits.isEmpty() || digits.length == 4) null
+                else "${m.groupValues[1].lowercase().replaceFirstChar { it.uppercaseChar() }} ${
+                    if (letter.isNotEmpty()) digits + letter.uppercase() else digits
+                }"
+            }.firstOrNull()
+        if (labelled != null) return labelled
+        // Otherwise fall back to the first non-year number in the path. Years (four digits) are
+        // source metadata, not pack identity — Mehlman 7 of 2025 must read "Mehlman 7", not 2025.
+        return Regex("(?<![0-9])[0-9]+(?![0-9])").findAll(path)
+            .map { it.value }.firstOrNull { it.length != 4 }
     }
 
     /**
@@ -1275,15 +1297,22 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val title = vendorLabel(rel) ?: folderLabel(rel) ?: packTitle
         if (file.isBlank()) return title
         if (!multiple) {
-            // Single-DB Mehlman packs are distinguished only by a number in the DB/folder name.
-            // Keep a first-party title that already names that number byte-for-byte; otherwise add
-            // the path-derived token to the vendor label. Other vendors and folder labels are untouched.
-            if (vendorLabel(rel) == "Mehlman") {
-                val token = mehlmanToken(file) ?: mehlmanToken(rel)
-                if (!token.isNullOrBlank()) {
-                    val alreadyNamed = Regex("(?<![0-9])${Regex.escape(token)}(?![0-9])")
-                        .containsMatchIn(packTitle)
-                    return if (alreadyNamed) packTitle else "$title $token"
+            // A single-DB pack is the bank; when several packs share a vendor the DB/folder path
+            // carries the distinguishing detail (Step 1/2/3, Form 1, a pack number). Append that
+            // token to the vendor label for EVERY vendor. Keep a label that already names the token
+            // byte-for-byte: a first-party pack title wins, and so does a folder-derived title
+            // (both `Vendor_7` and `step1` already name their token). Allow no separator between a
+            // word and its digits so a folder's `Step1` matches the derived `Step 1`.
+            val token = pathToken(file) ?: pathToken(rel)
+            if (!token.isNullOrBlank()) {
+                // Escape each part separately: Regex.escape turns a space into `\ `, which would
+                // corrupt a separator pattern built by replacing spaces in the escaped whole.
+                val tokenParts = token.split(' ').map { Regex.escape(it) }
+                val tokenPattern = Regex("(?i)(?<![0-9A-Za-z])${tokenParts.joinToString("[ \\-_]*")}(?![0-9A-Za-z])")
+                return when {
+                    tokenPattern.containsMatchIn(packTitle) -> packTitle
+                    tokenPattern.containsMatchIn(title) -> title
+                    else -> "$title $token"
                 }
             }
             return title
