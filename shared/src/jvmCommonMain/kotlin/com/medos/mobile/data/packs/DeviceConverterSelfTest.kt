@@ -1,6 +1,7 @@
 package com.medos.mobile.data.packs
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.medos.mobile.data.SqliteMedRepository
 import java.io.File
 
 /**
@@ -883,6 +884,87 @@ object DeviceConverterSelfTest {
             "a media-only module hid an archive whose database is still missing"
         }
 
-        return "raw spellfix archive installed with its index stripped; unreadable database stays pending"
+        val collisionDetail = rawFamilyCollisionChecks(base)
+        return "raw spellfix archive installed with its index stripped; unreadable database stays pending; $collisionDetail"
+    }
+
+    /**
+     * Two different archives in the same family (Medical Databases) must coexist instead of the
+     * second replacing the first, in both the pack store and Q-Bank. Reimporting either archive must
+     * stay a no-op with stable ids. Folded into [rawArchiveChecks] so CI sees it without a new flag.
+     */
+    private fun rawFamilyCollisionChecks(scratch: File): String {
+        val work = File(scratch, "family-collision").apply { mkdirs() }
+        val inbox = File(work, "inbox").apply { mkdirs() }
+        val packs = File(work, "packs")
+        val installer = JvmPackInstaller(JvmPackStore(packs.absolutePath))
+        val driver = BundledSQLiteDriver()
+
+        fun makeDb(file: String, subject: String): File {
+            val db = File(work, file)
+            driver.open(db.absolutePath).use { conn ->
+                conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
+                conn.prepare("CREATE TABLE Answers(id INTEGER, qid INTEGER)").use { it.step() }
+                conn.prepare("CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                conn.prepare("CREATE TABLE Systems(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                conn.prepare("INSERT INTO Questions VALUES(1, 1, 1)").use { it.step() }
+                conn.prepare("INSERT INTO Answers VALUES(1, 1)").use { it.step() }
+                conn.prepare("INSERT INTO Subjects VALUES(1, '$subject', 1)").use { it.step() }
+                conn.prepare("INSERT INTO Systems VALUES(1, 'System', 1)").use { it.step() }
+            }
+            return db
+        }
+
+        fun writeArchive(zip: File, db: File, rel: String) {
+            java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(zip.outputStream())).use { out ->
+                out.putNextEntry(java.util.zip.ZipEntry(rel))
+                db.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
+        }
+
+        val firstZip = File(inbox, "bank-one.zip")
+        val secondZip = File(inbox, "bank-two.zip")
+        writeArchive(firstZip, makeDb("ethics.db", "Ethics"), "data/BankOne_Ethics/Ethics.db")
+        writeArchive(secondZip, makeDb("physiology.db", "Physiology"), "data/BankTwo_Physiology/Physiology.db")
+
+        val store = JvmPackStore(packs.absolutePath)
+        val one = DeviceConverter(store).convert(firstZip.absolutePath, {}, { false })
+        check(one.ok) { "first medical archive failed: ${one.message}" }
+        val two = DeviceConverter(store).convert(secondZip.absolutePath, {}, { false })
+        check(two.ok) { "second medical archive failed: ${two.message}" }
+
+        val installed = store.installed()
+        check(installed.size == 2) { "two distinct archives should coexist, got ${installed.map { it.id }}" }
+        val firstId = installed.firstOrNull {
+            it.manifest.rawSourceSha256.equals(installer.sha256(firstZip), true)
+        }?.id ?: error("first archive is not installed")
+        val secondId = installed.firstOrNull {
+            it.manifest.rawSourceSha256.equals(installer.sha256(secondZip), true)
+        }?.id ?: error("second archive is not installed")
+        check(firstId == ModuleFamily.OTHER.id) { "first archive lost its family id: $firstId" }
+        check(secondId != firstId && secondId.startsWith("${ModuleFamily.OTHER.id}-")) {
+            "second archive did not get a per-archive id: $secondId"
+        }
+        val folders = installed.map { File(it.directory).name }
+        check(folders.toSet().size == 2) { "archives share an install folder: $folders" }
+        check(installed.all { it.manifest.folderName == File(it.directory).name }) {
+            "manifest folder name disagrees with install folder: ${installed.map { it.manifest.folderName to File(it.directory).name }}"
+        }
+        val banks = SqliteMedRepository(store).quizBanks()
+        check(banks.size == 2) { "Q-Bank lost a distinct archive: ${banks.map { it.name }}" }
+        val subjects = banks.flatMap { it.subjects.map { s -> s.name } }.toSet()
+        check(subjects == setOf("Ethics", "Physiology")) { "Q-Bank subjects are incomplete: $subjects" }
+
+        val againOne = DeviceConverter(store).convert(firstZip.absolutePath, {}, { false })
+        check(againOne.ok) { "first archive reimport failed: ${againOne.message}" }
+        val againTwo = DeviceConverter(store).convert(secondZip.absolutePath, {}, { false })
+        check(againTwo.ok) { "second archive reimport failed: ${againTwo.message}" }
+        check(store.installed().size == 2) { "reimport created a third pack: ${store.installed().map { it.id }}" }
+        check(store.find(firstId) != null && store.find(secondId) != null) {
+            "reimport changed a stable id: ${store.installed().map { it.id }}"
+        }
+        check(SqliteMedRepository(store).quizBanks().size == 2) { "reimport changed the Q-Bank banks" }
+        return "two medical archives coexist in storage/Q-Bank, reimports stay stable"
     }
 }

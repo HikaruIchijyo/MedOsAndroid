@@ -458,12 +458,13 @@ class ImportController(
                 kv = Diagnostics.sanitizeKv("ok" to okCount, "failed" to failedCount),
                 out = if (failedCount == 0) Diagnostics.Out.OK else Diagnostics.Out.WARN,
             )
-            // Publish the installed view FIRST, then compare fingerprints. A batch of ZIPs that
-            // unpacked no databases changes nothing: invalidating unconditionally used to force a
-            // full multi-second re-index for a no-op import. The changes flow that triggers the
-            // reload now sees the new fingerprint, so ensureFastLists() cannot be skipped on stale.
+            // Publish the installed view FIRST, then decide whether to refresh. A pack can be
+            // replaced under the same id/version, so files landed in a completed import count as a
+            // change even when the fingerprint is identical; a zero-file no-op still stays cheap.
+            // The changes flow that triggers the reload now sees the new fingerprint, so
+            // ensureFastLists() cannot be skipped on stale.
             publishInstalled(p)
-            val changed = installedFingerprint != batchStartFingerprint
+            val changed = importNeedsRefresh(installedFingerprint, batchStartFingerprint, results)
             data.logEvent(
                 Diagnostics.Phase.IMPORT, "import_refresh",
                 kv = Diagnostics.sanitizeKv(
@@ -658,3 +659,12 @@ class ImportController(
         scope.launch(Dispatchers.IO) { p.installer.appendLog(row) }
     }
 }
+
+/**
+ * Whether a finished batch must re-index the repository. A converter can replace a pack's bytes
+ * under the same id and version, so a completed import with files landed refreshes even when the
+ * installed-pack fingerprint is unchanged. No-op results (zero files) stay cheap.
+ */
+internal fun importNeedsRefresh(
+    installed: String, batchStart: String, results: List<PackImportResult>,
+): Boolean = installed != batchStart || results.any { it.ok && it.files > 0 }

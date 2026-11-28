@@ -6,6 +6,7 @@ import com.medos.mobile.data.packs.JvmPackInstaller
 import com.medos.mobile.data.packs.JvmPackStore
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackEntryInfo
+import com.medos.mobile.data.packs.PackImportResult
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
@@ -13,6 +14,7 @@ import com.medos.mobile.data.packs.ResourceDbV3
 import com.medos.mobile.data.packs.ResourceManifestV3
 import com.medos.mobile.data.packs.ResourceV3Json
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.importNeedsRefresh
 import com.medos.mobile.ui.installedPackFingerprint
 import com.medos.mobile.ui.repoSectionFingerprints
 import com.medos.mobile.ui.RepoCacheSections
@@ -317,6 +319,19 @@ object BugfixSelfTest {
             fun fp(m: PackManifest) = installedPackFingerprint(listOf(InstalledPack(m, "dir", 0)))
             val fingerprintOk = fp(base) != fp(changed) && fp(legacy) != fp(legacyChanged) &&
                 installedPackFingerprint(emptyList()).isEmpty()
+            // A converter can replace a pack's bytes under the same id/version: a completed import
+            // with files landed must refresh even with an unchanged fingerprint, while a zero-file
+            // no-op must not pay for a re-index.
+            val refreshWithFiles = importNeedsRefresh(
+                "fp", "fp", listOf(PackImportResult("p", true, "installed", files = 1)),
+            )
+            val refreshNoop = importNeedsRefresh(
+                "fp", "fp", listOf(PackImportResult("p", true, "nothing to do", files = 0)),
+            )
+            val refreshFingerprint = importNeedsRefresh("new", "fp", emptyList())
+            check("import refresh · files landed with unchanged fingerprint", refreshWithFiles)
+            check("import refresh · zero-file no-op stays cheap", !refreshNoop)
+            check("import refresh · fingerprint change", refreshFingerprint)
             // The import sheet's copy action uses the same oldest-first order at any log length.
             val importOrderOk = runBlocking {
                 val importer = ImportController(EmptyMedRepository, null, AppData(), this)

@@ -340,10 +340,14 @@ class DeviceConverter(private val store: JvmPackStore) {
             // ── one installed module per family ──
             for (family in families) {
                 check()
+                // A second, genuinely different archive in the same family must not replace the
+                // first. The family id stays the identity of the archive already installed there;
+                // only a different source hash gets its own per-archive id.
+                val id = installer.resolveRawFamilyId(family.id, sourceSha)
                 val dbs = groups[family].orEmpty()
                 val medias = assets[family].orEmpty()
                 onProgress(Progress(source.name, "${family.title} · checking", doneUnits, totalUnits, doneBytes, total))
-                if (familyUpToDate(family, dbs, medias)) {
+                if (familyUpToDate(id, dbs, medias)) {
                     upToDate += "${family.title} (${dbs.size + medias.size})"
                     doneUnits += dbs.size + medias.size
                     doneBytes += (dbs + medias).sumOf { it.size }
@@ -351,13 +355,13 @@ class DeviceConverter(private val store: JvmPackStore) {
                     committedFiles += dbs.size + medias.size
                     // An install from an older build has no source identity. Upkeep here makes the
                     // next rescan recognise the same archive without touching any content.
-                    installer.rememberRawSource(family.id, source.name, sourceSha)
+                    installer.rememberRawSource(id, source.name, sourceSha)
                     processedSources += dbs.map { File(it.name).name.lowercase() }
                     onProgress(Progress(source.name, "already installed · ${family.title}", doneUnits, totalUnits, doneBytes, total))
                     continue
                 }
 
-                val famTmp = File(root, ".convert-${family.id}-${System.nanoTime()}").apply { mkdirs() }
+                val famTmp = File(root, ".convert-$id-${System.nanoTime()}").apply { mkdirs() }
                 temps += famTmp
                 val files = ArrayList<PackEntryInfo>()
                 val tableMap = LinkedHashMap<String, List<PackTableInfo>>()
@@ -528,9 +532,13 @@ class DeviceConverter(private val store: JvmPackStore) {
                 val landed = if (dbs.isNotEmpty()) okHere else okMedia
                 if (landed > 0) {
                     val today = java.time.LocalDate.now().toString()
+                    // Resolve the install folder before writing the manifest: the same title is used
+                    // by every archive in this family, and the manifest must name the folder this
+                    // pack actually lands in, not the folder its sibling already owns.
+                    val folderName = uniqueFolderName(root, safeFolderName(family.title, id), id)
                     val manifest = PackManifest(
                         schemaVersion = PackJson.SCHEMA_VERSION,
-                        id = family.id,
+                        id = id,
                         title = family.title,
                         summary = buildString {
                             append("Installed from ${source.name}")
@@ -552,7 +560,7 @@ class DeviceConverter(private val store: JvmPackStore) {
                         provenance = provenance,
                         // A loose PC-data archive is user content no matter which family it holds.
                         origin = "imported",
-                        folderName = family.title,
+                        folderName = folderName,
                         dbMeta = sourceMeta,
                     )
                     File(famTmp, PackJson.MANIFEST).writeText(
@@ -561,9 +569,9 @@ class DeviceConverter(private val store: JvmPackStore) {
                     check()
                     onProgress(Progress(source.name, "installing ${family.title}", doneUnits, totalUnits, doneBytes, total))
                     val result = installer.commitPack(
-                        famTmp, family.id, installedBytes, okHere + okMedia, family.title,
+                        famTmp, id, installedBytes, okHere + okMedia, family.title,
                         rawSourceSha256 = sourceSha, rawSourceName = source.name,
-                        origin = "imported", folderName = family.title,
+                        origin = "imported", folderName = folderName,
                     )
                     if (result.ok) {
                         installedDbs += okHere
@@ -678,12 +686,12 @@ class DeviceConverter(private val store: JvmPackStore) {
     }
 
     /**
-     * True when the installed family module already holds every file verbatim at its original path.
-     * A pack from the old converter — lazy media still in the source ZIP, or DBs compacted with
-     * VACUUM — fails this check and is rebuilt with real files on disk.
+     * True when the module installed under [id] already holds every file verbatim at its original
+     * path. A pack from the old converter — lazy media still in the source ZIP, or DBs compacted
+     * with VACUUM — fails this check and is rebuilt with real files on disk.
      */
-    private fun familyUpToDate(family: ModuleFamily, dbs: List<RawEntry>, media: List<RawEntry>): Boolean {
-        val pack = store.find(family.id) ?: return false
+    private fun familyUpToDate(id: String, dbs: List<RawEntry>, media: List<RawEntry>): Boolean {
+        val pack = store.find(id) ?: return false
         val m = pack.manifest
         if (m.sourcePath.isNotBlank() || m.entries.any { it.method == "lazy" }) return false
         if (!m.summary.contains("unpacked verbatim", ignoreCase = true)) return false

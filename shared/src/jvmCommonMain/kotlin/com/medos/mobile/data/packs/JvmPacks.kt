@@ -1005,6 +1005,43 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
         )
     }
 
+    /**
+     * Id a raw archive installs under. The family id remains the first archive's identity, so an
+     * unchanged reimport stays a no-op. Only when another archive already holds that id does the
+     * new archive get its own token from its own source hash. Install metadata written by
+     * [rememberRawSource] is the authority; an older manifest without it is the fallback, and an
+     * occupied id with no recorded source is treated as a different archive rather than overwritten.
+     */
+    internal fun resolveRawFamilyId(familyId: String, sourceSha: String): String {
+        if (!JvmPackStore.validId(familyId)) return familyId
+        val sha = sourceSha.trim().lowercase()
+        if (sha.isBlank() || store.find(familyId) == null) return familyId
+        // The archive that is already there is the same one: keep the id stable across reimports.
+        if (rawSourceShaFor(familyId)?.equals(sha, ignoreCase = true) == true) return familyId
+
+        // Reserve room for the separator in the v3 id rule (max 64 characters).
+        val tokenLength = (64 - familyId.length - 1).coerceAtLeast(0)
+        if (tokenLength == 0) return familyId
+        val prefix = "$familyId-${sha.take(minOf(16, tokenLength))}"
+        var candidate = prefix
+        var suffix = 2
+        while (true) {
+            // A truncated prefix can collide; the suffix makes the fallback stable too.
+            if (!JvmPackStore.validId(candidate)) return familyId
+            if (store.find(candidate) == null) return candidate
+            if (rawSourceShaFor(candidate)?.equals(sha, ignoreCase = true) == true) return candidate
+            candidate = "$prefix-$suffix"
+            suffix++
+        }
+    }
+
+    /** Source artifact recorded for [id], metadata first and legacy manifest second. */
+    private fun rawSourceShaFor(id: String): String? {
+        val fromMeta = readInstallMeta(id)?.rawSourceSha256?.trim()
+        if (!fromMeta.isNullOrBlank()) return fromMeta
+        return store.find(id)?.manifest?.rawSourceSha256?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     /** Manifest-relative path of an archive entry, exactly as the on-device converter writes it. */
     private fun archiveRelPath(entryName: String): String {
         var p = entryName.replace('\\', '/').trimStart('/')
