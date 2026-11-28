@@ -447,7 +447,12 @@ class RepoData(
         return detail
     }
 
-    suspend fun reload() {
+    /**
+     * Full identity refresh, always off the caller's dispatcher. An import's invalidate() must not
+     * make the next Q-Bank tap wait while the cached identities are repainted on the UI thread;
+     * the screen composes from the published banks and this refresh updates them as phases land.
+     */
+    suspend fun reload() = withContext(Dispatchers.IO) {
         val reloadMark = Diagnostics.mark()
         repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
         val usableCache = prime()
