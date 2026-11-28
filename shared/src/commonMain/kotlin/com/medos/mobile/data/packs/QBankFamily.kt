@@ -37,42 +37,26 @@ fun familyTitle(familyMeta: String, dbMetaFamily: String, path: String, packId: 
     return ModuleFamily.OTHER.title
 }
 
-/** First picker level: every non-blank family, deduplicated and sorted. Pure and free of side effects. */
+/**
+ * One shared ordering for every Q-Bank picker level: case-insensitive, with the original string as
+ * a deterministic tie-break. Sorting only arranges rows; it never rewrites a displayed name.
+ */
+internal val alphaOrder: Comparator<String> = compareBy<String>({ it.lowercase() }, { it })
+
+private fun alphaThenKey(a: String, b: String, aKey: String, bKey: String): Int {
+    val byText = alphaOrder.compare(a, b)
+    return if (byText != 0) byText else alphaOrder.compare(aKey, bKey)
+}
+
+/** Banks in displayed-name order, with the stable bank id as tie-break. Pure. */
+fun sortedBanks(banks: List<QuizBank>): List<QuizBank> = banks.sortedWith { a, b ->
+    val byName = alphaOrder.compare(a.name, b.name)
+    if (byName != 0) byName else a.id.compareTo(b.id)
+}
+
+/** First picker level: every non-blank family, deduplicated and alphabetically sorted. Pure. */
 fun qbankFamilies(banks: List<QuizBank>): List<String> =
-    banks.map { it.family }.filter { it.isNotBlank() }.distinct().sorted()
-
-/**
- * The two lanes at the top of the Q-Bank picker. Assignment is by pack origin, never by rewriting
- * a stored vendor/family name: a bank from our own PC-data archive carries a known [ModuleFamily]
- * id (or an official `qbank-*` id), while a bank the user imported gets its own pack id. Nothing is
- * forced into either lane — a lane simply lists the real banks whose packs belong to it.
- */
-enum class QBankLane(val title: String) {
-    CORE("Core Qbanks"),
-    EXTERNAL("External Qbanks"),
-}
-
-/**
- * The lane a bank belongs to, read only from the pack id it already carries.
- *
- * Core is our PC data: the fixed family packs plus the official independent qbank packs. The
- * generic "Medical Databases" catch-all (`medos-data`) and every other/third-party pack — e.g. an
- * "Example Medical Database" the user imported — stay in External, so the two sections never mix.
- */
-fun qbankLane(packId: String): QBankLane {
-    val id = packId.trim()
-    val core = ModuleFamily.entries.any { it != ModuleFamily.OTHER && it.id.equals(id, true) } ||
-        id.startsWith("qbank-", true) || id.contains("-qbank", true)
-    return if (core) QBankLane.CORE else QBankLane.EXTERNAL
-}
-
-/**
- * Lane for a real bank, read only from its recorded origin. A known family id or vendor name says
- * nothing about where the data came from: an imported NBME archive may reuse `medos-qbanks`. The
- * pack-id rule remains only for callers that have no bank (legacy snapshots).
- */
-fun qbankLane(bank: QuizBank): QBankLane =
-    if (bank.origin.equals("first_party", true)) QBankLane.CORE else QBankLane.EXTERNAL
+    banks.map { it.family }.filter { it.isNotBlank() }.distinct().sortedWith(alphaOrder)
 
 /** Display-safe source label: never a path, install-folder prefix or archive name. */
 fun displaySourceTitle(raw: String): String {
@@ -88,14 +72,44 @@ fun displaySourceTitle(raw: String): String {
     return unprefixed.trim().ifBlank { "Medical Database" }
 }
 
+/*
+ * Legacy lane helpers. Kept only until the snapshot paint that still consumes them is removed in
+ * the next phase; no picker code reads them. Persistence (origin/external) is untouched.
+ */
+enum class QBankLane(val title: String) {
+    CORE("Core Qbanks"),
+    EXTERNAL("External Qbanks"),
+}
+
+fun qbankLane(packId: String): QBankLane {
+    val id = packId.trim()
+    val core = ModuleFamily.entries.any { it != ModuleFamily.OTHER && it.id.equals(id, true) } ||
+        id.startsWith("qbank-", true) || id.contains("-qbank", true)
+    return if (core) QBankLane.CORE else QBankLane.EXTERNAL
+}
+
+fun qbankLane(bank: QuizBank): QBankLane =
+    if (bank.origin.equals("first_party", true)) QBankLane.CORE else QBankLane.EXTERNAL
+
 /**
- * One display row of the Q-Bank picker: a lane header, an External source header, an optional Step
- * header, or a family with its real banks. Pure so grouping can be checked without Compose.
+ * The source scope of a bank: its own source id, then its source title, then its pack id. Never the
+ * install-folder name, vendor name, path token or origin. Two packs from one source share a scope;
+ * distinct packs with no source metadata never merge.
+ */
+fun sourceScope(bank: QuizBank): String {
+    val id = bank.sourceId.trim()
+    if (id.isNotBlank()) return id
+    val title = bank.sourceTitle.trim()
+    if (title.isNotBlank()) return displaySourceTitle(title)
+    return bank.packId.trim()
+}
+
+/**
+ * One display row of the Q-Bank picker: a source header, an optional Step header, or a family with
+ * its real banks. Pure so grouping can be checked without Compose.
  */
 data class QBankGroup(
     val key: String,
-    val lane: QBankLane? = null,
-    val laneTitle: String = "",
     val sourceId: String = "",
     val sourceTitle: String = "",
     val step: String = "",
@@ -104,32 +118,23 @@ data class QBankGroup(
 )
 
 /**
- * The banks a family row actually owns. A family row carries the same lane and source scope its key
- * encodes, so a Core "NBME" tap can never show an imported "NBME" bank (or vice versa). Core has no
- * source layer — all of its banks share the PC-data scope — while External is scoped to the source
- * database id. Pure, so the picker's filter can be tested without Compose.
+ * The banks a family row actually owns. A family row carries the same source scope its key encodes,
+ * so tapping one source's "NBME" can never show another source's "NBME". Pure, so the picker's
+ * filter can be tested without Compose.
  */
 fun banksForGroup(banks: List<QuizBank>, group: QBankGroup): List<QuizBank> {
     if (group.family.isBlank()) return emptyList()
-    return banks.filter { bank ->
-        if (bank.family != group.family) return@filter false
-        when (group.lane) {
-            QBankLane.CORE -> Unit // sourceId is deliberately not part of the Core scope
-            QBankLane.EXTERNAL, null ->
-                if (group.sourceId.isNotBlank() && bank.sourceId.trim() != group.sourceId.trim()) {
-                    return@filter false
-                }
-        }
-        if (group.lane != null && qbankLane(bank) != group.lane) return@filter false
-        true
-    }
+    val scope = group.sourceId.trim()
+    return sortedBanks(banks.filter { bank ->
+        bank.family == group.family && (scope.isBlank() || sourceScope(bank) == scope)
+    })
 }
 
 /**
- * Group banks for the picker. Core (our original PC data) goes straight to vendor families;
- * External is keyed by the source database id, never by the install folder or pack id, so several
- * packs from one source show as one group with their vendors beneath it. Step headers appear only
- * where the source's own text carries a Step token; no stored label is rewritten.
+ * Group banks for the flat, source-scoped picker. A source database id (or its title, then pack id
+ * when metadata is thin) is the only scope; every source gets a header and its vendors beneath it.
+ * Step headers appear only where the source's own text carries a Step token; no stored label is
+ * rewritten. Every level is alphabetically ordered; every bank name stays verbatim.
  */
 fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<QBankGroup> {
     fun stepOf(text: String): String? = when {
@@ -138,55 +143,51 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
         text.contains("step 3", true) -> "Step 3"
         else -> null
     }
-    val byLane = linkedMapOf<QBankLane, LinkedHashMap<String, LinkedHashMap<String, MutableList<QuizBank>>>>()
+    val bySource = LinkedHashMap<String, LinkedHashMap<String, MutableList<QuizBank>>>()
     banks.forEach { bank ->
         val family = bank.family
         if (family.isBlank() || (onlyFamilies != null && family !in onlyFamilies)) return@forEach
-        val lane = qbankLane(bank)
-        // Never group by the install folder or pack id: only the source DB identity joins packs.
-        val source = if (lane == QBankLane.CORE) "" else bank.sourceId.trim()
-        byLane.getOrPut(lane) { linkedMapOf() }
-            .getOrPut(source) { linkedMapOf() }
+        bySource.getOrPut(sourceScope(bank)) { linkedMapOf() }
             .getOrPut(family) { ArrayList() } += bank
     }
+    fun labelFor(scope: String, families: LinkedHashMap<String, MutableList<QuizBank>>): String =
+        displaySourceTitle(families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty())
+            .takeIf { it.isNotBlank() }
+            ?: scope
+
+    val sources = bySource.entries.sortedWith { a, b ->
+        alphaThenKey(labelFor(a.key, a.value), labelFor(b.key, b.value), a.key, b.key)
+    }
     val out = ArrayList<QBankGroup>()
-    QBankLane.entries.forEach { lane ->
-        val sources = byLane[lane].orEmpty()
-        if (sources.isEmpty()) return@forEach
-        out += QBankGroup(key = "lane:${lane.name}", lane = lane, laneTitle = lane.title)
-        sources.forEach { (sourceId, families) ->
-            val label = displaySourceTitle(families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty())
-            if (lane == QBankLane.EXTERNAL) {
+    sources.forEach { (scope, families) ->
+        out += QBankGroup(key = "source:$scope", sourceId = scope, sourceTitle = labelFor(scope, families))
+        val steps = LinkedHashMap<String, MutableList<Pair<String, List<QuizBank>>>>()
+        val plain = ArrayList<Pair<String, List<QuizBank>>>()
+        families.forEach { (family, inFamily) ->
+            val step = stepOf(family) ?: inFamily.firstOrNull()?.name?.let(::stepOf)
+            val entry = family to sortedBanks(inFamily)
+            if (step == null) plain += entry else steps.getOrPut(step) { ArrayList() }.add(entry)
+        }
+        steps.entries.sortedWith { a, b ->
+            alphaThenKey(a.key, b.key, "step:$scope:${a.key}", "step:$scope:${b.key}")
+        }.forEach { (step, entries) ->
+            out += QBankGroup(key = "step:$scope:$step", sourceId = scope, step = step)
+            entries.sortedWith { a, b ->
+                alphaThenKey(a.first, b.first, "family:$scope:${a.first}", "family:$scope:${b.first}")
+            }.forEach { (family, inFamily) ->
                 out += QBankGroup(
-                    key = "source:${lane.name}:$sourceId", sourceId = sourceId,
-                    sourceTitle = label,
-                )
-            }
-            // The family row must carry the whole scope its key encodes. Without lane/sourceId a
-            // picked family falls back to the first bank with that name, merging Core and External.
-            val prefix = if (sourceId.isBlank()) lane.name else "$lane.name:$sourceId"
-            val steps = linkedMapOf<String, MutableList<Pair<String, List<QuizBank>>>>()
-            val plain = ArrayList<Pair<String, List<QuizBank>>>()
-            families.forEach { (family, inFamily) ->
-                val step = stepOf(family) ?: inFamily.firstOrNull()?.name?.let(::stepOf)
-                val entry = family to inFamily
-                if (step == null) plain += entry else steps.getOrPut(step) { ArrayList() }.add(entry)
-            }
-            steps.forEach { (step, entries) ->
-                out += QBankGroup(key = "step:$prefix:$step", step = step)
-                entries.forEach { (family, inFamily) ->
-                    out += QBankGroup(
-                        key = "family:$prefix:$family", lane = lane, sourceId = sourceId,
-                        family = family, banks = inFamily,
-                    )
-                }
-            }
-            plain.forEach { (family, inFamily) ->
-                out += QBankGroup(
-                    key = "family:$prefix:$family", lane = lane, sourceId = sourceId,
+                    key = "family:$scope:$family", sourceId = scope,
                     family = family, banks = inFamily,
                 )
             }
+        }
+        plain.sortedWith { a, b ->
+            alphaThenKey(a.first, b.first, "family:$scope:${a.first}", "family:$scope:${b.first}")
+        }.forEach { (family, inFamily) ->
+            out += QBankGroup(
+                key = "family:$scope:$family", sourceId = scope,
+                family = family, banks = inFamily,
+            )
         }
     }
     return out

@@ -29,11 +29,10 @@ import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.banksForGroup
-import com.medos.mobile.data.packs.QBankLane
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
-import com.medos.mobile.data.packs.qbankLane
+import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
@@ -93,9 +92,9 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     val bank = banks.firstOrNull { it.id == data.activeQuizBankId }
     var query by rememberSaveable { mutableStateOf("") }
     var subjectQuery by rememberSaveable { mutableStateOf("") }
-    // First picker level. A family row's key encodes its lane and source id, so saving just that
-    // key keeps one selection across a process death. There is no separate family/sourceId state
-    // that could survive with a different scope and merge Core and External banks.
+    // First picker level. A family row's key encodes its source scope, so saving just that key
+    // keeps one selection across a process death. There is no separate family/sourceId state that
+    // could survive with a different scope and merge two sources' banks.
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val groups = remember(banks) { qbankGroups(banks) }
     val selected = remember(groups, selectedKey) {
@@ -112,7 +111,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
 
     // A stale recent falls back here with a preselected family. Its hint only carries a family
     // name, so resolve it against the live rows instead of guessing from the first bank: the row
-    // we pick supplies both its lane and its source scope. Wait for banks before consuming it.
+    // we pick supplies its source scope. Wait for banks before consuming it.
     LaunchedEffect(groups) {
         val hint = data.activeQuizFamily ?: return@LaunchedEffect
         if (selectedKey == null) {
@@ -124,7 +123,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
 
     // A selection whose pack was uninstalled no longer resolves to a row, so the picker simply
-    // falls back to the family level; no separate reset can leave a stale lane/sourceId behind.
+    // falls back to the family level; no separate reset can leave a stale source scope behind.
 
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
@@ -145,7 +144,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
 
     // Back walks subjects → banks → sources, then leaves Q-Bank to the parent. Clearing the one
-    // key drops the lane and source scope together.
+    // key drops the source scope with it.
     PlatformBackHandler(enabled = bank != null || selected != null) {
         if (bank != null) leaveBank() else selectedKey = null
     }
@@ -303,16 +302,9 @@ private fun FamilyPicker(
             }
         }
     }
-    // Grouping is pure (QBankFamily.qbankGroups): Core → vendors; External → source database id →
-    // vendors. A source id is never the install folder/pack id, so one source shows as one group.
+    // Grouping is pure (QBankFamily.qbankGroups): source scope → vendors, alphabetically. A source
+    // id is never the install folder/pack id, so one source shows as one group.
     val grouped = remember(shown, banks) { qbankGroups(banks, shown.toSet()) }
-    // Lane counts come from the same visible rows the grouping uses, so the headers make the
-    // Core/External split explicit without a second source of truth.
-    val laneCounts = remember(shown, banks) {
-        val visibleFamilies = shown.toSet()
-        val visible = banks.filter { it.family in visibleFamilies }
-        QBankLane.entries.associateWith { lane -> visible.count { qbankLane(it) == lane } }
-    }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
     // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
@@ -388,11 +380,10 @@ private fun FamilyPicker(
                 item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
             }
             items(grouped, key = { it.key }) { row ->
-                // Family rows carry lane/source for selection scope, so they must be tested as
-                // families first — otherwise the lane/source header branches swallow them.
+                // Family rows carry their source scope for selection, so they must be tested as
+                // families first — otherwise the source/step header branches swallow them.
                 when {
                     row.family.isNotBlank() -> FamilyCard(row.family, row.banks, progress) { onPick(row) }
-                    row.lane != null -> SectionLabel("${row.laneTitle} · ${laneCounts[row.lane] ?: 0} banks")
                     row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
                     row.step.isNotBlank() -> SectionLabel(row.step)
                 }
@@ -445,10 +436,11 @@ private fun BankPicker(
     val tone = x.amber
     val needle = query.trim()
     val shown = remember(banks, needle) {
-        if (needle.isEmpty()) banks
+        val matching = if (needle.isEmpty()) banks
         else banks.filter { b ->
             b.name.contains(needle, true) || b.subjects.any { it.name.contains(needle, true) }
         }
+        sortedBanks(matching)
     }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }

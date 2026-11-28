@@ -8,13 +8,12 @@ import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.QBankGroup
-import com.medos.mobile.data.packs.QBankLane
 import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
-import com.medos.mobile.data.packs.qbankLane
+import com.medos.mobile.data.packs.sortedBanks
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
@@ -57,19 +56,16 @@ object QBankFamilySelfTest {
         check("qbankFamilies deduplicates, sorts and drops blanks",
             families == listOf("SampleVendor", "UWorld"), families.joinToString())
         check("qbankFamilies of empty input is empty", qbankFamilies(emptyList()).isEmpty())
+        check("qbankFamilies sorts case-insensitively without changing displayed case",
+            qbankFamilies(listOf(
+                QuizBank(1, "a", "p", 1, family = "Zebra"),
+                QuizBank(2, "b", "p", 1, family = "alpha"),
+                QuizBank(3, "c", "p", 1, family = "NBME"),
+            )) == listOf("alpha", "NBME", "Zebra"))
 
-        // Origin is the only lane input: a family id or vendor name never decides where data came from.
-        check("first_party bank stays in Core",
-            qbankLane(QuizBank(9, "NBME", "medos-qbanks", 1, origin = "first_party")) == QBankLane.CORE)
-        check("imported NBME bank stays in External",
-            qbankLane(QuizBank(10, "NBME", "medos-qbanks", 1, origin = "imported")) == QBankLane.EXTERNAL)
-        check("imported qbank-* bank stays in External",
-            qbankLane(QuizBank(11, "Sample", "qbank-example", 1, origin = "imported")) == QBankLane.EXTERNAL)
-        check("legacy flag never decides the lane",
-            qbankLane(QuizBank(12, "NBME", "medos-qbanks", 1, origin = "first_party", external = true)) == QBankLane.CORE)
-
-        // External grouping is by source database id, never by the medos-data install folder. Two
-        // packs from one source merge into one source group; a different source gets its own group.
+        // Grouping is by source database id, never by the install folder. Two packs from one source
+        // merge into one source group; a different source gets its own group. Every row is ordered
+        // alphabetically and carries only source/step/family row kinds.
         val external = listOf(
             QuizBank(21, "NBME 1", "medos-data-a", 1, family = "NBME", origin = "imported",
                 sourceId = "src-medical", sourceTitle = "medos-Medical Database"),
@@ -77,14 +73,15 @@ object QBankFamilySelfTest {
                 sourceId = "src-medical", sourceTitle = "Medical Database"),
             QuizBank(23, "NBME 2", "medos-data-c", 1, family = "NBME", origin = "imported",
                 sourceId = "src-other", sourceTitle = "Other Database"),
-            QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld", origin = "first_party"),
+            QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld", origin = "first_party",
+                sourceId = "core-source", sourceTitle = "UWorld Core"),
         )
         val rows = qbankGroups(external)
         // Only source headers carry a source label; family rows carry the source id as their
         // selection scope, so count headers here rather than every row with a source id.
         val sourceRows = rows.filter { it.key.startsWith("source:") }
-        check("one source id gives one External source group",
-            sourceRows.map { it.sourceId } == listOf("src-medical", "src-other"),
+        check("one source id gives one source group",
+            sourceRows.map { it.sourceId } == listOf("src-medical", "src-other", "core-source"),
             sourceRows.map { it.sourceId }.joinToString())
         check("source label is the source title, not the install folder",
             rows.any { it.sourceId == "src-medical" && it.sourceTitle == "Medical Database" } &&
@@ -94,14 +91,43 @@ object QBankFamilySelfTest {
         check("source labels strip paths and install prefixes",
             displaySourceTitle("INCOMING-medos-data/files/Medical Database.db") == "Medical Database" &&
                 displaySourceTitle("/sdcard/MedOs/medos-Form 1.zip") == "Form 1")
-        check("Core vendors have no source layer",
-            rows.none { it.family == "UWorld" && it.sourceId.isNotBlank() })
-        check("Core and External lanes stay separate",
-            rows.count { it.key.startsWith("lane:") } == 2)
+        check("grouping is flat and source-scoped",
+            rows.all { row ->
+                row.key.startsWith("source:") || row.key.startsWith("step:") || row.key.startsWith("family:")
+            })
+        check("source headers are alphabetical",
+            rows.filter { it.sourceTitle.isNotBlank() }.map { it.sourceTitle } ==
+                listOf("Medical Database", "Other Database", "UWorld Core"),
+            rows.filter { it.sourceTitle.isNotBlank() }.map { it.sourceTitle }.joinToString())
+        check("family rows are alphabetical within each source",
+            rows.filter { it.family.isNotBlank() }.map { it.family } ==
+                listOf("NBME", "Prometric", "NBME", "UWorld"),
+            rows.filter { it.family.isNotBlank() }.map { it.family }.joinToString())
+        check("single-source family rows sort case-insensitively",
+            qbankGroups(listOf(
+                QuizBank(41, "z", "p", 1, sourceId = "one", family = "Zebra"),
+                QuizBank(42, "a", "p", 1, sourceId = "one", family = "alpha"),
+                QuizBank(43, "n", "p", 1, sourceId = "one", family = "NBME"),
+            )).filter { it.family.isNotBlank() }.map { it.family } == listOf("alpha", "NBME", "Zebra"))
+        check("step headers stay in Step 1 / Step 2 CK / Step 3 order",
+            qbankGroups(listOf(
+                QuizBank(51, "s3", "p", 1, sourceId = "one", family = "Step 3"),
+                QuizBank(52, "s1", "p", 1, sourceId = "one", family = "Step 1"),
+                QuizBank(53, "s2", "p", 1, sourceId = "one", family = "Step 2 CK"),
+            )).filter { it.step.isNotBlank() }.map { it.step } == listOf("Step 1", "Step 2 CK", "Step 3"))
+        check("banks in one family are alphabetical with case preserved",
+            sortedBanks(listOf(
+                QuizBank(61, "Zebra Bank", "p", 1),
+                QuizBank(62, "alpha Bank", "p", 1),
+                QuizBank(63, "Beta Bank", "p", 1),
+            )).map { it.name } == listOf("alpha Bank", "Beta Bank", "Zebra Bank"))
+        check("family rows are tappable and uniquely keyed",
+            rows.filter { it.family.isNotBlank() }.all { it.banks.isNotEmpty() && it.key.startsWith("family:") } &&
+                rows.map { it.key }.toSet().size == rows.size)
 
-        // BUG 1: a family tap resolves through the row's lane + source scope. The same "NBME"
-        // family in Core and in two External sources must give exactly one bank per tap, never a
-        // merged list. This is the pure core of the picker bug — no Compose or state involved.
+        // BUG 1: a family tap resolves through the row's source scope. The same "NBME" family in
+        // three sources must give exactly one bank per tap, never a merged list. This is the pure
+        // core of the picker bug — no Compose or state involved.
         val scopedBanks = listOf(
             QuizBank(31, "NBME Core", "medos-qbanks", 1, family = "NBME", origin = "first_party",
                 sourceId = "core-source", sourceTitle = "NBME Core"),
@@ -111,21 +137,29 @@ object QBankFamilySelfTest {
                 sourceId = "src-b", sourceTitle = "Database B"),
         )
         val scopedRows = qbankGroups(scopedBanks).filter { it.family == "NBME" }
-        val coreNbmeRow = scopedRows.firstOrNull { it.lane == QBankLane.CORE }
-        val extANbmeRow = scopedRows.firstOrNull { it.lane == QBankLane.EXTERNAL && it.sourceId == "src-a" }
-        check("family rows carry their own lane and source scope",
+        val coreNbmeRow = scopedRows.firstOrNull { it.sourceId == "core-source" }
+        val extANbmeRow = scopedRows.firstOrNull { it.sourceId == "src-a" }
+        check("family rows carry their own source scope",
             scopedRows.size == 3 && coreNbmeRow != null && extANbmeRow != null &&
-                coreNbmeRow.sourceId == "" && extANbmeRow.sourceId == "src-a",
-            scopedRows.map { "${it.key}:${it.lane}:${it.sourceId}" }.joinToString())
-        check("Core NBME family never shows an External NBME bank",
+                extANbmeRow.sourceId == "src-a",
+            scopedRows.map { "${it.key}:${it.sourceId}" }.joinToString())
+        check("one source's NBME family never shows another source's NBME bank",
             coreNbmeRow != null && banksForGroup(scopedBanks, coreNbmeRow).map { it.id } == listOf(31))
-        check("External NBME family never shows Core or another source's NBME bank",
+        check("source a's NBME family never shows another source's NBME bank",
             extANbmeRow != null && banksForGroup(scopedBanks, extANbmeRow).map { it.id } == listOf(32))
-        check("a scoped family row with no matching bank yields nothing",
+        check("a source-qualified family row with no matching bank yields nothing",
             banksForGroup(scopedBanks, QBankGroup(
-                key = "family:EXTERNAL:src-z:NBME", lane = QBankLane.EXTERNAL,
-                sourceId = "src-z", family = "NBME",
+                key = "family:src-z:NBME", sourceId = "src-z", family = "NBME",
             )).isEmpty())
+        val sameSource = listOf(
+            QuizBank(34, "NBME Form 2", "medos-data-a", 1, family = "NBME", sourceId = "src-a"),
+            QuizBank(32, "NBME Form 1", "medos-data-b", 1, family = "NBME", sourceId = "src-a"),
+        )
+        val sameSourceRow = qbankGroups(sameSource).first { it.family == "NBME" }
+        check("two banks from one source share one family row, in name order",
+            banksForGroup(sameSource, sameSourceRow).map { it.id } == listOf(32, 34) &&
+                banksForGroup(sameSource, sameSourceRow).map { it.name } ==
+                listOf("NBME Form 1", "NBME Form 2"))
 
         // ── Repository-level: incremental subject/family import, no restart ──────────────────────
         val work = createTempDirectory("medos-qbank-family-selftest").toFile()
@@ -238,8 +272,8 @@ object QBankFamilySelfTest {
 
             val originBanks = SqliteMedRepository(JvmPackStore(originRoot.absolutePath)).quizBanks()
             val coreBank = originBanks.firstOrNull { it.origin == "first_party" }
-            check("first_party bank with source metadata stays in Core",
-                coreBank != null && qbankLane(coreBank) == QBankLane.CORE &&
+            check("first_party bank keeps its own source metadata",
+                coreBank != null &&
                     coreBank.sourceId == "core-source" && coreBank.sourceTitle == "NBME Core",
                 "${coreBank?.family}/${coreBank?.sourceId}/${coreBank?.sourceTitle}")
             val importedBanks = originBanks.filter { it.origin == "imported" }
@@ -247,7 +281,7 @@ object QBankFamilySelfTest {
                 importedBanks.size == 2 && importedBanks.all { it.sourceId == "shared-source" },
                 importedBanks.map { "${it.packId}/${it.sourceId}" }.joinToString())
             val importedGroups = qbankGroups(importedBanks)
-            check("two medos-data packs collapse to one External group",
+            check("two medos-data packs collapse to one source group",
                 importedGroups.count { it.key.startsWith("source:") && it.sourceId == "shared-source" } == 1 &&
                     importedGroups.count { it.family == "NBME" || it.family == "Prometric" } == 2,
                 importedGroups.map { "${it.key}:${it.family}" }.joinToString())
@@ -256,8 +290,8 @@ object QBankFamilySelfTest {
                     importedBanks.none { "medical-database.zip" in it.sourceTitle || "medos-" in it.sourceTitle },
                 importedBanks.map { it.sourceTitle }.joinToString())
 
-            // A manifest with no origin (no catalog on the device) is decided by the id fallback,
-            // not forced into External: a family id stays Core, a user id stays External.
+            // A manifest with no origin (no catalog on the device) keeps its source metadata; the
+            // picker scopes by that source id, never by the pack id or by origin.
             val fallbackRoot = File(work, "fallback-packs").apply { mkdirs() }
             addOriginPack("medos-uworld", "medos-uworld", "UWorld", "data/UWorld_Blank/U.db",
                 "UWorld", "Blank", "", "blank-core", "UWorld Core", root = fallbackRoot)
@@ -266,12 +300,14 @@ object QBankFamilySelfTest {
             val fallbackBanks = SqliteMedRepository(JvmPackStore(fallbackRoot.absolutePath)).quizBanks()
             val blankCore = fallbackBanks.firstOrNull { it.sourceId == "blank-core" }
             val blankExternal = fallbackBanks.firstOrNull { it.sourceId == "blank-external" }
-            check("blank origin on a family id falls back to Core",
-                blankCore != null && blankCore.origin == "first_party" && qbankLane(blankCore) == QBankLane.CORE,
-                "${blankCore?.packId}/${blankCore?.origin}")
-            check("blank origin on a user id falls back to External",
-                blankExternal != null && blankExternal.origin == "imported" && qbankLane(blankExternal) == QBankLane.EXTERNAL,
-                "${blankExternal?.packId}/${blankExternal?.origin}")
+            check("blank origin on a family id keeps its source scope",
+                blankCore != null && blankCore.sourceId == "blank-core" &&
+                    qbankGroups(fallbackBanks).any { it.key == "source:blank-core" },
+                "${blankCore?.packId}/${blankCore?.sourceId}")
+            check("blank origin on a user id keeps its source scope",
+                blankExternal != null && blankExternal.sourceId == "blank-external" &&
+                    qbankGroups(fallbackBanks).any { it.key == "source:blank-external" },
+                "${blankExternal?.packId}/${blankExternal?.sourceId}")
         } finally {
             work.deleteRecursively()
         }
