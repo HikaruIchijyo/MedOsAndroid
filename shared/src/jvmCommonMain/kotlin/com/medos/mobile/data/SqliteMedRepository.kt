@@ -1394,40 +1394,81 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     /** Resolved image paths plus how many refs could not be found in the installed pack. */
     private data class ImageRefs(val paths: List<String>, val missing: Int)
 
+    /** Aggregated, bounded counters for one question load — no paths or HTML reach diagnostics. */
+    private data class MediaStats(
+        var refs: Int = 0, var found: Int = 0, var missing: Int = 0, var elapsedMs: Long = 0,
+    )
+
+    /**
+     * One filename index per database directory, built once. The old code walked the pack tree for
+     * every image ref in every question; with hundreds of questions that meant thousands of stat
+     * calls before the first figure appeared. Direct files win, then immediate subdirectories, then
+     * the bounded tree walk — the same priority the old per-ref lookup used.
+     */
+    private val mediaIndex = LinkedHashMap<String, Map<String, String>>(8, 0.75f, true)
+
+    private fun mediaIndexFor(dir: java.io.File): Map<String, String> {
+        val key = dir.normalize().absolutePath
+        synchronized(mediaIndex) { mediaIndex[key]?.let { return it } }
+        val found = LinkedHashMap<String, String>()
+        runCatching {
+            dir.listFiles()?.forEach { f -> if (f.isFile) found.putIfAbsent(f.name.lowercase(), f.absolutePath) }
+            dir.listFiles()?.filter { it.isDirectory }?.forEach { sub ->
+                runCatching {
+                    sub.listFiles()?.forEach { f ->
+                        if (f.isFile) found.putIfAbsent(f.name.lowercase(), f.absolutePath)
+                    }
+                }
+            }
+            dir.walkTopDown().maxDepth(3).filter { it.isFile }.forEach { f ->
+                found.putIfAbsent(f.name.lowercase(), f.absolutePath)
+            }
+        }
+        val built = found.toMap()
+        synchronized(mediaIndex) {
+            if (mediaIndex.size >= 8) mediaIndex.remove(mediaIndex.keys.first())
+            mediaIndex[key] = built
+        }
+        return built
+    }
+
     /** Resolve media refs from HTML against the installed DB's sibling files, never the network. */
-    private fun resolveImagePaths(refs: List<String>, dbPath: String?): ImageRefs {
+    private fun resolveImagePaths(
+        refs: List<String>, dbPath: String?, stats: MediaStats? = null,
+    ): ImageRefs {
         if (refs.isEmpty()) return ImageRefs(emptyList(), 0)
         if (dbPath.isNullOrBlank()) return ImageRefs(emptyList(), refs.size)
         val dir = java.io.File(dbPath).parentFile ?: return ImageRefs(emptyList(), refs.size)
+        val mark = Diagnostics.mark()
+        val index = mediaIndexFor(dir)
         val out = ArrayList<String>(refs.size)
         var missing = 0
         for (src in refs) {
             val clean = src.substringBefore('?').substringBefore('#')
             if (clean.isBlank()) continue
             val f = java.io.File(dir, clean)
-            if (f.isFile) out += f.absolutePath
-            else {
-                // Some packs store media under a sibling media/media-E folder with just the file name.
-                val name = clean.substringAfterLast('/')
-                val hit = if (name.isNotBlank()) {
-                    dir.listFiles()?.firstOrNull { it.isDirectory }?.let { sub ->
-                        java.io.File(sub, name).takeIf { it.isFile }
-                    } ?: dir.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name.equals(name, true) }
-                } else null
-                if (hit != null) out += hit.absolutePath else missing++
-            }
+            val hit = if (f.isFile) f.absolutePath
+            else clean.substringAfterLast('/').takeIf { it.isNotBlank() }?.let { index[it.lowercase()] }
+            if (hit != null) out += hit else missing++
         }
-        return ImageRefs(out.distinct(), missing)
+        val resolved = out.distinct()
+        if (stats != null) {
+            stats.found += resolved.size
+            stats.missing += missing
+            stats.refs += resolved.size + missing
+            stats.elapsedMs += Diagnostics.elapsedMs(mark)
+        }
+        return ImageRefs(resolved, missing)
     }
 
-    private fun quizImagePaths(raw: String?, dbPath: String?): ImageRefs {
+    private fun quizImagePaths(raw: String?, dbPath: String?, stats: MediaStats? = null): ImageRefs {
         if (raw.isNullOrBlank()) return ImageRefs(emptyList(), 0)
         val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
         val refs = IMG_SRC_RE.findAll(markup)
             .map { it.groupValues[1].trim() }
             .filter { it.isNotBlank() && !it.startsWith("data:", true) && !it.startsWith("http://", true) && !it.startsWith("https://", true) }
             .toList()
-        return resolveImagePaths(refs, dbPath)
+        return resolveImagePaths(refs, dbPath, stats)
     }
 
     private fun resolveSectionImages(sections: List<ReaderSection>, dbPath: String?): List<ReaderSection> =
@@ -1435,11 +1476,50 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     override fun quizQuestions(
         bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?,
+        offset: Int, questionIds: Set<Int>?,
+    ): List<QuizQuestion> {
+        val mark = Diagnostics.mark()
+        val stats = MediaStats()
+        val result = quizQuestionsBlock(
+            bankId, subjectId, systemId, limit, subjectIds, offset, questionIds, stats,
+        )
+        diagnostic(
+            RepoDiagnostic(
+                "qbank_block_load", target = "qbank",
+                kv = Diagnostics.sanitizeKv(
+                    "bank" to bankId, "limit" to limit, "offset" to offset,
+                    "ids" to (questionIds?.size ?: 0), "questions" to result.size,
+                ),
+                durMs = Diagnostics.elapsedMs(mark),
+                out = if (result.isEmpty() && questionIds != null) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+            ),
+        )
+        if (stats.refs > 0) {
+            diagnostic(
+                RepoDiagnostic(
+                    "media_resolve", target = "qbank",
+                    kv = Diagnostics.sanitizeKv("refs" to stats.refs, "found" to stats.found, "missing" to stats.missing),
+                    durMs = stats.elapsedMs,
+                    out = if (stats.missing > 0) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+                ),
+            )
+        }
+        return result
+    }
+
+    private fun quizQuestionsBlock(
+        bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?,
+        offset: Int, questionIds: Set<Int>?, stats: MediaStats,
     ): List<QuizQuestion> {
         val mixed = subjectIds?.takeIf { it.isNotEmpty() }?.sorted()?.toSet()
-        val cacheKey = "$bankId|$subjectId|$systemId|$limit|${mixed?.joinToString(",").orEmpty()}"
+        // Canonical explicit ids are part of the key: a redo of {7,9} must never reuse {8,9}.
+        val wanted = questionIds?.map { it.toLong() }?.filter { it > 0 }?.distinct()?.sorted()
+        if (questionIds != null && wanted.isNullOrEmpty()) return emptyList()
+        val idSignature = wanted?.joinToString(",").orEmpty()
+        val cacheKey = "$bankId|$subjectId|$systemId|$limit|$offset|" +
+            "${mixed?.joinToString(",").orEmpty()}|$idSignature"
         synchronized(quizQuestionsCache) { quizQuestionsCache[cacheKey]?.let { return it } }
-        if (limit <= 0) return emptyList()
+        if (limit <= 0 || offset < 0) return emptyList()
         val bank = discoverQuizDbs().firstOrNull { it.id == bankId } ?: return emptyList()
         val conn = db(bank.pack, bank.rel) ?: return emptyList()
         val dbPath = store.file(bank.pack, bank.rel)
@@ -1477,13 +1557,9 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             val corrAns: Long?, val title: String?, val subId: String?,
             val hint: String?, val ppl: Double?, val corr: Double?,
         )
-        // Read only the rows the block needs. A 40-question block touches 40 rows, not all 3,659 in
-        // the bank, so the first prompt is on screen in milliseconds instead of after a full decrypt.
-        val rawQuestions = conn.rows(
-            "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId, " +
-                "$hintExpr, $pplExpr, $corrExpr FROM Questions q$filter ORDER BY q.id LIMIT ?",
-            args + limit,
-        ) { st ->
+        val select = "SELECT q.id, q.question, q.explanation, q.corrAns, q.title, q.subId, " +
+            "$hintExpr, $pplExpr, $corrExpr FROM Questions q"
+        fun readRows(sql: String, sqlArgs: List<Any?>) = conn.rows(sql, sqlArgs) { st ->
             buildList {
                 while (st.step()) add(RawQuestion(
                     st.getLong(0), st.textOrNull(1), st.textOrNull(2),
@@ -1492,55 +1568,60 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 ))
             }
         }.orEmpty()
-        if (rawQuestions.isEmpty()) return emptyList()
+
+        // Read only the rows the block needs. A 40-question block touches 40 rows, not all 3,659 in
+        // the bank, so the first prompt is on screen in milliseconds instead of after a full decrypt.
+        // Explicit-id callers read only their own ids, in bounded chunks under SQLite's variable cap.
+        val selected = if (wanted != null) {
+            val all = ArrayList<RawQuestion>()
+            for (chunk in wanted.chunked(900)) {
+                val marks = chunk.joinToString(",") { "?" }
+                val chunkWhere = if (where.isEmpty()) " WHERE q.id IN ($marks)"
+                else "$filter AND q.id IN ($marks)"
+                all += readRows(
+                    "$select$chunkWhere ORDER BY q.id",
+                    args + chunk.map { it as Any? },
+                )
+            }
+            all.sortedBy { it.id }.drop(offset).take(limit)
+        } else {
+            readRows("$select$filter ORDER BY q.id LIMIT ? OFFSET ?", args + limit + offset)
+        }
+        if (selected.isEmpty()) {
+            synchronized(quizQuestionsCache) { cacheQuizQuestions(cacheKey, emptyList()) }
+            return emptyList()
+        }
 
         // rows() holds queryLock while its block runs. Read raw strings inside it, then decrypt
         // outside it: PBKDF2 + AES + gzip over thousands of cells would block Search for seconds.
-        // Fetch answers/refs for exactly the selected ids instead of joining every question in the
-        // subject — that was the 3–5 second wait before the first question appeared.
-        val ids = rawQuestions.map { it.id }
-        data class QueryPlan(
-            val answerSql: String, val answerArgs: List<Any?>,
-            val refSql: String, val refArgs: List<Any?>,
-        )
-        val plan = if (ids.size <= 900) {
-            // A bounded IN list keeps us well under SQLite's variable limit.
-            val marks = ids.joinToString(",") { "?" }
-            val idArgs = ids.map { it as Any? }
-            QueryPlan(
-                answerSql = "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage FROM Answers a " +
-                    "WHERE a.qId IN ($marks) ORDER BY a.qId, a.answerId",
-                answerArgs = idArgs,
-                refSql = "SELECT r.qId, r.refTitle, r.refLink FROM Refs r " +
-                    "WHERE r.qId IN ($marks) ORDER BY r.qId, r.id",
-                refArgs = idArgs,
-            )
-        } else {
-            // "All questions" can exceed the variable limit; fall back to the filtered join.
-            QueryPlan(
-                answerSql = "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage " +
-                    "FROM Answers a JOIN Questions q ON q.id = a.qId$filter ORDER BY a.qId, a.answerId",
-                answerArgs = args,
-                refSql = "SELECT r.qId, r.refTitle, r.refLink FROM Refs r " +
-                    "JOIN Questions q ON q.id = r.qId$filter ORDER BY r.qId, r.id",
-                refArgs = args,
-            )
-        }
-
+        // Answers/refs are fetched in id chunks too: no join over the whole subject, and no query
+        // with more than 900 bind variables even for a full-bank export.
+        val ids = selected.map { it.id }
         data class RawAnswer(val qid: Long, val answerId: Long, val text: String?, val pct: Long?)
         val rawAnswers = ArrayList<RawAnswer>()
-        conn.rows(plan.answerSql, plan.answerArgs) { st ->
-            while (st.step()) rawAnswers += RawAnswer(
-                st.getLong(0), st.getLong(1), st.textOrNull(2), st.longOrNull(3),
-            )
-        }
-
         data class RawRef(val qid: Long, val title: String, val link: String?)
         val rawRefs = ArrayList<RawRef>()
-        conn.rows(plan.refSql, plan.refArgs) { st ->
-            while (st.step()) {
-                val title = st.textOrNull(1) ?: continue
-                if (title.isNotBlank()) rawRefs += RawRef(st.getLong(0), title, st.textOrNull(2))
+        for (chunk in ids.chunked(900)) {
+            val marks = chunk.joinToString(",") { "?" }
+            val idArgs = chunk.map { it as Any? }
+            conn.rows(
+                "SELECT a.qId, a.answerId, a.answerText, a.correctPercentage FROM Answers a " +
+                    "WHERE a.qId IN ($marks) ORDER BY a.qId, a.answerId",
+                idArgs,
+            ) { st ->
+                while (st.step()) rawAnswers += RawAnswer(
+                    st.getLong(0), st.getLong(1), st.textOrNull(2), st.longOrNull(3),
+                )
+            }
+            conn.rows(
+                "SELECT r.qId, r.refTitle, r.refLink FROM Refs r " +
+                    "WHERE r.qId IN ($marks) ORDER BY r.qId, r.id",
+                idArgs,
+            ) { st ->
+                while (st.step()) {
+                    val title = st.textOrNull(1) ?: continue
+                    if (title.isNotBlank()) rawRefs += RawRef(st.getLong(0), title, st.textOrNull(2))
+                }
             }
         }
 
@@ -1558,14 +1639,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         val refs = HashMap<Long, MutableList<QuizRef>>()
         for (r in rawRefs) refs.getOrPut(r.qid) { ArrayList() } += QuizRef(r.title, r.link)
 
-        val result = rawQuestions.map { r ->
+        val result = selected.map { r ->
             val q = QBankCrypto.decrypt(r.id.toInt(), r.question)
             val e = QBankCrypto.decrypt(r.id.toInt(), r.explanation)
             schemes += q.scheme
             schemes += e.scheme
             val sub = r.subId?.substringBefore(',')?.trim()?.toIntOrNull()
-            val promptImgs = quizImagePaths(q.text, dbPath)
-            val explImgs = quizImagePaths(e.text, dbPath)
+            val promptImgs = quizImagePaths(q.text, dbPath, stats)
+            val explImgs = quizImagePaths(e.text, dbPath, stats)
             QuizQuestion(
                 id = r.id.toInt(),
                 subjectId = sub ?: subjectId ?: 0,
@@ -1598,6 +1679,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         quizDbs = null
         quizBanksCache = null
         synchronized(quizQuestionsCache) { quizQuestionsCache.clear() }
+        synchronized(mediaIndex) { mediaIndex.clear() }
         drugsCache = null
         docsCache = null
         clinicalCache = null
@@ -1621,6 +1703,60 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             RepoDiagnostic(
                 "cache_invalidate", target = "repo",
                 kv = Diagnostics.sanitizeKv("closed" to closed),
+                durMs = Diagnostics.elapsedMs(mark),
+            ),
+        )
+    }
+
+    /**
+     * Refresh just one freshly installed pack so a report can sample it immediately. This closes
+     * that pack's connections and media index and forgets its bank caches, but never publishes a
+     * global [changes] tick: the import flow does that once the installed list is really different.
+     */
+    override fun invalidatePack(packId: String) {
+        val mark = Diagnostics.mark()
+        val dir = store.find(packId)?.directory?.let { raw ->
+            runCatching { java.io.File(raw).canonicalPath }.getOrNull()
+        }
+        val prefix = dir?.let { it + java.io.File.separator }
+        fun underPack(path: String): Boolean {
+            val canonical = runCatching { java.io.File(path).canonicalPath }.getOrNull() ?: return false
+            return canonical == dir || (prefix != null && canonical.startsWith(prefix))
+        }
+
+        // discoverQuizDbs reads manifests only, so this stays cheap and opens nothing.
+        val bankIds = discoverQuizDbs().filter { it.pack == packId }.map { it.id }.toSet()
+        quizDbs = null
+        quizBanksCache = null
+        synchronized(quizQuestionsCache) {
+            for (key in quizQuestionsCache.keys.toList()) {
+                val id = key.substringBefore('|').toIntOrNull()
+                if (bankIds.isEmpty() || (id != null && id in bankIds)) quizQuestionsCache.remove(key)
+            }
+        }
+        if (dir != null) {
+            synchronized(mediaIndex) {
+                for (key in mediaIndex.keys.toList()) {
+                    if (key == dir || (prefix != null && key.startsWith(prefix))) mediaIndex.remove(key)
+                }
+            }
+        }
+        synchronized(tableIndexLock) { tableIndex = null }
+
+        // Snapshot under the map lock, then close each matching connection under its own lock.
+        val toClose = synchronized(connections) {
+            val copy = connections.filterKeys(::underPack)
+            copy.keys.forEach { connections.remove(it) }
+            copy.values.toList()
+        }
+        var closed = 0
+        toClose.forEach { conn ->
+            synchronized(conn) { if (runCatching { conn.close() }.isSuccess) closed++ }
+        }
+        diagnostic(
+            RepoDiagnostic(
+                "cache_invalidate_pack", target = "repo",
+                kv = Diagnostics.sanitizeKv("banks" to bankIds.size, "closed" to closed),
                 durMs = Diagnostics.elapsedMs(mark),
             ),
         )

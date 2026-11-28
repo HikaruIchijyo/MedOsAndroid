@@ -204,12 +204,15 @@ interface MedRepository {
 
     /**
      * Verbatim questions of one bank, narrowed to one subject and/or one system when given, in the
-     * bank's own id order. Answers and explanations come with them. [limit] caps how many are read:
+     * bank's own id order. Answers and explanations come with them. [limit]/[offset] page the bank:
      * a 40-question block must not decrypt a 3,659-question bank before it can show its first frame.
+     * [questionIds] selects an explicit set (an empty set means none) for redo, wrong-answer and
+     * flashcard views; those callers must not read the whole bank to pick a handful of rows.
      */
     fun quizQuestions(
         bankId: Int, subjectId: Int? = null, systemId: Int? = null,
         limit: Int = Int.MAX_VALUE, subjectIds: Set<Int>? = null,
+        offset: Int = 0, questionIds: Set<Int>? = null,
     ): List<QuizQuestion>
 
     /**
@@ -254,6 +257,14 @@ interface MedRepository {
      * files. Repositories that hold nothing open do not need to override this.
      */
     fun invalidate() {}
+
+    /**
+     * Drop cached state belonging to one installed pack after a fresh install or replacement. The
+     * default is a full invalidation; repositories with per-pack connections or media indexes can
+     * narrow it. Unlike [invalidate] this does NOT publish a global change: a report read is not an
+     * installed-pack change, and the import flow publishes that separately when it is real.
+     */
+    fun invalidatePack(packId: String) { invalidate() }
 }
 
 /** A table inside an installed pack. [rows] comes from the pack's manifest. */
@@ -335,7 +346,10 @@ object EmptyMedRepository : MedRepository {
     override fun searchSourceHealth(): List<Pair<String, Boolean>> = emptyList()
     override fun search(query: String): List<SearchHit> = emptyList()
     override fun quizBanks(): List<QuizBank> = emptyList()
-    override fun quizQuestions(bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?): List<QuizQuestion> = emptyList()
+    override fun quizQuestions(
+        bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?,
+        offset: Int, questionIds: Set<Int>?,
+    ): List<QuizQuestion> = emptyList()
     override fun dataStatus(fingerprint: String): DataStatus = DataStatus()
     override fun packTables(packId: String): List<PackTableRef> = emptyList()
     override fun tablePage(packId: String, relPath: String, table: String, offset: Int, limit: Int): TablePage? = null
