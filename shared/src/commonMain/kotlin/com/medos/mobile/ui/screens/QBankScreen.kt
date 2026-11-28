@@ -58,13 +58,17 @@ private fun Muted(t: String, m: Modifier = Modifier) =
 
 /**
  * A pack-supplied Q-Bank icon when the source shipped one beside its database, otherwise the
- * semantic fallback. The path is pack-relative, so it is resolved through the installed pack store.
+ * semantic fallback. The path is pack-relative, so it is resolved through the installed pack store
+ * on IO: store.file() does canonical-file checks and can materialise a lazy ZIP entry, neither of
+ * which belongs in composition. bankIcon() excludes lazy entries, so icons never extract here.
  */
 @Composable
 private fun BankIcon(packId: String, iconPath: String?, fallback: ImageVector, tone: Tone) {
     val packs = LocalPacks.current
-    val absolute = remember(packs, packId, iconPath) {
-        iconPath?.let { packs?.store?.file(packId, it) }
+    val absolute by produceState<String?>(null, packs, packId, iconPath) {
+        value = withContext(Dispatchers.IO) {
+            iconPath?.let { packs?.store?.file(packId, it) }
+        }
     }
     // A card is 40 dp: decode only what we draw, off the UI thread, and keep it cached by path.
     val bitmap = rememberPackImage(absolute, 96)

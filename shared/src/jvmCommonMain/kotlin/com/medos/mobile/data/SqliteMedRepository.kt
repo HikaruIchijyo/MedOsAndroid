@@ -1239,13 +1239,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     /**
      * A bank's own icon, as recorded in the pack manifest beside its database (NBME ships nbme.jpg,
-     * UWorld uworld.png, AMBOSS amboss.png, Mehlman mehlman.png, …). Only a small image in the same
-     * directory qualifies — question media folders are excluded — so nothing is invented here.
+     * UWorld uworld.png, AMBOSS amboss.png, Mehlman mehlman.png, …). Only a small, already-present
+     * image in the same directory qualifies — question media folders and lazy ZIP entries are
+     * excluded — so nothing is invented here and a first composition cannot materialise an entry.
      */
     private fun bankIcon(pack: InstalledPack, rel: String): String? {
         val dir = rel.substringBeforeLast('/')
         val images = pack.manifest.entries.filter { e ->
-            e.path.substringBeforeLast('/') == dir && e.bytes in 1..256_000 &&
+            !e.isLazy && e.path.substringBeforeLast('/') == dir && e.bytes in 1..256_000 &&
                 (e.path.endsWith(".png", true) || e.path.endsWith(".jpg", true) ||
                     e.path.endsWith(".jpeg", true) || e.path.endsWith(".webp", true))
         }

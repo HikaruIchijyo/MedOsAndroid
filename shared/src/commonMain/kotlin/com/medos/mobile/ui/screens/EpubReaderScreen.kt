@@ -85,6 +85,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+/** One IO parse yields the book plus the row metadata the LazyColumn needs. */
+private data class LoadedEpub(val book: EpubBook, val rows: List<EpubRow>, val chapterAt: IntArray)
+
 /**
  * A real in-app EPUB reader. The spine is flattened into one continuous list: every chapter is a
  * heading plus its selectable body inside a single [LazyColumn], so scrolling never stops at a
@@ -100,14 +103,22 @@ fun EpubReaderScreen(
     book: LibraryFile,
     onBack: () -> Unit,
 ) {
-    val epub by produceState<EpubBook?>(null, book.path) {
-        value = withContext(Dispatchers.IO) { loadEpubBook(book.path) }
+    // Parse and flatten the spine on IO. readingRows() scans and splits every chapter, so doing it
+    // in composition stalled the first frame of large books; the maps are ready before the list is.
+    val loaded by produceState<LoadedEpub?>(null, book.path) {
+        value = withContext(Dispatchers.IO) {
+            loadEpubBook(book.path)?.let { parsed ->
+                val rows = parsed.readingRows()
+                LoadedEpub(parsed, rows, IntArray(rows.size) { rows[it].chapter })
+            }
+        }
     }
+    val epub = loaded?.book
     val count = epub?.chapters?.size ?: 0
     // Heading + small body chunks. A whole chapter used to be one native TextView with thousands of
     // spans; LazyColumn now only composes the few slices actually on screen.
-    val rows = remember(epub) { epub?.readingRows().orEmpty() }
-    val chapterAt = remember(rows) { IntArray(rows.size) { rows[it].chapter } }
+    val rows = remember(loaded) { loaded?.rows.orEmpty() }
+    val chapterAt = remember(loaded) { loaded?.chapterAt ?: IntArray(0) }
     fun itemForChapter(target: Int): Int {
         if (count == 0) return 0
         val wanted = target.coerceIn(0, count - 1)
