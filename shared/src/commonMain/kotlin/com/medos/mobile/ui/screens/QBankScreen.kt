@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
+import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.QBankLane
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
@@ -92,12 +93,14 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     val bank = banks.firstOrNull { it.id == data.activeQuizBankId }
     var query by rememberSaveable { mutableStateOf("") }
     var subjectQuery by rememberSaveable { mutableStateOf("") }
-    // First picker level. Saved state keeps the chosen source across a process death; a source
-    // whose pack was uninstalled is dropped so we never show an empty family.
-    var family by rememberSaveable { mutableStateOf<String?>(null) }
-    // External families are scoped to their source database, so the same vendor under two sources
-    // never merges into one bank list. Core leaves this null.
-    var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    // First picker level. A family row's key encodes its lane and source id, so saving just that
+    // key keeps one selection across a process death. There is no separate family/sourceId state
+    // that could survive with a different scope and merge Core and External banks.
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups = remember(banks) { qbankGroups(banks) }
+    val selected = remember(groups, selectedKey) {
+        groups.firstOrNull { it.key == selectedKey && it.family.isNotBlank() }
+    }
     val families = remember(banks) { qbankFamilies(banks) }
 
     // Duration-only, like more_sheet_first_open: one structured line for the time from the first
@@ -107,23 +110,21 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         data.logEvent(Diagnostics.Phase.NAV, "qbank_first_open", durMs = Diagnostics.elapsedMs(opened))
     }
 
-    // A stale recent falls back here with a preselected family; consume that one-shot hint.
-    LaunchedEffect(Unit) {
-        data.activeQuizFamily?.let { hint ->
-            if (family == null) {
-                family = hint
-                sourceId = banks.firstOrNull { it.family == hint }?.sourceId?.ifBlank { null }
+    // A stale recent falls back here with a preselected family. Its hint only carries a family
+    // name, so resolve it against the live rows instead of guessing from the first bank: the row
+    // we pick supplies both its lane and its source scope. Wait for banks before consuming it.
+    LaunchedEffect(groups) {
+        val hint = data.activeQuizFamily ?: return@LaunchedEffect
+        if (selectedKey == null) {
+            groups.firstOrNull { it.family == hint && it.banks.isNotEmpty() }?.let { row ->
+                selectedKey = row.key
             }
-            data.activeQuizFamily = null
         }
+        if (banks.isNotEmpty()) data.activeQuizFamily = null
     }
 
-    LaunchedEffect(families) {
-        if (family != null && family !in families) {
-            family = null
-            sourceId = null
-        }
-    }
+    // A selection whose pack was uninstalled no longer resolves to a row, so the picker simply
+    // falls back to the family level; no separate reset can leave a stale lane/sourceId behind.
 
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
@@ -143,13 +144,14 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         subjectQuery = ""
     }
 
-    // Back walks subjects → banks → sources, then leaves Q-Bank to the parent.
-    PlatformBackHandler(enabled = bank != null || family != null) {
-        if (bank != null) leaveBank() else { family = null; sourceId = null }
+    // Back walks subjects → banks → sources, then leaves Q-Bank to the parent. Clearing the one
+    // key drops the lane and source scope together.
+    PlatformBackHandler(enabled = bank != null || selected != null) {
+        if (bank != null) leaveBank() else selectedKey = null
     }
 
     if (bank == null) {
-        if (family == null || families.isEmpty()) {
+        if (selected == null || families.isEmpty()) {
             FamilyPicker(
                 families = families, banks = banks, loading = !rd.loaded,
                 query = query, onQuery = { query = it },
@@ -170,20 +172,18 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 },
                 onIncorrect = { onOpen("incorrect") },
                 onPick = { picked ->
-                    family = picked.family
-                    sourceId = picked.sourceId.ifBlank { null }
+                    selectedKey = picked.key
                     query = ""
                 },
             )
         } else {
+            val row = selected!!
             BankPicker(
-                family = family!!, banks = banks.filter { b ->
-                    b.family == family && (sourceId == null || b.sourceId == sourceId)
-                },
+                family = row.family, banks = banksForGroup(banks, row),
                 repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
-                onBack = { family = null; sourceId = null; query = "" },
+                onBack = { selectedKey = null; query = "" },
                 onPick = { picked ->
                     data.activeQuizBankId = picked.id
                     data.activeQuizSubjectId = null
@@ -388,11 +388,13 @@ private fun FamilyPicker(
                 item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
             }
             items(grouped, key = { it.key }) { row ->
+                // Family rows carry lane/source for selection scope, so they must be tested as
+                // families first — otherwise the lane/source header branches swallow them.
                 when {
+                    row.family.isNotBlank() -> FamilyCard(row.family, row.banks, progress) { onPick(row) }
                     row.lane != null -> SectionLabel("${row.laneTitle} · ${laneCounts[row.lane] ?: 0} banks")
                     row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
                     row.step.isNotBlank() -> SectionLabel(row.step)
-                    else -> FamilyCard(row.family, row.banks, progress) { onPick(row) }
                 }
             }
         }

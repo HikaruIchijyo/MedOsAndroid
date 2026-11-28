@@ -7,7 +7,9 @@ import com.medos.mobile.data.packs.PackEntryInfo
 import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
+import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.QBankLane
+import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
@@ -78,7 +80,9 @@ object QBankFamilySelfTest {
             QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld", origin = "first_party"),
         )
         val rows = qbankGroups(external)
-        val sourceRows = rows.filter { it.sourceId.isNotBlank() }
+        // Only source headers carry a source label; family rows carry the source id as their
+        // selection scope, so count headers here rather than every row with a source id.
+        val sourceRows = rows.filter { it.key.startsWith("source:") }
         check("one source id gives one External source group",
             sourceRows.map { it.sourceId } == listOf("src-medical", "src-other"),
             sourceRows.map { it.sourceId }.joinToString())
@@ -93,7 +97,35 @@ object QBankFamilySelfTest {
         check("Core vendors have no source layer",
             rows.none { it.family == "UWorld" && it.sourceId.isNotBlank() })
         check("Core and External lanes stay separate",
-            rows.count { it.lane != null } == 2)
+            rows.count { it.key.startsWith("lane:") } == 2)
+
+        // BUG 1: a family tap resolves through the row's lane + source scope. The same "NBME"
+        // family in Core and in two External sources must give exactly one bank per tap, never a
+        // merged list. This is the pure core of the picker bug — no Compose or state involved.
+        val scopedBanks = listOf(
+            QuizBank(31, "NBME Core", "medos-qbanks", 1, family = "NBME", origin = "first_party",
+                sourceId = "core-source", sourceTitle = "NBME Core"),
+            QuizBank(32, "NBME Ext A", "medos-data-a", 1, family = "NBME", origin = "imported",
+                sourceId = "src-a", sourceTitle = "Database A"),
+            QuizBank(33, "NBME Ext B", "medos-data-b", 1, family = "NBME", origin = "imported",
+                sourceId = "src-b", sourceTitle = "Database B"),
+        )
+        val scopedRows = qbankGroups(scopedBanks).filter { it.family == "NBME" }
+        val coreNbmeRow = scopedRows.firstOrNull { it.lane == QBankLane.CORE }
+        val extANbmeRow = scopedRows.firstOrNull { it.lane == QBankLane.EXTERNAL && it.sourceId == "src-a" }
+        check("family rows carry their own lane and source scope",
+            scopedRows.size == 3 && coreNbmeRow != null && extANbmeRow != null &&
+                coreNbmeRow.sourceId == "" && extANbmeRow.sourceId == "src-a",
+            scopedRows.map { "${it.key}:${it.lane}:${it.sourceId}" }.joinToString())
+        check("Core NBME family never shows an External NBME bank",
+            coreNbmeRow != null && banksForGroup(scopedBanks, coreNbmeRow).map { it.id } == listOf(31))
+        check("External NBME family never shows Core or another source's NBME bank",
+            extANbmeRow != null && banksForGroup(scopedBanks, extANbmeRow).map { it.id } == listOf(32))
+        check("a scoped family row with no matching bank yields nothing",
+            banksForGroup(scopedBanks, QBankGroup(
+                key = "family:EXTERNAL:src-z:NBME", lane = QBankLane.EXTERNAL,
+                sourceId = "src-z", family = "NBME",
+            )).isEmpty())
 
         // ── Repository-level: incremental subject/family import, no restart ──────────────────────
         val work = createTempDirectory("medos-qbank-family-selftest").toFile()
@@ -216,7 +248,7 @@ object QBankFamilySelfTest {
                 importedBanks.map { "${it.packId}/${it.sourceId}" }.joinToString())
             val importedGroups = qbankGroups(importedBanks)
             check("two medos-data packs collapse to one External group",
-                importedGroups.count { it.sourceId == "shared-source" } == 1 &&
+                importedGroups.count { it.key.startsWith("source:") && it.sourceId == "shared-source" } == 1 &&
                     importedGroups.count { it.family == "NBME" || it.family == "Prometric" } == 2,
                 importedGroups.map { "${it.key}:${it.family}" }.joinToString())
             check("source title comes from DB metadata, not the ZIP",

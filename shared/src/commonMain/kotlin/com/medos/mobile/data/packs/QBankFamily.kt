@@ -104,6 +104,28 @@ data class QBankGroup(
 )
 
 /**
+ * The banks a family row actually owns. A family row carries the same lane and source scope its key
+ * encodes, so a Core "NBME" tap can never show an imported "NBME" bank (or vice versa). Core has no
+ * source layer — all of its banks share the PC-data scope — while External is scoped to the source
+ * database id. Pure, so the picker's filter can be tested without Compose.
+ */
+fun banksForGroup(banks: List<QuizBank>, group: QBankGroup): List<QuizBank> {
+    if (group.family.isBlank()) return emptyList()
+    return banks.filter { bank ->
+        if (bank.family != group.family) return@filter false
+        when (group.lane) {
+            QBankLane.CORE -> Unit // sourceId is deliberately not part of the Core scope
+            QBankLane.EXTERNAL, null ->
+                if (group.sourceId.isNotBlank() && bank.sourceId.trim() != group.sourceId.trim()) {
+                    return@filter false
+                }
+        }
+        if (group.lane != null && qbankLane(bank) != group.lane) return@filter false
+        true
+    }
+}
+
+/**
  * Group banks for the picker. Core (our original PC data) goes straight to vendor families;
  * External is keyed by the source database id, never by the install folder or pack id, so several
  * packs from one source show as one group with their vendors beneath it. Step headers appear only
@@ -140,6 +162,8 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
                     sourceTitle = label,
                 )
             }
+            // The family row must carry the whole scope its key encodes. Without lane/sourceId a
+            // picked family falls back to the first bank with that name, merging Core and External.
             val prefix = if (sourceId.isBlank()) lane.name else "$lane.name:$sourceId"
             val steps = linkedMapOf<String, MutableList<Pair<String, List<QuizBank>>>>()
             val plain = ArrayList<Pair<String, List<QuizBank>>>()
@@ -151,11 +175,17 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
             steps.forEach { (step, entries) ->
                 out += QBankGroup(key = "step:$prefix:$step", step = step)
                 entries.forEach { (family, inFamily) ->
-                    out += QBankGroup(key = "family:$prefix:$family", family = family, banks = inFamily)
+                    out += QBankGroup(
+                        key = "family:$prefix:$family", lane = lane, sourceId = sourceId,
+                        family = family, banks = inFamily,
+                    )
                 }
             }
             plain.forEach { (family, inFamily) ->
-                out += QBankGroup(key = "family:$prefix:$family", family = family, banks = inFamily)
+                out += QBankGroup(
+                    key = "family:$prefix:$family", lane = lane, sourceId = sourceId,
+                    family = family, banks = inFamily,
+                )
             }
         }
     }
