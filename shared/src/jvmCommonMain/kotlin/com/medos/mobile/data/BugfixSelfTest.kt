@@ -13,6 +13,8 @@ import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.ResourceDbV3
 import com.medos.mobile.data.packs.ResourceManifestV3
 import com.medos.mobile.data.packs.ResourceV3Json
+import com.medos.mobile.data.packs.canStartRefresh
+import com.medos.mobile.data.packs.refreshing
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.importNeedsRefresh
 import com.medos.mobile.ui.installedPackFingerprint
@@ -360,6 +362,18 @@ object BugfixSelfTest {
         } finally {
             work.deleteRecursively()
         }
+
+        // ── Pull-to-refresh: one gesture at a time, never while loading or scanning ──
+        check("refresh · indicator while loading, scanning or in flight",
+            refreshing(false, false, false) &&
+                refreshing(true, true, false) &&
+                refreshing(true, false, true) &&
+                !refreshing(true, false, false))
+        check("refresh · a pull starts only from a settled list",
+            canStartRefresh(true, false, false) &&
+                !canStartRefresh(false, false, false) &&
+                !canStartRefresh(true, true, false) &&
+                !canStartRefresh(true, false, true))
 
         lines += if (failures == 0) "BUGFIX SELFTEST OK · ${lines.size} checks"
         else "BUGFIX SELFTEST FAILED · $failures of ${lines.size}"

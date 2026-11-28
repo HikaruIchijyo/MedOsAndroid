@@ -115,6 +115,20 @@ fun qualifiedBankTitles(banks: List<QuizBank>): Map<Int, String> {
 }
 
 /**
+ * Whether a pull-to-refresh indicator should show: before the first load, during a Modules scan, or
+ * while this screen's reload is in flight. Pure; the composable only paints the result.
+ */
+fun refreshing(loaded: Boolean, scanning: Boolean, inFlight: Boolean): Boolean =
+    !loaded || scanning || inFlight
+
+/**
+ * Whether a pull may start a refresh. A second pull while loading/scanning/in-flight is ignored, so
+ * one gesture never stacks two reloads. Pure.
+ */
+fun canStartRefresh(loaded: Boolean, scanning: Boolean, inFlight: Boolean): Boolean =
+    loaded && !scanning && !inFlight
+
+/**
  * One display row of the Q-Bank picker: a source header, an optional Step header, or a family with
  * its real banks. Pure so grouping can be checked without Compose.
  */

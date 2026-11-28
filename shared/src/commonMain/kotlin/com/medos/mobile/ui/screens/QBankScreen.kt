@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -29,10 +30,12 @@ import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.banksForGroup
+import com.medos.mobile.data.packs.canStartRefresh
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.data.packs.qualifiedBankTitles
+import com.medos.mobile.data.packs.refreshing
 import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.saveMedOsFile
@@ -91,6 +94,17 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     val rd = LocalRepoData.current
     val banks = rd.quizBanks
     val bank = banks.firstOrNull { it.id == data.activeQuizBankId }
+    var refreshInFlight by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val isRefreshing = refreshing(rd.loaded, false, refreshInFlight)
+    val onRefresh: () -> Unit = {
+        if (canStartRefresh(rd.loaded, false, refreshInFlight)) {
+            refreshInFlight = true
+            scope.launch {
+                try { rd.reload() } finally { refreshInFlight = false }
+            }
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var subjectQuery by rememberSaveable { mutableStateOf("") }
     // First picker level. A family row's key encodes its source scope, so saving just that key
@@ -155,6 +169,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (selected == null || families.isEmpty()) {
             FamilyPicker(
                 families = families, banks = banks, loading = !rd.loaded,
+                refreshing = isRefreshing, onRefresh = onRefresh,
                 query = query, onQuery = { query = it },
                 progress = data.quizProgress, resume = data.quizResume, onBack = onBack,
                 onResume = { saved ->
@@ -286,9 +301,11 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
  * The top level groups the many per-exam banks by their source family — NBME's assessment forms,
  * UWorld's steps, Mehlman's books — so a flat wall of 60 banks becomes a short list of sources.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FamilyPicker(
     families: List<String>, banks: List<QuizBank>, loading: Boolean,
+    refreshing: Boolean, onRefresh: () -> Unit,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
     resume: QuizResume?, onBack: (() -> Unit)?,
     onResume: (QuizResume) -> Unit, onIncorrect: () -> Unit, onPick: (QBankGroup) -> Unit,
@@ -316,82 +333,88 @@ private fun FamilyPicker(
     val resumeBank = resume?.let { saved -> banks.firstOrNull { it.id == saved.bankId } }
     val resumeSubject = resumeBank?.usableSubjects?.firstOrNull { it.id == resume?.subjectId }
 
-    LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = listPadding(main = onBack == null),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
     ) {
-        item {
-            ScreenHeader(
-                "Q-Bank",
-                if (families.isEmpty()) "Questions from your imported packs"
-                else "${families.size} providers · ${banks.size} banks · ${thousands(totalQuestions)} questions",
-                onBack,
-            ) {
-                TabBadge()
-                if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
-            }
-        }
-        // A saved session always gets its Resume card, even if its pack was removed: the label
-        // then falls back to the saved ids so the user knows what they are reopening.
-        if (resume != null) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = listPadding(main = onBack == null),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             item {
-                ResumeCard(
-                    bankName = resumeBank?.name,
-                    subjectName = resumeSubject?.name,
-                    resume = resume,
-                    answered = resumeBank?.let { progress.answered(it.id) } ?: 0,
-                ) { onResume(resume) }
+                ScreenHeader(
+                    "Q-Bank",
+                    if (families.isEmpty()) "Questions from your imported packs"
+                    else "${families.size} providers · ${banks.size} banks · ${thousands(totalQuestions)} questions",
+                    onBack,
+                ) {
+                    TabBadge()
+                    if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
+                }
             }
-        }
-        if (wrong > 0) {
-            item {
-                MedCard(onClick = onIncorrect) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(x.rose.bg), contentAlignment = Alignment.Center) {
-                                Text("$wrong", style = MaterialTheme.typography.titleMedium, color = x.rose.fg, fontWeight = FontWeight.Bold)
+            // A saved session always gets its Resume card, even if its pack was removed: the label
+            // then falls back to the saved ids so the user knows what they are reopening.
+            if (resume != null) {
+                item {
+                    ResumeCard(
+                        bankName = resumeBank?.name,
+                        subjectName = resumeSubject?.name,
+                        resume = resume,
+                        answered = resumeBank?.let { progress.answered(it.id) } ?: 0,
+                    ) { onResume(resume) }
+                }
+            }
+            if (wrong > 0) {
+                item {
+                    MedCard(onClick = onIncorrect) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(x.rose.bg), contentAlignment = Alignment.Center) {
+                                    Text("$wrong", style = MaterialTheme.typography.titleMedium, color = x.rose.fg, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("Review incorrect answers", style = MaterialTheme.typography.titleMedium)
+                                    Muted("$wrong to review · see your answer and redo just these")
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text("Review incorrect answers", style = MaterialTheme.typography.titleMedium)
-                                Muted("$wrong to review · see your answer and redo just these")
-                            }
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
-        }
-        if (loading && families.isEmpty()) {
-            item { SkeletonList(3) }
-        } else if (families.isEmpty()) {
-            item {
-                MedCard {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("No question bank is installed", style = MaterialTheme.typography.titleMedium)
-                        Muted("Import a Q-bank pack in Settings › Modules. Questions, answers, explanations and references are copied verbatim from the source.")
+            if (loading && families.isEmpty()) {
+                item { SkeletonList(3) }
+            } else if (families.isEmpty()) {
+                item {
+                    MedCard {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("No question bank is installed", style = MaterialTheme.typography.titleMedium)
+                            Muted("Import a Q-bank pack in Settings › Modules. Questions, answers, explanations and references are copied verbatim from the source.")
+                        }
+                    }
+                }
+            } else {
+                item { SearchField(query, onQuery, "Search sources and banks") }
+                if (needle.isNotEmpty()) item {
+                    Muted("${shown.size} of ${families.size} sources match “$needle”.", Modifier.padding(horizontal = 16.dp))
+                }
+                if (shown.isEmpty()) {
+                    item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
+                }
+                items(grouped, key = { it.key }) { row ->
+                    // Family rows carry their source scope for selection, so they must be tested as
+                    // families first — otherwise the source/step header branches swallow them.
+                    when {
+                        row.family.isNotBlank() -> FamilyCard(row.displayTitle.ifBlank { row.family }, row.banks, progress) { onPick(row) }
+                        row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
+                        row.step.isNotBlank() -> SectionLabel(row.step)
                     }
                 }
             }
-        } else {
-            item { SearchField(query, onQuery, "Search sources and banks") }
-            if (needle.isNotEmpty()) item {
-                Muted("${shown.size} of ${families.size} sources match “$needle”.", Modifier.padding(horizontal = 16.dp))
-            }
-            if (shown.isEmpty()) {
-                item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
-            }
-            items(grouped, key = { it.key }) { row ->
-                // Family rows carry their source scope for selection, so they must be tested as
-                // families first — otherwise the source/step header branches swallow them.
-                when {
-                    row.family.isNotBlank() -> FamilyCard(row.displayTitle.ifBlank { row.family }, row.banks, progress) { onPick(row) }
-                    row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
-                    row.step.isNotBlank() -> SectionLabel(row.step)
-                }
-            }
+            item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
         }
-        item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
     }
 }
 
