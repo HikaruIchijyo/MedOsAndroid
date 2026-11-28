@@ -1,6 +1,6 @@
 name: build
 
-# One pre-release per build, tagged v0.1.<run number>. Every push to `dev` or `kate` (stable) is
+# One pre-release per build, tagged v0.2.0.<run number>. Every push to `dev` or `kate` (stable) is
 # checked first; only a green check builds the APK. The data-core rewrite is verified on demand via
 # workflow_dispatch (manual run) so work-in-progress commits do not trigger a build. Mobile is the
 # only shipped target in this phase — the desktop/other platform jobs are enabled in Phase 7, once
@@ -16,8 +16,8 @@ permissions:
   contents: write
 
 env:
-  BASE_VERSION: "0.1"
-  TAG: v0.1.${{ github.run_number }}
+  BASE_VERSION: "0.2.0"
+  TAG: v0.2.0.${{ github.run_number }}
 
 jobs:
   check:
@@ -98,7 +98,7 @@ jobs:
             -storepass medoscI -keypass medoscI \
             -dname "CN=MedOS CI, OU=CI, O=MedOS, L=NA, ST=NA, C=US"
 
-      - name: Build release APK (version 0.1.${{ github.run_number }})
+      - name: Build release APK (version 0.2.0.${{ github.run_number }})
         run: |
           ./gradlew :androidApp:assembleRelease \
             -Pmedos.build=${{ github.run_number }} \

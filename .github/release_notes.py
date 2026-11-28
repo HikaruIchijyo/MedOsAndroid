@@ -9,19 +9,19 @@ tag, build, sha = sys.argv[1], sys.argv[2], sys.argv[3]
 
 
 def normalise(text: str) -> str:
-    """Drop leading markdown marks and emoji so `## 🧪 Unreleased` matches `unreleased`."""
+    """Drop leading markdown marks and emoji so `## ✨ 0.2.0` matches `0.2.0`."""
     return re.sub(r"^[^A-Za-z0-9]+", "", text.strip()).lower()
 
 
 def section(text: str, heading: str) -> str:
-    """Return the markdown under a `## heading` block, up to the next `## `."""
+    """Return the markdown under a `## heading` block, up to the next `## `. A trailing ` - date` is ignored."""
     lines = text.splitlines()
     out, active = [], False
     for line in lines:
         if line.startswith("## "):
             if active:
                 break
-            active = normalise(line) == heading.lower()
+            active = normalise(line).split(" - ", 1)[0] == heading.lower()
             continue
         if active:
             out.append(line)
@@ -29,15 +29,15 @@ def section(text: str, heading: str) -> str:
 
 
 changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
-highlights = section(changelog, "Unreleased")
+highlights = section(changelog, "0.2.0")
 
-print(f"""# 🩺 MedOS 0.1 · build {build}
+print(f"""# 🩺 MedOS 0.2.0 · build {build}
 
 `{sha[:7]}` · checked by CI, then published as the single current pre-release. Older builds and
 their tags are retired automatically.
 
 ## 📲 Download
-- **Android:** `MedOS-0.1.{build}-android.apk` — installable on Android 8.0+ (API 26+).
+- **Android:** `MedOS-0.2.0.{build}-android.apk` — installable on Android 8.0+ (API 26+).
 - **Checksum:** `SHA256SUMS.txt`
 
 ## ✨ What is new

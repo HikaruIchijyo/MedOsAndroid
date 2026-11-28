@@ -1,14 +1,8 @@
 # Changelog
 
-All notable changes to MedOS. The installed app reports `0.2.0`; CI tags and APK names still use
-`0.1.<build>` numbering. The format follows
+All notable changes to MedOS. The installed app reports `0.2.0`, and CI tags and APK names use
+`0.2.0.<build>` numbering. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
-## Unreleased
-
-- H3 gate and the device acceptance checks in [WHAT_TO_TEST.md](WHAT_TO_TEST.md).
-- Manual CI on `rewrite/data-core` — run it from the Actions tab.
-- Deletion approvals stay behind explicit user confirmation.
 
 ## 0.2.0 - 2026-11-28
 
@@ -24,7 +18,7 @@ All notable changes to MedOS. The installed app reports `0.2.0`; CI tags and APK
 ### Changed
 
 - **Import and docs** — packs shared from other apps survive restart without removing earlier imports; `rewrite/data-core` builds only when triggered from the Actions tab; docs are reference-only with source names removed.
-- **Flat family picker** — the Q-Bank list shows source-scoped family cards only; titles stay verbatim except six shipped canonical labels and gain a source qualifier only when the same title appears in more than one source.
+- **Family → bank → subject picker** (`1ae5df4`, `14447f6`) — the Q-Bank list shows one card per family, grouping every installed bank that names it regardless of source. Family titles stay verbatim except six shipped canonical labels; a bank title gains a source qualifier only when the same bank name appears in more than one source. Tapping a card opens its banks, then a bank's subjects; a remembered family that is no longer installed falls back to the family list.
 - **Readable folders, stable ids** (`f0dccc6`) — installed packs migrate from `<id>` folders to readable titles with a v3-safe identity migration; bank ids, recents and deep links stay stable, and blocked renames are reported in `.folder-migration-warnings.log`.
 - **Oldest-first logs** (`4cf7711`) — the timeline, log sheet and exports now read oldest → newest, with the latest event at the bottom.
 - **Lighter More sheet** (`125bfa3`) — the first open and first scroll compose a bounded set of tiles instead of the whole sheet.
@@ -33,6 +27,7 @@ All notable changes to MedOS. The installed app reports `0.2.0`; CI tags and APK
 
 ### Fixed
 
+- **Off-thread pack images** (`fcd42e6`) — Q-Bank icons and question/reader figures decode on the IO dispatcher at the size they are drawn, so scrolling no longer stalls the UI thread and a recycled row never paints another row's figure while its decode is pending.
 - **Startup cache fingerprint** (`affc424`) — priming now waits for the installed-pack snapshot before reading the cache, so a complete snapshot is no longer judged against the empty seed. A mismatched cache paints only bank and drug titles for continuity, never stale clinical identities; this removes the stall on the first Q-Bank open.
 - **Q-Bank origin and first-scroll cost** (`3838012`) — a missing publisher catalog no longer stamps `imported` into every manifest; unknown ids stay blank so the repository's id fallback decides. Q-Bank icons decode at card size and the family picker counts wrong answers per bank instead of scanning every record for every bank.
 
