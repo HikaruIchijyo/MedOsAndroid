@@ -168,7 +168,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     if (bank == null) {
         if (selected == null || families.isEmpty()) {
             FamilyPicker(
-                families = families, banks = banks, loading = !rd.loaded,
+                families = families, banks = banks, titles = bankTitles, loading = !rd.loaded,
                 refreshing = isRefreshing, onRefresh = onRefresh,
                 query = query, onQuery = { query = it },
                 progress = data.quizProgress, resume = data.quizResume, onBack = onBack,
@@ -304,7 +304,7 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FamilyPicker(
-    families: List<String>, banks: List<QuizBank>, loading: Boolean,
+    families: List<String>, banks: List<QuizBank>, titles: Map<Int, String>, loading: Boolean,
     refreshing: Boolean, onRefresh: () -> Unit,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
     resume: QuizResume?, onBack: (() -> Unit)?,
@@ -359,7 +359,7 @@ private fun FamilyPicker(
             if (resume != null) {
                 item {
                     ResumeCard(
-                        bankName = resumeBank?.name,
+                        bankName = resumeBank?.let { titles[it.id] } ?: resumeBank?.name,
                         subjectName = resumeSubject?.name,
                         resume = resume,
                         answered = resumeBank?.let { progress.answered(it.id) } ?: 0,
@@ -461,7 +461,7 @@ private fun BankPicker(
     val x = Med.extras
     val tone = x.amber
     val needle = query.trim()
-    val shown = remember(banks, needle) {
+    val shown = remember(banks, titles, needle) {
         val matching = if (needle.isEmpty()) banks
         else banks.filter { b ->
             (titles[b.id] ?: b.name).contains(needle, true) ||

@@ -94,6 +94,14 @@ object QBankFamilySelfTest {
         check("source labels strip paths and install prefixes",
             displaySourceTitle("INCOMING-medos-data/files/Medical Database.db") == "Medical Database" &&
                 displaySourceTitle("/sdcard/MedOs/medos-Form 1.zip") == "Form 1")
+        val blankTitleRows = qbankGroups(listOf(
+            QuizBank(65, "A", "p", 1, family = "NBME", sourceId = "src-blank-a", sourceTitle = ""),
+            QuizBank(66, "B", "p", 1, family = "NBME", sourceId = "src-blank-b", sourceTitle = "   "),
+        )).filter { it.key.startsWith("source:") }
+        check("blank source titles keep distinct source headers",
+            blankTitleRows.map { it.sourceTitle } == listOf("src-blank-a", "src-blank-b") &&
+                blankTitleRows.map { it.sourceTitle }.toSet().size == 2,
+            blankTitleRows.map { it.sourceId to it.sourceTitle }.joinToString())
         check("grouping is flat and source-scoped",
             rows.all { row ->
                 row.key.startsWith("source:") || row.key.startsWith("step:") || row.key.startsWith("family:")

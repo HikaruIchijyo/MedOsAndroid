@@ -1216,80 +1216,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private var quizBanksCache: List<QuizBank>? = null
 
     /**
-     * The vendor a question bank belongs to, read from its own database name — never invented.
-     * A raw phone archive groups UWorld banks under the generic folder `data/qbank/step1/`, so the
-     * installed pack is titled "Question Banks"; the file name still says "uworld". The vendor must
-     * win over that generic label, otherwise the UI shows "Question Banks · uworldSTEP1…" (plan B1).
-     */
-    private fun vendorLabel(text: String): String? {
-        val n = text.lowercase()
-        return when {
-            "amboss" in n -> "AMBOSS"
-            "uworld" in n -> "UWorld"
-            "nbme" in n -> "NBME"
-            "mehlman" in n -> "Mehlman"
-            "boardvitals" in n -> "BoardVitals"
-            "mksap" in n -> "MKSAP"
-            else -> null
-        }
-    }
-
-    /**
-     * A distinguishing token read only from the DB file/folder name — never from the vendor word or
-     * a generic pack title. Examples: `Step 1`, `Form 1`, or a pack number such as `7`. A four-digit
-     * year such as `2025` is a source year, not a distinguishing token, so it is skipped.
-     */
-    private fun pathToken(text: String): String? {
-        val path = text.replace('\\', '/')
-        // A spelled-out exam/form label is more readable than the bare digits that may follow it
-        // (e.g. `STEP1-2026`, `nbme-form-1`, or `Step 12025` where the year is glued on). Skip a
-        // four-digit year so the label carries the exam form, not the source year.
-        val labelled = Regex("(?i)(?:usmle[ \\-]*)?(step|form)[ \\-_]?([0-9]+[a-z]?)")
-            .findAll(path).mapNotNull { m ->
-                var digits = m.groupValues[2].takeWhile { it.isDigit() }
-                val letter = m.groupValues[2].removePrefix(digits)
-                // A run like `12025` is a step/form number glued to a four-digit source year.
-                // Strip the trailing year so the token is the exam form, not the year.
-                if (digits.length > 2) {
-                    val year = Regex("(19|20)[0-9]{2}$").find(digits)?.value
-                    if (year != null) digits = digits.removeSuffix(year)
-                }
-                if (digits.isEmpty() || digits.length == 4) null
-                else "${m.groupValues[1].lowercase().replaceFirstChar { it.uppercaseChar() }} ${
-                    if (letter.isNotEmpty()) digits + letter.uppercase() else digits
-                }"
-            }.firstOrNull()
-        if (labelled != null) return labelled
-        // Otherwise fall back to the first non-year number in the path. Years (four digits) are
-        // source metadata, not pack identity — Mehlman 7 of 2025 must read "Mehlman 7", not 2025.
-        return Regex("(?<![0-9])[0-9]+(?![0-9])").findAll(path)
-            .map { it.value }.firstOrNull { it.length != 4 }
-    }
-
-    /**
-     * A third-party qbank zip keeps its identity in the folder its DB was zipped under, for example
-     * `data/SampleVendor_Ethics/Ethics.db`. There is no vendor word for [vendorLabel] to match, so without
-     * this the bank shows the converter's generic "Medical Databases" title. Use the folder name as
-     * a readable fallback (never hard-coded to one vendor); generic storage folders are skipped.
-     */
-    private fun folderLabel(file: String): String? {
-        val parts = file.replace('\\', '/').split('/')
-        if (parts.size < 2) return null
-        val folder = parts[parts.size - 2].trim()
-        if (folder.length < 3 || folder.startsWith(".")) return null
-        if (folder.equals("data", true) || folder.equals("media", true) || folder.equals("qbank", true) ||
-            folder.equals("databases", true) || folder.equals("files", true)) return null
-        return folder.replace('_', ' ').replace('-', ' ').split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .joinToString(" ") { it.replaceFirstChar { c -> c.uppercaseChar() } }
-            .takeIf { it.isNotBlank() }
-    }
-
-    /**
      * A bank's name is the source string verbatim: no pack-id or vendor prefix removal, no path or
      * extension stripping, no case change, no token appended. The database's own file name (as
      * recorded in the manifest) is the bank; the pack title is only a fallback when no DB path is
-     * available. `pathToken()` still drives step detection, but never rewrites a name.
+     * available. Step detection lives in QBankFamily.stepOf and never rewrites a name.
      */
     private fun bankName(packTitle: String, rel: String): String {
         val raw = rel.substringAfterLast('/').substringAfterLast('\\')

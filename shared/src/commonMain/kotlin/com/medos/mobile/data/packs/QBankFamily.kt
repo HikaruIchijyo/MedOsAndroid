@@ -186,10 +186,11 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
         bySource.getOrPut(sourceScope(bank)) { linkedMapOf() }
             .getOrPut(family) { ArrayList() } += bank
     }
-    fun labelFor(scope: String, families: LinkedHashMap<String, MutableList<QuizBank>>): String =
-        displaySourceTitle(families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty())
-            .takeIf { it.isNotBlank() }
-            ?: scope
+    fun labelFor(scope: String, families: LinkedHashMap<String, MutableList<QuizBank>>): String {
+        val raw = families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty()
+        return if (raw.isBlank()) scope
+        else displaySourceTitle(raw).takeIf { it.isNotBlank() } ?: scope
+    }
 
     val sources = bySource.entries.sortedWith { a, b ->
         alphaThenKey(labelFor(a.key, a.value), labelFor(b.key, b.value), a.key, b.key)
