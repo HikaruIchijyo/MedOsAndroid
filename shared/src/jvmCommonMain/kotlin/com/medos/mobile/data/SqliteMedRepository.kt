@@ -1235,6 +1235,16 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     /**
+     * The Mehlman pack number, read only from digits in the DB file/folder name. A four-digit year
+     * such as `2025` is a source year, not a pack number, so it is skipped.
+     */
+    private fun mehlmanToken(text: String): String? {
+        val candidates = Regex("(?<![0-9])[0-9]+(?![0-9])").findAll(text.replace('\\', '/'))
+            .map { it.value }
+        return candidates.firstOrNull { it.length != 4 }
+    }
+
+    /**
      * A third-party qbank zip keeps its identity in the folder its DB was zipped under, for example
      * `data/SampleVendor_Ethics/Ethics.db`. There is no vendor word for [vendorLabel] to match, so without
      * this the bank shows the converter's generic "Medical Databases" title. Use the folder name as
@@ -1264,7 +1274,20 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private fun bankName(packTitle: String, packId: String, file: String, multiple: Boolean, rel: String = file): String {
         val title = vendorLabel(rel) ?: folderLabel(rel) ?: packTitle
         if (file.isBlank()) return title
-        if (!multiple) return title
+        if (!multiple) {
+            // Single-DB Mehlman packs are distinguished only by a number in the DB/folder name.
+            // Keep a first-party title that already names that number byte-for-byte; otherwise add
+            // the path-derived token to the vendor label. Other vendors and folder labels are untouched.
+            if (vendorLabel(rel) == "Mehlman") {
+                val token = mehlmanToken(file) ?: mehlmanToken(rel)
+                if (!token.isNullOrBlank()) {
+                    val alreadyNamed = Regex("(?<![0-9])${Regex.escape(token)}(?![0-9])")
+                        .containsMatchIn(packTitle)
+                    return if (alreadyNamed) packTitle else "$title $token"
+                }
+            }
+            return title
+        }
         var label = file
         val prefixes = listOf(
             packId,

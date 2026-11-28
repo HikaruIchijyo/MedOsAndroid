@@ -61,14 +61,66 @@ object BugfixSelfTest {
             dbs = listOf(ResourceDbV3(path = "files/data/Ethics.db", family = "SampleVendor", subject = "Ethics")),
         ).toPackManifest()
         // A v3 snapshot paints titles only; bumping the version is what stops a v2 cache from being
-        // mistaken for live, fully parsed documents. The cache fast-path assertion is folded into
-        // this same check so the pinned 19-check count does not change.
+        // mistaken for live, fully parsed documents. The cache fast-path assertion stays folded into
+        // this same check; the Mehlman naming cases below are separate.
         val cacheFastPathOk = cacheFastPathOk()
         check("naming · v3 metadata survives compat map",
             mapped.family == "SampleVendor" && mapped.subject == "Ethics" &&
                 mapped.dbMeta["data/Ethics.db"]?.family == "SampleVendor" &&
                 RepoSnapshot.VERSION == 3 && cacheFastPathOk,
             "${mapped.family}/${mapped.subject} · ${mapped.dbMeta} · cache=${RepoSnapshot.VERSION} · fastpath=$cacheFastPathOk")
+
+        // ── Bug 2 · single-DB Mehlman packs keep the number from their own DB/folder name ──
+        val namingWork = createTempDirectory("medos-mehlman-naming").toFile()
+        try {
+            val packsRoot = File(namingWork, "packs").apply { mkdirs() }
+            fun writeQBankPack(id: String, title: String, rel: String) {
+                val dir = File(packsRoot, id).apply { mkdirs() }
+                val db = File(dir, rel).apply { parentFile?.mkdirs() }
+                BundledSQLiteDriver().open(db.absolutePath).use { conn ->
+                    conn.prepare("CREATE TABLE Questions(id INTEGER PRIMARY KEY, subId INTEGER, sysId INTEGER)").use { it.step() }
+                    conn.prepare("INSERT INTO Questions(subId, sysId) VALUES(1, 1)").use { it.step() }
+                    conn.prepare("CREATE TABLE Answers(id INTEGER PRIMARY KEY, qid INTEGER)").use { it.step() }
+                    conn.prepare("CREATE TABLE Subjects(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                    conn.prepare("INSERT INTO Subjects VALUES(1, 'Cardiology', 1)").use { it.step() }
+                    conn.prepare("CREATE TABLE Systems(id INTEGER, name TEXT, count INTEGER)").use { it.step() }
+                    conn.prepare("INSERT INTO Systems VALUES(1, 'Cardiovascular', 1)").use { it.step() }
+                }
+                File(dir, PackJson.MANIFEST).writeText(PackJson.format.encodeToString(
+                    PackManifest.serializer(),
+                    PackManifest(
+                        schemaVersion = PackJson.SCHEMA_VERSION, id = id, title = title,
+                        installBytes = db.length(),
+                        entries = listOf(PackEntryInfo(rel, db.length(), "test", "stored")),
+                        tables = mapOf(
+                            rel to listOf(
+                                PackTableInfo("Questions", 1), PackTableInfo("Answers", 0),
+                                PackTableInfo("Subjects", 1), PackTableInfo("Systems", 1),
+                            ),
+                        ),
+                    ),
+                ))
+            }
+            writeQBankPack("qbank-mehlman-7", "Mehlman 7", "data/mehlman-7-2025/mehlman-7-2025.db")
+            writeQBankPack("qbank-mehlman-8", "Mehlman 8", "data/mehlman-8-2025/mehlman-8-2025.db")
+            writeQBankPack("generic-mehlman-7", "Question Banks", "data/mehlman-7-2025/mehlman-7-2025.db")
+            writeQBankPack("generic-mehlman-8", "Question Banks", "data/mehlman-8-2025/mehlman-8-2025.db")
+            writeQBankPack("qbank-uworld-name", "Question Banks", "data/qbank/step1/uworldSTEP1-2026-march.db")
+            writeQBankPack("qbank-nbme-name", "Question Banks", "data/qbank/nbme/nbme-form-1.db")
+            writeQBankPack("qbank-amboss-name", "Question Banks", "data/qbank/amboss/ambossqb-USMLE Step 12025.db")
+            val names = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath)).quizBanks()
+                .associate { it.packId to it.name }
+            val nameDetail = names.entries.sortedBy { it.key }.joinToString { "${it.key}=${it.value}" }
+            check("naming · Mehlman 7 first-party pack", names["qbank-mehlman-7"] == "Mehlman 7", nameDetail)
+            check("naming · Mehlman 8 first-party pack", names["qbank-mehlman-8"] == "Mehlman 8", nameDetail)
+            check("naming · Mehlman 7 generic pack", names["generic-mehlman-7"] == "Mehlman 7", nameDetail)
+            check("naming · Mehlman 8 generic pack", names["generic-mehlman-8"] == "Mehlman 8", nameDetail)
+            check("naming · UWorld unchanged", names["qbank-uworld-name"] == "UWorld", nameDetail)
+            check("naming · NBME unchanged", names["qbank-nbme-name"] == "NBME", nameDetail)
+            check("naming · AMBOSS unchanged", names["qbank-amboss-name"] == "AMBOSS", nameDetail)
+        } finally {
+            namingWork.deleteRecursively()
+        }
 
         // ── Item 2 · recents: path key resolves against current ids; legacy route migrates ──
         val subject = QuizSubject(id = 101, name = "Ethics", sourceCount = 10, questionCount = 10, bankId = 11)
@@ -163,7 +215,7 @@ object BugfixSelfTest {
             val index = indexRepo.genericDbIndex()
             val peds = index.firstOrNull { it.relPath == "peds.sqlite" }
             val looseRef = index.firstOrNull { it.relPath == "data/loose.sqlite" }
-            // Diagnostics are folded into the existing discovery check: the count stays 19 checks.
+            // Diagnostics are folded into the existing discovery check.
             val indexDiagnosticOk = indexDiagnostics.any { it.event == "db_index" } &&
                 indexDiagnostics.any { it.event == "db_index_skip" }
             // Delimiter escape: a forged file name/kv value cannot add a phase/out field. Folded
