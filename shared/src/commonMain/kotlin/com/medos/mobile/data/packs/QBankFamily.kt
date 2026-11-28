@@ -43,11 +43,6 @@ fun familyTitle(familyMeta: String, dbMetaFamily: String, path: String, packId: 
  */
 internal val alphaOrder: Comparator<String> = compareBy<String>({ it.lowercase() }, { it })
 
-private fun alphaThenKey(a: String, b: String, aKey: String, bKey: String): Int {
-    val byText = alphaOrder.compare(a, b)
-    return if (byText != 0) byText else alphaOrder.compare(aKey, bKey)
-}
-
 /** Banks in displayed-name order, with the stable bank id as tie-break. Pure. */
 fun sortedBanks(banks: List<QuizBank>): List<QuizBank> = banks.sortedWith { a, b ->
     val byName = alphaOrder.compare(a.name, b.name)
@@ -129,108 +124,50 @@ fun canStartRefresh(loaded: Boolean, scanning: Boolean, inFlight: Boolean): Bool
     loaded && !scanning && !inFlight
 
 /**
- * One display row of the Q-Bank picker: a source header, an optional Step header, or a family with
- * its real banks. Pure so grouping can be checked without Compose.
+ * One display row of the Q-Bank picker: a family shared by every installed bank that names it. Pure
+ * so grouping can be checked without Compose.
  */
 data class QBankGroup(
     val key: String,
-    val sourceId: String = "",
-    val sourceTitle: String = "",
-    val step: String = "",
-    val family: String = "",
+    val family: String,
     val banks: List<QuizBank> = emptyList(),
-    /** Family label after source disambiguation; blank on source/step headers. */
+    /** The family label as it came from the pack; source qualification belongs on bank titles. */
     val displayTitle: String = "",
 )
 
 /**
- * The banks a family row actually owns. A family row carries the same source scope its key encodes,
- * so tapping one source's family row can never show another source's banks. Pure, so the picker's
- * filter can be tested without Compose.
+ * The banks a family row owns: every bank whose family matches, regardless of source, in display
+ * order. Pure, so the second-level filter can be tested without Compose.
  */
 fun banksForGroup(banks: List<QuizBank>, group: QBankGroup): List<QuizBank> {
     if (group.family.isBlank()) return emptyList()
-    val scope = group.sourceId.trim()
-    return sortedBanks(banks.filter { bank ->
-        bank.family == group.family && (scope.isBlank() || sourceScope(bank) == scope)
-    })
+    return sortedBanks(banks.filter { it.family == group.family })
 }
 
 /**
- * Build source-scoped groups for the flat family-card picker. A source database id (or its title,
- * then pack id when metadata is thin) is the only scope. Source and Step entries are internal
- * grouping only: visibleFamilyRows() returns just the family cards, so no header or vendor row is
- * rendered. Step tokens are read from the source's own text; no stored label is rewritten. Cards
- * and bank names are alphabetically ordered; bank names stay verbatim.
+ * Build one card per family across all installed packs. Every bank in that family — from any source —
+ * belongs to the card; duplicate bank names gain a source suffix only in the second-level titles via
+ * [qualifiedBankTitles]. Cards and banks are alphabetically ordered; no stored label is rewritten.
  */
 fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<QBankGroup> {
-    fun stepOf(text: String): String? = when {
-        text.contains("step 1", true) -> "Step 1"
-        text.contains("step 2", true) -> "Step 2 CK"
-        text.contains("step 3", true) -> "Step 3"
-        else -> null
-    }
     val eligible = banks.filter { bank ->
         bank.family.isNotBlank() && (onlyFamilies == null || bank.family in onlyFamilies)
     }
-    val ambiguousFamilies = ambiguousTitles(eligible) { it.family }
-    fun familyDisplay(family: String, inFamily: List<QuizBank>): String =
-        qualifiedTitle(
-            family,
-            inFamily.firstOrNull()?.let(::sourceQualifier).orEmpty(),
-            family in ambiguousFamilies,
-        )
-
-    val bySource = LinkedHashMap<String, LinkedHashMap<String, MutableList<QuizBank>>>()
-    eligible.forEach { bank ->
-        val family = bank.family
-        bySource.getOrPut(sourceScope(bank)) { linkedMapOf() }
-            .getOrPut(family) { ArrayList() } += bank
-    }
-    fun labelFor(scope: String, families: LinkedHashMap<String, MutableList<QuizBank>>): String {
-        val raw = families.values.firstOrNull()?.firstOrNull()?.sourceTitle.orEmpty()
-        return if (raw.isBlank()) scope
-        else displaySourceTitle(raw).takeIf { it.isNotBlank() } ?: scope
-    }
-
-    val sources = bySource.entries.sortedWith { a, b ->
-        alphaThenKey(labelFor(a.key, a.value), labelFor(b.key, b.value), a.key, b.key)
-    }
-    val out = ArrayList<QBankGroup>()
-    sources.forEach { (scope, families) ->
-        out += QBankGroup(key = "source:$scope", sourceId = scope, sourceTitle = labelFor(scope, families))
-        fun emitFamilies(entries: List<Pair<String, List<QuizBank>>>) {
-            entries.sortedWith { a, b ->
-                alphaThenKey(
-                    familyDisplay(a.first, a.second), familyDisplay(b.first, b.second),
-                    "family:$scope:${a.first}", "family:$scope:${b.first}",
-                )
-            }.forEach { (family, inFamily) ->
-                out += QBankGroup(
-                    key = "family:$scope:$family", sourceId = scope,
-                    family = family, banks = inFamily,
-                    displayTitle = familyDisplay(family, inFamily),
-                )
-            }
+    return eligible.groupBy { it.family }
+        .map { (family, inFamily) ->
+            QBankGroup(
+                key = "family:$family",
+                family = family,
+                banks = sortedBanks(inFamily),
+                displayTitle = family,
+            )
         }
-        val steps = LinkedHashMap<String, MutableList<Pair<String, List<QuizBank>>>>()
-        val plain = ArrayList<Pair<String, List<QuizBank>>>()
-        families.forEach { (family, inFamily) ->
-            val step = stepOf(family) ?: inFamily.firstOrNull()?.name?.let(::stepOf)
-            val entry = family to sortedBanks(inFamily)
-            if (step == null) plain += entry else steps.getOrPut(step) { ArrayList() }.add(entry)
+        .sortedWith { a, b ->
+            val byTitle = alphaOrder.compare(a.displayTitle, b.displayTitle)
+            if (byTitle != 0) byTitle else alphaOrder.compare(a.family, b.family)
         }
-        steps.entries.sortedWith { a, b ->
-            alphaThenKey(a.key, b.key, "step:$scope:${a.key}", "step:$scope:${b.key}")
-        }.forEach { (step, entries) ->
-            out += QBankGroup(key = "step:$scope:$step", sourceId = scope, step = step)
-            emitFamilies(entries)
-        }
-        emitFamilies(plain)
-    }
-    return out
 }
 
-/** Tappable family rows only: source and step headings are labels, not picker rows. Pure. */
+/** Tappable family rows only: every row is a family with at least one real bank. Pure. */
 fun visibleFamilyRows(groups: List<QBankGroup>): List<QBankGroup> =
-    groups.filter { it.family.isNotBlank() }
+    groups.filter { it.family.isNotBlank() && it.banks.isNotEmpty() }
