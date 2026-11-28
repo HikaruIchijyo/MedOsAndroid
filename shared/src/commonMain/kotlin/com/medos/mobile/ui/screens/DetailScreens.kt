@@ -1157,9 +1157,10 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = lazyPad(true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { ScreenHeader("eGFR (CKD-EPI)", "CKD-EPI 2021 · serum creatinine", onBack) { TabBadge() } }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(calc.age, { calc.age = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Age (years)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f), label = { Text(if (calc.si) "Creatinine (µmol/L)" else "Creatinine (mg/dL)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                // Full-width, one per line: a half-width creatinine field wrapped its unit label.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(calc.age, { calc.age = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text("Age (years)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.fillMaxWidth(), label = { Text(if (calc.si) "Creatinine (µmol/L)" else "Creatinine (mg/dL)") }, singleLine = true, shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             }
             item {

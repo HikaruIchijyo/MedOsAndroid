@@ -119,7 +119,11 @@ class ImportController(
     var visibleError by mutableStateOf<String?>(null)
         private set
 
-    fun reportVisibleError(message: String) { visibleError = message }
+    /** A rejection is as visible as a running import: raise the same sheet flag first. */
+    fun reportVisibleError(message: String) {
+        visibleError = message
+        sheetOpen = true
+    }
     fun dismissVisibleError() { visibleError = null }
 
     /** A pack the user asked to remove, waiting for the confirm dialog. */
@@ -374,6 +378,10 @@ class ImportController(
 
     /** Import a single file chosen in the system picker, independent of the folder scan. */
     fun importPath(path: String) {
+        // An Open-with/Share-to file must show up in the Import sheet from the first frame: the
+        // pending card is driven by the same flag as a Modules-sheet import, and a rejection that
+        // happens before tryBegin still needs an open sheet to render its sanitized error.
+        sheetOpen = true
         val file = java.io.File(path)
         // Only a base name reaches user-visible text: a staged path or a shared display name may
         // contain control characters or folder segments we must not echo back to the sheet.

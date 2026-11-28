@@ -246,6 +246,9 @@ object ZipCrypto {
 
     // ───────────── entry streams ─────────────
 
+    /** Clamp a remaining byte count before narrowing it to an `arraycopy` length. */
+    internal fun clampedReadLength(left: Long): Int = minOf(left, Int.MAX_VALUE.toLong()).toInt()
+
     /** Exactly [length] bytes starting at [start], with buffered reads and one open file handle. */
     private class BoundedFileInput(
         private val raf: RandomAccessFile, start: Long, private var left: Long,
@@ -275,7 +278,7 @@ object ZipCrypto {
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (len == 0) return 0
             if (bp >= bl && !fill()) return -1
-            val n = minOf(len, bl - bp, left.toInt())
+            val n = minOf(len, bl - bp, clampedReadLength(left))
             System.arraycopy(buffer, bp, b, off, n)
             bp += n
             left -= n

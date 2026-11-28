@@ -292,21 +292,17 @@ fun GenericCalcBody(spec: CalcSpec, modifier: Modifier = Modifier) {
     val allEntered = nums.values.all { it != null } && (!spec.usesSex || female != null)
     val out = if (!allEntered) null else spec.run(nums.mapValues { it.value!! }, female ?: true)
     val x = Med.extras
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        spec.fields.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { f ->
-                    if (f.isSelect) {
-                        CalcSelectField(f, selected[f.key] ?: f.options.first().key, { selected[f.key] = it }, Modifier.weight(1f))
-                    } else {
-                        OutlinedTextField(
-                            values[f.key] ?: "", { values[f.key] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.weight(1f),
-                            label = { Text(f.label) }, placeholder = { Text("e.g. ${f.example}") }, singleLine = true,
-                            shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        )
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        spec.fields.forEach { f ->
+            if (f.isSelect) {
+                CalcSelectField(f, selected[f.key] ?: f.options.first().key, { selected[f.key] = it }, Modifier.fillMaxWidth())
+            } else {
+                OutlinedTextField(
+                    values[f.key] ?: "", { values[f.key] = it.filter { c -> c.isDigit() || c == '.' } },
+                    Modifier.fillMaxWidth(),
+                    label = { Text(f.label) }, placeholder = { Text("e.g. ${f.example}") }, singleLine = true,
+                    shape = RoundedCornerShape(15.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
             }
         }
         if (spec.usesSex) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

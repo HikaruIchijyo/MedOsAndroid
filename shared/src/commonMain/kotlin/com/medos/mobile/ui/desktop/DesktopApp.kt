@@ -97,21 +97,20 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     // observes the one shared flag: the root effects raise it on stage success OR failure, and it
     // is cleared here when the user dismisses the drawer.
     LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) drawer = SheetPage.Import() }
-    val closeDrawer: (SheetPage?) -> Unit = {
-        import.sheetOpen = false
-        drawer = it
-    }
+    // Stable callbacks: the drawer's SheetEnv is memoised, and an env rebuilt on every recomposition
+    // made the More sheet's memoised info (and its first-scroll timing) start over.
+    val closeDrawer: (SheetPage?) -> Unit = remember(import) { { p -> import.sheetOpen = false; drawer = p } }
 
     // Same resolution as the phone: numeric ids first, then the owning recent's path key so a
     // re-import that renumbers ids still opens the right bank instead of an empty screen.
-    val questionResolves: (String) -> QuizRecentResolution? = { r ->
+    val questionResolves: (String) -> QuizRecentResolution? = remember(repoData, data) { { r ->
         val banks = repoData.quizBanks
         banks.resolveLegacyQuestionRoute(r)
             ?: data.recentItems.firstOrNull { it.route == r }?.targetKey?.takeIf { it.isNotBlank() }
                 ?.let { banks.resolveQuizRecent(it) }
-    }
+    } }
 
-    val go: (String) -> Unit = { raw ->
+    val go: (String) -> Unit = remember(data, settings, repoData, questionResolves, closeDrawer) { { raw ->
         // Validate a question block before opening it: ids can be stale after a re-import or come
         // from a restored tab. Mirror the phone's validation so no empty "no question" screen opens.
         val qParts = if (raw.startsWith("question:")) raw.removePrefix("question:").split(":") else null
@@ -167,7 +166,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             current = dest
             closeDrawer(null)
         }
-    }
+    } }
     // A restored question tab is placed in `current` directly and never passes through go(). Validate
     // it once the live banks have loaded so a stale id lands on the picker, not the empty state.
     LaunchedEffect(current, repoData.revision > 0) {
@@ -327,6 +326,13 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
 
         val d = drawer
         if (d != null) {
+            // Stable env keeps MoreSheet's memoised info from being rebuilt on every drawer frame.
+            val drawerEnv = remember(d, data, settings, vm, repo, import, closeDrawer, go) {
+                SheetEnv(
+                    data, settings, vm, repo, import, emptyList(), closeDrawer,
+                    onNavigate = { r -> go(r) }, onClose = { closeDrawer(null) },
+                )
+            }
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
                     .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { closeDrawer(null) },
@@ -336,7 +342,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                     .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) {
-                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, SheetEnv(data, settings, vm, repo, import, emptyList(), closeDrawer, onNavigate = { r -> go(r) }, onClose = { closeDrawer(null) })) }
+                Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, drawerEnv) }
                 IconButton({ closeDrawer(null) }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
             }
         }

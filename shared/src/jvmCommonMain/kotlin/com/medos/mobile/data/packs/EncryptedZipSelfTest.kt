@@ -142,6 +142,15 @@ object EncryptedZipSelfTest {
             check(ZipCrypto.parseSecret(hex) == keys) { "three-key form did not round-trip" }
             check(ZipCrypto.parseSecret(password) == keys) { "password form did not round-trip" }
 
+            // A >2GB entry cannot be narrowed to a negative Int before the arraycopy clamp.
+            check(ZipCrypto.clampedReadLength(Int.MAX_VALUE.toLong() + 1) == Int.MAX_VALUE) {
+                "read clamp above Int.MAX_VALUE"
+            }
+            check(ZipCrypto.clampedReadLength(2L * Int.MAX_VALUE) == Int.MAX_VALUE) {
+                "read clamp at 2x Int.MAX_VALUE"
+            }
+            check(ZipCrypto.clampedReadLength(4096) == 4096) { "read clamp changed a small length" }
+
             // End to end: an encrypted zip with one database imports into a verified pack.
             val db = File(scratch, "Reference.db")
             BundledSQLiteDriver().open(db.absolutePath).use { conn ->
@@ -165,7 +174,7 @@ object EncryptedZipSelfTest {
             )
             check(!noSecret.ok) { "encrypted zip imported without a password" }
 
-            return "OK · encrypted zip self-test: stored + deflate, wrong password, key forms, DB import"
+            return "OK · encrypted zip self-test: stored + deflate, wrong password, key forms, read clamp, DB import"
         } finally {
             scratch.deleteRecursively()
         }

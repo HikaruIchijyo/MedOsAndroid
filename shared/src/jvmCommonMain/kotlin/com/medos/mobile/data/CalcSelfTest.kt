@@ -65,6 +65,23 @@ object CalcSelfTest {
             "anion gap without albumin must not invent one",
         )
 
+        // MDRD needs a real age: age 0 (or NaN/Infinity) made age^-0.203 infinite and fmt(0)
+        // rounded that into a huge fabricated GFR. Invalid ages must return no result at all.
+        check(
+            result("MDRD GFR", mapOf("creatinine" to 1.2, "age" to 0.0, "sex" to 1.0, "black" to 0.0)) == null &&
+                result("MDRD GFR", mapOf("creatinine" to 1.2, "age" to -1.0, "sex" to 1.0, "black" to 0.0)) == null,
+            "MDRD GFR with non-positive age must return no result",
+        )
+        check(
+            result("MDRD GFR", mapOf("creatinine" to 1.2, "age" to Double.NaN, "sex" to 1.0, "black" to 0.0)) == null &&
+                result("MDRD GFR", mapOf("creatinine" to 1.2, "age" to Double.POSITIVE_INFINITY, "sex" to 1.0, "black" to 0.0)) == null,
+            "MDRD GFR with non-finite age must return no result",
+        )
+        check(
+            result("MDRD GFR", mapOf("creatinine" to 1.2, "age" to 60.0, "sex" to 1.0, "black" to 0.0)) == "62",
+            "MDRD GFR valid age numeric answer",
+        )
+
         // New native/published formulas: numeric answer and the ±2 compensation band.
         check(result("Winter's Formula", mapOf("hco3" to 24.0)) == "36.8", "Winter's formula numeric answer")
         check(

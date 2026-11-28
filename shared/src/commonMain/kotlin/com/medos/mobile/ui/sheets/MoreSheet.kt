@@ -60,7 +60,9 @@ fun MoreSheet(info: MoreSheetInfo) {
         item(key = "header") { SheetHeader("More") { IconButton(info.onClose) { Icon(Icons.Rounded.Close, "Close") } } }
         if (toolRows.isNotEmpty()) {
             item(key = "tools-title") { SectionLabel("Tools and browse") }
-            itemsIndexed(toolRows, key = { i, _ -> "tools:$i" }) { i, pair ->
+            // Route-keyed, not index-keyed: pinning a tile removes it from the list, and an index
+            // key made the next row adopt the removed tile's slot (and stale pin state) on scroll.
+            itemsIndexed(toolRows, key = { _, pair -> "tools:" + pair.joinToString("+") { it.route } }) { _, pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { f ->
                         FeatureTile(f, Modifier.weight(1f), info.canPin, info.onTogglePin, info.onNavigate)

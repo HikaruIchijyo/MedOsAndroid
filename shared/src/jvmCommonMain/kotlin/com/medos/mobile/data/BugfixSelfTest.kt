@@ -357,9 +357,11 @@ object BugfixSelfTest {
         val targeted = repoHit.detailReads == 1 && detailOne?.rules?.size == 1 &&
             detailTwo?.rules?.size == 1 && repoHit.liveReads == 2
 
-        // Incremental: with a mismatched overall fingerprint but only one stale section, just that
-        // section is re-read from the repository; the other four are not reopened. Clinical identities
-        // are deliberately not carried over from a mismatched snapshot, so they stay empty here.
+        // Incremental: with a mismatched overall fingerprint, only the changed non-clinical section
+        // is re-read alongside the three clinical slices withheld by prime(). The glossary stays
+        // cached. Those three must never stay empty just because their own section fingerprint moved
+        // with a different pack — that was the bug that made Clinical/Drugs disappear after adding a
+        // Q-Bank or any unrelated pack.
         val currentSections = repoSectionFingerprints(emptyList())
         val partial = complete.copy(
             packFingerprint = "old",
@@ -371,9 +373,45 @@ object BugfixSelfTest {
             packsProvider = { emptyList() }, fingerprintProvider = { "fp" },
         )
         runBlocking { rdPartial.reload() }
-        val incremental = repoPartial.fastReads == 1 && rdPartial.loaded &&
+        val incremental = repoPartial.fastReads == 4 && rdPartial.loaded &&
             rdPartial.quizBanks.single().name == "Live bank" &&
-            rdPartial.documents.isEmpty() && rdPartial.clinicalArticles.isEmpty()
+            rdPartial.documents.single().title == "Live doc" &&
+            rdPartial.clinicalArticles.single().title == "Live article" &&
+            rdPartial.drugs.single().name == "Live drug"
+
+        // A poisoned cache: marked complete with a matching fingerprint, but the clinical lists are
+        // empty while its own section fingerprints say clinical packs are installed. Cold starts used
+        // to trust it forever. Reload must detect the hole, re-read the identities and write a real
+        // complete snapshot back.
+        val clinicalFp = "clinical-pack-fingerprint"
+        val poisoned = complete.copy(
+            documents = emptyList(), articles = emptyList(), drugs = emptyList(),
+            sectionFingerprints = mapOf(
+                RepoCacheSections.DOCUMENTS to clinicalFp,
+                RepoCacheSections.ARTICLES to clinicalFp,
+                RepoCacheSections.DRUGS to clinicalFp,
+            ),
+        )
+        val repoPoisoned = CountingRepo()
+        val cachePoisoned = MemorySnapshotCache(poisoned)
+        val rdPoisoned = RepoData(repoPoisoned, cachePoisoned, fingerprintProvider = { "fp" })
+        runBlocking { rdPoisoned.reload() }
+        val poisonRecovered = rdPoisoned.loaded && !rdPoisoned.stale &&
+            rdPoisoned.documents.size == 1 && rdPoisoned.clinicalArticles.size == 1 &&
+            rdPoisoned.drugs.size == 1 && cachePoisoned.snapshot?.complete == true &&
+            cachePoisoned.snapshot?.articles?.size == 1 && cachePoisoned.snapshot?.drugs?.size == 1
+
+        // A torn split cache reads with the clinical half missing but keeps the same section
+        // fingerprints. Even though every section compares equal, the withheld lists must be re-read.
+        val torn = complete.copy(complete = false, articles = emptyList(), drugs = emptyList(),
+            sectionFingerprints = currentSections)
+        val repoTorn = CountingRepo()
+        val cacheTorn = MemorySnapshotCache(torn)
+        val rdTorn = RepoData(repoTorn, cacheTorn, fingerprintProvider = { "fp" })
+        runBlocking { rdTorn.reload() }
+        val tornRecovered = rdTorn.loaded && rdTorn.clinicalArticles.size == 1 &&
+            rdTorn.drugs.size == 1 && repoTorn.fastReads == 3 &&
+            cacheTorn.snapshot?.complete == true && cacheTorn.snapshot?.articles?.size == 1
 
         // Disk cache: gzip magic on write, exact round-trip, no growth on rewrite, and a legacy
         // plain-JSON single file still reads (marked incomplete so it refreshes once).
@@ -397,7 +435,8 @@ object BugfixSelfTest {
         val legacyOk = legacyRead != null && !legacyRead.complete && legacyRead.documents.size == 1
 
         return painted && mismatch && liveOnDemand && stalePaint && incomplete &&
-            oneShot && oneShotStable && resetOnChange && targeted && incremental && gzipOk && legacyOk
+            oneShot && oneShotStable && resetOnChange && targeted && incremental &&
+            poisonRecovered && tornRecovered && gzipOk && legacyOk
     }
 
     /** Five cheap identity reads at startup, and the rule read once on demand. Synthetic data only. */

@@ -38,6 +38,8 @@ object Diagnostics {
         const val NO_PACK = "NO_PACK"
         const val PACK_READY = "PACK_READY"
         const val PACK_LIST_CHANGED = "PACK_LIST_CHANGED"
+        /** A complete-looking cache whose clinical identities are missing despite installed packs. */
+        const val CACHE_INCOMPLETE = "CACHE_INCOMPLETE"
         const val PENDING_NEW_PACK = "PENDING_NEW_PACK"
         const val PENDING_NEW_DATABASE = "PENDING_NEW_DATABASE"
         const val PENDING_VERSION_CHANGED = "PENDING_VERSION_CHANGED"

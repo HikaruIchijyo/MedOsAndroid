@@ -3,6 +3,7 @@ package com.medos.mobile.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOff
@@ -30,6 +31,7 @@ fun StorageAccessBanner(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(shape)
+            .statusBarsPadding()
             .background(MaterialTheme.colorScheme.errorContainer)
             .clickable { access.request() }
             .padding(horizontal = 14.dp, vertical = 10.dp),

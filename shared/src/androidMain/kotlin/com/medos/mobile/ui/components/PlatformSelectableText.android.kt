@@ -73,6 +73,9 @@ actual fun PlatformSelectableText(
     // the platform view holding a stale lambda.
     val handler = androidx.compose.runtime.remember { SelectionHandler() }
     handler.onSelection = onSelection
+    // The native view's ActionMode lives past this composition; keep the live text with it so
+    // highlight changes on recomposition are visible to the selection actions.
+    handler.text = text
 
     AndroidView(
         modifier = modifier,
@@ -103,15 +106,16 @@ actual fun PlatformSelectableText(
                 override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
                     // Only offer removal when the selected characters really carry a highlight.
                     menu.findItem(ID_UNHIGHLIGHT)?.isVisible =
-                        text.hasHighlightIn(tv.selectionStart, tv.selectionEnd)
+                        handler.text.hasHighlightIn(tv.selectionStart, tv.selectionEnd)
                     return true
                 }
 
                 override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                     val start = tv.selectionStart.coerceAtLeast(0)
-                    val end = tv.selectionEnd.coerceAtMost(text.length)
+                    val current = handler.text
+                    val end = tv.selectionEnd.coerceAtMost(current.length)
                     if (start >= end) return false
-                    val selected = text.text.substring(start, end)
+                    val selected = current.text.substring(start, end)
                     val action = when (item.itemId) {
                         ID_SEARCH -> SelectionAction.Search
                         ID_HIGHLIGHT -> SelectionAction.Highlight
@@ -136,6 +140,7 @@ actual fun PlatformSelectableText(
             if (handler.lastText != text) {
                 tv.text = text.toSpanned()
                 handler.lastText = text
+                handler.text = text
             }
             // Card previews still truncate; a bounded native TextView ellipsises exactly like the
             // Compose Text it replaces, so adding selection does not grow the card.
@@ -191,6 +196,7 @@ actual fun PlatformSelectableText(
 /** Stable holder for the action callback and the live ActionMode, captured by the native view. */
 private class SelectionHandler {
     var onSelection: (TextSelection) -> Unit = {}
+    var text: AnnotatedString = AnnotatedString("")
     var actionMode: ActionMode? = null
     var lastText: AnnotatedString? = null
     var lastMaxLines = -1

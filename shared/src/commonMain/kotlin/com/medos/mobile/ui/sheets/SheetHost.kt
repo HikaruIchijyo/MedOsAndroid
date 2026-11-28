@@ -271,13 +271,25 @@ fun AppSheetHost(page: SheetPage?, data: AppData, settings: AppSettings, vm: App
     // that opened (a pack browser, a table) was swallowed by the sheet branch and the route never
     // popped — the "can't exit the database" loop. Drop the sheet first, then navigate; the sheet
     // disappearing instantly is a fair trade for a back stack that always works.
-    fun close(after: () -> Unit = {}) { scope.launch { state.hide() }.invokeOnCompletion { after() } }
-    val env = SheetEnv(
-        data, settings, vm, repo, import, unpinned, onPage,
-        onNavigate = { r -> onPage(null); onNavigate(r, page) },
-        onClose = { onPage(null); close() }, onTabClosed = onTabClosed,
-        modulesIsRoute = true,
-    )
+    val hide: () -> Unit = remember(state, scope) { { scope.launch { state.hide() }; Unit } }
+    // A fresh SheetEnv on every recomposition invalidated MoreSheet's memoised info and rebuilt its
+    // tile rows on the first scroll. Keep the env (and its lambdas) stable for the life of the sheet;
+    // rememberUpdatedState keeps callbacks pointing at the latest caller without breaking identity.
+    val onPageLatest = rememberUpdatedState(onPage)
+    val onNavigateLatest = rememberUpdatedState(onNavigate)
+    val onTabClosedLatest = rememberUpdatedState(onTabClosed)
+    val env = remember(
+        data, settings, vm, repo, import, unpinned, page, hide,
+        onPageLatest, onNavigateLatest, onTabClosedLatest,
+    ) {
+        SheetEnv(
+            data, settings, vm, repo, import, unpinned, { p -> onPageLatest.value(p) },
+            onNavigate = { r -> onPageLatest.value(null); onNavigateLatest.value(r, page) },
+            onClose = { onPageLatest.value(null); hide() },
+            onTabClosed = { id -> onTabClosedLatest.value(id) },
+            modulesIsRoute = true,
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = { onPage(null) }, sheetState = state,

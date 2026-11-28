@@ -159,8 +159,9 @@ class CalcSpec(
                     sel("black", "Black race coefficient", 0.0 to "No", 1.0 to "Yes")),
                 id = "5277171", status = "exact-generated-formula", nativeId = "lexi_5277171", nativeName = "exact-mdrd") { v, _ ->
                 val cr = v["creatinine"]!!
-                if (cr <= 0) null else {
-                    val gfr = 175 * cr.pow(-1.154) * v["age"]!!.pow(-0.203) *
+                val age = v["age"]!!
+                if (cr <= 0 || age <= 0 || !age.isFinite()) null else {
+                    val gfr = 175 * cr.pow(-1.154) * age.pow(-0.203) *
                         (if (v["sex"] == 0.0) 0.742 else 1.0) * (if (v["black"] == 1.0) 1.212 else 1.0)
                     CalcOutput(gfr.fmt(0), "mL/min/1.73m²", "IDMS-traceable MDRD equation")
                 }

@@ -1,5 +1,7 @@
 package com.medos.mobile.ui
 
+import java.util.concurrent.ConcurrentHashMap
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -75,6 +77,12 @@ internal object RepoCacheSections {
     /** Metadata for every SQLite file; a change to any pack invalidates it. */
     const val INDEX = "index"
     val FAST: Set<String> = setOf(DOCUMENTS, ARTICLES, BANKS, DRUGS, GLOSSARY)
+    /**
+     * Sections whose identities `prime()` deliberately withholds from an untrusted cache. They must
+     * be re-read whenever the cache cannot be used, even if their own section fingerprint still
+     * matches — otherwise the lists stay empty and a "complete" cache is written over them.
+     */
+    val CLINICAL: Set<String> = setOf(DOCUMENTS, ARTICLES, DRUGS)
 }
 
 /**
@@ -111,6 +119,20 @@ internal fun repoSectionFingerprints(packs: List<InstalledPack>): Map<String, St
         RepoCacheSections.GLOSSARY to installedPackFingerprint(packs.filter(isGlossary)),
         RepoCacheSections.INDEX to installedPackFingerprint(packs),
     )
+}
+
+/**
+ * A snapshot that claims to be complete but carries no article or drug identities although its own
+ * section fingerprints say clinical packs are installed cannot be trusted. That state is produced by
+ * a torn split cache, or by a reload that skipped clinical sections after `prime()` withheld them;
+ * writing it back as "complete" poisons every later cold start. Such a cache may still paint banks
+ * and titles, but it must always force a live clinical read.
+ */
+internal fun repoCacheClinicalHole(snapshot: RepoSnapshot): Boolean {
+    val hasClinicalPacks = RepoCacheSections.CLINICAL.any {
+        snapshot.sectionFingerprints[it].orEmpty().isNotBlank()
+    }
+    return hasClinicalPacks && snapshot.articles.isEmpty() && snapshot.drugs.isEmpty()
 }
 
 /**
@@ -205,7 +227,7 @@ class RepoData(
     /** Fingerprint the live dosing-rule read was made for; never reused across a pack change. */
     private var liveFingerprint: String? = null
     /** Per-drug detail reads, keyed by fingerprint + id. Dropped whenever the packs change. */
-    private val detailCache = HashMap<Pair<String, Int>, RealDrug>()
+    private val detailCache = ConcurrentHashMap<Pair<String, Int>, RealDrug>()
 
     /**
      * Paint the previous session's display identities before the packs are opened.
@@ -235,7 +257,10 @@ class RepoData(
                 )
                 return false
             }
-            val usable = complete && match
+            val clinicalHole = repoCacheClinicalHole(snapshot)
+            // A complete, matching file with clinical packs but no clinical identities is a poisoned
+            // cache. Never let it skip the live read — that is how "nothing at all" became permanent.
+            val usable = complete && match && !clinicalHole
             // Paint-only: documents keep empty sections; drugs keep no rules; nothing is invented.
             // One snapshot commit for all five lists: five separate state writes here made the
             // first More scroll recompose every tile while the diagnostic trail was being filled.
@@ -288,20 +313,25 @@ class RepoData(
                     "cache_prime", target = "snapshot",
                     kv = Diagnostics.sanitizeKv(
                         "hit" to usable, "complete" to complete, "match" to match,
+                        "hole" to clinicalHole,
                         "docs" to documents.size, "articles" to clinicalArticles.size,
                         "banks" to quizBanks.size, "drugs" to drugs.size, "glossary" to glossaryCount,
                         "fp" to shortHash(fp),
                     ),
                     durMs = Diagnostics.elapsedMs(mark),
                     out = if (usable) Diagnostics.Out.OK else Diagnostics.Out.SKIP,
-                    reason = if (match) Diagnostics.Reason.NONE else Diagnostics.Reason.PACK_LIST_CHANGED,
+                    reason = when {
+                        clinicalHole -> Diagnostics.Reason.CACHE_INCOMPLETE
+                        !match -> Diagnostics.Reason.PACK_LIST_CHANGED
+                        else -> Diagnostics.Reason.NONE
+                    },
                 ),
             )
         }
         val snapshot = primedSnapshot ?: return false
         val currentFp = fingerprintProvider()
         val usable = snapshot.version == RepoSnapshot.VERSION && snapshot.complete &&
-            snapshot.packFingerprint == currentFp
+            snapshot.packFingerprint == currentFp && !repoCacheClinicalHole(snapshot)
         // Flash first paint: any current-version cache paints its identities immediately. A
         // mismatched/torn cache is marked stale and the caller still runs a background live refresh.
         if (snapshot.version == RepoSnapshot.VERSION) loaded = true
@@ -426,10 +456,13 @@ class RepoData(
         val cachedSections = primedSnapshot?.sectionFingerprints.orEmpty()
         // A complete, matching snapshot skips every read. Otherwise only the slices whose source
         // packs actually changed are re-read; everything else stays as painted from the cache.
+        // Clinical slices are the exception: `prime()` withholds them from every untrusted cache, so
+        // an unchanged section fingerprint must not leave them empty. Re-read them unconditionally
+        // here, then persist a snapshot that is genuinely complete.
         val dirty = when {
-            usableCache || (fastFingerprint == fp && loaded) -> emptySet()
+            usableCache -> emptySet()
             else -> RepoCacheSections.FAST.filterTo(LinkedHashSet()) {
-                cachedSections[it] != currentSections[it]
+                it in RepoCacheSections.CLINICAL || cachedSections[it] != currentSections[it]
             }
         }
         ensureFastLists(dirty)

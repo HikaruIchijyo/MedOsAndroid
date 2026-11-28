@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.LogLevel
 import com.medos.mobile.rememberShareAction
 import com.medos.mobile.saveMedOsFile
@@ -91,7 +92,10 @@ fun HighlightsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit
                         val text = exportText()
                         scope.launch {
                             val path = withContext(Dispatchers.IO) { saveMedOsFile("MedOS-highlights.txt", text) }
-                            if (path != null) data.log(LogLevel.Info, "Highlights", "Exported ${data.highlights.size} highlights to $path")
+                            if (path != null) data.log(
+                                LogLevel.Info, "Highlights",
+                                "Exported ${data.highlights.size} highlights to ${Diagnostics.sanitizeRelPath(path)}",
+                            )
                             else data.log(LogLevel.Warn, "Highlights", "Could not write highlights export to MedOs folder")
                         }
                     }) { Text("Export") }

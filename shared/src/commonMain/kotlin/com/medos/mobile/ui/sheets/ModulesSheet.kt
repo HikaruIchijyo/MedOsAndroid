@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.medos.mobile.data.Diagnostics
 import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.detectSchema
 import com.medos.mobile.data.rowCount
@@ -108,6 +109,11 @@ fun ModulesSheet(
     val mainModuleCount = moduleIndex.mainModuleCount
     val visibleDbs = groups.flatMap { it.dbs }
     val hiddenCount = hidden.sumOf { it.count }
+    // A file opened from another app is staged in app-private storage and is not in `found`, so the
+    // folder-derived pending list below can be empty while an import is running or was rejected.
+    // Show that state near the top with the same stable key on every recomposition.
+    val activeError = import.visibleError?.let { Diagnostics.sanitizeFileName(it) }
+    val activeImport = import.running || import.busy != null || activeError != null
 
     // Disclosure state lives in the sheet, not in a lazy item: items are recycled as they scroll off,
     // so state declared inside one would be lost the moment the card left the viewport.
@@ -130,6 +136,36 @@ fun ModulesSheet(
                 // Always reachable, even when the sheet was opened without a back arrow (e.g. from the
                 // Library). Swiping a tall sheet down is easy to miss; this is an unmistakable exit.
                 IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+            }
+        }
+
+        if (activeImport) {
+            item(key = "import-active") {
+                MedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            IconChip(
+                                if (activeError != null) Icons.Rounded.Error else Icons.Rounded.Bolt,
+                                if (activeError != null) x.rose else x.teal,
+                                size = 38.dp,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    when {
+                                        activeError != null -> "Import could not start"
+                                        import.running -> "Import running"
+                                        else -> "Import finished"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                activeError?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                        TextButton({ import.sheetOpen = true }) { Text("Open import sheet") }
+                    }
+                }
             }
         }
 
