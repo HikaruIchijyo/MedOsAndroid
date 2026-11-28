@@ -229,3 +229,7 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
     }
     return out
 }
+
+/** Tappable family rows only: source and step headings are labels, not picker rows. Pure. */
+fun visibleFamilyRows(groups: List<QBankGroup>): List<QBankGroup> =
+    groups.filter { it.family.isNotBlank() }

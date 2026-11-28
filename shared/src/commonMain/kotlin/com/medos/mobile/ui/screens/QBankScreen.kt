@@ -31,12 +31,12 @@ import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.canStartRefresh
-import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.data.packs.qualifiedBankTitles
 import com.medos.mobile.data.packs.refreshing
 import com.medos.mobile.data.packs.sortedBanks
+import com.medos.mobile.data.packs.visibleFamilyRows
 import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
@@ -195,7 +195,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         } else {
             val row = selected!!
             BankPicker(
-                family = row.displayTitle.ifBlank { row.family }, banks = banksForGroup(banks, row),
+                banks = banksForGroup(banks, row),
                 titles = bankTitles, repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
@@ -298,8 +298,8 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
 // ───────── Step 0: sources / families ─────────
 
 /**
- * The top level groups the many per-exam banks by their source family — NBME's assessment forms,
- * UWorld's steps, Mehlman's books — so a flat wall of 60 banks becomes a short list of sources.
+ * The top level groups banks by their source family, so a flat wall of banks becomes a short list of
+ * families that can each be opened to see its banks and subjects.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -403,14 +403,8 @@ private fun FamilyPicker(
                 if (shown.isEmpty()) {
                     item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
                 }
-                items(grouped, key = { it.key }) { row ->
-                    // Family rows carry their source scope for selection, so they must be tested as
-                    // families first — otherwise the source/step header branches swallow them.
-                    when {
-                        row.family.isNotBlank() -> FamilyCard(row.displayTitle.ifBlank { row.family }, row.banks, progress) { onPick(row) }
-                        row.sourceTitle.isNotBlank() -> SectionLabel(displaySourceTitle(row.sourceTitle))
-                        row.step.isNotBlank() -> SectionLabel(row.step)
-                    }
+                items(visibleFamilyRows(grouped), key = { it.key }) { row ->
+                    FamilyCard(row.displayTitle.ifBlank { row.family }, row.banks, progress) { onPick(row) }
                 }
             }
             item { Muted("Questions, answers, explanations and references are verbatim source rows. Verify against current guidelines before clinical use.") }
@@ -453,7 +447,7 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
 
 @Composable
 private fun BankPicker(
-    family: String, banks: List<QuizBank>, titles: Map<Int, String>,
+    banks: List<QuizBank>, titles: Map<Int, String>,
     repo: MedRepository, data: AppData,
     loading: Boolean, query: String, onQuery: (String) -> Unit,
     progress: QuizProgress, onBack: (() -> Unit)?, onPick: (QuizBank) -> Unit,
@@ -469,7 +463,6 @@ private fun BankPicker(
         }
         sortedBanks(matching)
     }
-    val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
 
     LazyColumn(
@@ -478,12 +471,7 @@ private fun BankPicker(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            ScreenHeader(
-                family,
-                if (banks.isEmpty()) "Questions from your imported packs"
-                else "$family › ${banks.size} banks · ${thousands(totalQuestions)} questions",
-                onBack,
-            ) {
+            ScreenHeader("", null, onBack) {
                 TabBadge()
                 if (answered > 0) StatusBadge("$answered answered", tone.fg, tone.bg)
             }

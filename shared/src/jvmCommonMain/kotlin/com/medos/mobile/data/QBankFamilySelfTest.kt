@@ -17,6 +17,7 @@ import com.medos.mobile.data.packs.qualifiedBankTitles
 import com.medos.mobile.data.packs.qualifiedTitle
 import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.data.packs.sourceQualifier
+import com.medos.mobile.data.packs.visibleFamilyRows
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
@@ -139,7 +140,8 @@ object QBankFamilySelfTest {
             banksForGroup(listOf(verbatimBank), verbatimGroup).single().name === rawName &&
                 sortedBanks(listOf(verbatimBank)).single().name === rawName)
         check("family rows are tappable and uniquely keyed",
-            rows.filter { it.family.isNotBlank() }.all { it.banks.isNotEmpty() && it.key.startsWith("family:") } &&
+            visibleFamilyRows(rows).all { it.banks.isNotEmpty() && it.key.startsWith("family:") } &&
+                visibleFamilyRows(rows).size == rows.count { it.family.isNotBlank() } &&
                 rows.map { it.key }.toSet().size == rows.size)
 
         // A duplicate title only gains a source suffix when it spans more than one source. The
