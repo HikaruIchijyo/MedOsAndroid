@@ -53,8 +53,8 @@ medical data.**
 | 📖 | **Reader & library** | Full clinical reference topics and real book files from `/sdcard/MedOs/books` or an installed pack. |
 | 💊 | **Drugs & doses** | Verbatim monographs, dosing rules, renal adjustments and interactions; unreviewed doses stay `UNCONFIRMED`. |
 | 🧮 | **193 calculators** | 193 runnable specs / 193 catalog entries across 20 categories: BMI → eGFR → Framingham → MELD-Na → NEWS2 → APACHE II → Fomepizole dosing → Lung blast injury and more. |
-| 📝 | **Q-Bank** | Question banks decrypted **on device** with source answers, explanations and real hints. The picker splits **Core** (published first-party packs, `origin=first_party`) from **External** (packs you imported, `origin=imported`). External groups by the **source database id**, so several packs from one source collapse into one group — never by install folder, pack id, vendor, licence or archive name. Lane headers show the visible bank counts. |
-| 📚 | **Glossary** | 33k real terms with FTS5 search. |
+| 📝 | **Q-Bank** | Question banks decrypted **on device** with source answers, explanations and real hints. The picker shows one flat, source-scoped list of family cards; titles stay verbatim except six shipped canonical labels and gain a source qualifier only when the same title appears in more than one source. Tap a card to open its banks and subjects. |
+| 📚 | **Glossary** | Real glossary terms with FTS5 search. |
 | 🗂 | **Browser-style tabs** | Focus an open tab to reset it, close others, resume where you left off. |
 | 📄 | **PDF reader** | Read PDFs in-app with page navigation, pinch zoom, drag-to-highlight and notes saved on the device. |
 | ✍️ | **Long-press any text** | Copy, search (only the selected text), highlight the exact selection or note it, right where you're reading. |
@@ -77,7 +77,7 @@ medical data.**
 - **Search** queries the `indexes` pack's `entries_fts` and the glossary's own index.
 - **Reader** loads a topic's title, outline, disclosure and full body on demand from the pack's SQLite file. Library books open from real files; the selected book is remembered.
 - **Drugs** lists every drug of `drug-core` with its verbatim dosing rules; unreviewed source doses are marked `UNCONFIRMED`.
-- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts installed question-bank cells (legacy PBKDF2 + AES-CBC and AES-GCM) in the app. Questions with a real hint show a "Show hint" button; none is invented. The family → bank → subject picker derives titles from installed metadata/path (legacy aliases only for shipped vendors), shows a total subject count per family and splits banks into **Core** and **External** lanes with counts. External groups by source database, and a group's title comes from that database's own manifest/metadata — not the archive or folder name.
+- **Q-Bank** discovers every installed pack with `Questions`/`Answers` and decrypts installed question-bank cells (legacy PBKDF2 + AES-CBC and AES-GCM) in the app. Questions with a real hint show a "Show hint" button; none is invented. The picker shows a flat, source-scoped list of family cards with titles derived verbatim from installed metadata/path except six shipped canonical labels; a source qualifier appears only when the same title appears in more than one source. Each card shows its bank, subject and question counts, and tapping it opens only that source's banks and subjects.
 - **PDF books** open in the in-app reader: navigate pages, pinch or use the toolbar to zoom, drag to highlight in four colours, and tap a highlight to add a note or remove it. Notes are kept in `/sdcard/MedOs/pdf-notes`; the PDF file is never modified.
 - **Long-press text** in a topic, question or glossary entry to copy it, search globally with **only the selected text**, highlight the exact selection or add a note. Saved highlights keep their source location and show in accent colour; in landscape the menu sits above the text.
 - **Anatomy** opens the installed GLB models in a dependency-free in-app viewer and shows the searchable `anatomy_defs.json` atlas in-app.
@@ -206,10 +206,10 @@ hex keys. The secret stays in memory for that import only — never in a log, a 
 wrong password is reported with a retry; **Skip** leaves that file pending and carries on with the
 rest.
 
-**Several packs show as one External group.** That is deliberate: grouping is by the source database
-id, so two packs from the same source collapse into one group. The group title comes from that
-database's own manifest/metadata (`sourceTitle` / path-derived family), falling back to the pack's
-vendor/title and then the database file name — never from the ZIP or install-folder name.
+**Why do two cards show the same family title?** Titles come verbatim from each source's
+metadata/path, except six shipped canonical labels. When the same title appears in more than one source, the card adds a source qualifier
+so the cards stay distinct. Tapping a card opens only that source's banks; never the banks of another
+source with the same title.
 
 **A pack's folder was renamed.** Only the folder name changed — ids, recents and deep links stay
 stable. A folder the migration could not rename keeps its old name and is listed in
@@ -242,13 +242,13 @@ Everything user-facing is written once in `commonMain`. A new platform is a thin
 
 ## 📦 Builds & versions
 
-Builds of `rewrite/data-core` are **manual**: run [`.github/workflows/build.yml`](.github/workflows/build.yml) from the Actions tab. Checks compile the shared code and desktop host with JDK 17, then the Android APK is built and published as the single current pre-release.
+Builds of `rewrite/data-core` are **manual**: run [`.github/workflows/build.yml`](.github/workflows/build.yml) from the Actions tab. Checks compile the shared code and desktop host with JDK 17, then the Android APK is built and published as the single current pre-release. The installed app reports `0.2.0`; CI tags and APK names keep the existing `0.1.<run>` scheme.
 
 | | Value |
 |---|---|
-| Version | `0.1.<GitHub run number>` |
-| Tag | `v0.1.<run>` |
-| APK | `MedOS-0.1.<run>-android.apk` |
+| App version | `0.2.0` |
+| CI tag | `v0.1.<GitHub run number>` |
+| APK | `MedOS-0.1.<GitHub run number>-android.apk` |
 | Checksums | `SHA256SUMS.txt` |
 
 Older pre-releases and tags are retired automatically. Release notes show the major features from

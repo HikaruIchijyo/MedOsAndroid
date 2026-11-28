@@ -1,9 +1,16 @@
 # Changelog
 
-All notable changes to MedOS. Versions are `0.1.<build>` — the CI run number. The format follows
+All notable changes to MedOS. The installed app reports `0.2.0`; CI tags and APK names still use
+`0.1.<build>` numbering. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
+
+- H3 gate and the device acceptance checks in [WHAT_TO_TEST.md](WHAT_TO_TEST.md).
+- Manual CI on `rewrite/data-core` — run it from the Actions tab.
+- Deletion approvals stay behind explicit user confirmation.
+
+## 0.2.0 - 2026-11-28
 
 ### Added
 
@@ -17,7 +24,7 @@ All notable changes to MedOS. Versions are `0.1.<build>` — the CI run number. 
 ### Changed
 
 - **Import and docs** — packs shared from other apps survive restart without removing earlier imports; `rewrite/data-core` builds only when triggered from the Actions tab; docs are reference-only with source names removed.
-- **Core / External lanes** (`f0dccc6`) — Q-Bank origin (`first_party` vs `imported`) decides the lane; External groups by source database id, so several packs from one source collapse into one group. Folder names, pack ids, vendor and licence never decide the lane.
+- **Flat family picker** — the Q-Bank list shows source-scoped family cards only; titles stay verbatim except six shipped canonical labels and gain a source qualifier only when the same title appears in more than one source.
 - **Readable folders, stable ids** (`f0dccc6`) — installed packs migrate from `<id>` folders to readable titles with a v3-safe identity migration; bank ids, recents and deep links stay stable, and blocked renames are reported in `.folder-migration-warnings.log`.
 - **Oldest-first logs** (`4cf7711`) — the timeline, log sheet and exports now read oldest → newest, with the latest event at the bottom.
 - **Lighter More sheet** (`125bfa3`) — the first open and first scroll compose a bounded set of tiles instead of the whole sheet.
@@ -28,11 +35,5 @@ All notable changes to MedOS. Versions are `0.1.<build>` — the CI run number. 
 
 - **Startup cache fingerprint** (`affc424`) — priming now waits for the installed-pack snapshot before reading the cache, so a complete snapshot is no longer judged against the empty seed. A mismatched cache paints only bank and drug titles for continuity, never stale clinical identities; this removes the stall on the first Q-Bank open.
 - **Q-Bank origin and first-scroll cost** (`3838012`) — a missing publisher catalog no longer stamps `imported` into every manifest; unknown ids stay blank so the repository's id fallback decides. Q-Bank icons decode at card size and the family picker counts wrong answers per bank instead of scanning every record for every bank.
-
-### Next run
-
-- H3 gate and the device acceptance checks in [WHAT_TO_TEST.md](WHAT_TO_TEST.md).
-- Manual CI on `rewrite/data-core` — run it from the Actions tab.
-- Deletion approvals stay behind explicit user confirmation.
 
 See the [README](README.md) for features and [data schemas](docs/SCHEMAS.md) to author your own packs.

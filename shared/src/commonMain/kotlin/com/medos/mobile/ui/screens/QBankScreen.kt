@@ -321,8 +321,8 @@ private fun FamilyPicker(
             }
         }
     }
-    // Grouping is pure (QBankFamily.qbankGroups): source scope → vendors, alphabetically. A source
-    // id is never the install folder/pack id, so one source shows as one group.
+    // Grouping is pure (QBankFamily.qbankGroups): source-scoped family cards, alphabetically. A
+    // source id is never the install folder/pack id, so one source's families stay together.
     val grouped = remember(shown, banks) { qbankGroups(banks, shown.toSet()) }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }

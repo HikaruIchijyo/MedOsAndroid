@@ -62,7 +62,7 @@ expect fun rememberFileOpener(): (String) -> Boolean
 /** Whether Material You (wallpaper colours) is available on this device. */
 expect fun dynamicColorSupported(): Boolean
 
-/** The installed app's version ("0.1.59 (59)"), read from the platform, never hardcoded. */
+/** The installed app's version ("0.2.0 (<build>)"), read from the platform, never hardcoded. */
 @Composable
 expect fun rememberAppVersion(): String
 

@@ -157,10 +157,11 @@ fun banksForGroup(banks: List<QuizBank>, group: QBankGroup): List<QuizBank> {
 }
 
 /**
- * Group banks for the flat, source-scoped picker. A source database id (or its title, then pack id
- * when metadata is thin) is the only scope; every source gets a header and its vendors beneath it.
- * Step headers appear only where the source's own text carries a Step token; no stored label is
- * rewritten. Every level is alphabetically ordered; every bank name stays verbatim.
+ * Build source-scoped groups for the flat family-card picker. A source database id (or its title,
+ * then pack id when metadata is thin) is the only scope. Source and Step entries are internal
+ * grouping only: visibleFamilyRows() returns just the family cards, so no header or vendor row is
+ * rendered. Step tokens are read from the source's own text; no stored label is rewritten. Cards
+ * and bank names are alphabetically ordered; bank names stay verbatim.
  */
 fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<QBankGroup> {
     fun stepOf(text: String): String? = when {

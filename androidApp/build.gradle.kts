@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "0.1.$buildNumber"
+        versionName = "0.2.0"
         // Ship English resources only; Compose/AndroidX pull in many locales we never use.
         resourceConfigurations += listOf("en")
         // The bundled SQLite native library is ~1.8 MB per ABI. Only the two ARM ABIs are
