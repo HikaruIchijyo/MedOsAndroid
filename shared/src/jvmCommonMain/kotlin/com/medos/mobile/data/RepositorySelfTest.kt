@@ -19,9 +19,9 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Checks that a bank's own vendor name wins over a generic pack title (plan B1). The phone archive
- * stores UWorld, AMBOSS and NBME databases under the same `data/qbank/…` folder, so they all install
- * into one "Question Banks" pack; each bank must still be presented under its real vendor.
+ * Checks that a bank's name is its own database name verbatim, never the generic pack title. The
+ * phone archive stores UWorld, AMBOSS and NBME databases under the same `data/qbank/…` folder, so
+ * they all install into one "Question Banks" pack; each bank keeps the exact DB file name.
  */
 object RepositorySelfTest {
 
@@ -86,11 +86,15 @@ object RepositorySelfTest {
             val banks = repo.quizBanks()
             check(banks.size == 3) { "expected 3 banks, got ${banks.map { it.name }}" }
             val byFamily = banks.associateBy { it.family }
-            check(byFamily["UWorld"]?.name?.startsWith("UWorld") == true) {
-                "UWorld bank not named by vendor: ${banks.map { "${it.family}/${it.name}" }}"
+            check(byFamily["UWorld"]?.name == "uworldSTEP1-2026-march.db") {
+                "UWorld bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
             }
-            check(byFamily["AMBOSS"]?.name?.startsWith("AMBOSS") == true) { "AMBOSS vendor label missing" }
-            check(byFamily["NBME"]?.name?.startsWith("NBME") == true) { "NBME vendor label missing" }
+            check(byFamily["AMBOSS"]?.name == "ambossqb-USMLE Step 12025.db") {
+                "AMBOSS bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
+            }
+            check(byFamily["NBME"]?.name == "nbme-form-1.db") {
+                "NBME bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
+            }
             val indexed = repo.genericDbIndex()
             // Display-only HTML cleanup is folded into the existing naming check: search and the
             // repository keep the raw string, only the shelf label is decoded for reading.

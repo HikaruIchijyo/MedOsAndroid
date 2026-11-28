@@ -1286,57 +1286,14 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     }
 
     /**
-     * A friendly bank name. A pack with one question database is the bank; a pack that ships
-     * several (AMBOSS per exam, NBME per form) shows the pack title plus the database's own name,
-     * with a redundant pack prefix removed so "AMBOSS · USMLE Step 1 2025" does not become
-     * "AMBOSS · ambossqb-USMLE Step 12025". A vendor word in the database name always wins over a
-     * generic pack title such as "Question Banks"; a third-party folder name wins over a generic
-     * converter title such as "Medical Databases".
+     * A bank's name is the source string verbatim: no pack-id or vendor prefix removal, no path or
+     * extension stripping, no case change, no token appended. The database's own file name (as
+     * recorded in the manifest) is the bank; the pack title is only a fallback when no DB path is
+     * available. `pathToken()` still drives step detection, but never rewrites a name.
      */
-    private fun bankName(packTitle: String, packId: String, file: String, multiple: Boolean, rel: String = file): String {
-        val title = vendorLabel(rel) ?: folderLabel(rel) ?: packTitle
-        if (file.isBlank()) return title
-        if (!multiple) {
-            // A single-DB pack is the bank; when several packs share a vendor the DB/folder path
-            // carries the distinguishing detail (Step 1/2/3, Form 1, a pack number). Append that
-            // token to the vendor label for EVERY vendor. Keep a label that already names the token
-            // byte-for-byte: a first-party pack title wins, and so does a folder-derived title
-            // (both `Vendor_7` and `step1` already name their token). Allow no separator between a
-            // word and its digits so a folder's `Step1` matches the derived `Step 1`.
-            val token = pathToken(file) ?: pathToken(rel)
-            if (!token.isNullOrBlank()) {
-                // Escape each part separately: Regex.escape turns a space into `\ `, which would
-                // corrupt a separator pattern built by replacing spaces in the escaped whole.
-                val tokenParts = token.split(' ').map { Regex.escape(it) }
-                val tokenPattern = Regex("(?i)(?<![0-9A-Za-z])${tokenParts.joinToString("[ \\-_]*")}(?![0-9A-Za-z])")
-                return when {
-                    tokenPattern.containsMatchIn(packTitle) -> packTitle
-                    tokenPattern.containsMatchIn(title) -> title
-                    else -> "$title $token"
-                }
-            }
-            return title
-        }
-        var label = file
-        val prefixes = listOf(
-            packId,
-            packId.replace("-qbank", "").replace("_qbank", ""),
-            packId.replace("-", "").replace("_", ""),
-            packId.replace("-qbank", "").replace("_qbank", "").replace("-", "").replace("_", "") + "qb",
-        )
-        for (p in prefixes) {
-            if (p.isBlank()) continue
-            if (label.startsWith("$p-", true) || label.startsWith("${p}_", true)) {
-                label = label.substring(p.length + 1)
-                break
-            }
-        }
-        // "uworldSTEP1…" → "STEP1…" once "UWorld" is already the title.
-        val vendor = vendorLabel(file)
-        if (vendor != null && label.startsWith(vendor, true)) {
-            label = label.substring(vendor.length).trimStart('-', '_', ' ', '.')
-        }
-        return if (label.isBlank()) title else "$title · $label"
+    private fun bankName(packTitle: String, rel: String): String {
+        val raw = rel.substringAfterLast('/').substringAfterLast('\\')
+        return raw.ifBlank { packTitle }.ifBlank { "Medical Database" }
     }
 
     /**
@@ -1398,25 +1355,20 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             if (rels.isEmpty()) continue
             // A grouped family module already carries the label the user expects ("AMBOSS",
             // "Question Banks", …); only loose/official packs need the first-word fallback.
-            // Within a generic pack (e.g. the phone's data/qbank/step1/ UWorld banks) the vendor
-            // word in each database name wins, so those banks are not all labelled "Question Banks".
             val packFamilyEnum = ModuleFamily.ofPack(pack.id, pack.title, pack.manifest.source)
             val packFamily = packFamilyEnum?.title ?: bankFamily(pack.title, pack.manifest.source)
             val genericPack = packFamilyEnum == null || packFamilyEnum == ModuleFamily.OTHER
             val origin = packOrigin(pack)
             for (rel in rels) {
                 val iconPath = bankIcon(pack, rel)
-                val file = rel.substringAfterLast('/').substringBeforeLast('.')
-                    .removePrefix("medos-")
                 // Path-derived naming metadata (stored at compat import). For generic packs built
                 // before the field existed, parse the path live so an existing install benefits too.
-                // Known vendors keep their byte-for-byte names: they never use these tokens.
+                // Bank names are verbatim; these tokens only feed families/subjects and step headers.
                 val meta = pack.manifest.dbMeta[rel]?.takeIf { it.family.isNotBlank() || it.subject.isNotBlank() }
                     ?: if (genericPack) ModuleFamily.subjectTokens(rel)?.let { PackContentMeta(it.first, it.second) }
                     else null
                 val subjectToken = meta?.subject.orEmpty()
                 val (sourceId, sourceTitle) = sourceIdentity(pack, rel)
-                val vendor = vendorLabel(rel)
                 // Data-first: manifest/path metadata decides new families; the legacy alias list
                 // inside familyTitle keeps shipped vendor labels byte-for-byte unchanged.
                 val family = familyTitle(
@@ -1425,8 +1377,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                     path = rel,
                     packId = pack.id,
                 )
-                val name = if (genericPack && vendor == null && subjectToken.isNotBlank()) subjectToken
-                    else bankName(pack.title, pack.id, file, rels.size > 1, rel)
+                val name = bankName(pack.title, rel)
                 var id = (pack.id + "/" + rel).hashCode() and 0x7fffffff
                 if (id == 0) id = 1
                 while (!used.add(id)) id = if (id == Int.MAX_VALUE) 1 else id + 1

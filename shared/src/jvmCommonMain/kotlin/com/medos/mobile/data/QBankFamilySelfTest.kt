@@ -121,6 +121,12 @@ object QBankFamilySelfTest {
                 QuizBank(62, "alpha Bank", "p", 1),
                 QuizBank(63, "Beta Bank", "p", 1),
             )).map { it.name } == listOf("alpha Bank", "Beta Bank", "Zebra Bank"))
+        val rawName = "medos-qbanks-NBME Form 1.db"
+        val verbatimBank = QuizBank(64, rawName, "medos-qbanks", 1, family = "NBME", sourceId = "src-a")
+        val verbatimGroup = qbankGroups(listOf(verbatimBank)).first { it.family == "NBME" }
+        check("bank names stay verbatim through grouping and sorting",
+            banksForGroup(listOf(verbatimBank), verbatimGroup).single().name === rawName &&
+                sortedBanks(listOf(verbatimBank)).single().name === rawName)
         check("family rows are tappable and uniquely keyed",
             rows.filter { it.family.isNotBlank() }.all { it.banks.isNotEmpty() && it.key.startsWith("family:") } &&
                 rows.map { it.key }.toSet().size == rows.size)

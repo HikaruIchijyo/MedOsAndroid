@@ -118,25 +118,28 @@ object BugfixSelfTest {
             val names = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath)).quizBanks()
                 .associate { it.packId to it.name }
             val nameDetail = names.entries.sortedBy { it.key }.joinToString { "${it.key}=${it.value}" }
-            check("naming · Mehlman 7 first-party pack", names["qbank-mehlman-7"] == "Mehlman 7", nameDetail)
-            check("naming · Mehlman 8 first-party pack", names["qbank-mehlman-8"] == "Mehlman 8", nameDetail)
-            check("naming · Mehlman 7 generic pack", names["generic-mehlman-7"] == "Mehlman 7", nameDetail)
-            check("naming · Mehlman 8 generic pack", names["generic-mehlman-8"] == "Mehlman 8", nameDetail)
-            check("naming · UWorld carries Step token", names["qbank-uworld-name"] == "UWorld Step 1", nameDetail)
-            check("naming · NBME carries Form token", names["qbank-nbme-name"] == "NBME Form 1", nameDetail)
+            check("naming · Mehlman 7 first-party pack keeps DB name", names["qbank-mehlman-7"] == "mehlman-7-2025.db", nameDetail)
+            check("naming · Mehlman 8 first-party pack keeps DB name", names["qbank-mehlman-8"] == "mehlman-8-2025.db", nameDetail)
+            check("naming · Mehlman 7 generic pack keeps DB name", names["generic-mehlman-7"] == "mehlman-7-2025.db", nameDetail)
+            check("naming · Mehlman 8 generic pack keeps DB name", names["generic-mehlman-8"] == "mehlman-8-2025.db", nameDetail)
+            check("naming · UWorld DB name verbatim", names["qbank-uworld-name"] == "uworldSTEP1-2026-march.db", nameDetail)
+            check("naming · NBME DB name verbatim", names["qbank-nbme-name"] == "nbme-form-1.db", nameDetail)
             val ambossNames = listOf("qbank-amboss-step1", "qbank-amboss-step2", "qbank-amboss-step3")
                 .map { names[it].orEmpty() }
-            check("naming · AMBOSS Step 1/2/3 distinct with tokens",
-                ambossNames == listOf("AMBOSS Step 1", "AMBOSS Step 2", "AMBOSS Step 3") &&
-                    ambossNames.toSet().size == 3, nameDetail)
-            check("naming · UWorld/NBME/AMBOSS tokens distinct across vendors",
+            check("naming · AMBOSS DB names verbatim and distinct",
+                ambossNames == listOf(
+                    "ambossqb-USMLE Step 12025.db",
+                    "ambossqb-USMLE Step 2 CK2025.db",
+                    "ambossqb-USMLE Step 32025.db",
+                ) && ambossNames.toSet().size == 3, nameDetail)
+            check("naming · vendor DB names stay distinct",
                 names["qbank-uworld-name"] != names["qbank-nbme-name"] &&
                     names["qbank-uworld-name"] != ambossNames[0] &&
                     names["qbank-nbme-name"] != ambossNames[0], nameDetail)
-            check("naming · folder label with numeric token not duplicated",
-                names["qbank-folder-numeric"] == "Vendor 7", nameDetail)
-            check("naming · folder label with spelled Step1 not duplicated",
-                names["qbank-folder-step1"] == "Step1", nameDetail)
+            check("naming · numeric folder DB name verbatim",
+                names["qbank-folder-numeric"] == "db.db", nameDetail)
+            check("naming · step1 folder DB name verbatim",
+                names["qbank-folder-step1"] == "custom.db", nameDetail)
         } finally {
             namingWork.deleteRecursively()
         }
