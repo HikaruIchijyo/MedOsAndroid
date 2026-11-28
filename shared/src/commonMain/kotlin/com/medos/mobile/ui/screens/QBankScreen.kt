@@ -31,10 +31,10 @@ import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.canStartRefresh
-import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.data.packs.qualifiedBankTitles
 import com.medos.mobile.data.packs.refreshing
+import com.medos.mobile.data.packs.resolveFamilyGroup
 import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.data.packs.visibleFamilyRows
 import com.medos.mobile.loadPackImageScaled
@@ -107,16 +107,13 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
     var query by rememberSaveable { mutableStateOf("") }
     var subjectQuery by rememberSaveable { mutableStateOf("") }
-    // First picker level. A family row's key encodes its source scope, so saving just that key
-    // keeps one selection across a process death. There is no separate family/sourceId state that
-    // could survive with a different scope and merge two sources' banks.
-    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // First picker level: a family, not a source-scoped key. Saved under the old key so a process
+    // death from an earlier build migrates its legacy `family:<scope>:<family>` value to the one
+    // live family card; resolveFamilyGroup also rejects a family whose pack is gone.
+    var selectedFamily by rememberSaveable(key = "selectedKey") { mutableStateOf<String?>(null) }
     val groups = remember(banks) { qbankGroups(banks) }
     val bankTitles = remember(banks) { qualifiedBankTitles(banks) }
-    val selected = remember(groups, selectedKey) {
-        groups.firstOrNull { it.key == selectedKey && it.family.isNotBlank() }
-    }
-    val families = remember(banks) { qbankFamilies(banks) }
+    val selected = remember(groups, selectedFamily) { resolveFamilyGroup(groups, selectedFamily) }
 
     // Duration-only, like more_sheet_first_open: one structured line for the time from the first
     // composition to the picker becoming interactive. No content, no new setting.
@@ -125,21 +122,26 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         data.logEvent(Diagnostics.Phase.NAV, "qbank_first_open", durMs = Diagnostics.elapsedMs(opened))
     }
 
+    // Normalise a migrated key once banks load; an uninstalled family falls back to the top level.
+    LaunchedEffect(groups, selectedFamily) {
+        val saved = selectedFamily ?: return@LaunchedEffect
+        val canonical = resolveFamilyGroup(groups, saved)?.family
+        when {
+            canonical != null && canonical != saved -> selectedFamily = canonical
+            canonical == null && banks.isNotEmpty() && bank == null -> selectedFamily = null
+        }
+    }
+
     // A stale recent falls back here with a preselected family. Its hint only carries a family
-    // name, so resolve it against the live rows instead of guessing from the first bank: the row
-    // we pick supplies its source scope. Wait for banks before consuming it.
+    // name, so resolve it against the live rows instead of guessing from the first bank: only a
+    // family that still has banks is opened. Wait for banks before consuming the one-shot hint.
     LaunchedEffect(groups) {
         val hint = data.activeQuizFamily ?: return@LaunchedEffect
-        if (selectedKey == null) {
-            groups.firstOrNull { it.family == hint && it.banks.isNotEmpty() }?.let { row ->
-                selectedKey = row.key
-            }
+        if (selectedFamily.isNullOrBlank()) {
+            resolveFamilyGroup(groups, hint)?.let { selectedFamily = it.family }
         }
         if (banks.isNotEmpty()) data.activeQuizFamily = null
     }
-
-    // A selection whose pack was uninstalled no longer resolves to a row, so the picker simply
-    // falls back to the family level; no separate reset can leave a stale source scope behind.
 
     LaunchedEffect(rd.loaded) {
         if (!rd.loaded) return@LaunchedEffect
@@ -151,6 +153,9 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
     }
 
     val leaveBank = {
+        // A deep link can open a bank without a family selection. Keep that bank's family so Back
+        // lands on the bank list, not at the top-level family cards.
+        bank?.family?.takeIf { it.isNotBlank() }?.let { selectedFamily = it }
         data.activeQuizBankId = null
         data.activeQuizSubjectId = null
         data.activeQuizSystemId = null
@@ -159,16 +164,16 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         subjectQuery = ""
     }
 
-    // Back walks subjects → banks → sources, then leaves Q-Bank to the parent. Clearing the one
-    // key drops the source scope with it.
+    // Back walks subjects → banks → families, then leaves Q-Bank to the parent. Leaving a bank
+    // keeps its family for the bank list; leaving that list clears the family.
     PlatformBackHandler(enabled = bank != null || selected != null) {
-        if (bank != null) leaveBank() else selectedKey = null
+        if (bank != null) leaveBank() else selectedFamily = null
     }
 
     if (bank == null) {
-        if (selected == null || families.isEmpty()) {
+        if (selected == null || groups.isEmpty()) {
             FamilyPicker(
-                families = families, banks = banks, titles = bankTitles, loading = !rd.loaded,
+                groups = groups, banks = banks, titles = bankTitles, loading = !rd.loaded,
                 refreshing = isRefreshing, onRefresh = onRefresh,
                 query = query, onQuery = { query = it },
                 progress = data.quizProgress, resume = data.quizResume, onBack = onBack,
@@ -188,7 +193,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 },
                 onIncorrect = { onOpen("incorrect") },
                 onPick = { picked ->
-                    selectedKey = picked.key
+                    selectedFamily = picked.family
                     query = ""
                 },
             )
@@ -199,7 +204,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                 titles = bankTitles, repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
-                onBack = { selectedKey = null; query = "" },
+                onBack = { selectedFamily = null; query = "" },
                 onPick = { picked ->
                     data.activeQuizBankId = picked.id
                     data.activeQuizSubjectId = null
@@ -295,16 +300,16 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
     }
 }
 
-// ───────── Step 0: sources / families ─────────
+// ───────── Step 0: families ─────────
 
 /**
- * The top level groups banks by their source family, so a flat wall of banks becomes a short list of
- * families that can each be opened to see its banks and subjects.
+ * The top level shows one card per family across every installed source, so a flat wall of banks
+ * becomes a short list of families that can each be opened to see its banks and subjects.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FamilyPicker(
-    families: List<String>, banks: List<QuizBank>, titles: Map<Int, String>, loading: Boolean,
+    groups: List<QBankGroup>, banks: List<QuizBank>, titles: Map<Int, String>, loading: Boolean,
     refreshing: Boolean, onRefresh: () -> Unit,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
     resume: QuizResume?, onBack: (() -> Unit)?,
@@ -313,17 +318,17 @@ private fun FamilyPicker(
     val x = Med.extras
     val tone = x.amber
     val needle = query.trim()
-    val shown = remember(families, banks, needle) {
-        if (needle.isEmpty()) families
-        else families.filter { f ->
-            f.contains(needle, true) || banks.any { b ->
-                b.family == f && (b.name.contains(needle, true) || b.sourceTitle.contains(needle, true))
-            }
+    // Grouping is already family-only (QBankFamily.qbankGroups). Search stays a pure filter over
+    // those live rows, including the bank and source text behind each family, never a second key.
+    val shown = remember(groups, needle) {
+        if (needle.isEmpty()) groups
+        else groups.filter { row ->
+            row.family.contains(needle, true) || row.displayTitle.contains(needle, true) ||
+                row.banks.any { b ->
+                    b.name.contains(needle, true) || b.sourceTitle.contains(needle, true)
+                }
         }
     }
-    // Grouping is pure (QBankFamily.qbankGroups): source-scoped family cards, alphabetically. A
-    // source id is never the install folder/pack id, so one source's families stay together.
-    val grouped = remember(shown, banks) { qbankGroups(banks, shown.toSet()) }
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
     // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
@@ -346,8 +351,8 @@ private fun FamilyPicker(
             item {
                 ScreenHeader(
                     "Q-Bank",
-                    if (families.isEmpty()) "Questions from your imported packs"
-                    else "${families.size} providers · ${banks.size} banks · ${thousands(totalQuestions)} questions",
+                    if (groups.isEmpty()) "Questions from your imported packs"
+                    else "${groups.size} families · ${banks.size} banks · ${thousands(totalQuestions)} questions",
                     onBack,
                 ) {
                     TabBadge()
@@ -384,9 +389,9 @@ private fun FamilyPicker(
                     }
                 }
             }
-            if (loading && families.isEmpty()) {
+            if (loading && groups.isEmpty()) {
                 item { SkeletonList(3) }
-            } else if (families.isEmpty()) {
+            } else if (groups.isEmpty()) {
                 item {
                     MedCard {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -396,14 +401,14 @@ private fun FamilyPicker(
                     }
                 }
             } else {
-                item { SearchField(query, onQuery, "Search sources and banks") }
+                item { SearchField(query, onQuery, "Search families and banks") }
                 if (needle.isNotEmpty()) item {
-                    Muted("${shown.size} of ${families.size} sources match “$needle”.", Modifier.padding(horizontal = 16.dp))
+                    Muted("${shown.size} of ${groups.size} families match “$needle”.", Modifier.padding(horizontal = 16.dp))
                 }
                 if (shown.isEmpty()) {
-                    item { Muted("No source matches “$needle”.", Modifier.padding(16.dp)) }
+                    item { Muted("No family matches “$needle”.", Modifier.padding(16.dp)) }
                 }
-                items(visibleFamilyRows(grouped), key = { it.key }) { row ->
+                items(visibleFamilyRows(shown), key = { it.key }) { row ->
                     FamilyCard(row.displayTitle.ifBlank { row.family }, row.banks, progress) { onPick(row) }
                 }
             }

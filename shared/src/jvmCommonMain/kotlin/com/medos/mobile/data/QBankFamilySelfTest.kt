@@ -15,6 +15,7 @@ import com.medos.mobile.data.packs.qbankFamilies
 import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.data.packs.qualifiedBankTitles
 import com.medos.mobile.data.packs.qualifiedTitle
+import com.medos.mobile.data.packs.resolveFamilyGroup
 import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.data.packs.sourceQualifier
 import com.medos.mobile.data.packs.visibleFamilyRows
@@ -194,6 +195,15 @@ object QBankFamilySelfTest {
             banksForGroup(scopedBanks, legacyRow).map { it.id } == listOf(31, 32, 33))
         check("an unknown family still yields no banks",
             banksForGroup(scopedBanks, QBankGroup(key = "family:Unknown", family = "Unknown")).isEmpty())
+        check("saved family key resolves to its live row",
+            resolveFamilyGroup(scopedRows, "family:Family A") === familyRow)
+        check("legacy source-scoped saved key resolves to that family",
+            resolveFamilyGroup(scopedRows, "family:src-a:Family A") === familyRow)
+        check("plain family name resolves to its live row",
+            resolveFamilyGroup(scopedRows, " Family A ") === familyRow)
+        check("uninstalled family selection resolves to null",
+            resolveFamilyGroup(scopedRows, "family:src-a:Gone") == null &&
+                resolveFamilyGroup(scopedRows, null) == null)
         val sameFamily = listOf(
             QuizBank(34, "Family A Form 2", "medos-data-a", 1, family = "Family A", sourceId = "src-a"),
             QuizBank(32, "Family A Form 1", "medos-data-b", 1, family = "Family A", sourceId = "src-b"),

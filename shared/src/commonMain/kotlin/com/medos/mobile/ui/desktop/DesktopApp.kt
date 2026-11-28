@@ -116,6 +116,13 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         val qParts = if (raw.startsWith("question:")) raw.removePrefix("question:").split(":") else null
         val qResolved = if (raw.startsWith("question:")) questionResolves(raw) else null
         val qValid = qResolved != null
+        // Mirror the phone's stale-route hint: a recent whose bank is gone falls back to its
+        // family, and the dead recent is pruned once the live banks have been checked.
+        if (raw.startsWith("question:") && !qValid) {
+            val stale = data.recentItems.firstOrNull { it.route == raw }
+            data.activeQuizFamily = stale?.targetKey?.let(QuizRecent::familyOf).orEmpty().ifBlank { null }
+            if (stale != null) data.removeRecent(stale)
+        }
         // Detail-style routes still land on their section; the ids/query are set below.
         val dest = when {
             raw.startsWith("qbank:") -> "qbank"
@@ -185,6 +192,11 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             data.activeQuizSubjectId = resolved.subjectId
             data.activeQuizQuestionId = current.removePrefix("question:").split(":").getOrNull(2)?.toIntOrNull()
         } else {
+            // Restored tabs never pass through go(), so carry the same one-shot family hint and
+            // prune the stale recent before landing on the picker.
+            val stale = data.recentItems.firstOrNull { it.route == current }
+            data.activeQuizFamily = stale?.targetKey?.let(QuizRecent::familyOf).orEmpty().ifBlank { null }
+            if (stale != null) data.removeRecent(stale)
             go("qbank")
         }
     }

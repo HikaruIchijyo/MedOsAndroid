@@ -171,3 +171,18 @@ fun qbankGroups(banks: List<QuizBank>, onlyFamilies: Set<String>? = null): List<
 /** Tappable family rows only: every row is a family with at least one real bank. Pure. */
 fun visibleFamilyRows(groups: List<QBankGroup>): List<QBankGroup> =
     groups.filter { it.family.isNotBlank() && it.banks.isNotEmpty() }
+
+/**
+ * Resolve a remembered first-level selection against live rows. Accepts a canonical family name,
+ * its `family:<family>` key, and the legacy `family:<scope>:<family>` key; a family that is no
+ * longer installed resolves to null so the picker falls back to the family list. Pure.
+ */
+fun resolveFamilyGroup(groups: List<QBankGroup>, keyOrFamily: String?): QBankGroup? {
+    val raw = keyOrFamily?.trim().orEmpty()
+    if (raw.isBlank()) return null
+    val rows = visibleFamilyRows(groups)
+    rows.firstOrNull { it.family == raw || it.key == raw }?.let { return it }
+    val token = raw.removePrefix("family:")
+    rows.firstOrNull { it.family == token }?.let { return it }
+    return rows.firstOrNull { token.endsWith(":${it.family}") }
+}
