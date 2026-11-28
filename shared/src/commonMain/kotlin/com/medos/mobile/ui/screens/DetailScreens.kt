@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.PlatformBackHandler
-import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.data.*
 import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
@@ -36,6 +35,7 @@ import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
+import com.medos.mobile.ui.rememberPackImage
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.sheets.SheetPage
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,7 +64,7 @@ private fun QuestionFigures(images: List<String>, missing: Int = 0) {
     if (shown.isEmpty() && missing == 0) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { path ->
-            val bitmap = remember(path) { loadPackImageScaled(path, 1200) }
+            val bitmap = rememberPackImage(path, 1200)
             if (bitmap != null) {
                 Image(
                     bitmap, contentDescription = "Figure from this question",
@@ -574,7 +574,7 @@ private fun ReaderFigures(paths: List<String>) {
     if (paths.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         paths.take(6).forEach { path ->
-            val bitmap = remember(path) { loadPackImageScaled(path, 1600) }
+            val bitmap = rememberPackImage(path, 1600)
             if (bitmap != null) {
                 Image(
                     bitmap, contentDescription = "Figure from this article",

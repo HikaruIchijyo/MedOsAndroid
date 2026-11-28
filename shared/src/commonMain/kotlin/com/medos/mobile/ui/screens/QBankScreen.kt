@@ -37,7 +37,6 @@ import com.medos.mobile.data.packs.refreshing
 import com.medos.mobile.data.packs.resolveFamilyGroup
 import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.data.packs.visibleFamilyRows
-import com.medos.mobile.loadPackImageScaled
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +46,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
+import com.medos.mobile.ui.rememberPackImage
 import com.medos.mobile.ui.components.*
 import com.medos.mobile.ui.theme.Med
 import com.medos.mobile.ui.theme.Tone
@@ -65,9 +65,8 @@ private fun BankIcon(packId: String, iconPath: String?, fallback: ImageVector, t
     val absolute = remember(packs, packId, iconPath) {
         iconPath?.let { packs?.store?.file(packId, it) }
     }
-    // A card is 40 dp: a full-resolution decode here stalled the first scroll on every visible
-    // card. Decode to the size we actually draw, still memoised by path.
-    val bitmap = remember(absolute) { absolute?.let { loadPackImageScaled(it, 96) } }
+    // A card is 40 dp: decode only what we draw, off the UI thread, and keep it cached by path.
+    val bitmap = rememberPackImage(absolute, 96)
     if (bitmap != null) {
         Image(
             bitmap, contentDescription = null,
