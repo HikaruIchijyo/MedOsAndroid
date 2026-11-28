@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,10 +32,12 @@ import com.medos.mobile.data.detectSchema
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
 import com.medos.mobile.data.packs.ModuleFamily
+import com.medos.mobile.data.packs.canStartRefresh
 import com.medos.mobile.data.packs.ModuleGroup
 import com.medos.mobile.data.packs.ModuleGroupKind
 import com.medos.mobile.data.packs.ModuleIndex
 import com.medos.mobile.data.packs.PackFileKind
+import com.medos.mobile.data.packs.refreshing
 import com.medos.mobile.rememberFilePicker
 import com.medos.mobile.ui.ImportController
 import com.medos.mobile.ui.LocalModuleIndex
@@ -82,6 +85,7 @@ private fun GroupIcon(kind: ModuleGroupKind, size: Dp) {
  * here touches the disk during composition. The body is a lazy [SheetList] so every card — including
  * the ones at the bottom — is reachable by scrolling the content before the sheet can resize itself.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModulesSheet(
     import: ImportController, moduleIndex: ModuleIndex, back: Boolean, onBack: () -> Unit,
@@ -98,7 +102,8 @@ fun ModulesSheet(
     // The single-file picker is the primary import action: one tap picks exactly one file, so a
     // folder full of archives can never be bulk-imported by accident.
     val pickFile = rememberFilePicker { path -> import.importPath(path) }
-    val status = LocalRepoData.current.status
+    val rd = LocalRepoData.current
+    val status = rd.status
     val installed = import.installed
     val failed = status.tests.count { !it.passed }
     val total = status.tests.size
@@ -115,261 +120,233 @@ fun ModulesSheet(
     val activeError = import.visibleError?.let { Diagnostics.sanitizeFileName(it) }
     val activeImport = import.running || import.busy != null || activeError != null
 
+    // A pull scans the install folder; rescan() owns its own IO coroutine and flips `scanning`
+    // synchronously, so the in-flight flag only bridges the gap until that scan settles. The
+    // repository reload is already driven by the identity-change invalidate inside rescan().
+    var refreshInFlight by remember { mutableStateOf(false) }
+    val isRefreshing = refreshing(rd.loaded, import.scanning, refreshInFlight)
+    val onRefresh: () -> Unit = {
+        if (canStartRefresh(rd.loaded, import.scanning, refreshInFlight)) {
+            refreshInFlight = true
+            import.rescan(silent = false)
+        }
+    }
+    LaunchedEffect(refreshInFlight, import.scanning) {
+        if (refreshInFlight && !import.scanning) refreshInFlight = false
+    }
+
     // Disclosure state lives in the sheet, not in a lazy item: items are recycled as they scroll off,
     // so state declared inside one would be lost the moment the card left the viewport.
     var dbExpanded by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
 
-    SheetList {
-        item(key = "header") {
-            SheetHeader(
-                "Modules",
-                when {
-                    mainModuleCount == 0 && hiddenCount == 0 -> "No content installed"
-                    mainModuleCount == 0 -> "Search data only"
-                    else -> "$mainModuleCount module${if (mainModuleCount == 1) "" else "s"} · ${sizeLabel(bytes)}"
-                },
-                onBack.takeIf { back },
-            ) {
-                IconButton({ import.sheetOpen = true }) { Icon(Icons.Rounded.Terminal, "Import log") }
-                // Always reachable, even when the sheet was opened without a back arrow (e.g. from the
-                // Library). Swiping a tall sheet down is easy to miss; this is an unmistakable exit.
-                IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        SheetList {
+            item(key = "header") {
+                SheetHeader(
+                    "Modules",
+                    when {
+                        mainModuleCount == 0 && hiddenCount == 0 -> "No content installed"
+                        mainModuleCount == 0 -> "Search data only"
+                        else -> "$mainModuleCount module${if (mainModuleCount == 1) "" else "s"} · ${sizeLabel(bytes)}"
+                    },
+                    onBack.takeIf { back },
+                ) {
+                    IconButton({ import.sheetOpen = true }) { Icon(Icons.Rounded.Terminal, "Import log") }
+                    // Always reachable, even when the sheet was opened without a back arrow (e.g. from the
+                    // Library). Swiping a tall sheet down is easy to miss; this is an unmistakable exit.
+                    IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+                }
             }
-        }
 
-        if (activeImport) {
-            item(key = "import-active") {
+            if (activeImport) {
+                item(key = "import-active") {
+                    MedCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                IconChip(
+                                    if (activeError != null) Icons.Rounded.Error else Icons.Rounded.Bolt,
+                                    if (activeError != null) x.rose else x.teal,
+                                    size = 38.dp,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        when {
+                                            activeError != null -> "Import could not start"
+                                            import.running -> "Import running"
+                                            else -> "Import finished"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    activeError?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                            TextButton({ import.sheetOpen = true }) { Text("Open import sheet") }
+                        }
+                    }
+                }
+            }
+
+            item(key = "status") {
                 MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             IconChip(
-                                if (activeError != null) Icons.Rounded.Error else Icons.Rounded.Bolt,
-                                if (activeError != null) x.rose else x.teal,
-                                size = 38.dp,
+                                when {
+                                    installed.isEmpty() -> Icons.Rounded.FolderOff
+                                    allGood -> Icons.Rounded.Verified
+                                    else -> Icons.Rounded.WarningAmber
+                                },
+                                when {
+                                    installed.isEmpty() -> x.amber
+                                    allGood -> x.green
+                                    else -> x.amber
+                                },
+                                size = 44.dp,
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     when {
-                                        activeError != null -> "Import could not start"
-                                        import.running -> "Import running"
-                                        else -> "Import finished"
+                                        mainModuleCount == 0 && hiddenCount == 0 -> "No content installed"
+                                        mainModuleCount == 0 -> "Search data only"
+                                        allGood -> "$mainModuleCount module${if (mainModuleCount == 1) "" else "s"} ready"
+                                        else -> "$failed of $total checks failed"
                                     },
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleMedium,
                                 )
-                                activeError?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                                }
+                                Muted(
+                                    if (status.installed) "${sizeLabel(bytes)} on this device · ${status.rowCount} verbatim rows"
+                                    else "The app ships no medical data",
+                                )
                             }
-                        }
-                        TextButton({ import.sheetOpen = true }) { Text("Open import sheet") }
-                    }
-                }
-            }
-        }
-
-        item(key = "status") {
-            MedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        IconChip(
-                            when {
-                                installed.isEmpty() -> Icons.Rounded.FolderOff
-                                allGood -> Icons.Rounded.Verified
-                                else -> Icons.Rounded.WarningAmber
-                            },
-                            when {
-                                installed.isEmpty() -> x.amber
-                                allGood -> x.green
-                                else -> x.amber
-                            },
-                            size = 44.dp,
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                when {
-                                    mainModuleCount == 0 && hiddenCount == 0 -> "No content installed"
-                                    mainModuleCount == 0 -> "Search data only"
-                                    allGood -> "$mainModuleCount module${if (mainModuleCount == 1) "" else "s"} ready"
-                                    else -> "$failed of $total checks failed"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Muted(
-                                if (status.installed) "${sizeLabel(bytes)} on this device · ${status.rowCount} verbatim rows"
-                                else "The app ships no medical data",
+                            StatusBadge(
+                                if (installed.isEmpty()) "Empty" else if (allGood) "Ready" else "Check",
+                                if (allGood && installed.isNotEmpty()) x.teal.fg else x.amber.fg,
+                                if (allGood && installed.isNotEmpty()) x.teal.bg else x.amber.bg,
                             )
                         }
-                        StatusBadge(
-                            if (installed.isEmpty()) "Empty" else if (allGood) "Ready" else "Check",
-                            if (allGood && installed.isNotEmpty()) x.teal.fg else x.amber.fg,
-                            if (allGood && installed.isNotEmpty()) x.teal.bg else x.amber.bg,
-                        )
                     }
                 }
             }
-        }
 
-        // ── Import ──
-        item(key = "import-label") { SectionLabel("Import") }
-        item(key = "import-action") {
-            Button(
-                onClick = pickFile,
-                Modifier.fillMaxWidth(),
-                enabled = !import.running,
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Choose one .zip or .db to import")
-            }
-        }
-        item(key = "import-card") {
-            MedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!import.canImport) {
-                        Muted("Packs are not reachable on this platform.")
-                    } else {
-                        Muted("Zips found here are listed below — press Import all to bring them in. Folders you already unzipped are adopted automatically on scan. External packs are normalized on import.")
-                        Text(
-                            import.importFolder,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilledTonalButton(
-                                onClick = { import.rescan() },
-                                enabled = !import.running && !import.scanning,
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Refresh, null,
-                                    Modifier.size(18.dp).graphicsLayer {
-                                        rotationZ = if (import.scanning) scanSpin.value else 0f
-                                    },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (import.scanning) "Scanning…" else "Rescan")
-                            }
-                            if (import.found.isNotEmpty()) {
-                                FilledTonalButton(onClick = { import.importAll() }, enabled = !import.running) {
-                                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Import all ${import.found.size} waiting")
-                                }
-                            }
-                        }
-                        // The scan always says what it did: spinning icon + "Scanning…" while it runs,
-                        // then one honest line — no new files, or how many were found. Nothing here
-                        // guesses or invents content; the count is the real pending list.
-                        import.scanStatus?.let { Muted(it) }
-                        if (import.scanStatus == null && import.scanned && import.found.isEmpty() && !import.running) {
-                            Muted("No new packs waiting.")
-                        }
-                    }
+            // ── Import ──
+            item(key = "import-label") { SectionLabel("Import") }
+            item(key = "import-action") {
+                Button(
+                    onClick = pickFile,
+                    Modifier.fillMaxWidth(),
+                    enabled = !import.running,
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choose one .zip or .db to import")
                 }
             }
-        }
-
-        // ── Installed, one card per main-module group (search feeds excluded) ──
-        if (groups.isNotEmpty()) {
-            item(key = "installed-label") { SectionLabel("Installed modules") }
-            itemsIndexed(groups, key = { _, group -> group.kind.name }) { _, group ->
-                ModuleGroupCard(group, onOpen = onOpenGroup)
-            }
-        }
-
-        // ── Every non-search SQLite file, including nested/unknown-schema ones ──
-        // Unknown-schema DBs (e.g. a nested vendor DB with its own manifest) are listed here because
-        // no content reader handles them; the detail sheet shows metadata only, never a row browser.
-        if (visibleDbs.isNotEmpty()) {
-            item(key = "databases") {
-                // Same disclosure shape as "Search data": collapsed by default, every row stays
-                // reachable and unchanged when opened. Nothing is filtered or deleted here.
+            item(key = "import-card") {
                 MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .clickable { dbExpanded = !dbExpanded }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
-                            Text("Databases · ${visibleDbs.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                            Icon(
-                                if (dbExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!import.canImport) {
+                            Muted("Packs are not reachable on this platform.")
+                        } else {
+                            Muted("Zips found here are listed below — press Import all to bring them in. Folders you already unzipped are adopted automatically on scan. External packs are normalized on import.")
+                            Text(
+                                import.importFolder,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
-                        }
-                        AnimatedVisibility(dbExpanded) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                visibleDbs.forEach { db ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenDb(db) }
-                                            .padding(vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
-                                        }
-                                        when {
-                                            db.knownSchema -> StatusBadge(
-                                                "Reader · ${dbSection(db)?.title ?: "Library"}", x.teal.fg, x.teal.bg,
-                                            )
-                                            dbSection(db) == ModuleGroupKind.SEARCH_FEEDS ->
-                                                StatusBadge("Search data", x.amber.fg, x.amber.bg)
-                                            else -> StatusBadge("Metadata", x.amber.fg, x.amber.bg)
-                                        }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FilledTonalButton(
+                                    onClick = { import.rescan() },
+                                    enabled = !import.running && !import.scanning,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Refresh, null,
+                                        Modifier.size(18.dp).graphicsLayer {
+                                            rotationZ = if (import.scanning) scanSpin.value else 0f
+                                        },
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (import.scanning) "Scanning…" else "Rescan")
+                                }
+                                if (import.found.isNotEmpty()) {
+                                    FilledTonalButton(onClick = { import.importAll() }, enabled = !import.running) {
+                                        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Import all ${import.found.size} waiting")
                                     }
                                 }
                             }
+                            // The scan always says what it did: spinning icon + "Scanning…" while it runs,
+                            // then one honest line — no new files, or how many were found. Nothing here
+                            // guesses or invents content; the count is the real pending list.
+                            import.scanStatus?.let { Muted(it) }
+                            if (import.scanStatus == null && import.scanned && import.found.isEmpty() && !import.running) {
+                                Muted("No new packs waiting.")
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // ── Search-only feeds: collapsed, informational, never standalone tiles ──
-        if (hidden.isNotEmpty()) {
-            item(key = "search-data") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionLabel("Search data")
+            // ── Installed, one card per main-module group (search feeds excluded) ──
+            if (groups.isNotEmpty()) {
+                item(key = "installed-label") { SectionLabel("Installed modules") }
+                itemsIndexed(groups, key = { _, group -> group.kind.name }) { _, group ->
+                    ModuleGroupCard(group, onOpen = onOpenGroup)
+                }
+            }
+
+            // ── Every non-search SQLite file, including nested/unknown-schema ones ──
+            // Unknown-schema DBs (e.g. a nested vendor DB with its own manifest) are listed here because
+            // no content reader handles them; the detail sheet shows metadata only, never a row browser.
+            if (visibleDbs.isNotEmpty()) {
+                item(key = "databases") {
+                    // Same disclosure shape as "Search data": collapsed by default, every row stays
+                    // reachable and unchanged when opened. Nothing is filtered or deleted here.
                     MedCard {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                    .clickable { searchExpanded = !searchExpanded }.padding(vertical = 8.dp),
+                                    .clickable { dbExpanded = !dbExpanded }.padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Rounded.Search, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Search data ($hiddenCount)", style = MaterialTheme.typography.labelLarge)
-                                    Muted("Used by Search · tap to expand")
-                                }
+                                Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                                Text("Databases · ${visibleDbs.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                 Icon(
-                                    if (searchExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    if (dbExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            AnimatedVisibility(searchExpanded) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    hidden.forEach { group ->
-                                        group.dbs.forEach { db ->
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(18.dp))
-                                                Text(db.fileName, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
+                            AnimatedVisibility(dbExpanded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    visibleDbs.forEach { db ->
+                                        Row(
+                                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenDb(db) }
+                                                .padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
                                             }
-                                        }
-                                        group.packs.forEach { pack ->
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
-                                                Text(pack.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
+                                            when {
+                                                db.knownSchema -> StatusBadge(
+                                                    "Reader · ${dbSection(db)?.title ?: "Library"}", x.teal.fg, x.teal.bg,
+                                                )
+                                                dbSection(db) == ModuleGroupKind.SEARCH_FEEDS ->
+                                                    StatusBadge("Search data", x.amber.fg, x.amber.bg)
+                                                else -> StatusBadge("Metadata", x.amber.fg, x.amber.bg)
                                             }
                                         }
                                     }
@@ -379,72 +356,121 @@ fun ModulesSheet(
                     }
                 }
             }
-        }
 
-        // ── Checks: only what failed, with a way to see everything ──
-        if (status.installed) {
-            item(key = "checks-label") {
-                SectionLabel(if (failed == 0) "Checks" else "Checks · $failed failed")
-            }
-            item(key = "checks") {
-                val shown = if (showAll) status.tests else status.tests.filter { !it.passed }
-                MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (failed == 0) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.CheckCircle, null, tint = x.green.fg, modifier = Modifier.size(20.dp))
-                                Muted("All $total integrity checks passed")
-                            }
-                        }
-                        shown.forEach { t ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(
-                                    if (t.passed) Icons.Rounded.CheckCircle else Icons.Rounded.Error, null,
-                                    tint = if (t.passed) x.green.fg else x.rose.fg, modifier = Modifier.size(20.dp),
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(t.name, style = MaterialTheme.typography.labelLarge)
-                                    Muted(t.detail)
+            // ── Search-only feeds: collapsed, informational, never standalone tiles ──
+            if (hidden.isNotEmpty()) {
+                item(key = "search-data") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SectionLabel("Search data")
+                        MedCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                        .clickable { searchExpanded = !searchExpanded }.padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Search, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Search data ($hiddenCount)", style = MaterialTheme.typography.labelLarge)
+                                        Muted("Used by Search · tap to expand")
+                                    }
+                                    Icon(
+                                        if (searchExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                            }
-                        }
-                        TextButton({ showAll = !showAll }) {
-                            Text(if (showAll) "Show only failures" else "Show all $total checks")
-                        }
-                    }
-                }
-            }
-        }
-
-        // ── Pending imports, deliberately last: installed content is what the user came to see. ──
-        if (import.found.isNotEmpty()) {
-            item(key = "pending-label") { SectionLabel("Pending import · ${import.found.size}") }
-            item(key = "pending") {
-                MedCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        import.found.forEach { f ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(
-                                    if (f.kind == PackFileKind.Database) Icons.Rounded.Storage else Icons.Rounded.FolderZip,
-                                    null, tint = x.teal.fg, modifier = Modifier.size(20.dp),
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Muted(sizeLabel(f.bytes) + if (f.kind == PackFileKind.Database) " · SQLite database" else " · pack")
+                                AnimatedVisibility(searchExpanded) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        hidden.forEach { group ->
+                                            group.dbs.forEach { db ->
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(18.dp))
+                                                    Text(db.fileName, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
+                                                }
+                                            }
+                                            group.packs.forEach { pack ->
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                                                    Text(pack.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                TextButton(onClick = { import.importOne(f) }, enabled = !import.running) { Text("Import") }
                             }
                         }
                     }
                 }
             }
-        }
 
-        item(key = "import-log") {
-            TextButton({ import.sheetOpen = true }) {
-                Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Import log")
+            // ── Checks: only what failed, with a way to see everything ──
+            if (status.installed) {
+                item(key = "checks-label") {
+                    SectionLabel(if (failed == 0) "Checks" else "Checks · $failed failed")
+                }
+                item(key = "checks") {
+                    val shown = if (showAll) status.tests else status.tests.filter { !it.passed }
+                    MedCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (failed == 0) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = x.green.fg, modifier = Modifier.size(20.dp))
+                                    Muted("All $total integrity checks passed")
+                                }
+                            }
+                            shown.forEach { t ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(
+                                        if (t.passed) Icons.Rounded.CheckCircle else Icons.Rounded.Error, null,
+                                        tint = if (t.passed) x.green.fg else x.rose.fg, modifier = Modifier.size(20.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(t.name, style = MaterialTheme.typography.labelLarge)
+                                        Muted(t.detail)
+                                    }
+                                }
+                            }
+                            TextButton({ showAll = !showAll }) {
+                                Text(if (showAll) "Show only failures" else "Show all $total checks")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Pending imports, deliberately last: installed content is what the user came to see. ──
+            if (import.found.isNotEmpty()) {
+                item(key = "pending-label") { SectionLabel("Pending import · ${import.found.size}") }
+                item(key = "pending") {
+                    MedCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            import.found.forEach { f ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(
+                                        if (f.kind == PackFileKind.Database) Icons.Rounded.Storage else Icons.Rounded.FolderZip,
+                                        null, tint = x.teal.fg, modifier = Modifier.size(20.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Muted(sizeLabel(f.bytes) + if (f.kind == PackFileKind.Database) " · SQLite database" else " · pack")
+                                    }
+                                    TextButton(onClick = { import.importOne(f) }, enabled = !import.running) { Text("Import") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "import-log") {
+                TextButton({ import.sheetOpen = true }) {
+                    Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import log")
+                }
             }
         }
     }
