@@ -20,8 +20,8 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Checks that a bank's name is its own database name verbatim, never the generic pack title. The
- * phone archive stores UWorld, AMBOSS and NBME databases under the same `data/qbank/…` folder, so
- * they all install into one "Question Banks" pack; each bank keeps the exact DB file name.
+ * phone archive stores several bank databases under the same `data/qbank/…` folder, so they all
+ * install into one "Question Banks" pack; each bank keeps the exact DB file name.
  */
 object RepositorySelfTest {
 
@@ -32,9 +32,9 @@ object RepositorySelfTest {
             val packDir = File(packsRoot, "medos-qbanks").apply { mkdirs() }
             val driver = BundledSQLiteDriver()
             val rels = listOf(
-                "data/qbank/step1/uworldSTEP1-2026-march.db",
-                "data/qbank/amboss/ambossqb-USMLE Step 12025.db",
-                "data/qbank/nbme/nbme-form-1.db",
+                "data/qbank/Alpha_March/bank-a-2026-march.db",
+                "data/qbank/Bravo_Step/bank-b-2025.db",
+                "data/qbank/Charlie_Form/bank-c-form-1.db",
             )
             val entries = ArrayList<PackEntryInfo>()
             val tables = LinkedHashMap<String, List<PackTableInfo>>()
@@ -86,14 +86,14 @@ object RepositorySelfTest {
             val banks = repo.quizBanks()
             check(banks.size == 3) { "expected 3 banks, got ${banks.map { it.name }}" }
             val byFamily = banks.associateBy { it.family }
-            check(byFamily["UWorld"]?.name == "uworldSTEP1-2026-march.db") {
-                "UWorld bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
+            check(byFamily["Alpha"]?.name == "bank-a-2026-march.db") {
+                "Alpha bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
             }
-            check(byFamily["AMBOSS"]?.name == "ambossqb-USMLE Step 12025.db") {
-                "AMBOSS bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
+            check(byFamily["Bravo"]?.name == "bank-b-2025.db") {
+                "Bravo bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
             }
-            check(byFamily["NBME"]?.name == "nbme-form-1.db") {
-                "NBME bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
+            check(byFamily["Charlie"]?.name == "bank-c-form-1.db") {
+                "Charlie bank name not verbatim: ${banks.map { "${it.family}/${it.name}" }}"
             }
             val indexed = repo.genericDbIndex()
             // Display-only HTML cleanup is folded into the existing naming check: search and the

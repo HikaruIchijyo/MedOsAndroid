@@ -145,7 +145,7 @@ data class QBankGroup(
 
 /**
  * The banks a family row actually owns. A family row carries the same source scope its key encodes,
- * so tapping one source's "NBME" can never show another source's "NBME". Pure, so the picker's
+ * so tapping one source's family row can never show another source's banks. Pure, so the picker's
  * filter can be tested without Compose.
  */
 fun banksForGroup(banks: List<QuizBank>, group: QBankGroup): List<QuizBank> {

@@ -64,8 +64,8 @@ object QBankFamilySelfTest {
             qbankFamilies(listOf(
                 QuizBank(1, "a", "p", 1, family = "Zebra"),
                 QuizBank(2, "b", "p", 1, family = "alpha"),
-                QuizBank(3, "c", "p", 1, family = "NBME"),
-            )) == listOf("alpha", "NBME", "Zebra"))
+                QuizBank(3, "c", "p", 1, family = "Family C"),
+            )) == listOf("alpha", "Family C", "Zebra"))
 
         // Grouping is by source database id, never by the install folder. Two packs from one source
         // merge into one source group; a different source gets its own group. Every row is ordered
@@ -77,8 +77,8 @@ object QBankFamilySelfTest {
                 sourceId = "src-medical", sourceTitle = "Medical Database"),
             QuizBank(23, "NBME 2", "medos-data-c", 1, family = "NBME", origin = "imported",
                 sourceId = "src-other", sourceTitle = "Other Database"),
-            QuizBank(24, "UWorld 1", "medos-uworld", 1, family = "UWorld", origin = "first_party",
-                sourceId = "core-source", sourceTitle = "UWorld Core"),
+            QuizBank(24, "Family D 1", "medos-family-d", 1, family = "Family D", origin = "first_party",
+                sourceId = "core-source", sourceTitle = "Source D Core"),
         )
         val rows = qbankGroups(external)
         // Only source headers carry a source label; family rows carry the source id as their
@@ -96,8 +96,8 @@ object QBankFamilySelfTest {
             displaySourceTitle("INCOMING-medos-data/files/Medical Database.db") == "Medical Database" &&
                 displaySourceTitle("/sdcard/MedOs/medos-Form 1.zip") == "Form 1")
         val blankTitleRows = qbankGroups(listOf(
-            QuizBank(65, "A", "p", 1, family = "NBME", sourceId = "src-blank-a", sourceTitle = ""),
-            QuizBank(66, "B", "p", 1, family = "NBME", sourceId = "src-blank-b", sourceTitle = "   "),
+            QuizBank(65, "A", "p", 1, family = "Family A", sourceId = "src-blank-a", sourceTitle = ""),
+            QuizBank(66, "B", "p", 1, family = "Family A", sourceId = "src-blank-b", sourceTitle = "   "),
         )).filter { it.key.startsWith("source:") }
         check("blank source titles keep distinct source headers",
             blankTitleRows.map { it.sourceTitle } == listOf("src-blank-a", "src-blank-b") &&
@@ -109,18 +109,18 @@ object QBankFamilySelfTest {
             })
         check("source headers are alphabetical",
             rows.filter { it.sourceTitle.isNotBlank() }.map { it.sourceTitle } ==
-                listOf("Medical Database", "Other Database", "UWorld Core"),
+                listOf("Medical Database", "Other Database", "Source D Core"),
             rows.filter { it.sourceTitle.isNotBlank() }.map { it.sourceTitle }.joinToString())
         check("family rows are alphabetical within each source",
             rows.filter { it.family.isNotBlank() }.map { it.family } ==
-                listOf("NBME", "Prometric", "NBME", "UWorld"),
+                external.map { it.family },
             rows.filter { it.family.isNotBlank() }.map { it.family }.joinToString())
         check("single-source family rows sort case-insensitively",
             qbankGroups(listOf(
                 QuizBank(41, "z", "p", 1, sourceId = "one", family = "Zebra"),
                 QuizBank(42, "a", "p", 1, sourceId = "one", family = "alpha"),
-                QuizBank(43, "n", "p", 1, sourceId = "one", family = "NBME"),
-            )).filter { it.family.isNotBlank() }.map { it.family } == listOf("alpha", "NBME", "Zebra"))
+                QuizBank(43, "n", "p", 1, sourceId = "one", family = "Family C"),
+            )).filter { it.family.isNotBlank() }.map { it.family } == listOf("alpha", "Family C", "Zebra"))
         check("step headers stay in Step 1 / Step 2 CK / Step 3 order",
             qbankGroups(listOf(
                 QuizBank(51, "s3", "p", 1, sourceId = "one", family = "Step 3"),
@@ -133,9 +133,9 @@ object QBankFamilySelfTest {
                 QuizBank(62, "alpha Bank", "p", 1),
                 QuizBank(63, "Beta Bank", "p", 1),
             )).map { it.name } == listOf("alpha Bank", "Beta Bank", "Zebra Bank"))
-        val rawName = "medos-qbanks-NBME Form 1.db"
-        val verbatimBank = QuizBank(64, rawName, "medos-qbanks", 1, family = "NBME", sourceId = "src-a")
-        val verbatimGroup = qbankGroups(listOf(verbatimBank)).first { it.family == "NBME" }
+        val rawName = "medos-qbanks-Family A Form 1.db"
+        val verbatimBank = QuizBank(64, rawName, "medos-qbanks", 1, family = "Family A", sourceId = "src-a")
+        val verbatimGroup = qbankGroups(listOf(verbatimBank)).first { it.family == "Family A" }
         check("bank names stay verbatim through grouping and sorting",
             banksForGroup(listOf(verbatimBank), verbatimGroup).single().name === rawName &&
                 sortedBanks(listOf(verbatimBank)).single().name === rawName)
@@ -156,10 +156,10 @@ object QBankFamilySelfTest {
                 qualifiedTitle("Form 1", "Medical Database", false) == "Form 1" &&
                 qualifiedTitle("Form 1", "", true) == "Form 1")
         val dupBanks = listOf(
-            QuizBank(71, "Form 1", "p", 1, family = "NBME", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
-            QuizBank(72, "Form 1", "p", 1, family = "NBME", sourceId = "src-b", sourceTitle = "Other Database"),
-            QuizBank(73, "Form 1", "p", 1, family = "NBME", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
-            QuizBank(74, "Unique Bank", "p", 1, family = "NBME", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
+            QuizBank(71, "Form 1", "p", 1, family = "Family A", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
+            QuizBank(72, "Form 1", "p", 1, family = "Family A", sourceId = "src-b", sourceTitle = "Other Database"),
+            QuizBank(73, "Form 1", "p", 1, family = "Family A", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
+            QuizBank(74, "Unique Bank", "p", 1, family = "Family A", sourceId = "src-a", sourceTitle = "medos-Medical Database"),
         )
         val dupTitles = qualifiedBankTitles(dupBanks)
         check("duplicate bank names are qualified by source, same-source copies keep that source",
@@ -168,52 +168,52 @@ object QBankFamilySelfTest {
                 dupTitles[73] == "Form 1 (Medical Database)",
             dupTitles.toString())
         check("unique bank names stay verbatim", dupTitles[74] == "Unique Bank")
-        val dupRows = qbankGroups(dupBanks).filter { it.family == "NBME" }
+        val dupRows = qbankGroups(dupBanks).filter { it.family == "Family A" }
         check("ambiguous family rows carry a display suffix, bank names stay raw",
-            dupRows.first { it.sourceId == "src-a" }.displayTitle == "NBME (Medical Database)" &&
-                dupRows.first { it.sourceId == "src-b" }.displayTitle == "NBME (Other Database)" &&
+            dupRows.first { it.sourceId == "src-a" }.displayTitle == "Family A (Medical Database)" &&
+                dupRows.first { it.sourceId == "src-b" }.displayTitle == "Family A (Other Database)" &&
                 dupRows.first { it.sourceId == "src-a" }.banks.map { it.name } ==
                     listOf("Form 1", "Form 1", "Unique Bank"),
             dupRows.map { "${it.sourceId}:${it.displayTitle}" }.joinToString())
         check("single-source family rows keep their plain title",
-            qbankGroups(listOf(QuizBank(75, "Form 1", "p", 1, family = "NBME", sourceId = "src-a")))
-                .first { it.family == "NBME" }.displayTitle == "NBME")
+            qbankGroups(listOf(QuizBank(75, "Form 1", "p", 1, family = "Family A", sourceId = "src-a")))
+                .first { it.family == "Family A" }.displayTitle == "Family A")
 
-        // BUG 1: a family tap resolves through the row's source scope. The same "NBME" family in
+        // BUG 1: a family tap resolves through the row's source scope. The same "Family A" family in
         // three sources must give exactly one bank per tap, never a merged list. This is the pure
         // core of the picker bug — no Compose or state involved.
         val scopedBanks = listOf(
-            QuizBank(31, "NBME Core", "medos-qbanks", 1, family = "NBME", origin = "first_party",
-                sourceId = "core-source", sourceTitle = "NBME Core"),
-            QuizBank(32, "NBME Ext A", "medos-data-a", 1, family = "NBME", origin = "imported",
+            QuizBank(31, "Family A Core", "medos-qbanks", 1, family = "Family A", origin = "first_party",
+                sourceId = "core-source", sourceTitle = "Family A Core"),
+            QuizBank(32, "Family A Ext A", "medos-data-a", 1, family = "Family A", origin = "imported",
                 sourceId = "src-a", sourceTitle = "Database A"),
-            QuizBank(33, "NBME Ext B", "medos-data-b", 1, family = "NBME", origin = "imported",
+            QuizBank(33, "Family A Ext B", "medos-data-b", 1, family = "Family A", origin = "imported",
                 sourceId = "src-b", sourceTitle = "Database B"),
         )
-        val scopedRows = qbankGroups(scopedBanks).filter { it.family == "NBME" }
-        val coreNbmeRow = scopedRows.firstOrNull { it.sourceId == "core-source" }
-        val extANbmeRow = scopedRows.firstOrNull { it.sourceId == "src-a" }
+        val scopedRows = qbankGroups(scopedBanks).filter { it.family == "Family A" }
+        val coreFamilyRow = scopedRows.firstOrNull { it.sourceId == "core-source" }
+        val extAFamilyRow = scopedRows.firstOrNull { it.sourceId == "src-a" }
         check("family rows carry their own source scope",
-            scopedRows.size == 3 && coreNbmeRow != null && extANbmeRow != null &&
-                extANbmeRow.sourceId == "src-a",
+            scopedRows.size == 3 && coreFamilyRow != null && extAFamilyRow != null &&
+                extAFamilyRow.sourceId == "src-a",
             scopedRows.map { "${it.key}:${it.sourceId}" }.joinToString())
-        check("one source's NBME family never shows another source's NBME bank",
-            coreNbmeRow != null && banksForGroup(scopedBanks, coreNbmeRow).map { it.id } == listOf(31))
-        check("source a's NBME family never shows another source's NBME bank",
-            extANbmeRow != null && banksForGroup(scopedBanks, extANbmeRow).map { it.id } == listOf(32))
+        check("one source's Family A never shows another source's Family A bank",
+            coreFamilyRow != null && banksForGroup(scopedBanks, coreFamilyRow).map { it.id } == listOf(31))
+        check("source a's Family A never shows another source's Family A bank",
+            extAFamilyRow != null && banksForGroup(scopedBanks, extAFamilyRow).map { it.id } == listOf(32))
         check("a source-qualified family row with no matching bank yields nothing",
             banksForGroup(scopedBanks, QBankGroup(
-                key = "family:src-z:NBME", sourceId = "src-z", family = "NBME",
+                key = "family:src-z:Family A", sourceId = "src-z", family = "Family A",
             )).isEmpty())
         val sameSource = listOf(
-            QuizBank(34, "NBME Form 2", "medos-data-a", 1, family = "NBME", sourceId = "src-a"),
-            QuizBank(32, "NBME Form 1", "medos-data-b", 1, family = "NBME", sourceId = "src-a"),
+            QuizBank(34, "Family A Form 2", "medos-data-a", 1, family = "Family A", sourceId = "src-a"),
+            QuizBank(32, "Family A Form 1", "medos-data-b", 1, family = "Family A", sourceId = "src-a"),
         )
-        val sameSourceRow = qbankGroups(sameSource).first { it.family == "NBME" }
+        val sameSourceRow = qbankGroups(sameSource).first { it.family == "Family A" }
         check("two banks from one source share one family row, in name order",
             banksForGroup(sameSource, sameSourceRow).map { it.id } == listOf(32, 34) &&
                 banksForGroup(sameSource, sameSourceRow).map { it.name } ==
-                listOf("NBME Form 1", "NBME Form 2"))
+                listOf("Family A Form 1", "Family A Form 2"))
 
         // ── Repository-level: incremental subject/family import, no restart ──────────────────────
         val work = createTempDirectory("medos-qbank-family-selftest").toFile()

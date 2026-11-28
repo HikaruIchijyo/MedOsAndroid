@@ -66,7 +66,7 @@ object BugfixSelfTest {
         ).toPackManifest()
         // A v3 snapshot paints titles only; bumping the version is what stops a v2 cache from being
         // mistaken for live, fully parsed documents. The cache fast-path assertion stays folded into
-        // this same check; the Mehlman naming cases below are separate.
+        // this same check; the vendor naming cases below are separate.
         val cacheFastPathOk = cacheFastPathOk()
         check("naming · v3 metadata survives compat map",
             mapped.family == "SampleVendor" && mapped.subject == "Ethics" &&
@@ -105,39 +105,39 @@ object BugfixSelfTest {
                     ),
                 ))
             }
-            writeQBankPack("qbank-mehlman-7", "Mehlman 7", "data/mehlman-7-2025/mehlman-7-2025.db")
-            writeQBankPack("qbank-mehlman-8", "Mehlman 8", "data/mehlman-8-2025/mehlman-8-2025.db")
-            writeQBankPack("generic-mehlman-7", "Question Banks", "data/mehlman-7-2025/mehlman-7-2025.db")
-            writeQBankPack("generic-mehlman-8", "Question Banks", "data/mehlman-8-2025/mehlman-8-2025.db")
-            writeQBankPack("qbank-amboss-step1", "Question Banks", "data/Amboss - USMLE Step 12025/ambossqb-USMLE Step 12025.db")
-            writeQBankPack("qbank-amboss-step2", "Question Banks", "data/Amboss - USMLE Step 2 CK2025/ambossqb-USMLE Step 2 CK2025.db")
-            writeQBankPack("qbank-amboss-step3", "Question Banks", "data/Amboss - USMLE Step 32025/ambossqb-USMLE Step 32025.db")
-            writeQBankPack("qbank-uworld-name", "Question Banks", "data/qbank/step1/uworldSTEP1-2026-march.db")
-            writeQBankPack("qbank-nbme-name", "Question Banks", "data/qbank/nbme/nbme-form-1.db")
+            writeQBankPack("qbank-family-a-7", "Family A 7", "data/family-a-7-2025/family-a-7-2025.db")
+            writeQBankPack("qbank-family-a-8", "Family A 8", "data/family-a-8-2025/family-a-8-2025.db")
+            writeQBankPack("generic-family-a-7", "Question Banks", "data/family-a-7-2025/family-a-7-2025.db")
+            writeQBankPack("generic-family-a-8", "Question Banks", "data/family-a-8-2025/family-a-8-2025.db")
+            writeQBankPack("qbank-family-b-step1", "Question Banks", "data/Family B - USMLE Step 12025/family-bqb-USMLE Step 12025.db")
+            writeQBankPack("qbank-family-b-step2", "Question Banks", "data/Family B - USMLE Step 2 CK2025/family-bqb-USMLE Step 2 CK2025.db")
+            writeQBankPack("qbank-family-b-step3", "Question Banks", "data/Family B - USMLE Step 32025/family-bqb-USMLE Step 32025.db")
+            writeQBankPack("qbank-family-c-name", "Question Banks", "data/qbank/step1/family-c-2026-march.db")
+            writeQBankPack("qbank-family-d-name", "Question Banks", "data/qbank/source-d/family-d-form-1.db")
             // Folder-derived labels already name their token: no token may be appended twice.
             writeQBankPack("qbank-folder-numeric", "Question Banks", "data/Vendor_7/db.db")
             writeQBankPack("qbank-folder-step1", "Question Banks", "data/qbank/step1/custom.db")
             val names = SqliteMedRepository(JvmPackStore(packsRoot.absolutePath)).quizBanks()
                 .associate { it.packId to it.name }
             val nameDetail = names.entries.sortedBy { it.key }.joinToString { "${it.key}=${it.value}" }
-            check("naming · Mehlman 7 first-party pack keeps DB name", names["qbank-mehlman-7"] == "mehlman-7-2025.db", nameDetail)
-            check("naming · Mehlman 8 first-party pack keeps DB name", names["qbank-mehlman-8"] == "mehlman-8-2025.db", nameDetail)
-            check("naming · Mehlman 7 generic pack keeps DB name", names["generic-mehlman-7"] == "mehlman-7-2025.db", nameDetail)
-            check("naming · Mehlman 8 generic pack keeps DB name", names["generic-mehlman-8"] == "mehlman-8-2025.db", nameDetail)
-            check("naming · UWorld DB name verbatim", names["qbank-uworld-name"] == "uworldSTEP1-2026-march.db", nameDetail)
-            check("naming · NBME DB name verbatim", names["qbank-nbme-name"] == "nbme-form-1.db", nameDetail)
-            val ambossNames = listOf("qbank-amboss-step1", "qbank-amboss-step2", "qbank-amboss-step3")
+            check("naming · Family A 7 first-party pack keeps DB name", names["qbank-family-a-7"] == "family-a-7-2025.db", nameDetail)
+            check("naming · Family A 8 first-party pack keeps DB name", names["qbank-family-a-8"] == "family-a-8-2025.db", nameDetail)
+            check("naming · Family A 7 generic pack keeps DB name", names["generic-family-a-7"] == "family-a-7-2025.db", nameDetail)
+            check("naming · Family A 8 generic pack keeps DB name", names["generic-family-a-8"] == "family-a-8-2025.db", nameDetail)
+            check("naming · Family C DB name verbatim", names["qbank-family-c-name"] == "family-c-2026-march.db", nameDetail)
+            check("naming · Family D DB name verbatim", names["qbank-family-d-name"] == "family-d-form-1.db", nameDetail)
+            val stepNames = listOf("qbank-family-b-step1", "qbank-family-b-step2", "qbank-family-b-step3")
                 .map { names[it].orEmpty() }
-            check("naming · AMBOSS DB names verbatim and distinct",
-                ambossNames == listOf(
-                    "ambossqb-USMLE Step 12025.db",
-                    "ambossqb-USMLE Step 2 CK2025.db",
-                    "ambossqb-USMLE Step 32025.db",
-                ) && ambossNames.toSet().size == 3, nameDetail)
+            check("naming · Family B DB names verbatim and distinct",
+                stepNames == listOf(
+                    "family-bqb-USMLE Step 12025.db",
+                    "family-bqb-USMLE Step 2 CK2025.db",
+                    "family-bqb-USMLE Step 32025.db",
+                ) && stepNames.toSet().size == 3, nameDetail)
             check("naming · vendor DB names stay distinct",
-                names["qbank-uworld-name"] != names["qbank-nbme-name"] &&
-                    names["qbank-uworld-name"] != ambossNames[0] &&
-                    names["qbank-nbme-name"] != ambossNames[0], nameDetail)
+                names["qbank-family-c-name"] != names["qbank-family-d-name"] &&
+                    names["qbank-family-c-name"] != stepNames[0] &&
+                    names["qbank-family-d-name"] != stepNames[0], nameDetail)
             check("naming · numeric folder DB name verbatim",
                 names["qbank-folder-numeric"] == "db.db", nameDetail)
             check("naming · step1 folder DB name verbatim",
