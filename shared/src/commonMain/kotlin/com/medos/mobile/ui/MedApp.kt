@@ -45,8 +45,10 @@ import com.medos.mobile.ui.desktop.DesktopApp
 import com.medos.mobile.ui.screens.*
 import com.medos.mobile.ui.sheets.*
 import com.medos.mobile.ui.theme.MedTheme
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Windows at least this wide get the desktop shell (also tablets, foldables, ChromeOS, desktop JVM). */
@@ -143,19 +145,47 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     // on Dispatchers.IO; a restored tab is available before the shell builds its Router.
     LaunchedEffect(repo, repoData, restored) {
         if (!restored) return@LaunchedEffect
-        // The controller reads the installed list on IO (~1 s on a large install). Waiting for its
-        // latch makes the real fingerprint available before prime() reads the cache: otherwise a
-        // matching snapshot is judged against the empty seed and the five heavy lists reload. A
-        // bounded wait (or no wait at all with no packs) keeps a broken/first-run store from holding
-        // the shell empty forever.
-        if (packs != null && !import.installedReady) {
-            withTimeoutOrNull(3_000L) {
-                snapshotFlow { import.installedReady }.first { it }
+        // One owner for reloads. The installed latch and repository ticks only enqueue requests,
+        // so a latch that flips while changes are arriving cannot start two overlapping reads. The
+        // conflated channel keeps the newest request, and re-reading changes.value after each reload
+        // drops ticks that landed while IO was running — one refresh per settled pack state.
+        val requests = Channel<Unit>(Channel.CONFLATED)
+        var seen = repo.changes.value
+        var installedSettled = false
+        launch {
+            for (ignored in requests) {
+                repoData.reload()
+                // Discard requests that arrived during the reload; they are already reflected in
+                // the snapshot just published. Collection resumes on Main, so no tick can slip
+                // between this drain and the seen update.
+                while (requests.tryReceive().isSuccess) { /* already reloaded */ }
+                seen = repo.changes.value
             }
         }
-        var seen = repo.changes.value
-        repoData.reload()
-        repo.changes.collect { change -> if (change != seen) { seen = change; repoData.reload() } }
+        launch {
+            repo.changes.collect { change ->
+                if (change != seen) {
+                    seen = change
+                    // Ticks before the installed snapshot are remembered, not reloaded: prime()
+                    // must see the real fingerprint, not the empty first-run seed.
+                    if (installedSettled) requests.trySend(Unit)
+                }
+            }
+        }
+        launch {
+            // The controller reads the installed list on IO (~1 s on a large install). Wait beside
+            // the changes collector so the first targeted reload sees the real fingerprint; the
+            // latch flip enqueues that reload immediately instead of after a serial wait. A bounded
+            // timeout still falls back to a reload so a broken/first-run store cannot hold the
+            // shell empty forever.
+            if (packs != null && !import.installedReady) {
+                withTimeoutOrNull(3_000L) {
+                    snapshotFlow { import.installedReady }.first { it }
+                }
+            }
+            installedSettled = true
+            requests.trySend(Unit)
+        }
     }
 
     // Seed diagnostics once, from what is actually installed — no invented history.

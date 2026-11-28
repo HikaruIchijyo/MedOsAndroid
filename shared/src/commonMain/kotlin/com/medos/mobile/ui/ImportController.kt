@@ -595,7 +595,10 @@ class ImportController(
         if (packId.isBlank()) return null
         return withContext(Dispatchers.IO) {
             runCatching {
-                repo.invalidate()
+                // Only this newly installed pack can have stale connections or media indexes.
+                // A full invalidate() would publish a global change tick here and restart the
+                // identity reload before the installed list has actually been published.
+                repo.invalidatePack(packId)
                 val banks = repo.quizBanks().filter { it.packId == packId }
                 if (banks.isEmpty()) return@runCatching null
                 var missing = 0
