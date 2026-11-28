@@ -72,25 +72,6 @@ fun displaySourceTitle(raw: String): String {
     return unprefixed.trim().ifBlank { "Medical Database" }
 }
 
-/*
- * Legacy lane helpers. Kept only until the snapshot paint that still consumes them is removed in
- * the next phase; no picker code reads them. Persistence (origin/external) is untouched.
- */
-enum class QBankLane(val title: String) {
-    CORE("Core Qbanks"),
-    EXTERNAL("External Qbanks"),
-}
-
-fun qbankLane(packId: String): QBankLane {
-    val id = packId.trim()
-    val core = ModuleFamily.entries.any { it != ModuleFamily.OTHER && it.id.equals(id, true) } ||
-        id.startsWith("qbank-", true) || id.contains("-qbank", true)
-    return if (core) QBankLane.CORE else QBankLane.EXTERNAL
-}
-
-fun qbankLane(bank: QuizBank): QBankLane =
-    if (bank.origin.equals("first_party", true)) QBankLane.CORE else QBankLane.EXTERNAL
-
 /**
  * The source scope of a bank: its own source id, then its source title, then its pack id. Never the
  * install-folder name, vendor name, path token or origin. Two packs from one source share a scope;
