@@ -419,9 +419,6 @@ fun QuestionScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (q?.sourceId?.isNotBlank() == true) item {
-                    StatusBadge(q.sourceId.orEmpty(), tone.fg, tone.bg)
-                }
                 if (loadingQuestions && questions.isEmpty()) {
                     item {
                         MedCard {
