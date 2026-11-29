@@ -55,16 +55,13 @@ data class ModuleIndex(
 // plus the entry-path tokens used there. It may be extended from the Data Integrity report —
 // never from hardcoded zip names. Vendor/family/subject strings are only read, never rewritten.
 private val SEARCH_TOKENS = setOf("search-index", "searchindex", "search", "index")
-// Reader/tool capabilities win over a search token so a searchable bank stays a visible module.
-// The four generic-DB-only user-facing references (tool-ao, ref-uptodate-ddx, ref-sanford,
-// ref-openfda) carry no search token at all, so dbIsSearchOnly() below keeps them visible too.
-private val READER_TOKENS = setOf(
-    "qbank", "article", "uptodate", "drugs", "glossary", "disease",
-    "tool", "anatomy", "visualdx", "ddx", "lexi-drugs",
-)
+// Broad search/index hints are a last-resort fallback only; definitive table/path evidence decides
+// hiding, and real reader evidence in the rules below always wins over a generic hint.
 private val QUIZ_TOKENS = setOf("qbank", "flashcard", "flashcards")
 // lexicomp/drug tokens are drug references, not reading material; they now route to DRUGS.
-private val LIBRARY_TOKENS = setOf("article", "uptodate")
+private val LIBRARY_TOKENS = setOf(
+    "article", "uptodate", "library", "book", "books", "reference",
+)
 private val TOOL_TOKENS = setOf("tool", "model", "anatomy", "3d")
 // A generic DB has only table/path evidence: route each one to the section it actually backs.
 private val DRUG_TOKENS = setOf(
@@ -140,22 +137,31 @@ private fun isConceptGraph(names: Set<String>): Boolean = names.count { it in CO
 
 private fun hasTables(names: Set<String>, vararg wanted: String) = wanted.all { it in names }
 
-private fun hasSearchPath(m: PackManifest): Boolean =
-    m.entries.any { e -> SEARCH_PATH_TOKENS.any { it in e.path.lowercase() } }
+/** Strong feed-path evidence only: bare `search`/`index` hints are deliberately excluded. */
+private fun hasStrongSearchPath(value: String): Boolean =
+    SEARCH_PATH_TOKENS.any { it in value.lowercase() }
 
-/** First match wins; reader capabilities beat the search tokens so a searchable bank stays visible. */
+/** Definitive feed evidence: search/concept tables or a strong path, never a generic hint. */
+private fun isDefinitelySearchOnly(tableNames: Set<String>, paths: List<String>): Boolean =
+    isSearchOnlyTables(tableNames) || paths.any(::hasStrongSearchPath)
+
+private fun hasSearchPath(m: PackManifest): Boolean =
+    m.entries.any { hasStrongSearchPath(it.path) } ||
+        m.databasePaths.any(::hasStrongSearchPath) ||
+        m.tables.keys.any(::hasStrongSearchPath)
+
+/** First match wins: definitive feed evidence hides; broad hints are only a last resort. */
 private fun kindOf(pack: InstalledPack): ModuleGroupKind {
     val m = pack.manifest
     val tok = tokens(m)
     val tables = tableNames(m)
     val family = ModuleFamily.ofPack(pack.id, pack.title, m.source)
 
-    // 1. Search-only feeds are hidden from tiles, unless the pack is also a reader module.
-    val searchCandidate = hasAny(tok, SEARCH_TOKENS) || isSearchOnlyTables(tables) || hasSearchPath(m)
-    if (searchCandidate && !hasAny(tok, READER_TOKENS)) return ModuleGroupKind.SEARCH_FEEDS
+    // 1. Hide only on definitive table/path evidence — a broad hint alone never hides a module.
+    if (isSearchOnlyTables(tables) || hasSearchPath(m)) return ModuleGroupKind.SEARCH_FEEDS
 
-    // Import-time roles are read back from the same registry. Search feeds were gated above, so a
-    // reader capability always wins here and a hidden feed can never be promoted by a stale hint.
+    // Import-time roles are read back from the same registry. A hint-only search section is ignored
+    // here; only the definitive evidence above may hide a pack from the visible tiles.
     val registrySection = (m.capabilities + m.type)
         .firstNotNullOfOrNull { schemaSectionForHint(it) }
         ?.takeUnless { it == ModuleGroupKind.SEARCH_FEEDS }
@@ -180,15 +186,19 @@ private fun kindOf(pack: InstalledPack): ModuleGroupKind {
         m.entries.all { it.path.substringAfterLast('.', "").lowercase() in MEDIA_MODEL_EXT }
     if (hasAny(tok, TOOL_TOKENS) || mediaOnly) return ModuleGroupKind.TOOLS
 
-    // 6. Everything with a database is reference data; the rest is genuinely unclassified.
-    return if (m.databasePaths.isNotEmpty() || tables.isNotEmpty())
-        ModuleGroupKind.REFERENCE else ModuleGroupKind.OTHER
+    // 6. A DB-backed pack with no more specific evidence is reference data, not a hidden feed.
+    if (m.databasePaths.isNotEmpty() || tables.isNotEmpty()) return ModuleGroupKind.REFERENCE
+
+    // 7. Last resort: broad search/index hints with no reader or database evidence are feeds.
+    if (hasAny(tok, SEARCH_TOKENS)) return ModuleGroupKind.SEARCH_FEEDS
+
+    // 8. Genuinely unclassified.
+    return ModuleGroupKind.OTHER
 }
 
 private fun dbIsSearchOnly(db: GenericDbRef): Boolean {
     val names = db.tables.map { it.name.lowercase() }.toSet()
-    val path = db.relPath.lowercase()
-    return isSearchOnlyTables(names) || SEARCH_PATH_TOKENS.any { it in path }
+    return isDefinitelySearchOnly(names, listOf(db.relPath))
 }
 
 /**
@@ -202,9 +212,13 @@ private fun kindOfDb(db: GenericDbRef): ModuleGroupKind {
     val names = db.tables.map { it.name.lowercase() }.toSet()
     val tok = dbTokens(db)
     val family = ModuleFamily.ofPath(db.relPath)
-    // The registry is the single source of truth: its section wins over the local token fallback.
+    // The registry is the single source of truth. Table/path evidence wins first; a section found
+    // only from the import hint (e.g. schemaKind="search-index") never hides a normal DB.
     val evidence = db.relPath + " " + db.packId + " " + db.packTitle
-    detectSchema(names, evidence, db.schemaKind)?.section?.let { return it }
+    detectSchema(names, db.relPath)?.section?.let { return it }
+    detectSchema(names, evidence, db.schemaKind)?.section
+        ?.takeUnless { it == ModuleGroupKind.SEARCH_FEEDS }
+        ?.let { return it }
 
     // Question banks.
     if (hasTables(names, "questions", "answers") || hasAny(tok, QUIZ_TOKENS) ||

@@ -229,6 +229,41 @@ object ModuleGroupsSelfTest {
             check("generic DB ${d.packId} → ${expected.title}", actual == expected, "got ${actual?.title ?: "none"}")
         }
 
+        // Broad search/index hints are a last resort: real reader evidence always wins, and only
+        // definitive feed tables/paths hide a module. No module is dropped by the hint fix.
+        val libraryIndex = pack("library-index", type = "index", capabilities = listOf("library"))
+        check("index hint with library capability → Libraries",
+            classify(listOf(libraryIndex), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.LIBRARIES)
+        val drugSearch = pack("medos-drugs", title = "Searchable drug reference", type = "search")
+        check("search hint with DRUGS family → Drugs",
+            classify(listOf(drugSearch), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.DRUGS)
+        val toolIndex = pack("tool-index", capabilities = listOf("tool", "index"))
+        check("index hint with tool capability → Tools",
+            classify(listOf(toolIndex), emptyList()).groups.singleOrNull()?.kind == ModuleGroupKind.TOOLS)
+        val hintOnly = pack("hint-only", type = "search-index")
+        check("broad hint with no reader evidence is a last-resort hidden feed",
+            classify(listOf(hintOnly), emptyList()).hidden.singleOrNull()?.packs == listOf(hintOnly))
+        val hintedDb = db("misc-hint", "data/misc/hints.sqlite", "Facts", "Notes")
+            .copy(schemaKind = "search-index")
+        val hintedIndex = classify(emptyList(), listOf(hintedDb))
+        check("hint-only search-index DB stays visible",
+            hintedIndex.hidden.isEmpty() && hintedIndex.groups.flatMap { it.dbs }.contains(hintedDb) &&
+                hintedIndex.groups.firstOrNull { hintedDb in it.dbs }?.kind != ModuleGroupKind.SEARCH_FEEDS,
+            hintedIndex.groups.map { it.kind.title }.joinToString())
+        val bookFeed = pack("book-feed-with-capabilities", type = "library",
+            capabilities = listOf("library", "search"),
+            entries = listOf("data/idx-book-chapters/b.sqlite"))
+        check("idx-book-chapters feed stays hidden despite library/search capabilities",
+            classify(listOf(bookFeed), emptyList()).hidden.singleOrNull()?.packs == listOf(bookFeed))
+        check("confirmed idx-* feeds and concept graph stay hidden",
+            internalFeedPacks.all { it in reportIndex.hidden.flatMap { g -> g.packs } } &&
+                reportIndex.hidden.flatMap { g -> g.dbs }.contains(conceptFeedDb))
+        val hintFixInputs = listOf(libraryIndex, drugSearch, toolIndex, hintOnly, bookFeed)
+        val hintFixIndex = classify(hintFixInputs, listOf(hintedDb))
+        check("no pack or DB dropped by the hint fixes",
+            (hintFixIndex.groups + hintFixIndex.hidden).flatMap { it.packs }.toSet() == hintFixInputs.toSet() &&
+                (hintFixIndex.groups + hintFixIndex.hidden).flatMap { it.dbs }.toSet() == setOf(hintedDb))
+
         // Deterministic and side-effect free. The pending taxonomy stays verbatim: the ghost fix
         // changes only when a reason is emitted, never the eight PENDING_* codes themselves.
         val pendingCodes = setOf(
