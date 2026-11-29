@@ -74,8 +74,17 @@ actual fun dynamicColorSupported(): Boolean = false
 @Composable
 actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? = null
 
+private fun maybeDecryptedMedia(path: String): ByteArray? = runCatching {
+    val file = java.io.File(path)
+    com.medos.mobile.data.QBankCrypto.decryptMedia(file.readBytes(), file.name)
+}.getOrNull()
+
 actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
-    java.io.File(path).inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
+    val file = java.io.File(path)
+    file.inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
+}.recoverCatching {
+    val plain = maybeDecryptedMedia(path) ?: throw it
+    plain.inputStream().use { androidx.compose.ui.res.loadImageBitmap(it) }
 }.getOrNull()
 
 actual fun loadPackImageScaled(path: String, maxDimension: Int): androidx.compose.ui.graphics.ImageBitmap? =

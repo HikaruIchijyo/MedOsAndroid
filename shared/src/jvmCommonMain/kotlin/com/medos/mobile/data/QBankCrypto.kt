@@ -134,9 +134,10 @@ object QBankCrypto {
     // ─── media-E files ──────────────────────────────────────────────────────────────────────────
 
     /**
-     * Decrypt one vendor media file (JPEG/PNG/MP4) in place. Same public content password and fixed
-     * IV as the HTML cells, but the salt is the file's own name — no gzip, ever. CBC has no MAC, so
-     * a wrong key or a flipped block yields noise; the device-verified magics make that fail closed.
+     * Decrypt one vendor media file (image, audio or video) in place. Same public content password
+     * and fixed IV as the HTML cells, but the salt is the file's own name — no gzip, ever. CBC has
+     * no MAC, so a wrong key or a flipped block yields noise; the device-verified magics make that
+     * fail closed.
      */
     internal fun decryptMedia(bytes: ByteArray, fileName: String): ByteArray? {
         if (bytes.isEmpty() || bytes.size > MAX_MEDIA_BYTES) return null
@@ -171,17 +172,27 @@ object QBankCrypto {
         PBEKeySpec(CONTENT_PASSWORD.toCharArray(), fileName.toByteArray(Charsets.UTF_8), 19, 128)
             .let { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(it).encoded }
 
-    /** Magic confirmed on-device: ffd8ffe0 JFIF, 89504e47 PNG, and ftyp at offset 4 for MP4. */
-    private fun looksLikeMedia(bytes: ByteArray): Boolean {
+    /**
+     * Magics confirmed on-device: JPEG, PNG, ISO-BMFF (mp4/m4a/mov), plus common audio/video
+     * containers. CBC has no MAC, so this is the fail-closed guard against garbage plaintext.
+     */
+    internal fun looksLikeMedia(bytes: ByteArray): Boolean {
         if (bytes.size >= 4) {
-            if (bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte()) return true
-            if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
-                bytes[2] == 0x4e.toByte() && bytes[3] == 0x47.toByte()
-            ) return true
+            val b0 = bytes[0].toInt() and 0xff
+            val b1 = bytes[1].toInt() and 0xff
+            val b2 = bytes[2].toInt() and 0xff
+            val b3 = bytes[3].toInt() and 0xff
+            if (b0 == 0xff && b1 == 0xd8 && b2 == 0xff) return true // JPEG
+            if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4e && b3 == 0x47) return true // PNG
+            if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) return true // ID3 (mp3)
+            if (b0 == 0x4f && b1 == 0x67 && b2 == 0x67 && b3 == 0x53) return true // OggS
+            if (b0 == 0x1a && b1 == 0x45 && b2 == 0xdf && b3 == 0xa3) return true // EBML/webm/mkv
+            if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) return true // RIFF (wav/webp/avi)
+            if (b0 == 0xff && (b1 == 0xfb || b1 == 0xf3 || b1 == 0xf2 || b1 == 0xfa || b1 == 0xe3)) return true // MP3 sync
         }
         if (bytes.size >= 8) {
             val brand = String(bytes, 4, 4, Charsets.US_ASCII)
-            if (brand == "ftyp") return true
+            if (brand == "ftyp") return true // mp4/m4a/mov
         }
         return false
     }

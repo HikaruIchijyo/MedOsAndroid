@@ -1,10 +1,8 @@
 name: build
 
 # One pre-release per build, tagged v0.2.0.<run number>. Every push to `dev` or `kate` (stable) is
-# checked first; only a green check builds the APK. The data-core rewrite is verified on demand via
-# workflow_dispatch (manual run) so work-in-progress commits do not trigger a build. Mobile is the
-# only shipped target in this phase — the desktop/other platform jobs are enabled in Phase 7, once
-# the shared code is stable.
+# checked first; only a green check builds packages. The data-core rewrite is verified on demand via
+# workflow_dispatch (manual run) so work-in-progress commits do not trigger a build.
 on:
   workflow_dispatch:
   push:
@@ -62,7 +60,7 @@ jobs:
 
       # Compiles every shared screen plus the desktop host without needing the Android SDK, then
       # runs the offline self-tests in one JVM (importer, packs, calculators, backups, exports,
-      # search and highlights). Failing self-tests fail the build before an APK is produced.
+      # search and highlights). Failing self-tests fail the build before a package is produced.
       - name: Compile shared code and run self-tests
         run: |
           ./gradlew :shared:compileKotlinDesktop :desktopApp:compileKotlin --no-daemon
@@ -131,6 +129,145 @@ jobs:
           find androidApp/build/outputs/mapping -name mapping.txt -exec cp {} dist/mapping.txt \; || true
           ( cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: dist/*
+
+  desktop-linux:
+    name: Desktop Linux
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Package Linux desktop
+        run: ./gradlew :desktopApp:packageDeb --no-daemon
+      - name: Collect and compress
+        run: |
+          set -euo pipefail
+          B="${{ github.run_number }}"
+          mkdir -p dist
+          found=0
+          while IFS= read -r -d '' f; do
+            base=$(basename "$f")
+            out="dist/MedOS-${BASE_VERSION}.${B}-linux-${base}"
+            cp "$f" "$out"
+            gzip -kf "$out"
+            rm -f "$out"
+            found=1
+          done < <(find desktopApp/build/compose/binaries -type f -name '*.deb' -print0)
+          [ "$found" -eq 1 ] || { echo "No Linux package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
+          ( cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt )
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: dist/*
+
+  desktop-windows:
+    name: Desktop Windows
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Package Windows desktop
+        shell: bash
+        run: ./gradlew :desktopApp:packageExe :desktopApp:packageMsi --no-daemon
+      - name: Collect and compress
+        shell: bash
+        run: |
+          set -euo pipefail
+          B="${{ github.run_number }}"
+          mkdir -p dist
+          found=0
+          while IFS= read -r -d '' f; do
+            base=$(basename "$f")
+            out="dist/MedOS-${BASE_VERSION}.${B}-windows-${base}"
+            cp "$f" "$out"
+            7z a -tzip -mx=9 "${out}.zip" "$out" > /dev/null
+            rm -f "$out"
+            found=1
+          done < <(find desktopApp/build/compose/binaries -type f \( -name '*.exe' -o -name '*.msi' \) -print0)
+          [ "$found" -eq 1 ] || { echo "No Windows package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
+          ( cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt )
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/*
+
+  desktop-macos:
+    name: Desktop macOS
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Package macOS desktop
+        run: ./gradlew :desktopApp:packageDmg --no-daemon
+      - name: Collect and compress
+        run: |
+          set -euo pipefail
+          B="${{ github.run_number }}"
+          mkdir -p dist
+          found=0
+          while IFS= read -r -d '' f; do
+            base=$(basename "$f")
+            out="dist/MedOS-${BASE_VERSION}.${B}-macos-${base}"
+            cp "$f" "$out"
+            zip -9 -j "${out}.zip" "$out" > /dev/null
+            rm -f "$out"
+            found=1
+          done < <(find desktopApp/build/compose/binaries -type f -name '*.dmg' -print0)
+          [ "$found" -eq 1 ] || { echo "No macOS package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
+          ( cd dist && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt )
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/*
+
+  publish:
+    name: Publish pre-release
+    needs: [android, desktop-linux, desktop-windows, desktop-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Assemble release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find artifacts -type f -exec cp {} dist/ \;
+          # Merge per-platform SHA256SUMS into one file.
+          : > dist/SHA256SUMS.txt
+          for f in artifacts/*/SHA256SUMS.txt; do
+            [ -f "$f" ] || continue
+            cat "$f" >> dist/SHA256SUMS.txt
+          done
+          # Remove per-platform checksum files from assets, keep merged one.
+          find dist -name 'SHA256SUMS.txt' ! -path 'dist/SHA256SUMS.txt' -delete || true
+          # Also dedupe if we copied per-platform files named SHA256SUMS.txt into dist root.
+          # Rebuild merged checksums from actual assets except checksum files.
+          ( cd dist && sha256sum $(ls | grep -v '^SHA256SUMS.txt$' | sort) > SHA256SUMS.txt && cat SHA256SUMS.txt )
+          ls -lh dist
       - name: Publish pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -154,5 +291,4 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
               --title "MedOS ${BASE_VERSION} (build ${B})" --notes-file /tmp/notes.md
           fi
-          gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/mapping.txt --repo "$GITHUB_REPOSITORY" --clobber || \
-            gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

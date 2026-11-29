@@ -14,7 +14,7 @@ compose.desktop {
     application {
         mainClass = "com.medos.desktop.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "MedOS"
             packageVersion = "1.0.0"
             macOS { iconFile.set(project.file("src/main/resources/icon.icns")) }

@@ -37,6 +37,7 @@ import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.QuizQuestionLoads
 import com.medos.mobile.ui.questionSnapshotKey
 import com.medos.mobile.ui.savedHighlights
+import com.medos.mobile.rememberFileOpener
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.rememberPackImage
 import com.medos.mobile.ui.components.*
@@ -73,15 +74,22 @@ private data class QuestionLoad(
     }
 }
 
+private fun mediaLabel(path: String): String = when {
+    path.endsWith(".mp4", true) || path.endsWith(".mov", true) || path.endsWith(".webm", true) || path.endsWith(".mkv", true) -> "Video"
+    path.endsWith(".mp3", true) || path.endsWith(".m4a", true) || path.endsWith(".wav", true) || path.endsWith(".ogg", true) -> "Audio"
+    else -> "Media"
+}
+
 /**
- * Figures a question references, resolved against files inside the installed pack. When the source
- * HTML names an image the pack did not ship, say so inline rather than showing a silent blank — the
- * user can then tell a missing asset from a broken download. Nothing is fetched from the network.
+ * Figures/media a question references, resolved against files inside the installed pack. Images
+ * render inline; audio/video open in the system player. When the source HTML names media the pack
+ * did not ship, say so inline rather than showing a silent blank. Nothing is fetched from network.
  */
 @Composable
 private fun QuestionFigures(images: List<String>, missing: Int = 0) {
     val shown = images.distinct().take(4)
     if (shown.isEmpty() && missing == 0) return
+    val openFile = rememberFileOpener()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { path ->
             val bitmap = rememberPackImage(path, 1200)
@@ -92,6 +100,29 @@ private fun QuestionFigures(images: List<String>, missing: Int = 0) {
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentScale = ContentScale.Fit,
                 )
+            } else {
+                Surface(
+                    onClick = { openFile(path) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(mediaLabel(path), style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                path.substringAfterLast('/'),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
         if (missing > 0) {
@@ -102,7 +133,7 @@ private fun QuestionFigures(images: List<String>, missing: Int = 0) {
             ) {
                 Icon(Icons.Rounded.ImageNotSupported, null, Modifier.size(18.dp), tint = Med.extras.amber.fg)
                 Text(
-                    "$missing image${if (missing == 1) "" else "s"} referenced by this question " +
+                    "$missing media item${if (missing == 1) "" else "s"} referenced by this question " +
                         "${if (missing == 1) "is" else "are"} not included in this pack.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Med.extras.amber.fg,
@@ -659,12 +690,13 @@ private fun readerPreview(doc: ReaderDocument): String =
         .replace(Regex("\\s+"), " ").trim().take(220)
 
 /**
- * Figures referenced by an article's own HTML, resolved to files inside the installed pack. They
- * live inside the section's body item so the outline's item-index jumps stay correct.
+ * Figures/media referenced by an article's own HTML, resolved to files inside the installed pack.
+ * They live inside the section's body item so the outline's item-index jumps stay correct.
  */
 @Composable
 private fun ReaderFigures(paths: List<String>) {
     if (paths.isEmpty()) return
+    val openFile = rememberFileOpener()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         paths.take(6).forEach { path ->
             val bitmap = rememberPackImage(path, 1600)
@@ -675,6 +707,29 @@ private fun ReaderFigures(paths: List<String>) {
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentScale = ContentScale.Fit,
                 )
+            } else {
+                Surface(
+                    onClick = { openFile(path) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(mediaLabel(path), style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                path.substringAfterLast('/'),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

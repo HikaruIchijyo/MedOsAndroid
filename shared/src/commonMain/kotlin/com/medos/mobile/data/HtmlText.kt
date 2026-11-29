@@ -17,11 +17,15 @@ private val BLOCK = Regex("</(p|div|li|tr|h[1-6]|section|table|ul|ol|blockquote|
 private val BREAK = Regex("<(br|hr)\\s*/?>", RegexOption.IGNORE_CASE)
 private val SPACES = Regex("[ \\t\\r\\f\\v\\u00a0]+")
 private val BLANKS = Regex("\\n{3,}")
-/** Media referenced by an article, kept so the reader can show the figure with its own text. */
-private val IMG_SRC = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-private fun imageRefs(markup: String): List<String> = IMG_SRC.findAll(markup)
+/** Media referenced by an article, kept so the reader can show it with its own text. */
+private val MEDIA_SRC = Regex(
+    """<(?:img|video|audio|source)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""",
+    RegexOption.IGNORE_CASE,
+)
+private fun imageRefs(markup: String): List<String> = MEDIA_SRC.findAll(markup)
     .map { it.groupValues[1].trim() }
     .filter { it.isNotBlank() && !it.startsWith("data:", true) && !it.startsWith("http://", true) && !it.startsWith("https://", true) }
+    .distinct()
     .toList()
 
 fun decodeEntities(text: String): String {

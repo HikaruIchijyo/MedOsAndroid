@@ -52,6 +52,21 @@ object QBankMediaCryptoSelfTest {
             ?: error("mp4 encryption returned null")
         expect("mp4 ftyp brand round-trips", QBankCrypto.decryptMedia(mp4Sealed, "117936.mp4")?.contentEquals(mp4) == true)
 
+        val mp3Id3 = byteArrayOf(0x49, 0x44, 0x33, 0x04, 0x00, 0x00) + ByteArray(26) { it.toByte() }
+        val mp3Id3Sealed = QBankCrypto.encryptMediaForTest(mp3Id3, "audio.mp3")
+            ?: error("mp3 id3 encryption returned null")
+        expect("mp3 id3 round-trips", QBankCrypto.decryptMedia(mp3Id3Sealed, "audio.mp3")?.contentEquals(mp3Id3) == true)
+
+        val ogg = byteArrayOf(0x4f, 0x67, 0x67, 0x53, 0x00, 0x02) + ByteArray(26) { it.toByte() }
+        val oggSealed = QBankCrypto.encryptMediaForTest(ogg, "audio.ogg")
+            ?: error("ogg encryption returned null")
+        expect("ogg round-trips", QBankCrypto.decryptMedia(oggSealed, "audio.ogg")?.contentEquals(ogg) == true)
+
+        val webm = byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte()) + ByteArray(28) { it.toByte() }
+        val webmSealed = QBankCrypto.encryptMediaForTest(webm, "clip.webm")
+            ?: error("webm encryption returned null")
+        expect("webm ebml round-trips", QBankCrypto.decryptMedia(webmSealed, "clip.webm")?.contentEquals(webm) == true)
+
         expect("wrong filename fails closed", QBankCrypto.decryptMedia(sealed, "L10067.png") == null)
         val corrupt = sealed.copyOf().also { it[2] = (it[2].toInt() xor 0xff).toByte() }
         expect("corrupt ciphertext fails closed", QBankCrypto.decryptMedia(corrupt, "L10015.jpg") == null)

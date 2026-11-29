@@ -206,19 +206,34 @@ private fun dynamicScheme(dark: Boolean): ColorScheme {
 actual fun rememberSystemColorScheme(dark: Boolean): ColorScheme? =
     if (dynamicColorSupported()) dynamicScheme(dark) else null
 
+private fun maybeDecryptedMedia(path: String): ByteArray? = runCatching {
+    val file = java.io.File(path)
+    val bytes = file.readBytes()
+    com.medos.mobile.data.QBankCrypto.decryptMedia(bytes, file.name)
+}.getOrNull()
+
 actual fun loadPackImage(path: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
     android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
+        ?: maybeDecryptedMedia(path)?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
 }.getOrNull()
 
 actual fun loadPackImageScaled(path: String, maxDimension: Int): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     android.graphics.BitmapFactory.decodeFile(path, bounds)
-    val largest = maxOf(bounds.outWidth, bounds.outHeight)
+    var bw = bounds.outWidth; var bh = bounds.outHeight
+    var plain: ByteArray? = null
+    if (bw <= 0 || bh <= 0) {
+        plain = maybeDecryptedMedia(path) ?: return@runCatching null
+        android.graphics.BitmapFactory.decodeByteArray(plain, 0, plain.size, bounds)
+        bw = bounds.outWidth; bh = bounds.outHeight
+    }
+    val largest = maxOf(bw, bh)
     var sample = 1
     while (largest / (sample * 2) >= maxDimension && sample < 16) sample *= 2
-    android.graphics.BitmapFactory.decodeFile(
-        path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
-    )?.asImageBitmap()
+    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+    val bmp = if (plain != null) android.graphics.BitmapFactory.decodeByteArray(plain, 0, plain.size, opts)
+    else android.graphics.BitmapFactory.decodeFile(path, opts)
+    bmp?.asImageBitmap()
 }.getOrNull()
 
 actual fun readTextFile(path: String): String? = runCatching { java.io.File(path).readText() }.getOrNull()

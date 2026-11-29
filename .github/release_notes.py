@@ -38,7 +38,10 @@ their tags are retired automatically.
 
 ## 📲 Download
 - **Android:** `MedOS-0.2.0.{build}-android.apk` — installable on Android 8.0+ (API 26+).
-- **Checksum:** `SHA256SUMS.txt`
+- **Windows:** compressed `.exe`/`.msi` desktop package.
+- **macOS:** compressed `.dmg` desktop package.
+- **Linux:** compressed `.deb` desktop package.
+- **Checksums:** `SHA256SUMS.txt`
 
 ## ✨ What is new
 {highlights}
@@ -46,11 +49,11 @@ their tags are retired automatically.
 <details>
 <summary><b>🧪 Focus for testing</b></summary>
 
-1. Install the APK — the app ships **no medical data**; content appears only from packs you import.
-2. Copy a `.zip` pack to `/sdcard/MedOs`, then **Settings → Modules** and grant file access if asked.
+1. Install the package for your platform — the app ships **no medical data**; content appears only from packs you import.
+2. Copy a `.zip` pack to `/sdcard/MedOs` (Android) or `~/MedOs` (desktop), then **Settings → Modules** and grant file access if asked.
 3. Search, open a result, try the **Reader**, a **Library** book and a **Q-Bank** block.
 4. Check a few **calculators**, then **Settings → Backup & restore**: save and restore a file.
-5. Verify back arrow, system back and swipe-from-edge; try the tabs and light/dark/AMOLED themes.
+5. Verify back arrow, system back and swipe-from-edge/navigation; try the tabs and light/dark/AMOLED themes.
 
 </details>
 """)

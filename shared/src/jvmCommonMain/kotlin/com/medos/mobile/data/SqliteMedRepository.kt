@@ -1394,7 +1394,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         quizQuestionsCache[key] = value
     }
 
-    private val IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val MEDIA_SRC_RE = Regex(
+        """<(?:img|video|audio|source)\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Resolved image paths plus how many refs could not be found in the installed pack. */
     private data class ImageRefs(val paths: List<String>, val missing: Int)
@@ -1411,7 +1414,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
      * evicted LRU at 24 files / 48 MB. One in-flight set coalesces duplicate work per source.
      */
     private class DecryptedMediaCache(private val root: File) {
-        private class Entry(val path: String, val bytes: Long)
+        private class Entry(val path: String, val bytes: Long, val owned: Boolean)
 
         private val lock = Any()
         private val entries = LinkedHashMap<String, Entry>(32, 0.75f, true)
@@ -1441,7 +1444,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 val sourceLength = source.length()
                 if (sourceLength <= 0L || sourceLength > QBankCrypto.MAX_MEDIA_BYTES) return null
                 val cipher = runCatching { source.readBytes() }.getOrNull() ?: return null
-                val plain = QBankCrypto.decryptMedia(cipher, source.name) ?: return null
+                val plain = QBankCrypto.decryptMedia(cipher, source.name)
+                if (plain == null) {
+                    // Already plain media (unencrypted pack asset) — use the source as-is.
+                    if (QBankCrypto.looksLikeMedia(cipher)) {
+                        return synchronized(lock) {
+                            entries[key]?.let { return@synchronized it.path }
+                            val entry = Entry(source.absolutePath, sourceLength, owned = false)
+                            entries[key] = entry
+                            entry.path
+                        }
+                    }
+                    return null
+                }
                 if (plain.isEmpty() || plain.size > CACHE_BYTES) return null
                 val out = File(root, shortHash(key) + extension(source.name))
                 if (!out.isFile) {
@@ -1469,14 +1484,16 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
                 }
                 synchronized(lock) {
                     entries[key]?.let { return it.path }
-                    val entry = Entry(out.absolutePath, plain.size.toLong())
+                    val entry = Entry(out.absolutePath, plain.size.toLong(), owned = true)
                     entries[key] = entry
                     totalBytes += entry.bytes
                     while (entries.size > CACHE_FILES || totalBytes > CACHE_BYTES) {
                         val oldest = entries.entries.first()
                         entries.remove(oldest.key)
-                        totalBytes -= oldest.value.bytes
-                        runCatching { File(oldest.value.path).delete() }
+                        if (oldest.value.owned) {
+                            totalBytes -= oldest.value.bytes
+                            runCatching { File(oldest.value.path).delete() }
+                        }
                     }
                     entry.path
                 }
@@ -1581,15 +1598,19 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
     private fun quizImagePaths(raw: String?, dbPath: String?, stats: MediaStats? = null): ImageRefs {
         if (raw.isNullOrBlank()) return ImageRefs(emptyList(), 0)
         val markup = if (raw.startsWith("medos-plain:")) raw.removePrefix("medos-plain:") else raw
-        val refs = IMG_SRC_RE.findAll(markup)
+        val refs = MEDIA_SRC_RE.findAll(markup)
             .map { it.groupValues[1].trim() }
             .filter { it.isNotBlank() && !it.startsWith("data:", true) && !it.startsWith("http://", true) && !it.startsWith("https://", true) }
+            .distinct()
             .toList()
         return resolveImagePaths(refs, dbPath, stats, decrypt = true)
     }
 
     private fun resolveSectionImages(sections: List<ReaderSection>, dbPath: String?): List<ReaderSection> =
-        sections.map { s -> if (s.images.isEmpty()) s else s.copy(images = resolveImagePaths(s.images, dbPath).paths) }
+        sections.map { s ->
+            if (s.images.isEmpty()) s
+            else s.copy(images = resolveImagePaths(s.images, dbPath, decrypt = true).paths)
+        }
 
     override fun quizQuestions(
         bankId: Int, subjectId: Int?, systemId: Int?, limit: Int, subjectIds: Set<Int>?,
