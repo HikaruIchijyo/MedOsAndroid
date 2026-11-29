@@ -157,7 +157,7 @@ fun ModulesSheet(
                     },
                     onBack.takeIf { back },
                 ) {
-                    IconButton({ import.sheetOpen = true }) { Icon(Icons.Rounded.Terminal, "Import log") }
+                    IconButton({ import.requestSheet() }) { Icon(Icons.Rounded.Terminal, "Import log") }
                     // Always reachable, even when the sheet was opened without a back arrow (e.g. from the
                     // Library). Swiping a tall sheet down is easy to miss; this is an unmistakable exit.
                     IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
@@ -188,7 +188,7 @@ fun ModulesSheet(
                                     }
                                 }
                             }
-                            TextButton({ import.sheetOpen = true }) { Text("Open import sheet") }
+                            TextButton({ import.requestSheet() }) { Text("Open import sheet") }
                         }
                     }
                 }
@@ -466,7 +466,7 @@ fun ModulesSheet(
             }
 
             item(key = "import-log") {
-                TextButton({ import.sheetOpen = true }) {
+                TextButton({ import.requestSheet() }) {
                     Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Import log")

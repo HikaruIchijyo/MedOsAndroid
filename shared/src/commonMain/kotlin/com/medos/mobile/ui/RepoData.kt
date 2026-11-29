@@ -159,6 +159,13 @@ class RepoData(
     private val nestedDiscovery: () -> Unit = {},
     /** Published installed packs; used to fingerprint each section without opening any database. */
     private val packsProvider: () -> List<InstalledPack> = { emptyList() },
+    /**
+     * Monotonic import signal. Only a completed import that actually published question banks bumps
+     * it, so a cache hit after such an import must re-read BANKS even when the pack fingerprint is
+     * unchanged. Defaults to zero for previews and tests. Ordered before [fingerprintProvider] so
+     * existing trailing-lambda call sites keep compiling unchanged.
+     */
+    private val epochProvider: () -> Long = { 0L },
     /** Published, IO-computed canonical fingerprint; empty by default for previews. */
     private val fingerprintProvider: () -> String = { "" },
 ) {
@@ -224,6 +231,10 @@ class RepoData(
     private var primedSnapshot: RepoSnapshot? = null
     /** Fingerprint the cheap startup lists were read for; a pack change invalidates them. */
     private var fastFingerprint: String? = null
+    /** Import epoch the current identity snapshot was built for; seeded on the first cache read. */
+    private var lastImportEpoch = 0L
+    /** One BANKS re-read owed to an import epoch change, not to a pack fingerprint change. */
+    private var epochBanksPending = false
     /** Fingerprint the live dosing-rule read was made for; never reused across a pack change. */
     private var liveFingerprint: String? = null
     /** Per-drug detail reads, keyed by fingerprint + id. Dropped whenever the packs change. */
@@ -265,6 +276,9 @@ class RepoData(
     internal suspend fun prime(): Boolean {
         if (!primed) {
             primed = true
+            // The first read establishes the baseline: a valid cached cold start must not re-read
+            // BANKS merely because the controller published a nonzero epoch before this read.
+            lastImportEpoch = epochProvider()
             val mark = Diagnostics.mark()
             val snapshot = withContext(Dispatchers.IO) { runCatching { cache?.read() }.getOrNull() }
             primedSnapshot = snapshot
@@ -364,6 +378,14 @@ class RepoData(
         return usable
     }
 
+    /** Notice a completed import's bank signal before any fast-path early return can hide it. */
+    private fun observeImportEpoch() {
+        val epoch = epochProvider()
+        if (epoch == lastImportEpoch) return
+        lastImportEpoch = epoch
+        epochBanksPending = true
+    }
+
     /**
      * Identity reads only. Drug rules, renal data and interactions are deliberately NOT read here —
      * [ensureLiveLists] loads them on the first dosing screen. One-shot per installed fingerprint;
@@ -372,32 +394,39 @@ class RepoData(
      * fingerprint and snapshot bookkeeping without reopening any database.
      */
     suspend fun ensureFastLists(sections: Set<String>? = null) {
+        observeImportEpoch()
         val fp = fingerprintProvider()
-        val todo = sections ?: RepoCacheSections.FAST
+        val baseTodo = sections ?: RepoCacheSections.FAST
+        val todo = if (epochBanksPending) baseTodo + RepoCacheSections.BANKS else baseTodo
         if (fastFingerprint == fp && loaded && todo.isEmpty()) return
         withContext(Dispatchers.IO) {
             liveMutex.withLock {
+                observeImportEpoch()
                 val current = fingerprintProvider()
-                if (fastFingerprint == current && loaded && todo.isEmpty()) return@withLock
+                val currentTodo = if (epochBanksPending) baseTodo + RepoCacheSections.BANKS else baseTodo
+                if (fastFingerprint == current && loaded && currentTodo.isEmpty()) return@withLock
+                val owedEpoch = if (epochBanksPending) lastImportEpoch else null
                 val fastMark = Diagnostics.mark()
                 val reads = ArrayList<String>()
-                if (RepoCacheSections.DOCUMENTS in todo) {
+                if (RepoCacheSections.DOCUMENTS in currentTodo) {
                     documents = repo.allDocuments()
                     reads += "docs"
                 }
-                if (RepoCacheSections.ARTICLES in todo) {
+                if (RepoCacheSections.ARTICLES in currentTodo) {
                     clinicalArticles = repo.clinicalArticles()
                     reads += "articles"
                 }
-                if (RepoCacheSections.BANKS in todo) {
+                if (RepoCacheSections.BANKS in currentTodo) {
                     quizBanks = repo.quizBanks()
-                    reads += "banks"
+                    reads += if (owedEpoch != null) "banks:import" else "banks"
+                    // Clear only after the read: an epoch that landed mid-read is noticed next time.
+                    if (owedEpoch != null && lastImportEpoch == owedEpoch) epochBanksPending = false
                 }
-                if (RepoCacheSections.DRUGS in todo) {
+                if (RepoCacheSections.DRUGS in currentTodo) {
                     drugs = repo.drugIdentities()
                     reads += "drugs"
                 }
-                if (RepoCacheSections.GLOSSARY in todo) {
+                if (RepoCacheSections.GLOSSARY in currentTodo) {
                     glossaryCount = repo.glossaryCount()
                     reads += "glossary"
                 }
@@ -483,6 +512,7 @@ class RepoData(
         clearQuestionSnapshots()
         repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
         val usableCache = prime()
+        observeImportEpoch()
         val fp = fingerprintProvider()
         val currentSections = repoSectionFingerprints(packsProvider())
         val cachedSections = primedSnapshot?.sectionFingerprints.orEmpty()
@@ -492,9 +522,10 @@ class RepoData(
         // an unchanged section fingerprint must not leave them empty. Re-read them unconditionally
         // here, then persist a snapshot that is genuinely complete.
         val dirty = when {
-            usableCache -> emptySet()
+            usableCache && !epochBanksPending -> emptySet()
             else -> RepoCacheSections.FAST.filterTo(LinkedHashSet()) {
-                it in RepoCacheSections.CLINICAL || cachedSections[it] != currentSections[it]
+                it in RepoCacheSections.CLINICAL || cachedSections[it] != currentSections[it] ||
+                    (it == RepoCacheSections.BANKS && epochBanksPending)
             }
         }
         ensureFastLists(dirty)

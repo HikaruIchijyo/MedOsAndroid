@@ -104,25 +104,51 @@ class ImportController(
     val log = mutableStateListOf<String>()
 
     /**
-     * The single flag both shells observe to open their own Import sheet/drawer. Raised by every
-     * entry point (root intent effects, picker, Modules buttons) *before* work starts, and cleared
-     * only when the user dismisses that sheet. Keeping one flag means an early rejection is just as
-     * visible as a running import, with no competing dialog on top of the sheet.
+     * One-shot request for the shell to open its own Import sheet/drawer. Every entry point raises
+     * a NEW token, even when the sheet is already open, so a second intent still lands. The shells
+     * take the token once; `true -> true` on a plain boolean could never do that.
      */
-    var sheetOpen by mutableStateOf(false)
+    var sheetRequest by mutableStateOf(0L)
+        private set
+    private var sheetRequestSeq = 0L
+    private var sheetRequestSeen = 0L
+
+    /** Raise a fresh open request. Never write the shell's sheet/drawer state from here. */
+    fun requestSheet() { sheetRequest = ++sheetRequestSeq }
+
+    /** Return the unread token once, or null when this shell has already handled it. */
+    fun takeSheetRequest(): Long? {
+        val token = sheetRequest
+        if (token == sheetRequestSeen) return null
+        sheetRequestSeen = token
+        return token
+    }
+
+    /**
+     * A direct navigation to another sheet/drawer wins over a queued Import request: consume it so a
+     * stale token cannot steal the page a moment later. Called by both shells before every write.
+     */
+    fun consumeSheetRequest() { sheetRequestSeen = sheetRequest }
+
+    /**
+     * Bumped only when a completed import actually published visible question banks. RepoData watches
+     * this epoch, so a cache hit after a raw-ZIP import still re-reads BANKS without a restart.
+     */
+    var importEpoch by mutableStateOf(0L)
+        private set
 
     /**
      * A one-shot, user-visible failure from a file opened via intent/picker that could not be
      * imported. Shown as a sanitized line inside [com.medos.mobile.ui.sheets.ImportSheet], which the
-     * shared flag above opens, so an Open-with/Share-to import is never a silent no-op.
+     * sheet request above opens, so an Open-with/Share-to import is never a silent no-op.
      */
     var visibleError by mutableStateOf<String?>(null)
         private set
 
-    /** A rejection is as visible as a running import: raise the same sheet flag first. */
+    /** A rejection is as visible as a running import: request the sheet first. */
     fun reportVisibleError(message: String) {
         visibleError = message
-        sheetOpen = true
+        requestSheet()
     }
     fun dismissVisibleError() { visibleError = null }
 
@@ -149,6 +175,13 @@ class ImportController(
      * a full repository reload. Fixed at claim time so a password pause cannot shift the baseline.
      */
     private var batchStartFingerprint: String = installedPackFingerprint(emptyList())
+
+    /** Installed identities claimed at tryBegin, before any file in this batch can change them. */
+    private var batchStartPackIds: Set<String> = emptySet()
+    /** Ids already accounted for by this batch's reports, including new packs found from raw ZIPs. */
+    private var batchKnownPackIds: Set<String> = emptySet()
+    /** Final attempt per file path; a password retry replaces the earlier Encrypted/BadSecret. */
+    private val batchFileResults = LinkedHashMap<String, PackImportResult>()
 
     /**
      * One guard for every import entry point. It is a plain field, not Compose state: it flips on
@@ -365,9 +398,12 @@ class ImportController(
         importing = true
         pendingQueue = queue
         batchStartFingerprint = installedFingerprint
+        batchStartPackIds = installed.map { it.id }.toSet()
+        batchKnownPackIds = batchStartPackIds
+        batchFileResults.clear()
         batchTotal = queue.size
         batchDone = 0
-        if (showSheet) sheetOpen = true
+        if (showSheet) requestSheet()
         if (clearErrors) passwordError = null
         // Raise a foreground service before the coroutine starts, so Android does not kill the
         // process mid-import when the Logs sheet is closed or the app is backgrounded (plan C1).
@@ -379,9 +415,9 @@ class ImportController(
     /** Import a single file chosen in the system picker, independent of the folder scan. */
     fun importPath(path: String) {
         // An Open-with/Share-to file must show up in the Import sheet from the first frame: the
-        // pending card is driven by the same flag as a Modules-sheet import, and a rejection that
+        // pending card is driven by the same token as a Modules-sheet import, and a rejection that
         // happens before tryBegin still needs an open sheet to render its sanitized error.
-        sheetOpen = true
+        requestSheet()
         val file = java.io.File(path)
         // Only a base name reaches user-visible text: a staged path or a shared display name may
         // contain control characters or folder segments we must not echo back to the sheet.
@@ -450,8 +486,11 @@ class ImportController(
             // Recompute the visible list once, after the whole batch — not per file, which made rows
             // vanish under the user's finger mid-import.
             publishPending(withContext(Dispatchers.IO) { p.installer.pendingDetailed(p.importFolder) }, "batch_pending")
-            val okCount = results.count { it.ok }
-            val failedCount = results.count { !it.ok }
+            // Final attempt per file, cleared once in tryBegin: a password retry supersedes its
+            // earlier rejection, and an older batch's tally can never leak into this summary.
+            val batchResults = batchFileResults.values.toList()
+            val okCount = batchResults.count { it.ok }
+            val failedCount = batchResults.count { !it.ok }
             line("Import finished · $okCount ok, $failedCount failed")
             data.logEvent(
                 Diagnostics.Phase.IMPORT, "import_batch_done",
@@ -464,17 +503,22 @@ class ImportController(
             // The changes flow that triggers the reload now sees the new fingerprint, so
             // ensureFastLists() cannot be skipped on stale.
             publishInstalled(p)
-            val changed = importNeedsRefresh(installedFingerprint, batchStartFingerprint, results)
+            val changed = importNeedsRefresh(installedFingerprint, batchStartFingerprint, batchResults)
+            val banksVisible = importBanksVisible()
             data.logEvent(
                 Diagnostics.Phase.IMPORT, "import_refresh",
                 kv = Diagnostics.sanitizeKv(
-                    "changed" to changed, "installed" to installed.size,
+                    "changed" to changed, "banks" to banksVisible, "installed" to installed.size,
                     "ok" to okCount, "failed" to failedCount,
                 ),
-                out = if (changed) Diagnostics.Out.WARN else Diagnostics.Out.OK,
+                out = if (changed || banksVisible) Diagnostics.Out.WARN else Diagnostics.Out.OK,
                 reason = if (changed) Diagnostics.Reason.PACK_LIST_CHANGED else Diagnostics.Reason.NONE,
             )
-            if (changed) repo.invalidate()
+            // A raw ZIP can install a pack under an id it did not declare. The fingerprint may not
+            // change if the pack was already known, but the repository still has to re-read banks.
+            // Bump BEFORE invalidate(): RepoData sees the new epoch in the reload this triggers.
+            if (banksVisible) importEpoch += 1
+            if (changed || banksVisible) repo.invalidate()
         } finally {
             // The lock belongs to the batch, held from tryBegin until it is truly done. A pending
             // password deliberately keeps it so no second import can start while the dialog is up.
@@ -541,10 +585,23 @@ class ImportController(
                 updateImportForeground(pr.fileName, pr.stage, pr.doneBytes, pr.totalBytes, pr.doneFiles, pr.totalFiles)
             }, secret = archiveSecret)
         }
+        // Publish the installed view BEFORE building the report: a raw ZIP often reports no packId,
+        // and the only trustworthy evidence of what landed is the new ids in this published list.
+        publishInstalled(p)
         // Post-import trust report: read back what the repository actually sees, rather than
         // trusting the zip's own name or the "installed" message. A bounded sample of questions
         // detects media refs the pack did not ship, which the UI shows as an inline placeholder.
-        val result = if (imported.ok) imported.copy(report = buildReport(p, imported.packId)) else imported
+        val result = if (imported.ok) {
+            val report = if (imported.packId.isBlank() && imported.files > 0) {
+                val newIds = installed.map { it.id }.toSet() - batchKnownPackIds
+                val r = buildReport(p, newIds)
+                batchKnownPackIds = batchKnownPackIds + newIds
+                r
+            } else buildReport(p, listOf(imported.packId))
+            if (imported.packId.isNotBlank()) batchKnownPackIds += imported.packId
+            imported.copy(report = report)
+        } else imported
+        batchFileResults[file.path] = result
         results = results + result
         result.report?.let { r ->
             if (r.summary.isNotBlank()) line("   · ${r.summary}")
@@ -591,15 +648,16 @@ class ImportController(
      * invented: if the pack shipped no question banks the report is null and no row is shown.
      * Only a small sample of questions is opened, so a 3,659-question bank stays fast to import.
      */
-    private suspend fun buildReport(p: PackSources, packId: String): ImportReport? {
-        if (packId.isBlank()) return null
+    private suspend fun buildReport(p: PackSources, packIds: Collection<String>): ImportReport? {
+        val ids = packIds.filter { it.isNotBlank() }.toSet()
+        if (ids.isEmpty()) return null
         return withContext(Dispatchers.IO) {
             runCatching {
-                // Only this newly installed pack can have stale connections or media indexes.
+                // Only the newly installed packs can have stale connections or media indexes.
                 // A full invalidate() would publish a global change tick here and restart the
                 // identity reload before the installed list has actually been published.
-                repo.invalidatePack(packId)
-                val banks = repo.quizBanks().filter { it.packId == packId }
+                ids.forEach(repo::invalidatePack)
+                val banks = repo.quizBanks().filter { it.packId in ids }
                 if (banks.isEmpty()) return@runCatching null
                 var missing = 0
                 var opened = 0
@@ -613,7 +671,8 @@ class ImportController(
                 if (banks.any { b -> b.subjects.any { s -> s.sourceCount > s.questionCount } }) {
                     warnings += "Some subjects contain fewer questions than the source declares"
                 }
-                val title = withContext(Dispatchers.IO) { p.store.find(packId) }?.title ?: banks.first().name
+                val title = ids.firstNotNullOfOrNull { id -> p.store.find(id)?.title.takeIf { !it.isNullOrBlank() } }
+                    ?: banks.first().name
                 ImportReport(
                     bankName = title,
                     banks = banks.map { it.name },
@@ -661,6 +720,9 @@ class ImportController(
         val p = packs ?: return
         scope.launch(Dispatchers.IO) { p.installer.appendLog(row) }
     }
+
+    /** Final attempt per file only: a successful password retry supersedes an earlier rejection. */
+    internal fun importBanksVisible(): Boolean = banksVisibleIn(batchFileResults.values)
 }
 
 /**
@@ -671,3 +733,12 @@ class ImportController(
 internal fun importNeedsRefresh(
     installed: String, batchStart: String, results: List<PackImportResult>,
 ): Boolean = installed != batchStart || results.any { it.ok && it.files > 0 }
+
+/**
+ * True only when every final per-file result succeeded and at least one landed banks that the
+ * repository actually read. Mixed failures, zero-file no-ops and password skips must not bump the
+ * import epoch: they left no new bank identity for RepoData to re-read.
+ */
+internal fun banksVisibleIn(results: Collection<PackImportResult>): Boolean =
+    results.isNotEmpty() && results.none { !it.ok } &&
+        results.any { it.ok && it.report != null && it.files > 0 }

@@ -87,7 +87,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
         )
 
         // An intent-opened file can be rejected before an import ever starts (staging failure, not
-        // a pack, unreadable file). The same sheetOpen flag that opens this sheet raised it, so show
+        // a pack, unreadable file). The same sheet request that opened this sheet raised it, so show
         // the reason inline — a raw toast/dialog vanished or raced with the sheet coming up.
         import.visibleError?.let { rawError ->
             val error = Diagnostics.sanitizeFileName(rawError)

@@ -102,6 +102,7 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
         RepoData(
             repo,
             packs?.store?.root?.let { repoSnapshotCache(it) },
+            epochProvider = { import.importEpoch },
             fingerprintProvider = { import.installedFingerprint },
             packsProvider = { import.installed },
             nestedDiscovery = { packs?.store?.discoverNestedOnIo() },
@@ -223,10 +224,10 @@ fun MedApp(storage: SettingsStorage, repo: MedRepository, packs: PackSources? = 
     // Open-with / Share-to (e.g. a qbank.zip tapped in Telegram): import exactly the staged file.
     // This lives at the app root so a zip opened while locked or during onboarding is still handled;
     // clearing the one-shot signal before the call makes a replay harmless. Both shells watch the
-    // single sheetOpen flag, so never set their sheet state from here (that raced with the shell's
-    // own state and could leave the import running with nothing on screen). ImportController raises
-    // sheetOpen itself before every visible rejection or import, so the sheet is open whenever the
-    // pending card has something to show. No sibling-zip scan: this path owns one staged file only.
+    // one-shot sheet request token, so never set their sheet state from here (that raced with the
+    // shell's own state and could leave the import running with nothing on screen). ImportController
+    // requests the sheet itself before every visible rejection or import, so the sheet is open
+    // whenever the pending card has something to show. No sibling-zip scan: this path owns one file.
     LaunchedEffect(StartupImport.incomingPath) {
         val path = StartupImport.incomingPath ?: return@LaunchedEffect
         StartupImport.incomingPath = null
@@ -430,6 +431,9 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         }
     }
     var sheet by remember { mutableStateOf<SheetPage?>(null) }
+    // Every direct sheet write goes through one stable setter. It cancels a queued import request
+    // first, so a request that arrived just before a user navigation cannot steal the page later.
+    val setSheet: (SheetPage?) -> Unit = remember(import) { { p -> import.consumeSheetRequest(); sheet = p } }
     // When a sheet navigates to a full screen, remember the page it came from so the shared Back
     // handler can restore it instead of dropping the user on Home/last tab. Keyed by the exact
     // route: a Back on any other screen must not resurrect a sheet opened somewhere else.
@@ -467,13 +471,12 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val activeTab = if (route in pinnedRoutes) route else parent
 
     // An import opens its log sheet by itself, over whatever the user is looking at. This shell
-    // only observes the one shared flag: the root effects raise it on stage success OR failure,
-    // and it is cleared here when the user dismisses the Import sheet.
-    LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) sheet = SheetPage.Import() }
-    val closeSheetLatest = rememberUpdatedState<(SheetPage?) -> Unit> { p ->
-        import.sheetOpen = false
-        sheet = p
+    // only takes the one-shot token: the root effects raise a fresh one on stage success OR failure,
+    // and a direct navigation consumes it so no stale request can reopen the Import sheet.
+    LaunchedEffect(import.sheetRequest) {
+        if (import.takeSheetRequest() != null) setSheet(SheetPage.Import())
     }
+    val closeSheetLatest = rememberUpdatedState<(SheetPage?) -> Unit> { p -> setSheet(p) }
     val closeSheet: (SheetPage?) -> Unit = remember { { p: SheetPage? -> closeSheetLatest.value(p) } }
 
     // A restored content tab can be the only entry on the stack (the app reopens the last tab at
@@ -515,7 +518,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
             // The sheet was dismissed to open this full screen. Back restores it and stops there:
             // one press is one action, so the route underneath is not also popped.
             sheetOrigin?.first == route -> {
-                sheet = sheetOrigin?.second
+                setSheet(sheetOrigin?.second)
                 sheetOrigin = null
             }
             inQuestionBlock && !questionBlockFinished -> confirmLeaveQuiz = true
@@ -590,7 +593,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         }
     }
 
-    val tabHost = remember(data) { TabHost({ data.openTabs.size }, { sheet = SheetPage.OpenTabs }) }
+    val tabHost = remember(data, setSheet) { TabHost({ data.openTabs.size }, { setSheet(SheetPage.OpenTabs) }) }
     // With browser tabs disabled there is no multi-tab switcher to show on the headers.
     val visibleTabHost = if (settings.browserTabs) tabHost else null
 
@@ -630,7 +633,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // The generic pack/table/file browser is gone: a module tap opens a metadata-only sheet, so
     // there is no SQLite-loading screen to get stuck and no browser-specific back handler.
     val backIfDetail: (String) -> (() -> Unit)? = { r -> if (r in pinnedRoutes) null else back }
-    val onSheetLatest = rememberUpdatedState { p: SheetPage -> sheet = p }
+    val onSheetLatest = rememberUpdatedState { p: SheetPage -> setSheet(p) }
     val onSheet: (SheetPage) -> Unit = remember { { p: SheetPage -> onSheetLatest.value(p) } }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
     // add a note, without each screen having to know how those actions are wired.
@@ -647,8 +650,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     }
 
     val items = pinned.map { f ->
-        BarItem(f.shortLabel, f.icon, f.idleIcon, selected = sheet == null && activeTab == f.route) { sheet = null; router.tab(f.route) }
-    } + BarItem("More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz, selected = sheet == SheetPage.More) { sheet = SheetPage.More }
+        BarItem(f.shortLabel, f.icon, f.idleIcon, selected = sheet == null && activeTab == f.route) { setSheet(null); router.tab(f.route) }
+    } + BarItem("More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz, selected = sheet == SheetPage.More) { setSheet(SheetPage.More) }
 
     CompositionLocalProvider(
         LocalBarLift provides if (showBar) NavBarHeight else 0.dp,
@@ -685,7 +688,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
                         }
                         QBankScreen(repo, data, open, backIfDetail(r))
                     }
-                    r == "clinical" -> ClinicalScreen(repo, data, settings, vm, { sheet = it }, open, backIfDetail(r))
+                    r == "clinical" -> ClinicalScreen(repo, data, settings, vm, { setSheet(it) }, open, backIfDetail(r))
                     r == "ddx" -> DdxScreen(repo, data, open, back)
                     r == "pathways" -> PathwaysScreen(repo, data, open, back)
                     r == "calculators" -> CalculatorsScreen(data, open, backIfDetail(r))

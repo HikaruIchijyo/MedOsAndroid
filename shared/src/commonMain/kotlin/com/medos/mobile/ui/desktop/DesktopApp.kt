@@ -88,18 +88,23 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
     }
     val open = remember { mutableStateListOf("home", "clinical", "calculators") }
     var drawer by remember { mutableStateOf<SheetPage?>(null) }
+    // Every direct drawer write goes through one stable setter. It cancels a queued import request
+    // first, so a request that arrived just before a user navigation cannot steal the page later.
+    val setDrawer: (SheetPage?) -> Unit = remember(import) { { p -> import.consumeSheetRequest(); drawer = p } }
     var forceTabNext by remember { mutableStateOf(false) }
     var searchSeed by remember { mutableStateOf("") }
     val calc = data.calc
     val repoData = LocalRepoData.current
 
-    // An import opens its log in the drawer, like the phone opens its sheet. This shell only
-    // observes the one shared flag: the root effects raise it on stage success OR failure, and it
-    // is cleared here when the user dismisses the drawer.
-    LaunchedEffect(import.sheetOpen) { if (import.sheetOpen) drawer = SheetPage.Import() }
+    // An import opens its log in the drawer, like the phone opens its sheet. This shell only takes
+    // the one-shot token: the root effects raise a fresh one on stage success OR failure, and a
+    // direct navigation consumes it so no stale request can reopen the drawer.
+    LaunchedEffect(import.sheetRequest) {
+        if (import.takeSheetRequest() != null) setDrawer(SheetPage.Import())
+    }
     // Stable callbacks: the drawer's SheetEnv is memoised, and an env rebuilt on every recomposition
     // made the More sheet's memoised info (and its first-scroll timing) start over.
-    val closeDrawer: (SheetPage?) -> Unit = remember(import) { { p -> import.sheetOpen = false; drawer = p } }
+    val closeDrawer: (SheetPage?) -> Unit = remember(setDrawer) { { p -> setDrawer(p) } }
 
     // Same resolution as the phone: numeric ids first, then the owning recent's path key so a
     // re-import that renumbers ids still opens the right bank instead of an empty screen.
@@ -110,7 +115,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                 ?.let { banks.resolveQuizRecent(it) }
     } }
 
-    val go: (String) -> Unit = remember(data, settings, repoData, questionResolves, closeDrawer) { { raw ->
+    val go: (String) -> Unit = remember(data, settings, repoData, questionResolves, closeDrawer, setDrawer) { { raw ->
         // Validate a question block before opening it: ids can be stale after a re-import or come
         // from a restored tab. Mirror the phone's validation so no empty "no question" screen opens.
         val qParts = if (raw.startsWith("question:")) raw.removePrefix("question:").split(":") else null
@@ -148,7 +153,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         data.openNextAsTab = !forcePush && (forceTabNext || data.tabFor(dest) != null ||
             (settings.browserTabs && settings.tabOpenMode == TabOpenMode.Always))
         forceTabNext = false
-        if (raw == "logs") drawer = SheetPage.Logs(false) else {
+        if (raw == "logs") setDrawer(SheetPage.Logs(false)) else {
             // Content routes stay content routes on desktop too, so a tab reopens the exact topic,
             // drug, calculator or question block rather than a generic section.
             when {
@@ -224,7 +229,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         open.forEach { add(sectionTab(it)) }
         data.openTabs.forEach { t -> if (none { it.id == t.route }) add(TabView(t.route, t.title, tabIcon(t.kind), t)) }
     }
-    val tabHost = remember(data) { TabHost({ data.openTabs.size }, { drawer = SheetPage.OpenTabs }) }
+    val tabHost = remember(data, setDrawer) { TabHost({ data.openTabs.size }, { setDrawer(SheetPage.OpenTabs) }) }
     val visibleTabHost = if (settings.browserTabs) tabHost else null
     // Long-press any text to copy it, search it globally, highlight it or add a note.
     val textActions = remember(data, go, current) {
@@ -260,21 +265,21 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         },
     ) {
         Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Sidebar(current, settings.sidebarLabels, drawer, go) { drawer = it }
+            Sidebar(current, settings.sidebarLabels, drawer, go) { setDrawer(it) }
             Box(
                 Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.background)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) {
                 Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
                     when (current) {
-                        "home" -> DesktopHome(go, { drawer = SheetPage.Modules(false) }, repo)
+                        "home" -> DesktopHome(go, { setDrawer(SheetPage.Modules(false)) }, repo)
                         "clinical" -> DesktopClinical(settings.readerScale, repo, data)
                         "calculators" -> DesktopCalculators(calc)
-                        "search" -> DesktopSearch(repo, data, go, searchSeed) { drawer = SheetPage.Peek(it) }
+                        "search" -> DesktopSearch(repo, data, go, searchSeed) { setDrawer(SheetPage.Peek(it)) }
                         "settings" -> DesktopSettings(settings, vm, repo)
                         "qbank" -> Centered { QBankScreen(repo, data, go, null) }
                         "incorrect" -> Centered { IncorrectQuestionsScreen(repo, data, go) { go("qbank") } }
-                        "library" -> Centered { LibraryScreen(repo, data, go, { drawer = it }, null) }
+                        "library" -> Centered { LibraryScreen(repo, data, go, { setDrawer(it) }, null) }
                         "drugs" -> Centered { DrugsScreen(repo, data, go) { go("home") } }
                         "dose" -> Centered { DoseScreen(repo, { go("home") }) { go("drugs") } }
                         "acls" -> Centered { AclsScreen(data, repo, go) { go("home") } }
@@ -302,15 +307,15 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                         // Content tabs: the same screens the phone shows, so a tab reopens exactly
                         // the topic, drug, calculator or question block it was opened from.
                         else -> if (current == "reader" || current.startsWith("reader:")) {
-                            Centered { ReaderScreen(data, settings, vm, repo, { drawer = it }, go) { go("clinical") } }
+                            Centered { ReaderScreen(data, settings, vm, repo, { setDrawer(it) }, go) { go("clinical") } }
                         } else if (current == "question" || current.startsWith("question:")) {
                             Centered { QuestionScreen(repo, data, onBack = { go("qbank") }) }
                         } else if (current == "drug" || current.startsWith("drug:")) {
                             Centered {
-                                DrugScreen(repo, data, { go("drugs") }, { go("dose") }, { drawer = it }, current.removePrefix("drug:").toIntOrNull())
+                                DrugScreen(repo, data, { go("drugs") }, { go("dose") }, { setDrawer(it) }, current.removePrefix("drug:").toIntOrNull())
                             }
                         } else if (current == "egfr") {
-                            Centered { EgfrScreen(data, { drawer = it }) { go("calculators") } }
+                            Centered { EgfrScreen(data, { setDrawer(it) }) { go("calculators") } }
                         } else if (current.startsWith("glb:")) {
                             val parts = current.removePrefix("glb:").split("|", limit = 2)
                             if (parts.size == 2) Centered { GlbViewerScreen(parts[0], parts[1]) { go("anatomy") } }
@@ -331,7 +336,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                 }
                 if (settings.browserTabs && settings.showTopTabs) TopTabs(tabs, current, selectTab, closeTab, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
                 if (settings.showDock && hasDock) FloatingPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
-                    DockFor(current, go, settings.readerScale, vm::setScale, calc, data, repo) { drawer = it }
+                    DockFor(current, go, settings.readerScale, vm::setScale, calc, data, repo) { setDrawer(it) }
                 }
             }
         }
