@@ -153,40 +153,6 @@ jobs:
           name: dist-android
           path: dist/*
 
-  desktop-linux:
-    name: Desktop Linux
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Package Linux desktop
-        run: ./gradlew :desktopApp:packageDeb --no-daemon
-      - name: Collect and compress
-        run: |
-          set -euo pipefail
-          B="${{ github.run_number }}"
-          mkdir -p dist
-          found=0
-          while IFS= read -r -d '' f; do
-            base=$(basename "$f")
-            out="dist/MedOS-${BASE_VERSION}.${B}-linux-${base}"
-            cp "$f" "$out"
-            gzip -kf "$out"
-            rm -f "$out"
-            found=1
-          done < <(find desktopApp/build/compose/binaries -type f -name '*.deb' -print0)
-          [ "$found" -eq 1 ] || { echo "No Linux package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
-          ( cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt )
-      - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-linux
-          path: dist/*
-
   desktop-windows:
     name: Desktop Windows
     needs: check
@@ -216,43 +182,9 @@ jobs:
           name: dist-windows
           path: dist/*
 
-  desktop-macos:
-    name: Desktop macOS
-    needs: check
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Package macOS desktop
-        run: ./gradlew :desktopApp:packageDmg --no-daemon
-      - name: Collect and compress
-        run: |
-          set -euo pipefail
-          B="${{ github.run_number }}"
-          mkdir -p dist
-          found=0
-          while IFS= read -r -d '' f; do
-            base=$(basename "$f")
-            out="dist/MedOS-${BASE_VERSION}.${B}-macos-${base}"
-            cp "$f" "$out"
-            zip -9 -j "${out}.zip" "$out" > /dev/null
-            rm -f "$out"
-            found=1
-          done < <(find desktopApp/build/compose/binaries -type f -name '*.dmg' -print0)
-          [ "$found" -eq 1 ] || { echo "No macOS package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
-          ( cd dist && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt )
-      - name: Upload macOS artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-macos
-          path: dist/*
-
   publish:
     name: Publish pre-release
-    needs: [android, desktop-linux, desktop-windows, desktop-macos]
+    needs: [android, desktop-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

@@ -40,8 +40,6 @@ their tags are retired automatically.
 - **Android (arm64-v8a):** `MedOS-0.2.0.{build}-android-arm64-v8a.apk` — installable on Android 8.0+ (API 26+).
 - **Android (armeabi-v7a):** `MedOS-0.2.0.{build}-android-armeabi-v7a.apk` — installable on Android 8.0+ (API 26+).
 - **Windows:** `MedOS-0.2.0.{build}-windows-x64.exe` — installer with Start Menu and Desktop shortcuts.
-- **macOS:** compressed `.dmg` desktop package.
-- **Linux:** compressed `.deb` desktop package.
 - **Checksums:** `SHA256SUMS.txt`
 
 ## ✨ What is new
