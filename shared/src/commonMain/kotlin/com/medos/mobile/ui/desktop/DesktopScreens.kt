@@ -26,6 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.data.*
 import com.medos.mobile.rememberAppVersion
+import com.medos.mobile.rememberFolderPicker
+import com.medos.mobile.setStorageRoot
+import com.medos.mobile.storageRoot
+import com.medos.mobile.storageRootEditable
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.SafeSearch
@@ -389,6 +393,37 @@ fun DesktopSettings(settings: AppSettings, vm: AppViewModel, repo: MedRepository
                     }
                     "Data" -> {
                         val status = LocalRepoData.current.status
+                        SectionLabel("Storage location")
+                        val currentRoot = storageRoot()
+                        var newRoot by remember { mutableStateOf(currentRoot) }
+                        var rootMessage by remember { mutableStateOf("") }
+                        val pickStorageFolder = rememberFolderPicker { path ->
+                            newRoot = path
+                            rootMessage = ""
+                        }
+                        MedCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    newRoot, { newRoot = it; rootMessage = "" },
+                                    label = { Text("MedOS folder") }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = pickStorageFolder) { Text("Choose folder") }
+                                    Button(onClick = {
+                                        rootMessage = if (storageRootEditable()) {
+                                            setStorageRoot(newRoot) ?: "Saved. Applies after restarting MedOS."
+                                        } else "Storage location can only be changed on Windows."
+                                    }) { Text("Apply") }
+                                }
+                                Muted("Current: $currentRoot", Modifier.padding(4.dp))
+                                Muted(
+                                    "Applies after restart · no files are moved. Back up your data and copy the MedOs folder yourself before applying.",
+                                    Modifier.padding(4.dp),
+                                )
+                                if (rootMessage.isNotBlank()) Muted(rootMessage, Modifier.padding(4.dp))
+                            }
+                        }
                         SectionLabel("Integrity self-test")
                         MedCard {
                             if (status.tests.isEmpty()) Muted("No content pack is installed.", Modifier.padding(16.dp))

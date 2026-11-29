@@ -336,6 +336,12 @@ actual fun rememberAppLock(): AppLock {
 private fun lockAvailable(context: Context): Boolean =
     (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
 
+/** Android keeps its fixed primary-storage folder; only the desktop shell can change this. */
+actual fun storageRoot(): String =
+    java.io.File(Environment.getExternalStorageDirectory(), "MedOs").absolutePath
+actual fun storageRootEditable(): Boolean = false
+actual fun setStorageRoot(path: String): String? = "Storage location can only be changed on Windows."
+
 actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
     val root = java.io.File(Environment.getExternalStorageDirectory(), "MedOs").apply { mkdirs() }
     // A fixed prefix keeps backups together and stops a crafted name escaping the folder.

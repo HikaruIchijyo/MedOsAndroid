@@ -224,8 +224,9 @@ fun main(args: Array<String>) {
     val state = rememberWindowState(size = DpSize(1280.dp, 820.dp))
     val icon = BitmapPainter(useResource("icon-512.png", ::loadImageBitmap))
 
-    // Same layout as the phone: ~/MedOs/<pack>.zip is imported, ~/MedOs/packs/<id>/ is installed.
-    val root = File(System.getProperty("user.home"), "MedOs")
+    // Same layout as the phone: <storage root>/<pack>.zip is imported, <root>/packs/<id>/ installed.
+    // The root comes from its own preference, read once here; changing it needs a restart.
+    val root = File(com.medos.mobile.storageRoot())
     val store = JvmPackStore(File(root, "packs").absolutePath)
     val installer = JvmPackInstaller(store)
     val repo = SqliteMedRepository(store)

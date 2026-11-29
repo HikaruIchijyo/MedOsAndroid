@@ -195,6 +195,21 @@ expect fun startConverterWork(sources: List<String>, packsRoot: String)
 expect fun cancelConverterWork()
 
 /**
+ * Root folder holding packs, the user database, logs and notes. Fixed on Android, configurable on
+ * desktop. Read once at startup: changing it takes effect on the next launch and never moves files.
+ */
+expect fun storageRoot(): String
+
+/** True only on desktop, where Storage settings can change [storageRoot]. */
+expect fun storageRootEditable(): Boolean
+
+/**
+ * Validate and save a new desktop storage root. Returns null on success, otherwise a short reason
+ * the path was rejected. Nothing is copied or moved; the saved value is read on the next launch.
+ */
+expect fun setStorageRoot(path: String): String?
+
+/**
  * A process-lifetime coroutine scope. Imports must outlive the screen that started them: a scope
  * tied to a composable is cancelled when that screen leaves composition or the Activity is
  * recreated, losing a multi-gigabyte import mid-flight (plan C1).

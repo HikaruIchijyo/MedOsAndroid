@@ -96,8 +96,12 @@ actual fun readBytesFile(path: String): ByteArray? = runCatching { java.io.File(
 actual fun loadEpubBook(path: String): com.medos.mobile.data.EpubBook? =
     com.medos.mobile.data.packs.JvmEpubLoader.load(path)
 
+actual fun storageRoot(): String = DesktopStorageRoot.current()
+actual fun storageRootEditable(): Boolean = true
+actual fun setStorageRoot(path: String): String? = DesktopStorageRoot.set(path)
+
 actual fun loadPdfHighlights(key: String): List<com.medos.mobile.data.PdfHighlight> {
-    val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes")
+    val dir = java.io.File(storageRoot(), "pdf-notes")
     val raw = runCatching { java.io.File(dir, "$key.json").readText() }.getOrNull() ?: return emptyList()
     return com.medos.mobile.data.decodePdfHighlights(raw)
 }
@@ -106,7 +110,7 @@ actual fun preloadPdfPages(path: String, page: Int, count: Int) = Unit
 
 actual fun savePdfHighlights(key: String, highlights: List<com.medos.mobile.data.PdfHighlight>) {
     runCatching {
-        val dir = java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes").apply { mkdirs() }
+        val dir = java.io.File(storageRoot(), "pdf-notes").apply { mkdirs() }
         java.io.File(dir, "$key.json").writeText(com.medos.mobile.data.encodePdfHighlights(highlights))
     }
 }
@@ -148,14 +152,14 @@ private val desktopCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 private val desktopScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
 
 actual fun saveMedOsFile(name: String, text: String): String? = runCatching {
-    val root = java.io.File(System.getProperty("user.home"), "MedOs").apply { mkdirs() }
+    val root = java.io.File(storageRoot()).apply { mkdirs() }
     val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
     val file = java.io.File(root, safe)
     file.writeText(text)
     file.absolutePath
 }.getOrNull()
 
-private fun medOsRoot() = java.io.File(System.getProperty("user.home"), "MedOs")
+private fun medOsRoot() = java.io.File(storageRoot())
 
 actual fun deleteAllAppData(packsRoot: String): Int = runCatching {
     val packs = java.io.File(packsRoot).canonicalFile
@@ -208,7 +212,7 @@ actual fun migratePackFolders(packsRoot: String) {
     if (packsRoot.isBlank()) return
     com.medos.mobile.data.packs.JvmPackStore(packsRoot).apply {
         migrateFolderNames()
-        groupMedicalFolders(java.io.File(System.getProperty("user.home"), "MedOs/pdf-notes"))
+        groupMedicalFolders(java.io.File(storageRoot(), "pdf-notes"))
     }
 }
 
