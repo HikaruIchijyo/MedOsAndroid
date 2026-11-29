@@ -53,18 +53,44 @@ fun sortedBanks(banks: List<QuizBank>): List<QuizBank> = banks.sortedWith { a, b
 fun qbankFamilies(banks: List<QuizBank>): List<String> =
     banks.map { it.family }.filter { it.isNotBlank() }.distinct().sortedWith(alphaOrder)
 
+/** Strip only a known database/archive extension; never rewrite the rest of a stored name. */
+private fun artifactStem(raw: String): String? {
+    val name = raw.trim().substringAfterLast('/').substringAfterLast('\\')
+    return listOf(".sqlite3", ".sqlite", ".db", ".zip")
+        .firstOrNull { name.endsWith(it, true) }
+        ?.let { name.dropLast(it.length).trim() }
+}
+
 /** Display-safe source label: never a path, install-folder prefix or archive name. */
 fun displaySourceTitle(raw: String): String {
-    val name = raw.trim().substringAfterLast('/').substringAfterLast('\\')
-    val stem = listOf(".sqlite3", ".sqlite", ".db", ".zip")
-        .firstOrNull { name.endsWith(it, true) }
-        ?.let { name.dropLast(it.length) } ?: name
+    val stem = artifactStem(raw) ?: raw.trim().substringAfterLast('/').substringAfterLast('\\').trim()
     val unprefixed = when {
         stem.startsWith("medos-", true) -> stem.drop(6)
         stem.startsWith("incoming-", true) -> stem.drop(9)
         else -> stem
     }
     return unprefixed.trim().ifBlank { "Medical Database" }
+}
+
+/**
+ * UI label for one bank. A raw database/archive filename is an artifact, not a useful title: prefer
+ * a specific family/folder label already carried by the bank, otherwise drop only the extension.
+ * The stored [QuizBank.name] and every identity field stay verbatim — this is display-only.
+ */
+fun displayBankTitle(bank: QuizBank): String {
+    val raw = bank.name.trim()
+    if (artifactStem(raw) == null) return raw
+    val generic = setOf(
+        "question bank", "question banks", "medical database", "medical databases",
+        "qbank", "qbanks", "other",
+    )
+    // The source/folder label names the database a person can recognise; the family is a coarser
+    // fallback. Both are already carried by the bank, so neither is invented from the file name.
+    val specific = listOf(bank.sourceTitle.let(::displaySourceTitle), bank.family)
+        .map { it.trim() }
+        .filter { it.isNotBlank() && it.lowercase() !in generic }
+        .maxByOrNull { it.length }
+    return specific ?: displaySourceTitle(raw)
 }
 
 /**
@@ -103,10 +129,17 @@ private fun ambiguousTitles(banks: List<QuizBank>, titleOf: (QuizBank) -> String
     return scopes.filterValues { it.size > 1 }.keys
 }
 
-/** Bank labels for the picker: raw names stay plain unless the same name exists in two sources. */
+/** Bank labels for the picker: display names stay plain unless the same name exists in two sources. */
 fun qualifiedBankTitles(banks: List<QuizBank>): Map<Int, String> {
-    val ambiguous = ambiguousTitles(banks) { it.name }
-    return banks.associate { it.id to qualifiedTitle(it.name, sourceQualifier(it), it.name in ambiguous) }
+    val ambiguous = ambiguousTitles(banks, ::displayBankTitle)
+    return banks.associate { bank ->
+        val title = displayBankTitle(bank)
+        val qualifier = sourceQualifier(bank)
+        // The qualifier is disambiguation, not a stamp: never append it twice when the source
+        // label is already part of the title we are showing.
+        val distinct = qualifier.isBlank() || !title.contains(qualifier, true)
+        bank.id to qualifiedTitle(title, qualifier, title in ambiguous && distinct)
+    }
 }
 
 /**

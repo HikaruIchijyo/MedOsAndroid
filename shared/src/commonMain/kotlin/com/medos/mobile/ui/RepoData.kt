@@ -28,6 +28,7 @@ import com.medos.mobile.data.Source
 import com.medos.mobile.data.calculatorCatalog
 import com.medos.mobile.data.rowCount
 import com.medos.mobile.data.packs.InstalledPack
+import com.medos.mobile.data.packs.displayBankTitle
 import com.medos.mobile.data.packs.ModuleFamily
 import com.medos.mobile.data.packs.PackTableInfo
 import kotlinx.coroutines.Dispatchers
@@ -622,8 +623,9 @@ fun RepoData.localSearchHits(query: String): List<SearchHit> {
         )
     }
     quizBanks.forEach { b ->
-        if (matches(b.name)) out += SearchHit(
-            title = b.name,
+        val title = displayBankTitle(b)
+        if (matches(title, b.name)) out += SearchHit(
+            title = title,
             kind = "Q-Bank · bank",
             summary = "${b.questionCount} questions · ${b.usableSubjects.size} subjects",
             source = Source.QBank,
@@ -632,7 +634,7 @@ fun RepoData.localSearchHits(query: String): List<SearchHit> {
         b.usableSubjects.forEach { s ->
             if (matches(s.name)) out += SearchHit(
                 title = s.name,
-                kind = "Q-Bank · ${b.name}",
+                kind = "Q-Bank · $title",
                 summary = "${s.questionCount} questions in this subject",
                 source = Source.QBank,
                 route = "qbank:${b.id}:${s.id}",

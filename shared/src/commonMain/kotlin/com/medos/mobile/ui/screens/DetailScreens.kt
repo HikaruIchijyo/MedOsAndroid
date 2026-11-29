@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.medos.mobile.PlatformBackHandler
 import com.medos.mobile.data.*
+import com.medos.mobile.data.packs.displayBankTitle
 import com.medos.mobile.discoverLibraryFiles
 import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
@@ -121,6 +122,7 @@ fun QuestionScreen(
     val mixedIds = data.quizMixedSubjectIds
     val mixed = mixedIds.isNotEmpty()
     val bank = rd.quizBanks.firstOrNull { it.id == bankId }
+    val bankTitle = bank?.let(::displayBankTitle)
     val subjectName = bank?.subjects?.firstOrNull { it.id == subjectId }?.name
     val tutor = data.activeQuizTutor
 
@@ -221,14 +223,14 @@ fun QuestionScreen(
     }
     // The block is a tab, named after its bank and subject, with the first prompt as its preview.
     val tabRoute = if (bankId == null) null else "question:$bankId:${subjectId ?: -1}"
-    LaunchedEffect(tabRoute, total, bank?.name, subjectName) {
+    LaunchedEffect(tabRoute, total, bankTitle, subjectName) {
         val route = tabRoute ?: return@LaunchedEffect
         val first = questions.firstOrNull()?.prompt.orEmpty().replace(Regex("\\s+"), " ").trim().take(170)
         data.openTab(
             OpenTab(
                 id = route,
                 title = subjectName ?: "Question block",
-                subtitle = listOfNotNull(bank?.name, "Q-Bank").joinToString(" · "),
+                subtitle = listOfNotNull(bankTitle, "Q-Bank").joinToString(" · "),
                 route = route,
                 kind = OpenTab.KIND_QUESTION,
                 preview = buildString {
@@ -257,7 +259,7 @@ fun QuestionScreen(
                         mixed -> "Mixed · ${idx + 1}/$total"
                         else -> "Question ${idx + 1} of $total"
                     },
-                    listOfNotNull(bank?.name,
+                    listOfNotNull(bankTitle,
                         if (mixed) "Mixed · ${mixedIds.size} ${if (mixedIds.size == 1) "subject" else "subjects"}"
                         else subjectName,
                         if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId,
@@ -430,7 +432,7 @@ fun QuestionScreen(
                             // asked for. The choice is per question and never changes source content.
                             val open = explanationOpen[q.id] ?: (sel != correct)
                             item {
-                                MedCard {
+                                MedCard(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(if (sel == correct) "Correct" else "Incorrect",
                                             style = MaterialTheme.typography.titleMedium,

@@ -9,6 +9,7 @@ import com.medos.mobile.data.packs.PackManifest
 import com.medos.mobile.data.packs.PackTableInfo
 import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.banksForGroup
+import com.medos.mobile.data.packs.displayBankTitle
 import com.medos.mobile.data.packs.displaySourceTitle
 import com.medos.mobile.data.packs.familyTitle
 import com.medos.mobile.data.packs.qbankFamilies
@@ -131,6 +132,32 @@ object QBankFamilySelfTest {
         check("bank names stay verbatim through grouping and sorting",
             banksForGroup(listOf(verbatimBank), verbatimGroup).single().name === rawName &&
                 sortedBanks(listOf(verbatimBank)).single().name === rawName)
+
+        // Display titles are cosmetic: only artifact-looking names are cleaned, and only in the UI.
+        val artifactBanks = listOf(
+            QuizBank(80, "medos-qbanks-Family A Form 1.db", "medos-qbanks", 1, family = "Family A", sourceId = "src-a"),
+            QuizBank(81, "medos-Medical Database.zip", "medos-data", 1, family = "NBME",
+                sourceId = "src-b", sourceTitle = "medos-Medical Database.db"),
+            QuizBank(82, "medos-Medical Database.sqlite3", "medos-data", 1, sourceId = "src-c"),
+        )
+        check("artifact bank names get a readable display title",
+            displayBankTitle(artifactBanks[0]) == "Family A" &&
+                displayBankTitle(artifactBanks[1]) == "NBME" &&
+                displayBankTitle(artifactBanks[2]) == "Medical Database",
+            artifactBanks.joinToString { displayBankTitle(it) })
+        check("display cleanup leaves stored names and plain names untouched",
+            artifactBanks.all { it.name.startsWith("medos-") } &&
+                displayBankTitle(QuizBank(83, "Form 1", "p", 1, family = "NBME")) == "Form 1")
+        val duplicateArtifacts = listOf(
+            QuizBank(84, "medos-Form 1.zip", "p", 1, family = "Other",
+                sourceId = "src-a", sourceTitle = "Form 1"),
+            QuizBank(85, "medos-Form 1.zip", "p", 1, family = "Other",
+                sourceId = "src-b", sourceTitle = "Form 1"),
+        )
+        val artifactTitles = qualifiedBankTitles(duplicateArtifacts)
+        check("a source qualifier is not appended twice to a cleaned bank title",
+            artifactTitles[84] == "Form 1" && artifactTitles[85] == "Form 1" &&
+                duplicateArtifacts.all { it.name == "medos-Form 1.zip" }, artifactTitles.toString())
         check("family rows are tappable and uniquely keyed",
             visibleFamilyRows(rows).all { it.banks.isNotEmpty() && it.key == "family:${it.family}" } &&
                 visibleFamilyRows(rows).size == rows.size &&

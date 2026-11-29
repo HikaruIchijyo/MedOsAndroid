@@ -31,6 +31,7 @@ import com.medos.mobile.data.*
 import com.medos.mobile.data.packs.QBankGroup
 import com.medos.mobile.data.packs.banksForGroup
 import com.medos.mobile.data.packs.canStartRefresh
+import com.medos.mobile.data.packs.displayBankTitle
 import com.medos.mobile.data.packs.qbankGroups
 import com.medos.mobile.data.packs.qualifiedBankTitles
 import com.medos.mobile.data.packs.refreshing
@@ -222,7 +223,8 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         }
     } else {
         SubjectPicker(
-            bank = bank, data = data, query = subjectQuery, onQuery = { subjectQuery = it },
+            bank = bank, title = bankTitles[bank.id] ?: displayBankTitle(bank),
+            data = data, query = subjectQuery, onQuery = { subjectQuery = it },
             onBack = leaveBank,
             onStart = {
                 val mixedIds = data.quizMixedSubjectIds
@@ -255,7 +257,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
                     )
                     data.addRecent(
                         ContentItem(
-                            title = listOfNotNull(bank.name,
+                            title = listOfNotNull(bankTitles[bank.id] ?: displayBankTitle(bank),
                                 if (mixedIds.isNotEmpty()) "${chosen.size} mixed subjects" else subject.name,
                                 system?.name).joinToString(" · "),
                             source = Source.QBank,
@@ -329,7 +331,8 @@ private fun FamilyPicker(
         else groups.filter { row ->
             row.family.contains(needle, true) || row.displayTitle.contains(needle, true) ||
                 row.banks.any { b ->
-                    b.name.contains(needle, true) || b.sourceTitle.contains(needle, true)
+                    (titles[b.id] ?: displayBankTitle(b)).contains(needle, true) ||
+                        b.sourceTitle.contains(needle, true)
                 }
         }
     }
@@ -368,7 +371,7 @@ private fun FamilyPicker(
             if (resume != null) {
                 item {
                     ResumeCard(
-                        bankName = resumeBank?.let { titles[it.id] } ?: resumeBank?.name,
+                        bankName = resumeBank?.let { titles[it.id] ?: displayBankTitle(it) },
                         subjectName = resumeSubject?.name,
                         resume = resume,
                         answered = resumeBank?.let { progress.answered(it.id) } ?: 0,
@@ -467,7 +470,7 @@ private fun BankPicker(
     val shown = remember(banks, titles, needle) {
         val matching = if (needle.isEmpty()) banks
         else banks.filter { b ->
-            (titles[b.id] ?: b.name).contains(needle, true) ||
+            (titles[b.id] ?: displayBankTitle(b)).contains(needle, true) ||
                 b.subjects.any { it.name.contains(needle, true) }
         }
         sortedBanks(matching)
@@ -505,7 +508,7 @@ private fun BankPicker(
                 item { Muted("No bank or subject matches “$needle”.", Modifier.padding(16.dp)) }
             }
             items(shown, key = { it.id }) { b ->
-                BankCard(titles[b.id] ?: b.name, b, progress, { onPick(b) })
+                BankCard(titles[b.id] ?: displayBankTitle(b), b, progress, { onPick(b) })
             }
         }
         if (banks.isNotEmpty()) item { ExportCard(repo, data, banks) }
@@ -626,7 +629,7 @@ private fun BankCard(title: String, bank: QuizBank, progress: QuizProgress, onCl
 
 @Composable
 private fun SubjectPicker(
-    bank: QuizBank, data: AppData, query: String, onQuery: (String) -> Unit,
+    bank: QuizBank, title: String, data: AppData, query: String, onQuery: (String) -> Unit,
     onBack: () -> Unit, onStart: () -> Unit,
 ) {
     val x = Med.extras
@@ -719,7 +722,7 @@ private fun SubjectPicker(
         ) {
         item {
             ScreenHeader(
-                bank.name,
+                title,
                 "${bank.family} › ${bank.usableSubjects.size} subjects · ${thousands(bank.questionCount)} questions",
                 onBack,
             ) { TabBadge() }
