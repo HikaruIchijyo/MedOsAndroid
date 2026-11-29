@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -9,9 +12,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -316,9 +316,9 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
     MedCard(onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.PlayCircle, null, Modifier.size(24.dp), tint = tone.fg)
+                Icon(Lucide.CirclePlay, null, Modifier.size(24.dp), tint = tone.fg)
                 Text("Resume session", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
                 listOfNotNull(bankName, subjectName).joinToString(" · ").ifBlank { "Your saved session" },
@@ -422,7 +422,7 @@ private fun FamilyPicker(
                                     Text("Review incorrect answers", style = MaterialTheme.typography.titleMedium)
                                     Muted("$wrong to review · see your answer and redo just these")
                                 }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -469,14 +469,14 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BankIcon(
                     banks.firstOrNull()?.packId.orEmpty(), banks.firstOrNull()?.iconPath,
-                    Icons.Rounded.AccountTree, tone,
+                    Lucide.Network, tone,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(family, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Muted("${banks.size} banks · $subjects subjects · ${thousands(total)} questions")
                 }
                 Text("${answered * 100 / total.coerceAtLeast(1)}%", style = MaterialTheme.typography.labelLarge, color = tone.fg)
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             MedProgress(answered.toFloat() / total.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
             Muted(
@@ -617,7 +617,7 @@ private fun ExportCard(repo: MedRepository, data: AppData, banks: List<QuizBank>
                     val deck = AnkiExport.build(bank.name, questions, stamp)
                     if (deck.noteCount == 0) null else deck.fileName to deck.text
                 }
-            }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Rounded.Download)
+            }, Modifier.fillMaxWidth(), enabled = !busy, icon = Lucide.Download)
 
             MedButton("Export $count bank${if (count == 1) "" else "s"} to PDF", {
                 runExport("PDF") { bank, questions, stamp ->
@@ -626,7 +626,7 @@ private fun ExportCard(repo: MedRepository, data: AppData, banks: List<QuizBank>
                         doc.fileName to doc.text
                     }
                 }
-            }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Rounded.PictureAsPdf)
+            }, Modifier.fillMaxWidth(), enabled = !busy, icon = Lucide.FileText)
 
             note?.let { Muted(it) }
         }
@@ -642,13 +642,13 @@ private fun BankCard(title: String, bank: QuizBank, progress: QuizProgress, onCl
     MedCard(onClick = onClick) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                BankIcon(bank.packId, bank.iconPath, Icons.Rounded.Quiz, tone)
+                BankIcon(bank.packId, bank.iconPath, Lucide.CircleHelp, tone)
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Muted("${bank.usableSubjects.size} subjects · ${thousands(bank.questionCount)} questions")
                 }
                 Text("${answered * 100 / bank.questionCount.coerceAtLeast(1)}%", style = MaterialTheme.typography.labelLarge, color = tone.fg)
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             MedProgress(answered.toFloat() / bank.questionCount.coerceAtLeast(1), Modifier.padding(top = 4.dp), tone.fg)
             Muted(
@@ -826,7 +826,7 @@ private fun SubjectPicker(
                         data.quizCountNote = null
                     },
                     label = { Text("Mix subjects") },
-                    leadingIcon = { Icon(Icons.Rounded.Layers, null, Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Lucide.Layers, null, Modifier.size(16.dp)) },
                 )
             }
         }
@@ -841,7 +841,7 @@ private fun SubjectPicker(
                                 selected = true,
                                 onClick = { toggleSubject(s.id) },
                                 label = { Text("${s.name} · ${thousands(s.questionCount)}") },
-                                trailingIcon = { Icon(Icons.Rounded.Close, "Remove ${s.name}", Modifier.size(16.dp)) },
+                                trailingIcon = { Icon(Lucide.X, "Remove ${s.name}", Modifier.size(16.dp)) },
                             )
                         }
                     }
@@ -982,7 +982,7 @@ fun QBankStartBar(
             // Question-count stepper: − / exact number (tap to type) / +.
             Row(Modifier.height(42.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ onCount(if (count == -1) available - 1 else count - 1) }, Modifier.size(40.dp), enabled = canMinus) {
-                    Icon(Icons.Rounded.Remove, "One fewer question", Modifier.size(18.dp))
+                    Icon(Lucide.Minus, "One fewer question", Modifier.size(18.dp))
                 }
                 Box(
                     Modifier.clip(RoundedCornerShape(8.dp))
@@ -991,11 +991,11 @@ fun QBankStartBar(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(field, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Icon(Icons.Rounded.Edit, "Type an exact count", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
+                        Icon(Lucide.Pencil, "Type an exact count", Modifier.size(14.dp), tint = cs.onSurfaceVariant)
                     }
                 }
                 IconButton({ onCount(if (count == -1) available else count + 1) }, Modifier.size(40.dp), enabled = canPlus) {
-                    Icon(Icons.Rounded.Add, "One more question", Modifier.size(18.dp))
+                    Icon(Lucide.Plus, "One more question", Modifier.size(18.dp))
                 }
             }
         }
@@ -1003,7 +1003,7 @@ fun QBankStartBar(
             onStart, Modifier.fillMaxWidth().height(50.dp), enabled = enabled, shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary, disabledContainerColor = cs.surfaceVariant, disabledContentColor = cs.onSurfaceVariant),
         ) {
-            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+            Icon(Lucide.Play, null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(startLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
@@ -1029,7 +1029,7 @@ private fun SubjectCard(subject: QuizSubject, selected: Boolean, onClick: () -> 
                 else "${subject.questionCount} of ${subject.sourceCount} questions imported",
             )
         }
-        if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = tone.fg, modifier = Modifier.size(22.dp))
+        if (selected) Icon(Lucide.CircleCheck, null, tint = tone.fg, modifier = Modifier.size(22.dp))
     }
 }
 

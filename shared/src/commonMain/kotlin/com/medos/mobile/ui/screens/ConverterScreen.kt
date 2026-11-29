@@ -1,10 +1,11 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,7 +66,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
     ) {
         item {
             ScreenHeader("Convert to pack", "Build installable packs from databases on this device", onBack) {
-                IconButton(onClick = askNotifications) { Icon(Icons.Rounded.Notifications, "Enable progress notifications") }
+                IconButton(onClick = askNotifications) { Icon(Lucide.Bell, "Enable progress notifications") }
             }
         }
 
@@ -86,7 +87,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = pickFolder, enabled = !running) { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Browse") }
+                        Button(onClick = pickFolder, enabled = !running) { Icon(Lucide.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Browse") }
                         OutlinedButton(onClick = { folder = "$importFolder/inbox"; scanned = false }, enabled = !running) { Text("Inbox") }
                         OutlinedButton(onClick = ::scan, enabled = !running) { Text("Find") }
                     }
@@ -147,7 +148,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                         },
                         enabled = selected.isNotEmpty() && !running,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Icon(Icons.Rounded.Build, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Convert ${selected.size} selected") }
+                    ) { Icon(Lucide.Wrench, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Convert ${selected.size} selected") }
                 }
             }
         }
@@ -165,7 +166,7 @@ fun ConverterScreen(packsRoot: String, importFolder: String, onBack: (() -> Unit
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                         OutlinedButton(onClick = { ConverterController.cancel() }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Rounded.StopCircle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Cancel")
+                            Icon(Lucide.CircleStop, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Cancel")
                         }
                     }
                 }

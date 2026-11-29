@@ -1,14 +1,14 @@
 package com.medos.mobile.ui.sheets
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,7 +46,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
     if (request != null) {
         AlertDialog(
             onDismissRequest = { import.cancelPassword() },
-            icon = { Icon(Icons.Rounded.Lock, null) },
+            icon = { Icon(Lucide.Lock, null) },
             title = { Text("Password-protected archive") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -97,7 +97,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    IconChip(Icons.Rounded.Error, x.rose, size = 38.dp)
+                    IconChip(Lucide.CircleAlert, x.rose, size = 38.dp)
                     Column(Modifier.weight(1f)) {
                         Text("Import could not start", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -107,7 +107,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                         )
                     }
                     IconButton(onClick = { import.dismissVisibleError() }) {
-                        Icon(Icons.Rounded.Close, "Dismiss error")
+                        Icon(Lucide.X, "Dismiss error")
                     }
                 }
             }
@@ -120,7 +120,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    IconChip(Icons.Rounded.Bolt, x.teal, size = 38.dp)
+                    IconChip(Lucide.Zap, x.teal, size = 38.dp)
                     Column(Modifier.weight(1f)) {
                         Text(
                             if (ImportForeground.runningInBackground) "Running in background" else "Import running",
@@ -148,7 +148,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    IconChip(Icons.Rounded.FolderOpen, x.teal, size = 46.dp)
+                    IconChip(Lucide.FolderOpen, x.teal, size = 46.dp)
                     Column(Modifier.weight(1f)) {
                         Text("Choose a pack or database file", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -157,7 +157,7 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -174,10 +174,10 @@ fun ImportSheet(import: ImportController, onClose: () -> Unit) {
                 val isSkip = msg.contains("skipped")
                 val isUpdate = msg.startsWith("updated")
                 val icon = when {
-                    !r.ok -> Icons.Rounded.Error
-                    isSkip -> Icons.Rounded.CheckCircle
-                    isUpdate -> Icons.Rounded.SystemUpdateAlt
-                    else -> Icons.Rounded.CheckCircle
+                    !r.ok -> Lucide.CircleAlert
+                    isSkip -> Lucide.CircleCheck
+                    isUpdate -> Lucide.Download
+                    else -> Lucide.CircleCheck
                 }
                 val tint = when {
                     !r.ok -> x.rose
@@ -324,7 +324,7 @@ private fun ImportProgressCard(name: String, bytes: Long, progress: com.medos.mo
     MedCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconChip(Icons.Rounded.InstallMobile, x.violet, size = 44.dp)
+                IconChip(Lucide.Download, x.violet, size = 44.dp)
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val stage = progress?.stage?.replaceFirstChar { it.uppercase() } ?: "Starting"

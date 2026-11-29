@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,8 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -154,10 +155,10 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                 ) {
                     TabBadge()
                     if (shown.isNotEmpty()) IconButton({ exportWrong() }, enabled = !exporting) {
-                        Icon(Icons.Rounded.Download, "Export these wrong answers to Anki", tint = x.green.fg)
+                        Icon(Lucide.Download, "Export these wrong answers to Anki", tint = x.green.fg)
                     }
                     if (entries.isNotEmpty()) IconButton({ confirmClear = true }) {
-                        Icon(Icons.Rounded.DeleteSweep, "Clear incorrect answers", tint = x.rose.fg)
+                        Icon(Lucide.Trash2, "Clear incorrect answers", tint = x.rose.fg)
                     }
                 }
             }
@@ -180,12 +181,12 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton({ exportWrong() }, Modifier.weight(1f), enabled = !exporting) {
-                            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                            Icon(Lucide.Download, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (exporting) "Exporting…" else "Export Anki")
                         }
                         OutlinedButton({ confirmClear = true }, Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.DeleteSweep, null, Modifier.size(18.dp), tint = x.rose.fg)
+                            Icon(Lucide.Trash2, null, Modifier.size(18.dp), tint = x.rose.fg)
                             Spacer(Modifier.width(6.dp))
                             Text("Clear wrong", color = x.rose.fg)
                         }
@@ -204,7 +205,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                             } else {
                                 Muted("Questions you answer incorrectly in any Q-Bank pack collect here with your answer, the correct one and the source explanation. $QBANK_INSTALL_HINT")
-                                MedButton("Browse Q-Bank", { onOpen("qbank") }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Quiz)
+                                MedButton("Browse Q-Bank", { onOpen("qbank") }, Modifier.fillMaxWidth(), icon = Lucide.CircleHelp)
                             }
                         }
                     }
@@ -258,7 +259,7 @@ fun IncorrectQuestionsScreen(repo: MedRepository, data: AppData, onOpen: (String
                             onOpen("question")
                         }
                     },
-                    Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Replay,
+                    Modifier.fillMaxWidth(), primary = true, icon = Lucide.RotateCcw,
                 )
             }
         }
@@ -314,7 +315,7 @@ private fun WrongCard(entry: WrongEntry, progress: QuizProgress, onRedo: () -> U
                     selected = showExplanation,
                     onClick = { showExplanation = !showExplanation },
                     label = { Text(if (showExplanation) "Hide explanation" else "Show explanation") },
-                    leadingIcon = { Icon(Icons.Rounded.Description, null, Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Lucide.FileText, null, Modifier.size(16.dp)) },
                 )
                 if (showExplanation) {
                     LongPressText(q.explanation,
@@ -327,7 +328,7 @@ private fun WrongCard(entry: WrongEntry, progress: QuizProgress, onRedo: () -> U
                     selected = showRefs,
                     onClick = { showRefs = !showRefs },
                     label = { Text("References (${q.refs.size})") },
-                    leadingIcon = { Icon(Icons.Rounded.MenuBook, null, Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Lucide.BookOpen, null, Modifier.size(16.dp)) },
                 )
                 if (showRefs) {
                     Text(q.refs.joinToString("\n") { it.title }, style = MaterialTheme.typography.labelSmall,
@@ -335,7 +336,7 @@ private fun WrongCard(entry: WrongEntry, progress: QuizProgress, onRedo: () -> U
                 }
             }
             TextButton(onClick = onRedo, modifier = Modifier.padding(0.dp)) {
-                Icon(Icons.Rounded.Replay, null, Modifier.size(16.dp), tint = x.rose.fg)
+                Icon(Lucide.RotateCcw, null, Modifier.size(16.dp), tint = x.rose.fg)
                 Spacer(Modifier.width(6.dp))
                 Text("Redo this", color = x.rose.fg)
             }

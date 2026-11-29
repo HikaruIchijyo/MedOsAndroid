@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -10,11 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -74,7 +72,7 @@ fun OnboardingScreen(vm: AppViewModel, onDone: () -> Unit, onImport: () -> Unit 
                 vm.finishOnboarding()
                 onDone()
             },
-            primary = true, icon = Icons.Rounded.MedicalServices,
+            primary = true, icon = Lucide.Stethoscope,
         )
         Spacer(Modifier.height(10.dp))
         // A fresh install ships with no medical data. Let the user bring in the full content ZIP
@@ -86,7 +84,7 @@ fun OnboardingScreen(vm: AppViewModel, onDone: () -> Unit, onImport: () -> Unit 
                 vm.finishOnboarding()
                 onImport()
             },
-            icon = Icons.Rounded.FolderZip,
+            icon = Lucide.FolderArchive,
         )
     }
 }
@@ -100,7 +98,7 @@ fun AppLockScreen(lock: AppLock, onUnlocked: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Rounded.Lock, null, Modifier.size(64.dp), tint = Med.extras.teal.fg)
+        Icon(Lucide.Lock, null, Modifier.size(64.dp), tint = Med.extras.teal.fg)
         Spacer(Modifier.height(18.dp))
         Text("MedOS is locked", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
@@ -118,7 +116,7 @@ fun AppLockScreen(lock: AppLock, onUnlocked: () -> Unit) {
             MedButton(
                 "Unlock",
                 { lock.authenticate(onUnlocked) { err -> message = err } },
-                primary = true, icon = Icons.Rounded.Fingerprint,
+                primary = true, icon = Lucide.Fingerprint,
             )
         } else {
             Text(

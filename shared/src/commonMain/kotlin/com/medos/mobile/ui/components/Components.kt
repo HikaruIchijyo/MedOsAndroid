@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.components
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,10 +13,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -98,7 +97,7 @@ private fun FieldShell(modifier: Modifier, onClick: (() -> Unit)?, content: @Com
 @Composable
 fun SearchEntry(placeholder: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     FieldShell(modifier, onClick) {
-        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Icon(Lucide.Search, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
@@ -106,7 +105,7 @@ fun SearchEntry(placeholder: String, onClick: () -> Unit, modifier: Modifier = M
 @Composable
 fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, focusRequester: FocusRequester? = null) {
     FieldShell(modifier, null) {
-        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Icon(Lucide.Search, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             BasicTextField(
@@ -117,7 +116,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
             )
         }
         if (value.isNotEmpty()) IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Rounded.Close, "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Icon(Lucide.X, "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -132,7 +131,7 @@ fun ResultRow(title: String, meta: String, tone: Tone, onClick: () -> Unit, modi
                 Text(inlineHtml(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
                 Text(inlineHtml(meta), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+            Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
         }
     }
 }

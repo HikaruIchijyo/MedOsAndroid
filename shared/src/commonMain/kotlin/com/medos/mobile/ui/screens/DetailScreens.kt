@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,8 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -111,7 +112,7 @@ private fun QuestionFigures(images: List<String>, missing: Int = 0) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Lucide.Play, null, tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f)) {
                             Text(mediaLabel(path), style = MaterialTheme.typography.labelLarge)
                             Text(
@@ -131,7 +132,7 @@ private fun QuestionFigures(images: List<String>, missing: Int = 0) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.ImageNotSupported, null, Modifier.size(18.dp), tint = Med.extras.amber.fg)
+                Icon(Lucide.ImageOff, null, Modifier.size(18.dp), tint = Med.extras.amber.fg)
                 Text(
                     "$missing media item${if (missing == 1) "" else "s"} referenced by this question " +
                         "${if (missing == 1) "is" else "are"} not included in this pack.",
@@ -347,7 +348,7 @@ fun QuestionScreen(
                         }
                         IconButton({ q?.let { flagged[it.id] = flagged[it.id] != true } }) {
                             val on = q?.let { flagged[it.id] == true } == true
-                            Icon(if (on) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag, "Flag question",
+                            Icon(if (on) Lucide.Flag else Lucide.Flag, "Flag question",
                                 tint = if (on) x.rose.fg else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -453,7 +454,7 @@ fun QuestionScreen(
                                 onClick = { showHint[q.id] = showHint[q.id] != true },
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             ) {
-                                Icon(Icons.Rounded.Lightbulb, null, Modifier.size(16.dp), tint = x.amber.fg)
+                                Icon(Lucide.Lightbulb, null, Modifier.size(16.dp), tint = x.amber.fg)
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     if (showHint[q.id] == true) "Hide definition" else "Peek definition",
@@ -467,7 +468,7 @@ fun QuestionScreen(
                             MedCard {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Icon(Icons.Rounded.Lightbulb, null, Modifier.size(18.dp), tint = x.amber.fg)
+                                        Icon(Lucide.Lightbulb, null, Modifier.size(18.dp), tint = x.amber.fg)
                                         Text("Definition", style = MaterialTheme.typography.titleMedium, color = x.amber.fg)
                                     }
                                     LongPressText(
@@ -667,8 +668,8 @@ private fun OptionCard(letter: String, text: String, state: Int, tone: Tone, per
             Text("$percentage%", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         }
         when (state) {
-            2 -> Icon(Icons.Rounded.CheckCircle, "Correct answer", Modifier.size(20.dp), tint = x.green.fg)
-            3 -> Icon(Icons.Rounded.Cancel, "Incorrect answer", Modifier.size(20.dp), tint = x.rose.fg)
+            2 -> Icon(Lucide.CircleCheck, "Correct answer", Modifier.size(20.dp), tint = x.green.fg)
+            3 -> Icon(Lucide.CircleX, "Incorrect answer", Modifier.size(20.dp), tint = x.rose.fg)
         }
     }
 }
@@ -715,7 +716,7 @@ private fun ReaderFigures(paths: List<String>) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Lucide.Play, null, tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f)) {
                             Text(mediaLabel(path), style = MaterialTheme.typography.labelLarge)
                             Text(
@@ -844,7 +845,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
             item {
                 ScreenHeader("Reader", doc?.subtitle ?: "Imported documents", onBack) {
                     TabBadge()
-                    IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Icons.Rounded.MoreVert, "Reader tools") }
+                    IconButton({ onSheet(SheetPage.ReaderTools) }) { Icon(Lucide.EllipsisVertical, "Reader tools") }
                 }
             }
             val d = doc
@@ -869,7 +870,7 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
                 // real packs hold thousands, far more than a chip row could ever show.
                 item {
                     OutlinedButton({ onSheet(SheetPage.ReaderDocs) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) {
-                        Icon(Icons.Rounded.LibraryBooks, null, Modifier.size(18.dp))
+                        Icon(Lucide.Library, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Switch topic", Modifier.weight(1f), textAlign = TextAlign.Start)
                         Text("${docs.size} topics", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -902,19 +903,19 @@ fun ReaderScreen(data: AppData, settings: AppSettings, vm: AppViewModel, repo: M
             }
         }
         if (reader.focusMode) {
-            FilledTonalIconButton({ reader.focusMode = false }, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp), shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.CloseFullscreen, "Exit focus mode") }
+            FilledTonalIconButton({ reader.focusMode = false }, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp), shape = RoundedCornerShape(13.dp)) { Icon(Lucide.Minimize2, "Exit focus mode") }
         } else BottomDock(Modifier.align(Alignment.BottomCenter)) {
-            DockButton(Icons.Rounded.Remove) { vm.setScale(scale - 0.1f) }
+            DockButton(Lucide.Minus) { vm.setScale(scale - 0.1f) }
             Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DockButton(Icons.Rounded.Add) { vm.setScale(scale + 0.1f) }
+            DockButton(Lucide.Plus) { vm.setScale(scale + 0.1f) }
             DockDivider()
-            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, active = bookmarked) { topic?.let { data.toggleBookmark(it) } }
+            DockButton(if (bookmarked) Lucide.Bookmark else Lucide.Bookmark, active = bookmarked) { topic?.let { data.toggleBookmark(it) } }
             // Swap the icon too, not just the tint: the slashed marker makes "off" obvious so the
             // toggle no longer looks identical whether highlighting is on or off.
-            DockButton(if (reader.highlighting) Icons.Rounded.Highlight else Icons.Rounded.HighlightOff, active = reader.highlighting) { reader.highlighting = !reader.highlighting }
-            DockButton(Icons.Rounded.Notes) { onOpen("notes") }
+            DockButton(if (reader.highlighting) Lucide.Highlighter else Lucide.CircleX, active = reader.highlighting) { reader.highlighting = !reader.highlighting }
+            DockButton(Lucide.FileText) { onOpen("notes") }
             DockDivider()
-            DockButton(Icons.Rounded.Tune) { onSheet(SheetPage.ReaderTools) }
+            DockButton(Lucide.SlidersHorizontal) { onSheet(SheetPage.ReaderTools) }
         }
     }
 }
@@ -1143,7 +1144,7 @@ private fun ClinicalArticleList(
                 MedCard(onClick = { onSystem(name) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.Folder, null, Modifier.size(20.dp), tint = tone.fg)
+                        Icon(Lucide.Folder, null, Modifier.size(20.dp), tint = tone.fg)
                         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("$count", style = MaterialTheme.typography.labelMedium,
@@ -1154,7 +1155,7 @@ private fun ClinicalArticleList(
         } else {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.ArrowBack, null, Modifier.size(18.dp))
+                    Icon(Lucide.ArrowLeft, null, Modifier.size(18.dp))
                     Text(selectedSystem, style = MaterialTheme.typography.titleSmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -1179,7 +1180,7 @@ private fun ClinicalRow(article: ClinicalArticle, tone: Tone? = null, selected: 
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            if (article.source == ClinicalSource.Drugs) Icons.Rounded.Medication else Icons.Rounded.Description,
+            if (article.source == ClinicalSource.Drugs) Lucide.Pill else Lucide.FileText,
             null, Modifier.size(18.dp), tint = accent,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1333,11 +1334,11 @@ fun EgfrScreen(data: AppData, onSheet: (SheetPage) -> Unit, onBack: () -> Unit) 
             }
         }
         BottomDock(Modifier.align(Alignment.BottomCenter)) {
-            DockButton(Icons.Rounded.RestartAlt, "Reset") { calc.reset() }
-            DockButton(Icons.Rounded.ContentCopy, "Copy") { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }
-            DockButton(Icons.Rounded.Insights, "Result", active = true) { onSheet(SheetPage.CalcResult) }
+            DockButton(Lucide.RotateCcw, "Reset") { calc.reset() }
+            DockButton(Lucide.Copy, "Copy") { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }
+            DockButton(Lucide.Lightbulb, "Result", active = true) { onSheet(SheetPage.CalcResult) }
             DockDivider()
-            DockButton(Icons.Rounded.SwapHoriz) { calc.toggleUnits() }
+            DockButton(Lucide.ArrowLeftRight) { calc.toggleUnits() }
         }
     }
 }
@@ -1364,7 +1365,7 @@ fun DrugsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (!rd.loaded && drugs.isEmpty()) {
             item { SkeletonList(3) }
         } else {
-            items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Icons.Rounded.Medication, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }
+            items(drugs.filter { it.name.contains(q.trim(), true) }) { drug -> ItemCard(Lucide.Pill, Med.extras.violet, drug.name, drug.drugClass, { onOpen("drug:${drug.drugId}") }) }
         }
     }
 }
@@ -1457,9 +1458,9 @@ fun DrugScreen(
                         listOfNotNull(basis, intv?.let { "every $it h" }, "source: ${r.sourceName ?: "unknown"}", r.reviewStatus, r.notes)
                             .joinToString(" · "))
                 }
-                "Interactions" -> items(drug?.interactions ?: emptyList()) { t -> ItemCard(Icons.Rounded.WarningAmber, x.amber, t) }
+                "Interactions" -> items(drug?.interactions ?: emptyList()) { t -> ItemCard(Lucide.TriangleAlert, x.amber, t) }
                 else -> items(drug?.renal ?: emptyList()) { t ->
-                    ItemCard(Icons.Rounded.MonitorHeart, x.blue, t.text,
+                    ItemCard(Lucide.Activity, x.blue, t.text,
                         listOfNotNull(t.crclMin?.let { "CrCl ≥ $it" }, t.crclMax?.let { "CrCl ≤ $it" }, t.factor?.let { "×$it dose" })
                             .joinToString(" ").ifBlank { "Renal adjustment from source" })
                 }
@@ -1600,14 +1601,14 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                 if (algoTab == 0) {
                     if (manuals.isEmpty()) {
                         item {
-                            ItemCard(Icons.Rounded.FolderOff, x.amber, "No ACLS/BLS manuals found",
+                            ItemCard(Lucide.FolderX, x.amber, "No ACLS/BLS manuals found",
                                 "Copy the AHA ACLS and BLS PDFs into the MedOs › books folder, then reopen this screen")
                         }
                     } else {
                         items(manuals, key = { it.path }) { b ->
                             val label = if (b.name.contains("bls", true)) "BLS" else "ACLS"
                             LongPressItemCard(
-                                if (b.kind == PackEntryKind.Pdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.MenuBook,
+                                if (b.kind == PackEntryKind.Pdf) Lucide.FileText else Lucide.BookOpen,
                                 if (label == "BLS") x.blue else x.rose,
                                 b.name,
                                 listOfNotNull(label, b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
@@ -1630,7 +1631,7 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                     if (pdfs.isEmpty()) {
                         item {
                             ItemCard(
-                                Icons.Rounded.FolderOff, x.amber, "No ${algorithm.label} PDF found",
+                                Lucide.FolderX, x.amber, "No ${algorithm.label} PDF found",
                                 "Copy an AHA PDF whose filename contains " +
                                     algorithm.filenameTokens.joinToString(" / ") +
                                     " into the MedOs › books folder, or import an ACLS pack, then reopen this screen",
@@ -1639,7 +1640,7 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                     } else {
                         items(pdfs, key = { it.path }) { b ->
                             LongPressItemCard(
-                                Icons.Rounded.PictureAsPdf, x.rose, b.name,
+                                Lucide.FileText, x.rose, b.name,
                                 listOfNotNull("ACLS", b.kind.label, b.source, sizeText(b.bytes)).joinToString(" · "),
                                 onClick = { data.selectBook(b); onOpen("pdf") },
                             )
@@ -1647,7 +1648,7 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                     }
                 }
                 item {
-                    ItemCard(Icons.Rounded.Timer, x.rose, "Live code mode",
+                    ItemCard(Lucide.Timer, x.rose, "Live code mode",
                         "Rhythm-based arrest clock and drug/shock prompts") { liveMode = true }
                 }
             } else {
@@ -1683,10 +1684,10 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
                 val next = aclsNext(shockable, shocks, epiCount, epiAt, sec, amioCount).take(3)
                 items(next, key = { it.step }) { a ->
                     val (icon, tone) = when (a.step) {
-                        AclsStep.Shock -> Icons.Rounded.Bolt to x.amber
-                        AclsStep.Cpr -> Icons.Rounded.FavoriteBorder to x.rose
-                        AclsStep.Epi -> Icons.Rounded.Vaccines to x.rose
-                        AclsStep.Amio -> Icons.Rounded.Medication to x.violet
+                        AclsStep.Shock -> Lucide.Zap to x.amber
+                        AclsStep.Cpr -> Lucide.Heart to x.rose
+                        AclsStep.Epi -> Lucide.Syringe to x.rose
+                        AclsStep.Amio -> Lucide.Pill to x.violet
                     }
                     val act: (() -> Unit)? = when (a.step) {
                         AclsStep.Shock -> ({ shocks++ })
@@ -1701,8 +1702,8 @@ fun AclsScreen(data: AppData, repo: MedRepository, onOpen: (String) -> Unit, onB
         }
         if (liveMode) {
             BottomActions(Modifier.align(Alignment.BottomCenter)) {
-                MedButton("Epi · $epiCount", { epiAt = sec; epiCount++ }, Modifier.weight(1f), icon = Icons.Rounded.Vaccines)
-                MedButton("Shock · $shocks", { shocks++ }, Modifier.weight(1f), icon = Icons.Rounded.Bolt)
+                MedButton("Epi · $epiCount", { epiAt = sec; epiCount++ }, Modifier.weight(1f), icon = Lucide.Syringe)
+                MedButton("Shock · $shocks", { shocks++ }, Modifier.weight(1f), icon = Lucide.Zap)
                 MedButton("End", ::resetSim, Modifier.weight(0.7f))
             }
         }
@@ -1737,7 +1738,7 @@ fun DiseasesScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit,
         item { ScreenHeader("Diseases", "Conditions from your reference · $total", onBack) }
         item { SearchField(q, { q = it }, "Search conditions or aliases") }
         items(entries) { d ->
-            ItemCard(Icons.Rounded.MonitorHeart, Med.extras.blue, d.title, d.subtitle, {
+            ItemCard(Lucide.Activity, Med.extras.blue, d.title, d.subtitle, {
                 data.activeDocumentId = d.id
                 onOpen("reader")
             })
@@ -1810,7 +1811,7 @@ private fun TopicReaderList(
 fun DdxScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     TopicReaderList(
         title = "DDx", subtitle = "Differentials from your installed packs",
-        icon = Icons.Rounded.Science, tone = Med.extras.blue,
+        icon = Lucide.FlaskConical, tone = Med.extras.blue,
         searchHint = "Search differentials", emptyHint = "No DDx pack is installed. Import a DDx library pack in Settings › Modules.",
         sourceKey = repo, source = { repo.ddxTopics(it) }, data = data, onOpen = onOpen, onBack = onBack,
     )
@@ -1821,7 +1822,7 @@ fun DdxScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBa
 fun PathwaysScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     TopicReaderList(
         title = "Pathways", subtitle = "Pathways from your installed packs",
-        icon = Icons.Rounded.AccountTree, tone = Med.extras.blue,
+        icon = Lucide.Network, tone = Med.extras.blue,
         searchHint = "Search pathways", emptyHint = "No pathways database is installed. Import a pathways library pack in Settings › Modules.",
         sourceKey = repo, source = { repo.pathwayTopics(it) }, data = data, onOpen = onOpen, onBack = onBack,
     )

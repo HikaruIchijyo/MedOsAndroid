@@ -1,10 +1,11 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,7 +71,7 @@ fun FlashcardsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Uni
             loading -> item { MedCard { Text("Loading due cards…", Modifier.padding(18.dp)) } }
             current == null -> item {
                 EmptyState(
-                    Icons.Rounded.Layers, x.violet, "Nothing due right now",
+                    Lucide.Layers, x.violet, "Nothing due right now",
                     (if (progress.totalAnswered == 0)
                         "Answer questions in the Q-Bank first; your wrong answers become flashcards here."
                     else "Come back when your cards are due, or answer more questions in the Q-Bank.") +
@@ -98,18 +99,18 @@ fun FlashcardsScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Uni
                     }
                 }
                 if (!revealed) {
-                    item { MedButton("Show answer", { revealed = true }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Visibility) }
+                    item { MedButton("Show answer", { revealed = true }, Modifier.fillMaxWidth(), primary = true, icon = Lucide.Eye) }
                 } else {
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MedButton("Again", {
                                 progress.record(bankIdFor(due, current.id, banks), current.id, false)
                                 questions = questions.drop(1); revealed = false
-                            }, Modifier.weight(1f), icon = Icons.Rounded.Replay)
+                            }, Modifier.weight(1f), icon = Lucide.RotateCcw)
                             MedButton("Got it", {
                                 progress.record(bankIdFor(due, current.id, banks), current.id, true)
                                 questions = questions.drop(1); revealed = false
-                            }, Modifier.weight(1f), primary = true, icon = Icons.Rounded.Check)
+                            }, Modifier.weight(1f), primary = true, icon = Lucide.Check)
                         }
                     }
                 }
@@ -163,7 +164,7 @@ fun StatsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
         if (stats.isEmpty()) {
             item {
                 EmptyState(
-                    Icons.Rounded.BarChart, x.blue, "No answers yet",
+                    Lucide.ChartColumn, x.blue, "No answers yet",
                     "Answer questions in the Q-Bank to see your accuracy here. $QBANK_INSTALL_HINT",
                 )
             }
@@ -184,8 +185,8 @@ fun StatsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
         }
         item {
             Section("Study tools") {
-                ItemCard(Icons.Rounded.Layers, x.violet, "Flashcards", "Review cards that are due", { onOpen("flashcards") })
-                ItemCard(Icons.Rounded.Quiz, x.rose, "Incorrect answers", "Re-do only the questions you missed", { onOpen("incorrect") })
+                ItemCard(Lucide.Layers, x.violet, "Flashcards", "Review cards that are due", { onOpen("flashcards") })
+                ItemCard(Lucide.CircleHelp, x.rose, "Incorrect answers", "Re-do only the questions you missed", { onOpen("incorrect") })
             }
         }
     }

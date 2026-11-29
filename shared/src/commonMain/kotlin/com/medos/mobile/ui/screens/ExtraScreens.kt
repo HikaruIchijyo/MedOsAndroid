@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,8 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,10 +90,10 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = listState, contentPadding = listPadding(main = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             ScreenHeader("Logs", "${logs.size} events", onBack) {
-                IconButton({ clipboard.setText(AnnotatedString(data.logsAsText())); data.log(LogLevel.Info, "Logs", "Copied ${logs.size} events") }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy logs") }
-                IconButton({ exportLogs(false) }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.Save, "Save logs") }
-                IconButton({ exportLogs(true) }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.Share, "Share logs") }
-                IconButton({ confirmClear = true }, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Clear logs") }
+                IconButton({ clipboard.setText(AnnotatedString(data.logsAsText())); data.log(LogLevel.Info, "Logs", "Copied ${logs.size} events") }, enabled = logs.isNotEmpty()) { Icon(Lucide.Copy, "Copy logs") }
+                IconButton({ exportLogs(false) }, enabled = logs.isNotEmpty()) { Icon(Lucide.Save, "Save logs") }
+                IconButton({ exportLogs(true) }, enabled = logs.isNotEmpty()) { Icon(Lucide.Share2, "Share logs") }
+                IconButton({ confirmClear = true }, enabled = logs.isNotEmpty()) { Icon(Lucide.Trash2, "Clear logs") }
             }
         }
         status?.let { s -> item { MedCard { Muted(s, Modifier.padding(16.dp)) } } }
@@ -135,7 +136,7 @@ fun LogsScreen(data: AppData, onBack: () -> Unit) {
                 LogLevel.entries.forEach { l -> FilterChip(filter == l, { filter = if (filter == l) null else l }, { Text("${l.label} ${logs.count { it.level == l }}") }) }
             }
         }
-        if (shown.isEmpty()) item { EmptyState(Icons.Rounded.Terminal, x.amber, "No log events", if (logs.isEmpty()) "Events from imports, modules and storage show up here." else "Nothing matches this filter.") }
+        if (shown.isEmpty()) item { EmptyState(Lucide.Terminal, x.amber, "No log events", if (logs.isEmpty()) "Events from imports, modules and storage show up here." else "Nothing matches this filter.") }
         else items(shown) { LogCard(it) }
     }
 }
@@ -157,13 +158,13 @@ private fun SummaryTile(label: String, count: Int, tone: Tone, modifier: Modifie
 fun BookmarksScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val openNewTab = LocalOpenNewTab.current
     SubScreen("Bookmarks", "Saved topics and pages", onBack) {
-        if (data.bookmarks.isEmpty()) item { EmptyState(Icons.Rounded.BookmarkBorder, Med.extras.amber, "Nothing saved yet", "Tap the bookmark in the reader dock, or Save in a quick peek.") }
+        if (data.bookmarks.isEmpty()) item { EmptyState(Lucide.Bookmark, Med.extras.amber, "Nothing saved yet", "Tap the bookmark in the reader dock, or Save in a quick peek.") }
         else items(data.bookmarks.toList()) { b ->
             // Reopen the exact item that was saved, not whatever happens to be active.
             val route = b.route.ifBlank { if (b.source == Source.Drugs) "drug" else "reader" }
             LongPressItemCard(b.source.icon(), b.source.tone(), b.title, "${b.source.label} · ${b.kind}",
                 { onOpen(route) }, onLongClick = { openNewTab(route) }) {
-                IconButton({ data.toggleBookmark(b) }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Remove bookmark", Modifier.size(18.dp)) }
+                IconButton({ data.toggleBookmark(b) }, Modifier.size(36.dp)) { Icon(Lucide.X, "Remove bookmark", Modifier.size(18.dp)) }
             }
         }
     }
@@ -181,11 +182,11 @@ fun NotesScreen(data: AppData, onBack: () -> Unit) {
                 MedButton(
                     "Add note",
                     { if (text.isNotBlank()) { data.addNote(topic, text.trim()); text = "" } },
-                    Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Add, enabled = text.isNotBlank(),
+                    Modifier.fillMaxWidth(), primary = true, icon = Lucide.Plus, enabled = text.isNotBlank(),
                 )
             }
         }
-        if (data.notes.isEmpty()) item { EmptyState(Icons.Rounded.StickyNote2, Med.extras.green, "No notes yet", "Notes you add are listed here, newest first.") }
+        if (data.notes.isEmpty()) item { EmptyState(Lucide.StickyNote, Med.extras.green, "No notes yet", "Notes you add are listed here, newest first.") }
         else items(data.notes.toList()) { n ->
             MedCard {
                 Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -193,7 +194,7 @@ fun NotesScreen(data: AppData, onBack: () -> Unit) {
                         Text(n.source.uppercase(), style = MaterialTheme.typography.labelSmall, color = Med.extras.green.fg)
                         Text(n.text, style = MaterialTheme.typography.bodyLarge)
                     }
-                    IconButton({ data.removeNote(n) }) { Icon(Icons.Rounded.Close, "Delete note", Modifier.size(18.dp)) }
+                    IconButton({ data.removeNote(n) }) { Icon(Lucide.X, "Delete note", Modifier.size(18.dp)) }
                 }
             }
         }
@@ -213,8 +214,8 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
     )
     SubScreen("Help and feedback", "Guides, report a problem", onBack) {
         item { Section("Quick fixes") {
-            ItemCard(Icons.Rounded.Terminal, x.amber, "View logs", "Warnings and errors from the last session", { onOpen("logs") })
-            ItemCard(Icons.Rounded.Share, x.blue, "Send logs to support", "Opens the share sheet", { share(data.logsAsText()) })
+            ItemCard(Lucide.Terminal, x.amber, "View logs", "Warnings and errors from the last session", { onOpen("logs") })
+            ItemCard(Lucide.Share2, x.blue, "Send logs to support", "Opens the share sheet", { share(data.logsAsText()) })
         } }
         item { SectionLabel("Questions") }
         items(faq.size) { i ->
@@ -223,7 +224,7 @@ fun HelpScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(q, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Icon(if (open == i) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.outline)
+                        Icon(if (open == i) Lucide.ChevronUp else Lucide.ChevronDown, null, tint = MaterialTheme.colorScheme.outline)
                     }
                     if (open == i) Muted(a)
                 }
@@ -261,7 +262,7 @@ private fun CalcSelectField(f: CalcField, selected: Double, onSelect: (Double) -
                 DropdownMenuItem(
                     text = { Text(o.label) },
                     onClick = { onSelect(o.key); expanded = false },
-                    trailingIcon = { if (o.key == selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                    trailingIcon = { if (o.key == selected) Icon(Lucide.Check, null, Modifier.size(18.dp)) },
                 )
             }
         }

@@ -1,11 +1,12 @@
 package com.medos.mobile.ui.desktop
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,18 +62,18 @@ private data class TabView(
 )
 
 private fun sectionTab(id: String): TabView = when (id) {
-    "home" -> TabView(id, "Home", Icons.Rounded.Home)
+    "home" -> TabView(id, "Home", Lucide.House)
     "clinical" -> TabView(id, "Reader", Feature.Clinical.icon)
     "calculators" -> TabView(id, "Calculators", Feature.Calculators.icon)
-    "settings" -> TabView(id, "Settings", Icons.Rounded.Settings)
-    "bookmarks" -> TabView(id, "Bookmarks", Icons.Rounded.Bookmarks)
-    "book" -> TabView(id, "Book", Icons.Rounded.MenuBook)
-    "pdf" -> TabView(id, "PDF reader", Icons.Rounded.Highlight)
+    "settings" -> TabView(id, "Settings", Lucide.Settings)
+    "bookmarks" -> TabView(id, "Bookmarks", Lucide.Bookmark)
+    "book" -> TabView(id, "Book", Lucide.BookOpen)
+    "pdf" -> TabView(id, "PDF reader", Lucide.Highlighter)
     else -> when {
-        id.startsWith("data:") -> TabView(id, "Pack", Icons.Rounded.Inventory2)
-        id.startsWith("table:") -> TabView(id, id.substringAfterLast('|'), Icons.Rounded.TableChart)
-        id.startsWith("file:") -> TabView(id, id.substringAfterLast('|').substringAfterLast('/'), Icons.Rounded.InsertDriveFile)
-        else -> Feature.fromRoute(id)?.let { TabView(id, it.label, it.icon) } ?: TabView(id, id, Icons.Rounded.Home)
+        id.startsWith("data:") -> TabView(id, "Pack", Lucide.Package)
+        id.startsWith("table:") -> TabView(id, id.substringAfterLast('|'), Lucide.Table2)
+        id.startsWith("file:") -> TabView(id, id.substringAfterLast('|').substringAfterLast('/'), Lucide.File)
+        else -> Feature.fromRoute(id)?.let { TabView(id, it.label, it.icon) } ?: TabView(id, id, Lucide.House)
     }
 }
 
@@ -360,7 +361,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             ) {
                 Column(Modifier.padding(top = 20.dp)) { SheetPageContent(d, drawerEnv) }
-                IconButton({ closeDrawer(null) }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Icons.Rounded.Close, "Close") }
+                IconButton({ closeDrawer(null) }, Modifier.align(Alignment.TopEnd).padding(8.dp)) { Icon(Lucide.X, "Close") }
             }
         }
     }
@@ -406,10 +407,10 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
                 RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
             }
         Spacer(Modifier.weight(1f))
-        RailItem(Icons.Rounded.Folder, "Modules", drawer is SheetPage.Modules, labels) { openDrawer(SheetPage.Modules(false)) }
-        RailItem(Icons.Rounded.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
-        RailItem(Icons.Rounded.Bookmarks, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
-        RailItem(Icons.Rounded.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }
+        RailItem(Lucide.Folder, "Modules", drawer is SheetPage.Modules, labels) { openDrawer(SheetPage.Modules(false)) }
+        RailItem(Lucide.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
+        RailItem(Lucide.Bookmark, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
+        RailItem(Lucide.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }
     }
 }
 
@@ -458,16 +459,16 @@ private fun TopTabs(tabs: List<TabView>, current: String, onSelect: (String) -> 
             ) {
                 Icon(t.icon, null, tint = fg, modifier = Modifier.size(15.dp))
                 Text(t.title, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
-                if (t.id != "home") Icon(Icons.Rounded.Close, "Close tab", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(13.dp).clickable { onClose(t) })
+                if (t.id != "home") Icon(Lucide.X, "Close tab", tint = fg.copy(alpha = 0.7f), modifier = Modifier.size(13.dp).clickable { onClose(t) })
             }
         }
-        DockButton(Icons.Rounded.Add, null) { onSelect("search") }
+        DockButton(Lucide.Plus, null) { onSelect("search") }
         DockDivider()
         Row(
             Modifier.height(28.dp).clip(RoundedCornerShape(16.dp)).clickable { onSelect("search") }.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Rounded.Search, "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+            Icon(Lucide.Search, "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
             Text("Ctrl K", style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -482,7 +483,7 @@ private fun DockFor(
     val share = rememberShareAction()
     when (current) {
         "home" -> {
-            DockButton(Icons.Rounded.PlayArrow, "Resume", primary = true) { go("clinical") }
+            DockButton(Lucide.Play, "Resume", primary = true) { go("clinical") }
             DockDivider()
             DockButton(Feature.Drugs.icon, "Dosing") { go("drugs") }
             DockButton(Feature.Calculators.icon, "Calculators") { go("calculators") }
@@ -497,18 +498,18 @@ private fun DockFor(
             }
             val item = doc?.let { ContentItem(it.title, Source.UpToDate, it.subtitle, route = "reader:${it.id}") }
             val bookmarked = item?.let { data.isBookmarked(it.title) } ?: false
-            DockButton(Icons.Rounded.Remove, null) { onScale(scale - 0.1f) }
+            DockButton(Lucide.Minus, null) { onScale(scale - 0.1f) }
             Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DockButton(Icons.Rounded.Add, null) { onScale(scale + 0.1f) }
+            DockButton(Lucide.Plus, null) { onScale(scale + 0.1f) }
             DockDivider()
-            DockButton(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, active = bookmarked) {
+            DockButton(if (bookmarked) Lucide.Bookmark else Lucide.Bookmark, null, active = bookmarked) {
                 item?.let { data.toggleBookmark(it) }
             }
-            DockButton(Icons.Rounded.Highlight, null, active = data.reader.highlighting) {
+            DockButton(Lucide.Highlighter, null, active = data.reader.highlighting) {
                 data.reader.highlighting = !data.reader.highlighting
             }
-            DockButton(Icons.Rounded.Notes, null) { go("notes") }
-            DockButton(Icons.Rounded.ContentCopy, null) {
+            DockButton(Lucide.FileText, null) { go("notes") }
+            DockButton(Lucide.Copy, null) {
                 doc?.let { d ->
                     clipboard.setText(AnnotatedString(
                         listOfNotNull(d.title.takeIf { it.isNotBlank() }, d.subtitle.takeIf { it.isNotBlank() })
@@ -518,7 +519,7 @@ private fun DockFor(
                     ))
                 }
             }
-            DockButton(Icons.Rounded.Share, null) {
+            DockButton(Lucide.Share2, null) {
                 doc?.let { d ->
                     val text = buildString {
                         append(d.title); append('\n'); append(d.subtitle); append("\n\n")
@@ -528,12 +529,12 @@ private fun DockFor(
                 }
             }
             DockDivider()
-            DockButton(Icons.Rounded.Toc, "Outline") { onPage(SheetPage.ReaderTools) }
+            DockButton(Lucide.List, "Outline") { onPage(SheetPage.ReaderTools) }
         }
         "calculators" -> {
-            DockButton(Icons.Rounded.RestartAlt, "Reset") { calc.reset() }
-            DockButton(Icons.Rounded.ContentCopy, "Copy result", primary = true) { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }
-            DockButton(Icons.Rounded.History, "History") { onPage(SheetPage.CalcResult) }
+            DockButton(Lucide.RotateCcw, "Reset") { calc.reset() }
+            DockButton(Lucide.Copy, "Copy result", primary = true) { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }
+            DockButton(Lucide.History, "History") { onPage(SheetPage.CalcResult) }
         }
     }
 }

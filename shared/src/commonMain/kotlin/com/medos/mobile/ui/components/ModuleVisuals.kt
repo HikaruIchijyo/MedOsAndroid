@@ -1,7 +1,8 @@
 package com.medos.mobile.ui.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
@@ -15,14 +16,14 @@ import com.medos.mobile.ui.theme.Tone
 fun familyVisual(family: ModuleFamily?): Pair<ImageVector, Tone> {
     val x = Med.extras
     return when (family) {
-        ModuleFamily.AMBOSS -> Icons.Rounded.School to x.blue
-        ModuleFamily.UWORLD -> Icons.Rounded.AutoStories to x.violet
-        ModuleFamily.UPTODATE -> Icons.Rounded.Update to x.teal
-        ModuleFamily.DRUGS -> Icons.Rounded.Medication to x.green
-        ModuleFamily.LIBRARY -> Icons.Rounded.MenuBook to x.amber
-        ModuleFamily.QBANK -> Icons.Rounded.Quiz to x.rose
-        ModuleFamily.OTHER -> Icons.Rounded.Storage to x.blue
-        null -> Icons.Rounded.Inventory2 to x.blue
+        ModuleFamily.AMBOSS -> Lucide.GraduationCap to x.blue
+        ModuleFamily.UWORLD -> Lucide.BookOpen to x.violet
+        ModuleFamily.UPTODATE -> Lucide.RefreshCcw to x.teal
+        ModuleFamily.DRUGS -> Lucide.Pill to x.green
+        ModuleFamily.LIBRARY -> Lucide.BookOpen to x.amber
+        ModuleFamily.QBANK -> Lucide.CircleHelp to x.rose
+        ModuleFamily.OTHER -> Lucide.Database to x.blue
+        null -> Lucide.Package to x.blue
     }
 }
 

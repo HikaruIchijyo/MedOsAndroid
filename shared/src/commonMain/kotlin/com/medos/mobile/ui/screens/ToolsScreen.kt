@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -185,9 +184,9 @@ fun ToolsScreen(onOpen: (String) -> Unit, onBack: (() -> Unit)? = null) {
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Icon(
-                                    if (model) Icons.Rounded.ViewInAr
-                                    else if (row.kind == PackEntryKind.Database) Icons.Rounded.Build
-                                    else Icons.Rounded.InsertDriveFile,
+                                    if (model) Lucide.Box
+                                    else if (row.kind == PackEntryKind.Database) Lucide.Wrench
+                                    else Lucide.File,
                                     null,
                                     tint = x.blue.fg,
                                     modifier = Modifier.size(28.dp),

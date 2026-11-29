@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.desktop
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,8 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -105,7 +106,7 @@ fun DesktopHome(go: (String) -> Unit, onManage: () -> Unit, repo: MedRepository)
             Spacer(Modifier.height(8.dp)); SectionLabel("Content")
             MedCard {
                 FlatRow(if (installed) "1 content pack installed" else "No content pack installed", "Integrity and fingerprint", last = true,
-                    lead = { IconChip(Icons.Rounded.Folder, x.blue, 28.dp) }, trailing = { OutlinedButton(onManage) { Text("View") } }, onClick = onManage)
+                    lead = { IconChip(Lucide.Folder, x.blue, 28.dp) }, trailing = { OutlinedButton(onManage) { Text("View") } }, onClick = onManage)
             }
         }
     }
@@ -202,7 +203,7 @@ fun DesktopCalculators(calc: CalcState) {
                         OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.fillMaxWidth(), label = { Text(if (calc.si) "Creatinine (µmol/L)" else "Creatinine (mg/dL)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
                     TextButton({ calc.toggleUnits() }) {
-                        Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(16.dp))
+                        Icon(Lucide.ArrowLeftRight, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (calc.si) "Use mg/dL" else "Use µmol/L")
                     }
@@ -306,7 +307,7 @@ fun DesktopUnavailable(label: String, blurb: String?, onHome: () -> Unit) {
         MedCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("This screen isn't part of the desktop build yet.", style = MaterialTheme.typography.bodyMedium)
-                MedButton("Go to Home", onHome, icon = Icons.Rounded.Home)
+                MedButton("Go to Home", onHome, icon = Lucide.House)
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,17 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
-import androidx.compose.material.icons.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloseFullscreen
-import androidx.compose.material.icons.rounded.Highlight
-import androidx.compose.material.icons.rounded.HighlightOff
-import androidx.compose.material.icons.rounded.List
-import androidx.compose.material.icons.rounded.Notes
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -187,7 +179,7 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    IconButton(onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+                    IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back") }
                     Column(Modifier.weight(1f)) {
                         Text(book.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -290,21 +282,21 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
                 { reader.focusMode = false },
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
                 shape = RoundedCornerShape(13.dp),
-            ) { Icon(Icons.Rounded.CloseFullscreen, "Exit focus mode") }
+            ) { Icon(Lucide.Minimize2, "Exit focus mode") }
         } else {
             BottomDock(Modifier.align(Alignment.BottomCenter)) {
-                DockButton(Icons.Rounded.ArrowBackIosNew) { goToPage(page - 1) }
+                DockButton(Lucide.ChevronLeft) { goToPage(page - 1) }
                 Text("${page + 1} / ${pageCount.coerceAtLeast(1)}", style = MaterialTheme.typography.labelMedium)
-                DockButton(Icons.Rounded.ArrowForwardIos) { goToPage(page + 1) }
+                DockButton(Lucide.ChevronRight) { goToPage(page + 1) }
                 DockDivider()
                 DockButton(
-                    Icons.Rounded.Highlight,
+                    Lucide.Highlighter,
                     active = highlighting,
                 ) { highlighting = !highlighting }
-                DockButton(Icons.Rounded.Notes, active = highlights.isNotEmpty()) { notesOpen = true }
-                DockButton(Icons.Rounded.List) { indexOpen = true }
+                DockButton(Lucide.FileText, active = highlights.isNotEmpty()) { notesOpen = true }
+                DockButton(Lucide.List) { indexOpen = true }
                 DockDivider()
-                DockButton(Icons.Rounded.Tune) { toolsOpen = true }
+                DockButton(Lucide.SlidersHorizontal) { toolsOpen = true }
             }
         }
     }
@@ -411,7 +403,7 @@ fun PdfReaderScreen(data: AppData, settings: AppSettings, vm: com.medos.mobile.d
                             IconButton({
                                 removeHighlight(h.id)
                             }) {
-                                Icon(Icons.Rounded.Close, "Remove highlight")
+                                Icon(Lucide.X, "Remove highlight")
                             }
                         }
                     }

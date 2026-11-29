@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.sheets
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -10,9 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -62,14 +62,14 @@ internal fun dbSection(db: GenericDbRef) = detectSchema(
 private fun GroupIcon(kind: ModuleGroupKind, size: Dp) {
     val x = Med.extras
     val (icon, tone) = when (kind) {
-        ModuleGroupKind.QUIZ_BANKS -> Icons.Rounded.Quiz to x.rose
-        ModuleGroupKind.LIBRARIES -> Icons.Rounded.MenuBook to x.amber
-        ModuleGroupKind.DRUGS -> Icons.Rounded.Medication to x.green
-        ModuleGroupKind.TOOLS -> Icons.Rounded.Build to x.violet
-        ModuleGroupKind.GLOSSARY -> Icons.Rounded.Spellcheck to x.teal
-        ModuleGroupKind.REFERENCE -> Icons.Rounded.Storage to x.blue
-        ModuleGroupKind.OTHER -> Icons.Rounded.Inventory2 to x.blue
-        ModuleGroupKind.SEARCH_FEEDS -> Icons.Rounded.Search to x.teal
+        ModuleGroupKind.QUIZ_BANKS -> Lucide.CircleHelp to x.rose
+        ModuleGroupKind.LIBRARIES -> Lucide.BookOpen to x.amber
+        ModuleGroupKind.DRUGS -> Lucide.Pill to x.green
+        ModuleGroupKind.TOOLS -> Lucide.Wrench to x.violet
+        ModuleGroupKind.GLOSSARY -> Lucide.BookType to x.teal
+        ModuleGroupKind.REFERENCE -> Lucide.Database to x.blue
+        ModuleGroupKind.OTHER -> Lucide.Package to x.blue
+        ModuleGroupKind.SEARCH_FEEDS -> Lucide.Search to x.teal
     }
     IconChip(icon, tone, size, kind.title)
 }
@@ -157,10 +157,10 @@ fun ModulesSheet(
                     },
                     onBack.takeIf { back },
                 ) {
-                    IconButton({ import.requestSheet() }) { Icon(Icons.Rounded.Terminal, "Import log") }
+                    IconButton({ import.requestSheet() }) { Icon(Lucide.Terminal, "Import log") }
                     // Always reachable, even when the sheet was opened without a back arrow (e.g. from the
                     // Library). Swiping a tall sheet down is easy to miss; this is an unmistakable exit.
-                    IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+                    IconButton(onClose) { Icon(Lucide.X, "Close") }
                 }
             }
 
@@ -170,7 +170,7 @@ fun ModulesSheet(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 IconChip(
-                                    if (activeError != null) Icons.Rounded.Error else Icons.Rounded.Bolt,
+                                    if (activeError != null) Lucide.CircleAlert else Lucide.Zap,
                                     if (activeError != null) x.rose else x.teal,
                                     size = 38.dp,
                                 )
@@ -200,9 +200,9 @@ fun ModulesSheet(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             IconChip(
                                 when {
-                                    installed.isEmpty() -> Icons.Rounded.FolderOff
-                                    allGood -> Icons.Rounded.Verified
-                                    else -> Icons.Rounded.WarningAmber
+                                    installed.isEmpty() -> Lucide.FolderX
+                                    allGood -> Lucide.BadgeCheck
+                                    else -> Lucide.TriangleAlert
                                 },
                                 when {
                                     installed.isEmpty() -> x.amber
@@ -245,7 +245,7 @@ fun ModulesSheet(
                     enabled = !import.running,
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
+                    Icon(Lucide.FolderOpen, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Choose one .zip or .db to import")
                 }
@@ -268,7 +268,7 @@ fun ModulesSheet(
                                     enabled = !import.running && !import.scanning,
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Refresh, null,
+                                        Lucide.RefreshCw, null,
                                         Modifier.size(18.dp).graphicsLayer {
                                             rotationZ = if (import.scanning) scanSpin.value else 0f
                                         },
@@ -278,7 +278,7 @@ fun ModulesSheet(
                                 }
                                 if (import.found.isNotEmpty()) {
                                     FilledTonalButton(onClick = { import.importAll() }, enabled = !import.running) {
-                                        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                                        Icon(Lucide.Download, null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text("Import all ${import.found.size} waiting")
                                     }
@@ -319,10 +319,10 @@ fun ModulesSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                                Icon(Lucide.Database, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
                                 Text("Databases · ${visibleDbs.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                 Icon(
-                                    if (dbExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    if (dbExpanded) Lucide.ChevronUp else Lucide.ChevronDown,
                                     null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -335,7 +335,7 @@ fun ModulesSheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                                            Icon(Lucide.Database, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
@@ -370,13 +370,13 @@ fun ModulesSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Search, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
+                                    Icon(Lucide.Search, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("Search data ($hiddenCount)", style = MaterialTheme.typography.labelLarge)
                                         Muted("Used by Search · tap to expand")
                                     }
                                     Icon(
-                                        if (searchExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        if (searchExpanded) Lucide.ChevronUp else Lucide.ChevronDown,
                                         null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -385,14 +385,14 @@ fun ModulesSheet(
                                         hidden.forEach { group ->
                                             group.dbs.forEach { db ->
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(18.dp))
+                                                    Icon(Lucide.Database, null, tint = x.blue.fg, modifier = Modifier.size(18.dp))
                                                     Text(db.fileName, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
                                                 }
                                             }
                                             group.packs.forEach { pack ->
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                                                    Icon(Lucide.FolderArchive, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
                                                     Text(pack.title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     StatusBadge("Used by Search", x.teal.fg, x.teal.bg)
                                                 }
@@ -417,14 +417,14 @@ fun ModulesSheet(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (failed == 0) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Rounded.CheckCircle, null, tint = x.green.fg, modifier = Modifier.size(20.dp))
+                                    Icon(Lucide.CircleCheck, null, tint = x.green.fg, modifier = Modifier.size(20.dp))
                                     Muted("All $total integrity checks passed")
                                 }
                             }
                             shown.forEach { t ->
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(
-                                        if (t.passed) Icons.Rounded.CheckCircle else Icons.Rounded.Error, null,
+                                        if (t.passed) Lucide.CircleCheck else Lucide.CircleAlert, null,
                                         tint = if (t.passed) x.green.fg else x.rose.fg, modifier = Modifier.size(20.dp),
                                     )
                                     Column(Modifier.weight(1f)) {
@@ -450,7 +450,7 @@ fun ModulesSheet(
                             import.found.forEach { f ->
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(
-                                        if (f.kind == PackFileKind.Database) Icons.Rounded.Storage else Icons.Rounded.FolderZip,
+                                        if (f.kind == PackFileKind.Database) Lucide.Database else Lucide.FolderArchive,
                                         null, tint = x.teal.fg, modifier = Modifier.size(20.dp),
                                     )
                                     Column(Modifier.weight(1f)) {
@@ -467,7 +467,7 @@ fun ModulesSheet(
 
             item(key = "import-log") {
                 TextButton({ import.requestSheet() }) {
-                    Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp))
+                    Icon(Lucide.Terminal, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Import log")
                 }
@@ -516,7 +516,7 @@ private fun ModuleGroupCard(
                 Text(group.kind.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Muted("$count ${if (count == 1) "item" else "items"} · ${sizeLabel(group.bytes)}")
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -545,7 +545,7 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
     val first = packs.firstOrNull()
     if (first == null) {
         SheetList {
-            item(key = "header") { SheetHeader("Module", null, onBack) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } } }
+            item(key = "header") { SheetHeader("Module", null, onBack) { IconButton(onClose) { Icon(Lucide.X, "Close") } } }
             item(key = "missing") { Muted("This module is no longer installed.") }
             item(key = "done") { Button(onClose, Modifier.fillMaxWidth()) { Text("Done") } }
         }
@@ -585,7 +585,7 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
                 title,
                 if (packs.size == 1) "Installed module · metadata only" else "${packs.size} packs in this module · metadata only",
                 onBack,
-            ) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+            ) { IconButton(onClose) { Icon(Lucide.X, "Close") } }
         }
 
         item(key = "identity") {
@@ -608,22 +608,22 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
         item(key = "glance") {
             MedCard {
                 Column(Modifier.padding(16.dp)) {
-                    if (packs.size == 1) DetailStat(Icons.Rounded.Fingerprint, "Pack ID", first.id, x.teal.fg)
-                    if (types.isNotEmpty()) DetailStat(Icons.Rounded.Category, "Type", types.joinToString(", "), x.blue.fg)
-                    if (vendors.isNotEmpty()) DetailStat(Icons.Rounded.Business, "Vendor", vendors.joinToString(", "), x.blue.fg)
-                    DetailStat(Icons.Rounded.Storage, "Size on disk", sizeLabel(diskBytes), x.teal.fg)
-                    DetailStat(Icons.Rounded.DataUsage, "Install size", sizeLabel(installBytes), x.blue.fg)
-                    DetailStat(Icons.Rounded.InsertDriveFile, "Files", "$fileCount", x.violet.fg)
-                    DetailStat(Icons.Rounded.Storage, "Databases", "$dbCount", x.blue.fg)
-                    DetailStat(Icons.Rounded.TableRows, "Rows (lines)", "$rowCount", x.green.fg)
-                    if (questionCount > 0) DetailStat(Icons.Rounded.Quiz, "Questions", "$questionCount", x.green.fg)
-                    if (versions.isNotEmpty()) DetailStat(Icons.Rounded.Label, "Version", versions.joinToString(", "), x.amber.fg)
-                    if (capabilities.isNotEmpty()) DetailStat(Icons.Rounded.Extension, "Capabilities", capabilities.joinToString(", "), x.violet.fg)
-                    if (generated.isNotEmpty()) DetailStat(Icons.Rounded.Event, "Generated", generated.joinToString(", "), x.amber.fg)
-                    if (installedAt.isNotEmpty()) DetailStat(Icons.Rounded.Schedule, "Installed at", installedAt.joinToString(", "), x.amber.fg)
-                    if (installedFrom.isNotEmpty()) DetailStat(Icons.Rounded.FolderOpen, "Installed from", installedFrom.joinToString(", "), x.amber.fg)
-                    if (zipShas.isNotEmpty()) DetailStat(Icons.Rounded.Tag, "ZIP SHA-256", zipShas.joinToString(", ") { it.take(16) + "…" }, x.amber.fg)
-                    if (licences.isNotEmpty()) DetailStat(Icons.Rounded.Gavel, "Licence", licences.joinToString(", "), x.amber.fg)
+                    if (packs.size == 1) DetailStat(Lucide.Fingerprint, "Pack ID", first.id, x.teal.fg)
+                    if (types.isNotEmpty()) DetailStat(Lucide.Shapes, "Type", types.joinToString(", "), x.blue.fg)
+                    if (vendors.isNotEmpty()) DetailStat(Lucide.Building2, "Vendor", vendors.joinToString(", "), x.blue.fg)
+                    DetailStat(Lucide.Database, "Size on disk", sizeLabel(diskBytes), x.teal.fg)
+                    DetailStat(Lucide.HardDrive, "Install size", sizeLabel(installBytes), x.blue.fg)
+                    DetailStat(Lucide.File, "Files", "$fileCount", x.violet.fg)
+                    DetailStat(Lucide.Database, "Databases", "$dbCount", x.blue.fg)
+                    DetailStat(Lucide.Rows3, "Rows (lines)", "$rowCount", x.green.fg)
+                    if (questionCount > 0) DetailStat(Lucide.CircleHelp, "Questions", "$questionCount", x.green.fg)
+                    if (versions.isNotEmpty()) DetailStat(Lucide.Tag, "Version", versions.joinToString(", "), x.amber.fg)
+                    if (capabilities.isNotEmpty()) DetailStat(Lucide.Puzzle, "Capabilities", capabilities.joinToString(", "), x.violet.fg)
+                    if (generated.isNotEmpty()) DetailStat(Lucide.Calendar, "Generated", generated.joinToString(", "), x.amber.fg)
+                    if (installedAt.isNotEmpty()) DetailStat(Lucide.Clock, "Installed at", installedAt.joinToString(", "), x.amber.fg)
+                    if (installedFrom.isNotEmpty()) DetailStat(Lucide.FolderOpen, "Installed from", installedFrom.joinToString(", "), x.amber.fg)
+                    if (zipShas.isNotEmpty()) DetailStat(Lucide.Hash, "ZIP SHA-256", zipShas.joinToString(", ") { it.take(16) + "…" }, x.amber.fg)
+                    if (licences.isNotEmpty()) DetailStat(Lucide.Gavel, "Licence", licences.joinToString(", "), x.amber.fg)
                 }
             }
         }
@@ -656,7 +656,7 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         warnings.forEach { w ->
                             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.WarningAmber, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                                Icon(Lucide.TriangleAlert, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
                                 Muted(w)
                             }
                         }
@@ -672,7 +672,7 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         packs.forEach { p ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                                Icon(Lucide.FolderArchive, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(p.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Muted("${sizeLabel(p.bytesOnDisk)} · ${p.manifest.entries.size} files")
@@ -703,7 +703,7 @@ fun ModuleDetailsSheet(packs: List<InstalledPack>, onBack: () -> Unit, onClose: 
         item(key = "info") {
             MedCard {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                    Icon(Lucide.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
                     Muted("Metadata only. This screen never opens a database; content is read from the app's own study screens.")
                 }
             }
@@ -730,14 +730,14 @@ fun ModuleGroupDetailSheet(
                 group.kind.title,
                 "${group.count} ${if (group.count == 1) "item" else "items"} · ${sizeLabel(group.bytes)} · metadata only",
                 onBack,
-            ) { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+            ) { IconButton(onClose) { Icon(Lucide.X, "Close") } }
         }
 
         if (group.kind == ModuleGroupKind.SEARCH_FEEDS) {
             item(key = "feed-note") {
                 MedCard {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Rounded.Search, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
+                        Icon(Lucide.Search, null, tint = x.teal.fg, modifier = Modifier.size(18.dp))
                         Muted("These feeds are used by Search only. They are not standalone modules and are not shown as tiles.")
                     }
                 }
@@ -756,13 +756,13 @@ fun ModuleGroupDetailSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Rounded.FolderZip, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
+                                Icon(Lucide.FolderArchive, null, tint = x.teal.fg, modifier = Modifier.size(20.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(pack.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Muted("${sizeLabel(pack.bytesOnDisk)} · ${pack.manifest.entries.size} files")
                                 }
                                 TextButton({ import.removing = pack }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -782,12 +782,12 @@ fun ModuleGroupDetailSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Rounded.Storage, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
+                                Icon(Lucide.Database, null, tint = x.blue.fg, modifier = Modifier.size(20.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(db.fileName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Muted("${db.packTitle} · ${sizeLabel(db.bytes)} · ${db.tables.size} table${if (db.tables.size == 1) "" else "s"}")
                                 }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -798,7 +798,7 @@ fun ModuleGroupDetailSheet(
         item(key = "info") {
             MedCard {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                    Icon(Lucide.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
                     Muted("Metadata only. This screen never opens a database; content is read from the app's own study screens.")
                 }
             }
@@ -828,7 +828,7 @@ fun GenericDbDetailSheet(
     SheetList {
         item(key = "header") {
             SheetHeader(db.fileName, "Installed database · metadata only", onBack) {
-                IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+                IconButton(onClose) { Icon(Lucide.X, "Close") }
             }
         }
 
@@ -836,7 +836,7 @@ fun GenericDbDetailSheet(
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        IconChip(Icons.Rounded.Storage, x.blue, size = 44.dp)
+                        IconChip(Lucide.Database, x.blue, size = 44.dp)
                         Column(Modifier.weight(1f)) {
                             Text(db.fileName, style = MaterialTheme.typography.titleMedium)
                             Muted(db.packTitle)
@@ -857,11 +857,11 @@ fun GenericDbDetailSheet(
         item(key = "glance") {
             MedCard {
                 Column(Modifier.padding(16.dp)) {
-                    DetailStat(Icons.Rounded.FolderZip, "Pack", db.packTitle, x.teal.fg)
-                    DetailStat(Icons.Rounded.InsertDriveFile, "File", db.relPath, x.blue.fg)
-                    DetailStat(Icons.Rounded.Storage, "Size", sizeLabel(db.bytes), x.teal.fg)
-                    DetailStat(Icons.Rounded.TableRows, "Tables", "${db.tables.size}", x.violet.fg)
-                    DetailStat(Icons.Rounded.DataUsage, "Rows (lines)", "$rows", x.green.fg)
+                    DetailStat(Lucide.FolderArchive, "Pack", db.packTitle, x.teal.fg)
+                    DetailStat(Lucide.File, "File", db.relPath, x.blue.fg)
+                    DetailStat(Lucide.Database, "Size", sizeLabel(db.bytes), x.teal.fg)
+                    DetailStat(Lucide.Rows3, "Tables", "${db.tables.size}", x.violet.fg)
+                    DetailStat(Lucide.HardDrive, "Rows (lines)", "$rows", x.green.fg)
                 }
             }
         }
@@ -884,7 +884,7 @@ fun GenericDbDetailSheet(
             MedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Rounded.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
+                        Icon(Lucide.Info, null, tint = x.amber.fg, modifier = Modifier.size(18.dp))
                         Muted(
                             when {
                                 db.knownSchema -> "This database matches a study reader the app already ships. Open it from ${section?.title ?: "its module"} on the Modules screen."

@@ -1,15 +1,14 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -107,13 +106,13 @@ fun GlbViewerScreen(name: String, path: String, onBack: () -> Unit) {
             }
         }
         BottomDock(Modifier.align(Alignment.BottomCenter)) {
-            DockButton(Icons.Rounded.RestartAlt, "Reset view") {
+            DockButton(Lucide.RotateCcw, "Reset view") {
                 rotX = -0.15f; rotY = 0.4f; zoom = 1f
             }
-            DockButton(Icons.Rounded.GridOn, "Wireframe", active = wire) { wire = !wire }
+            DockButton(Lucide.Sheet, "Wireframe", active = wire) { wire = !wire }
             DockDivider()
             IconButton({ openExternal(path) }) {
-                Icon(Icons.Rounded.OpenInNew, "Open with another app")
+                Icon(Lucide.ExternalLink, "Open with another app")
             }
         }
     }

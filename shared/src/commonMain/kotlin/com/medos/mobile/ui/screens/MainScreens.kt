@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,9 +12,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,7 +92,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     Text("Clinical decision support", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
                 TabBadge()
-                FilledTonalIconButton(onClick = onCycleTheme, shape = RoundedCornerShape(13.dp)) { Icon(Icons.Rounded.Contrast, "Change theme") }
+                FilledTonalIconButton(onClick = onCycleTheme, shape = RoundedCornerShape(13.dp)) { Icon(Lucide.Contrast, "Change theme") }
             }
         }
         item { SearchEntry("Search everything on this device", { onOpen("search") }) }
@@ -100,8 +100,8 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionLabel("Quick tools")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ColorTile("Calculators", Icons.Rounded.Calculate, x.teal, Modifier.weight(1f)) { onOpen("calculators") }
-                    ColorTile("Emergency", Icons.Rounded.Emergency, x.rose, Modifier.weight(1f)) { onOpen("acls") }
+                    ColorTile("Calculators", Lucide.Calculator, x.teal, Modifier.weight(1f)) { onOpen("calculators") }
+                    ColorTile("Emergency", Lucide.Siren, x.rose, Modifier.weight(1f)) { onOpen("acls") }
                 }
             }
         }
@@ -152,7 +152,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                         if (!rd.statusLoaded) {
                             LoadingNote("Checking the installed packs…")
                         } else {
-                            ItemCard(Icons.Rounded.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
+                            ItemCard(Lucide.Folder, x.blue, "No content installed", "Import a content pack to fill Home, Search and the library", {
                                 onOpen("modules")
                             })
                         }
@@ -160,7 +160,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                     else -> {
                         docs.firstOrNull()?.let { d ->
                             item {
-                                LongPressItemCard(Icons.Rounded.Description, x.green, d.title, d.subtitle, {
+                                LongPressItemCard(Lucide.FileText, x.green, d.title, d.subtitle, {
                                     data.activeDocumentId = d.id
                                     onOpen("reader")
                                 }, onLongClick = { data.activeDocumentId = d.id; openNewTab("reader") })
@@ -168,7 +168,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                         }
                         banks.firstOrNull()?.let { b ->
                             item {
-                                LongPressItemCard(Icons.Rounded.Quiz, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
+                                LongPressItemCard(Lucide.CircleHelp, x.amber, "Q-Bank · ${b.name}", "${b.usableSubjects.size} subjects · ${b.questionCount} questions", {
                                     data.activeQuizBankId = b.id
                                     data.activeQuizSubjectId = null
                                     data.activeQuizSystemId = null
@@ -185,7 +185,7 @@ fun HomeScreen(settings: AppSettings, data: AppData, repo: MedRepository, onOpen
                         }
                         drugs.firstOrNull()?.let { d ->
                             item {
-                                LongPressItemCard(Icons.Rounded.Medication, x.violet, d.name, d.drugClass,
+                                LongPressItemCard(Lucide.Pill, x.violet, d.name, d.drugClass,
                                     { onOpen("drug:${d.drugId}") },
                                     onLongClick = { openNewTab("drug:${d.drugId}") })
                             }
@@ -211,12 +211,12 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
     // Browse destinations are real screens holding real content; shown only when the search box
     // is empty so results own the screen once the user starts typing.
     val browse = listOf(
-        Triple(Icons.Rounded.Description, x.green to "Topics", "reader"),
-        Triple(Icons.Rounded.Medication, x.rose to "Drugs", "drugs"),
-        Triple(Icons.Rounded.Quiz, x.amber to "Q-Bank", "qbank"),
-        Triple(Icons.Rounded.Calculate, x.teal to "Calculators", "calculators"),
-        Triple(Icons.Rounded.ViewInAr, x.blue to "Anatomy", "anatomy"),
-        Triple(Icons.Rounded.AutoStories, x.violet to "Library", "library"),
+        Triple(Lucide.FileText, x.green to "Topics", "reader"),
+        Triple(Lucide.Pill, x.rose to "Drugs", "drugs"),
+        Triple(Lucide.CircleHelp, x.amber to "Q-Bank", "qbank"),
+        Triple(Lucide.Calculator, x.teal to "Calculators", "calculators"),
+        Triple(Lucide.Box, x.blue to "Anatomy", "anatomy"),
+        Triple(Lucide.BookOpen, x.violet to "Library", "library"),
     )
     // Privacy-safe diagnostics: a query's length and hit count are logged, never its text. The
     // reason code says why a search came back empty without repeating what was typed.
@@ -277,7 +277,7 @@ fun SearchScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, o
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         items(recent.toList()) { r -> FilterChip(false, { q = r }, { Text(r) }) }
-                        item { IconButton({ data.clearSearches() }) { Icon(Icons.Rounded.Clear, "Clear recent") } }
+                        item { IconButton({ data.clearSearches() }) { Icon(Lucide.X, "Clear recent") } }
                     }
                 }
             }
@@ -430,7 +430,7 @@ private fun SearchResultCard(
                     )
                 }
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+            Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
         }
     }
 }
@@ -456,11 +456,11 @@ private fun TopHitCard(h: SearchHit, query: String, onOpen: (String) -> Unit, on
                 Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MedButton("Open", { onOpen(h.route) }, modifier = Modifier.weight(1f), icon = Icons.Rounded.OpenInNew)
+                MedButton("Open", { onOpen(h.route) }, modifier = Modifier.weight(1f), icon = Lucide.ExternalLink)
                 MedButton(
                     "Peek",
                     { onSheet(SheetPage.Peek(ContentItem(h.title, h.source, h.kind, h.summary), h.route)) },
-                    tonal = true, modifier = Modifier.weight(1f), icon = Icons.Rounded.Visibility,
+                    tonal = true, modifier = Modifier.weight(1f), icon = Lucide.Eye,
                 )
             }
         }

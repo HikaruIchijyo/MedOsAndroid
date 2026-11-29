@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,17 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -231,7 +223,7 @@ fun LibraryScreen(
                 onBack,
             ) {
                 FilledTonalIconButton({ onOpen("modules") }) {
-                    Icon(Icons.Rounded.Add, "Add books")
+                    Icon(Lucide.Plus, "Add books")
                 }
             }
         }
@@ -290,7 +282,7 @@ fun LibraryScreen(
                                 Text("${progress.percent}% · ${progress.pagesLeft} pages left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        FilledTonalIconButton(openCurrent) { Icon(Icons.Rounded.PlayArrow, "Continue") }
+                        FilledTonalIconButton(openCurrent) { Icon(Lucide.Play, "Continue") }
                     }
                 }
             }
@@ -333,7 +325,7 @@ private fun ShelfCover(book: ShelfBook, modifier: Modifier = Modifier) {
             Box(
                 Modifier.align(Alignment.TopEnd).size(22.dp).clip(RoundedCornerShape(50))
                     .background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.CloudDownload, "Not downloaded", tint = Color.White, modifier = Modifier.size(14.dp)) }
+            ) { Icon(Lucide.CloudDownload, "Not downloaded", tint = Color.White, modifier = Modifier.size(14.dp)) }
         }
     }
 }
@@ -361,7 +353,7 @@ private fun ListBook(book: ShelfBook, data: AppData, onOpen: (String) -> Unit) {
                 }
             }
             Icon(
-                if (book.file.available) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.Rounded.CloudDownload,
+                if (book.file.available) Lucide.ChevronRight else Lucide.CloudDownload,
                 null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -414,14 +406,14 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back") }
                 Spacer(Modifier.weight(1f))
                 IconButton({
                     data.toggleBookmark(ContentItem(book.name, Source.Library, book.kind.label, book.path, route = route))
                 }) {
-                    Icon(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd, "Bookmark")
+                    Icon(if (bookmarked) Lucide.Bookmark else Lucide.BookmarkPlus, "Bookmark")
                 }
-                IconButton({ onSheet(SheetPage.UserData) }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton({ onSheet(SheetPage.UserData) }) { Icon(Lucide.EllipsisVertical, "More") }
             }
         }
 
@@ -475,7 +467,7 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
                         Box(
                             Modifier.size(22.dp).clip(RoundedCornerShape(50)).background(x.teal.fg),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+                        ) { Icon(Lucide.Check, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
                         Column(Modifier.weight(1f)) {
                             if (h.note.isBlank()) Text("Highlighted passage", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             else LongPressText(h.note, source = "Book highlight", locator = "pdf:${book.path}", maxLines = 2,
@@ -495,7 +487,7 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, null, tint = x.blue.fg)
+                        Icon(Lucide.CloudDownload, null, tint = x.blue.fg)
                         Spacer(Modifier.width(8.dp))
                         Text("Get from pack · ${sizeText(book.bytes)}", style = MaterialTheme.typography.titleSmall)
                     }
@@ -507,7 +499,7 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.onPrimary)
+                        Icon(Lucide.Play, null, tint = MaterialTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (progress == null) "Start reading" else "Continue · page ${progress.page + 1}",
@@ -521,7 +513,7 @@ fun BookScreen(data: AppData, onBack: () -> Unit, onOpen: (String) -> Unit = {},
 
         item {
             OutlinedButton({ opener(book.path) }, Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp))
+                Icon(Lucide.ExternalLink, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Open with another app")
             }

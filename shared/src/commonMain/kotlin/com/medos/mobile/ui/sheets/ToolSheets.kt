@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.sheets
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,9 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -69,7 +69,7 @@ fun OpenTabsSheet(
     SheetColumn {
         SheetHeader("Open tabs", if (tabs.isEmpty()) "Nothing open yet" else "${tabs.size} open") {
             OutlinedButton(onCloseAll, enabled = tabs.isNotEmpty(), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Text("Close all") }
-            IconButton(onCloseSheet) { Icon(Icons.Rounded.Close, "Close") }
+            IconButton(onCloseSheet) { Icon(Lucide.X, "Close") }
         }
         if (tabs.isEmpty()) {
             MedCard {
@@ -117,7 +117,7 @@ private fun TabCard(t: OpenTab, active: Boolean, modifier: Modifier, onClick: ()
                 style = MaterialTheme.typography.labelSmall, color = tone.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             IconButton(onClose, Modifier.size(26.dp)) {
-                Icon(Icons.Rounded.Close, "Close ${t.title}", Modifier.size(15.dp), tint = cs.onSurfaceVariant)
+                Icon(Lucide.X, "Close ${t.title}", Modifier.size(15.dp), tint = cs.onSurfaceVariant)
             }
         }
         Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -144,7 +144,7 @@ private fun NewTabCard(modifier: Modifier, onClick: () -> Unit) {
         },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Rounded.Add, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Lucide.Plus, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("New tab", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -164,7 +164,7 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, preview: Strin
                 Text(inlineHtml(item.title), style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 30.sp))
                 Text("${item.source.label} · ${item.kind}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
-            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+            IconButton(onClose) { Icon(Lucide.X, "Close") }
         }
         MedCard { Text(body, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
         if (item.facts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -176,11 +176,11 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, preview: Strin
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MedButton("Open", onOpen, Modifier.weight(1f), primary = true, icon = Icons.Rounded.MenuBook)
-            MedButton(if (saved) "Saved" else "Save", onSave, Modifier.weight(1f), icon = if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder)
-            MedButton("", { share("${item.title} · ${item.source.label}") }, Modifier.weight(1f), icon = Icons.Rounded.Share)
+            MedButton("Open", onOpen, Modifier.weight(1f), primary = true, icon = Lucide.BookOpen)
+            MedButton(if (saved) "Saved" else "Save", onSave, Modifier.weight(1f), icon = if (saved) Lucide.Bookmark else Lucide.Bookmark)
+            MedButton("", { share("${item.title} · ${item.source.label}") }, Modifier.weight(1f), icon = Lucide.Share2)
         }
-        MedButton("Open in a new tab", onOpenNewTab, Modifier.fillMaxWidth(), icon = Icons.Rounded.OpenInNew)
+        MedButton("Open in a new tab", onOpenNewTab, Modifier.fillMaxWidth(), icon = Lucide.ExternalLink)
         if (related.isNotEmpty()) Section("Related") {
             related.forEach { r -> ItemCard(r.source.icon(), r.source.tone(), r.title, r.source.label, { onOpenRelated(r) }) }
         }
@@ -188,9 +188,9 @@ fun QuickPeekSheet(item: ContentItem, related: List<ContentItem>, preview: Strin
 }
 
 fun Source.icon() = when (this) {
-    Source.UpToDate -> Icons.Rounded.Description; Source.Drugs -> Icons.Rounded.Medication
-    Source.Calculators -> Icons.Rounded.Calculate; Source.QBank -> Icons.Rounded.Quiz
-    Source.Glossary -> Icons.Rounded.Translate; Source.Library -> Icons.Rounded.MenuBook
+    Source.UpToDate -> Lucide.FileText; Source.Drugs -> Lucide.Pill
+    Source.Calculators -> Lucide.Calculator; Source.QBank -> Lucide.CircleHelp
+    Source.Glossary -> Lucide.Languages; Source.Library -> Lucide.BookOpen
 }
 
 // ───────────────────────── Calc result ─────────────────────────
@@ -201,7 +201,7 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
     val share = rememberShareAction()
     val v = calc.egfr
     SheetColumn {
-        SheetHeader("Result", "eGFR (CKD-EPI 2021)") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+        SheetHeader("Result", "eGFR (CKD-EPI 2021)") { IconButton(onClose) { Icon(Lucide.X, "Close") } }
         MedCard {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (v == null) Text(
@@ -227,9 +227,9 @@ fun CalcResultSheet(calc: CalcState, history: List<CalcHistory>, onNote: () -> U
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MedButton("Copy", { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }, Modifier.weight(1f), primary = true, icon = Icons.Rounded.ContentCopy)
-            MedButton("Note", onNote, Modifier.weight(1f), icon = Icons.Rounded.StickyNote2)
-            MedButton("", { calc.resultText()?.let(share) }, Modifier.weight(1f), icon = Icons.Rounded.Share)
+            MedButton("Copy", { calc.resultText()?.let { clipboard.setText(AnnotatedString(it)) } }, Modifier.weight(1f), primary = true, icon = Lucide.Copy)
+            MedButton("Note", onNote, Modifier.weight(1f), icon = Lucide.StickyNote)
+            MedButton("", { calc.resultText()?.let(share) }, Modifier.weight(1f), icon = Lucide.Share2)
         }
         Section("History") {
             if (history.isEmpty()) {
@@ -272,7 +272,7 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
     }
     val confirmed = rule?.let { it.rxReady && it.reviewStatus.equals("reviewed", ignoreCase = true) } ?: false
     SheetColumn {
-        SheetHeader("Dose calculator", drug?.name ?: if (rd.loaded) "No drug data" else "Dose calculator") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+        SheetHeader("Dose calculator", drug?.name ?: if (rd.loaded) "No drug data" else "Dose calculator") { IconButton(onClose) { Icon(Lucide.X, "Close") } }
         if (drugs.isEmpty() && !rd.loaded) {
             // Cold start before identities paint: no refresh card, the header is enough.
         } else if (drugs.isEmpty()) {
@@ -314,7 +314,7 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
             }
             rule?.let { r -> Muted("Source: ${drug?.source} · ${r.sourceName ?: "unknown"} · ${r.reviewStatus}") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MedButton("Monograph", onOpenMonograph, Modifier.weight(1f), tonal = true, icon = Icons.Rounded.MenuBook)
+                MedButton("Monograph", onOpenMonograph, Modifier.weight(1f), tonal = true, icon = Lucide.BookOpen)
                 MedButton("Copy dose", {
                     result?.let {
                         clipboard.setText(AnnotatedString(
@@ -327,7 +327,7 @@ fun DoseSheet(repo: MedRepository, onOpenMonograph: () -> Unit, onClose: () -> U
                                 if (confirmed) "\nReviewed · rx-ready" else "\nUNCONFIRMED — verify before use",
                         ))
                     }
-                }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy, enabled = result != null)
+                }, Modifier.weight(1.4f), primary = true, icon = Lucide.Copy, enabled = result != null)
             }
         }
     }
@@ -351,7 +351,7 @@ fun ReaderDocsSheet(docs: List<ReaderDocument>, activeId: String?, onPick: (Stri
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         SheetHeader("Switch topic", if (docs.isEmpty()) "No topics imported" else "${docs.size} topics on this device") {
-            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+            IconButton(onClose) { Icon(Lucide.X, "Close") }
         }
         SearchField(query, { query = it }, "Search topics", modifier = Modifier.fillMaxWidth())
         LazyColumn(
@@ -361,9 +361,9 @@ fun ReaderDocsSheet(docs: List<ReaderDocument>, activeId: String?, onPick: (Stri
         ) {
             items(shown, key = { it.id }) { d ->
                 val open = d.id == activeId
-                ItemCard(Icons.Rounded.Description, Med.extras.green, d.title, d.subtitle.ifBlank { "Topic" }, onClick = { onPick(d.id) }) {
+                ItemCard(Lucide.FileText, Med.extras.green, d.title, d.subtitle.ifBlank { "Topic" }, onClick = { onPick(d.id) }) {
                     if (open) StatusBadge("Reading", Med.extras.green.fg, Med.extras.green.bg)
-                    else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+                    else Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
                 }
             }
             if (shown.isEmpty() && docs.isNotEmpty()) item { Muted("No topic matches “$needle”.") }
@@ -420,7 +420,7 @@ fun ReaderToolsSheet(
         }
     }
     SheetColumn {
-        SheetHeader("Reader tools", doc?.title ?: title ?: "Reader") { IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") } }
+        SheetHeader("Reader tools", doc?.title ?: title ?: "Reader") { IconButton(onClose) { Icon(Lucide.X, "Close") } }
         SectionLabel(outlineTitle)
         if (entries.isEmpty()) {
             Muted(emptyOutline)
@@ -459,7 +459,7 @@ fun ReaderToolsSheet(
             }
         }
         SectionLabel("Display")
-        SwitchCard(Icons.Rounded.Visibility, x.blue, "Focus mode", "Hide the bars while reading", reader.focusMode, { reader.focusMode = it })
+        SwitchCard(Lucide.Eye, x.blue, "Focus mode", "Hide the bars while reading", reader.focusMode, { reader.focusMode = it })
         // Show the mode you are actually in (sun in Light, moon in Dark/AMOLED) instead of one
         // fixed moon that looks the same on and off, so the current theme is obvious at a glance.
         val darkMode = when (settings.themeMode) {
@@ -467,16 +467,16 @@ fun ReaderToolsSheet(
             ThemeMode.Light -> false
             else -> true
         }
-        ItemCard(if (darkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode, x.amber, "Theme", settings.themeMode.label, { vm.cycleTheme() }) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+        ItemCard(if (darkMode) Lucide.Moon else Lucide.Sun, x.amber, "Theme", settings.themeMode.label, { vm.cycleTheme() }) {
+            Icon(Lucide.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
         }
         if (text != null) {
             SectionLabel("Document")
-            ItemCard(Icons.Rounded.ContentCopy, x.blue, "Copy the text", "${sections.size} sections, plain text", onClick = {
+            ItemCard(Lucide.Copy, x.blue, "Copy the text", "${sections.size} sections, plain text", onClick = {
                 clipboard.setText(AnnotatedString(text))
                 onClose()
             })
-            ItemCard(Icons.Rounded.Share, x.green, "Share topic", "Title and full text", onClick = { share(text) })
+            ItemCard(Lucide.Share2, x.green, "Share topic", "Title and full text", onClick = { share(text) })
         }
     }
 }
@@ -544,7 +544,7 @@ fun UserDataSheet(data: AppData, onBack: () -> Unit, onClose: () -> Unit) {
 
     SheetColumn {
         SheetHeader("Backup & restore", "Your data stays on this device", onBack) {
-            IconButton(onClose) { Icon(Icons.Rounded.Close, "Close") }
+            IconButton(onClose) { Icon(Lucide.X, "Close") }
         }
         Text(
             "Q-Bank answers, reading positions, open tabs, bookmarks, notes, recent items and settings live in a local database. A backup is a real file in the MedOs folder — never medical content.",
@@ -569,8 +569,8 @@ fun UserDataSheet(data: AppData, onBack: () -> Unit, onClose: () -> Unit) {
                             error = "Could not write to the MedOs folder. Grant storage access and try again."
                         }
                     }
-                }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Backup)
-                MedButton("Share backup file", { share(exported ?: buildExport()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Share)
+                }, Modifier.fillMaxWidth(), primary = true, icon = Lucide.CloudUpload)
+                MedButton("Share backup file", { share(exported ?: buildExport()) }, Modifier.fillMaxWidth(), icon = Lucide.Share2)
                 exported?.let {
                     val count = UserDataBackup.decode(it)?.entries?.size ?: 0
                     Text("$count entries · ${it.length / 1024} KB ready", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -589,9 +589,9 @@ fun UserDataSheet(data: AppData, onBack: () -> Unit, onClose: () -> Unit) {
                     if (path != null) { note = "Saved to $path"; error = null }
                     else error = "Could not write to the MedOs folder. Grant storage access and try again."
                 }
-            }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Save)
-            MedButton("Import progress from a file", pickProgress, Modifier.fillMaxWidth(), icon = Icons.Rounded.Restore)
-            MedButton("Reset study progress", { confirmResetProgress = true }, Modifier.fillMaxWidth(), icon = Icons.Rounded.DeleteOutline)
+            }, Modifier.fillMaxWidth(), icon = Lucide.Save)
+            MedButton("Import progress from a file", pickProgress, Modifier.fillMaxWidth(), icon = Lucide.RotateCcw)
+            MedButton("Reset study progress", { confirmResetProgress = true }, Modifier.fillMaxWidth(), icon = Lucide.Trash2)
         }
         Section("Restore from MedOs folder") {
             if (backups.isEmpty()) {
@@ -603,12 +603,12 @@ fun UserDataSheet(data: AppData, onBack: () -> Unit, onClose: () -> Unit) {
                     val count = readMedOsBackup(file.path)?.let { UserDataBackup.decode(it)?.entries?.size }
                     MedCard(onClick = { openBackup(file) }, modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Rounded.Description, null, tint = Med.extras.teal.fg)
+                            Icon(Lucide.FileText, null, tint = Med.extras.teal.fg)
                             Column(Modifier.weight(1f)) {
                                 Text(backupStamp(file.modified), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 Muted("${file.name} · ${file.size / 1024} KB" + if (count != null) " · $count entries" else "")
                             }
-                            Icon(Icons.Rounded.Restore, "Restore", tint = cs.primary)
+                            Icon(Lucide.RotateCcw, "Restore", tint = cs.primary)
                         }
                     }
                 }

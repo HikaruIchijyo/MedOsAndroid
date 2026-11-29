@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.sheets
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -7,9 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,8 +40,8 @@ fun LogsSheet(logs: List<LogEntry>, back: Boolean, onBack: () -> Unit, onClear: 
     FollowLatestLogs(listState, shown.size, shown.lastOrNull())
     SheetList(state = listState) {
         item { SheetHeader("Logs", "${logs.size} events", onBack.takeIf { back }) {
-            IconButton(onCopy, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.ContentCopy, "Copy logs") }
-            IconButton(onClear, enabled = logs.isNotEmpty()) { Icon(Icons.Rounded.DeleteSweep, "Clear logs") }
+            IconButton(onCopy, enabled = logs.isNotEmpty()) { Icon(Lucide.Copy, "Copy logs") }
+            IconButton(onClear, enabled = logs.isNotEmpty()) { Icon(Lucide.Trash2, "Clear logs") }
         } }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

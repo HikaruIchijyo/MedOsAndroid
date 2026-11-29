@@ -7,9 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.rounded.MoreHoriz
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -468,6 +467,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val inQBankDetail = data.activeQuizBankId != null || data.activeQuizSubjectId != null ||
         data.activeQuizSystemId != null
     val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
+
     val activeTab = if (route in pinnedRoutes) route else parent
 
     // An import opens its log sheet by itself, over whatever the user is looking at. This shell
@@ -651,7 +651,7 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
 
     val items = pinned.map { f ->
         BarItem(f.shortLabel, f.icon, f.idleIcon, selected = sheet == null && activeTab == f.route) { setSheet(null); router.tab(f.route) }
-    } + BarItem("More", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz, selected = sheet == SheetPage.More) { setSheet(SheetPage.More) }
+    } + BarItem("More", Lucide.Ellipsis, Lucide.Ellipsis, selected = sheet == SheetPage.More) { setSheet(SheetPage.More) }
 
     CompositionLocalProvider(
         LocalBarLift provides if (showBar) NavBarHeight else 0.dp,

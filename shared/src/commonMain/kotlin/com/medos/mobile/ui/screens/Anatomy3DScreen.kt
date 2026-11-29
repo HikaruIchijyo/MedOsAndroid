@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -135,7 +136,7 @@ fun Anatomy3DScreen(data: AppData, onOpen: (String) -> Unit, onBack: (() -> Unit
                                 Modifier.size(46.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.ViewInAr, null, tint = x.blue.fg)
+                                Icon(Lucide.Box, null, tint = x.blue.fg)
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(model.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)

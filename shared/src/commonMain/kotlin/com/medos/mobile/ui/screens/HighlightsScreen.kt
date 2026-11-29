@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,12 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Highlight
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -106,7 +103,7 @@ fun HighlightsScreen(data: AppData, onOpen: (String) -> Unit, onBack: () -> Unit
         if (shown.isEmpty()) {
             item {
                 EmptyState(
-                    Icons.Rounded.Highlight, Med.extras.amber,
+                    Lucide.Highlighter, Med.extras.amber,
                     if (data.highlights.isEmpty()) "No highlights yet" else "No $filter highlights",
                     "Long-press a passage in a topic, question or glossary entry and choose Highlight. PDF books have their own drag-to-highlight tool. $HIGHLIGHTS_INSTALL_HINT",
                 )
@@ -177,17 +174,17 @@ private fun HighlightCard(data: AppData, h: SavedHighlight, onOpen: (String) -> 
             LongPressText("“${h.anchor}”", source = "Highlight", locator = h.locator,
                 style = MaterialTheme.typography.bodyMedium)
             if (h.note.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Rounded.StickyNote2, null, Modifier.size(14.dp), tint = Med.extras.green.fg)
+                Icon(Lucide.StickyNote, null, Modifier.size(14.dp), tint = Med.extras.green.fg)
                 LongPressText(h.note, source = "Highlight note", locator = h.locator, maxLines = 3,
                     style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ openHighlight(data, h, onOpen) }) {
-                    Icon(Icons.Rounded.OpenInNew, null, Modifier.size(16.dp))
+                    Icon(Lucide.ExternalLink, null, Modifier.size(16.dp))
                     Text("  Open where saved")
                 }
                 TextButton(onEdit) { Text("Edit note") }
-                IconButton({ data.removeHighlight(h) }) { Icon(Icons.Rounded.DeleteOutline, "Delete highlight", Modifier.size(18.dp)) }
+                IconButton({ data.removeHighlight(h) }) { Icon(Lucide.Trash2, "Delete highlight", Modifier.size(18.dp)) }
             }
         }
     }

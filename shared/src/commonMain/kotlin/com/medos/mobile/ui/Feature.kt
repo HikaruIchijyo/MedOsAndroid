@@ -1,11 +1,10 @@
 package com.medos.mobile.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
 import com.medos.mobile.data.AppFlags
 import com.medos.mobile.data.AppSettings
 import com.medos.mobile.data.GenericDbRef
@@ -22,23 +21,23 @@ enum class Feature(
     /** False hides the tile from nav/More/pinned lists. Routes, deep links, search and data stay intact. */
     val showTile: Boolean = true,
 ) {
-    Home("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home, "Your overview"),
-    Search("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search, "Find anything"),
-    Library("library", "Library", Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "Reference content from your packs"),
-    QBank("qbank", "Q-Bank", Icons.Rounded.Quiz, Icons.Outlined.Quiz, "Questions by bank and subject, with explanations"),
-    Flashcards("flashcards", "Flashcards", Icons.Rounded.Layers, Icons.Outlined.Layers, "Spaced-repetition review of your wrong answers"),
-    Stats("stats", "Study stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart, "Accuracy, streaks and progress by bank"),
-    Clinical("clinical", "Clinical", Icons.Rounded.HealthAndSafety, Icons.Outlined.HealthAndSafety, "Topics and guidelines"),
-    Ddx("ddx", "DDx", Icons.Rounded.Science, Icons.Outlined.Science, "Differentials from your installed packs", showTile = false),
-    Pathways("pathways", "Pathways", Icons.Rounded.AccountTree, Icons.Outlined.AccountTree, "Pathways from your installed packs", showTile = false),
-    Dose("dose", "Dose calc", Icons.Rounded.Vaccines, Icons.Outlined.Vaccines, "Weight and renal based dosing"),
-    Calculators("calculators", "Calculators", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "Scores and dosing calculators", barLabel = "Calc"),
-    Acls("acls", "ACLS", Icons.Rounded.Emergency, Icons.Outlined.Emergency, "Resuscitation algorithms and live code mode"),
-    Drugs("drugs", "Drugs", Icons.Rounded.Medication, Icons.Outlined.Medication, "Monographs, dosing and interactions"),
-    Glossary("glossary", "Glossary", Icons.Rounded.Spellcheck, Icons.Outlined.Spellcheck, "Abbreviations and definitions", showTile = false),
-    Diseases("diseases", "Diseases", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "Clinical conditions and guidelines", showTile = false),
-    Anatomy3D("anatomy3d", "Anatomy 3D", Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, "Every 3D model installed on this device", showTile = false),
-    Tools("tools", "Tools", Icons.Rounded.Build, Icons.Outlined.Build, "Assets and models from installed tool packs");
+    Home("home", "Home", Lucide.House, Lucide.House, "Your overview"),
+    Search("search", "Search", Lucide.Search, Lucide.Search, "Find anything"),
+    Library("library", "Library", Lucide.BookOpen, Lucide.BookOpen, "Reference content from your packs"),
+    QBank("qbank", "Q-Bank", Lucide.CircleHelp, Lucide.CircleHelp, "Questions by bank and subject, with explanations"),
+    Flashcards("flashcards", "Flashcards", Lucide.Layers, Lucide.Layers, "Spaced-repetition review of your wrong answers"),
+    Stats("stats", "Study stats", Lucide.ChartColumn, Lucide.ChartColumn, "Accuracy, streaks and progress by bank"),
+    Clinical("clinical", "Clinical", Lucide.HeartPulse, Lucide.HeartPulse, "Topics and guidelines"),
+    Ddx("ddx", "DDx", Lucide.GitFork, Lucide.GitFork, "Differentials from your installed packs", showTile = false),
+    Pathways("pathways", "Pathways", Lucide.GitBranch, Lucide.GitBranch, "Pathways from your installed packs", showTile = false),
+    Dose("dose", "Dose calc", Lucide.Pill, Lucide.Pill, "Weight and renal based dosing"),
+    Calculators("calculators", "Calculators", Lucide.Calculator, Lucide.Calculator, "Scores and dosing calculators", barLabel = "Calc"),
+    Acls("acls", "ACLS", Lucide.Activity, Lucide.Activity, "Resuscitation algorithms and live code mode"),
+    Drugs("drugs", "Drugs", Lucide.Pill, Lucide.Pill, "Monographs, dosing and interactions"),
+    Glossary("glossary", "Glossary", Lucide.BookType, Lucide.BookType, "Abbreviations and definitions", showTile = false),
+    Diseases("diseases", "Diseases", Lucide.HeartPulse, Lucide.HeartPulse, "Clinical conditions and guidelines", showTile = false),
+    Anatomy3D("anatomy3d", "Anatomy 3D", Lucide.Box, Lucide.Box, "Every 3D model installed on this device", showTile = false),
+    Tools("tools", "Tools", Lucide.Wrench, Lucide.Wrench, "Assets and models from installed tool packs");
 
     val shortLabel: String get() = barLabel ?: label
     companion object {

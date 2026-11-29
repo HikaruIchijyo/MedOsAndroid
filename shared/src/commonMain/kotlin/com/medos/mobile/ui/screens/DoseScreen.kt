@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,8 +10,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -130,11 +131,11 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
                         }
                     }
                 }
-                items(drug?.interactions ?: emptyList()) { t -> ItemCard(Icons.Rounded.WarningAmber, x.amber, t) }
+                items(drug?.interactions ?: emptyList()) { t -> ItemCard(Lucide.TriangleAlert, x.amber, t) }
             }
         }
         BottomActions(Modifier.align(Alignment.BottomCenter)) {
-            MedButton("Monograph", onOpenDrug, Modifier.weight(1f), tonal = true, icon = Icons.Rounded.MenuBook)
+            MedButton("Monograph", onOpenDrug, Modifier.weight(1f), tonal = true, icon = Lucide.BookOpen)
             MedButton("Copy dose", {
                 result?.let {
                     clipboard.setText(AnnotatedString(
@@ -147,7 +148,7 @@ fun DoseScreen(repo: MedRepository, onBack: () -> Unit, onOpenDrug: () -> Unit) 
                             if (confirmed) "\nReviewed · rx-ready" else "\nUNCONFIRMED — verify before use",
                     ))
                 }
-            }, Modifier.weight(1.4f), primary = true, icon = Icons.Rounded.ContentCopy, enabled = result != null)
+            }, Modifier.weight(1.4f), primary = true, icon = Lucide.Copy, enabled = result != null)
         }
     }
 }

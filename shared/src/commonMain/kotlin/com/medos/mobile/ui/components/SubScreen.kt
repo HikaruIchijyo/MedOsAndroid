@@ -1,10 +1,11 @@
 package com.medos.mobile.ui.components
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -21,7 +22,7 @@ fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, action: @Com
     ) {
         item {
             Column {
-                IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Lucide.ArrowLeft, "Back") }
                 ScreenTitle(title, subtitle = subtitle, trailing = action)
             }
         }

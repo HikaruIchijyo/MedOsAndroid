@@ -1,23 +1,8 @@
 package com.medos.mobile.ui.screens
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessibility
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Emergency
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Medication
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Quiz
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Vaccines
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.WaterDrop
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.medos.mobile.data.CalcCategory
@@ -32,12 +17,12 @@ import com.medos.mobile.ui.theme.Tone
 
 /** Stable icon per source, shared by search chips, result cards and category headers. */
 fun Source.icon(): ImageVector = when (this) {
-    Source.UpToDate -> Icons.Rounded.Description
-    Source.Drugs -> Icons.Rounded.Medication
-    Source.Calculators -> Icons.Rounded.Calculate
-    Source.QBank -> Icons.Rounded.Quiz
-    Source.Glossary -> Icons.Rounded.MenuBook
-    Source.Library -> Icons.Rounded.AutoStories
+    Source.UpToDate -> Lucide.FileText
+    Source.Drugs -> Lucide.Pill
+    Source.Calculators -> Lucide.Calculator
+    Source.QBank -> Lucide.CircleHelp
+    Source.Glossary -> Lucide.BookOpen
+    Source.Library -> Lucide.BookOpen
 }
 @Composable fun CalcCategory.tone(): Tone = Med.extras.let {
     when (this) {
@@ -54,26 +39,26 @@ fun Source.icon(): ImageVector = when (this) {
 
 /** A stable icon per calculator category, reused by the list cards and the category chips. */
 fun CalcCategory.icon(): ImageVector = when (this) {
-    CalcCategory.BodyMetricsNutrition -> Icons.Rounded.Accessibility
-    CalcCategory.Renal -> Icons.Rounded.WaterDrop
-    CalcCategory.AcidBaseElectrolytes -> Icons.Rounded.Science
-    CalcCategory.Cardiology -> Icons.Rounded.MonitorHeart
-    CalcCategory.HematologyCoagulation -> Icons.Rounded.FavoriteBorder
-    CalcCategory.GastroHepatology -> Icons.Rounded.HealthAndSafety
-    CalcCategory.Toxicology -> Icons.Rounded.WarningAmber
-    CalcCategory.CriticalCareEmergency -> Icons.Rounded.Emergency
-    CalcCategory.DosingInfusions -> Icons.Rounded.Vaccines
-    CalcCategory.Pharmacokinetics -> Icons.Rounded.Insights
-    CalcCategory.EndocrineMetabolic -> Icons.Rounded.Science
-    CalcCategory.PediatricsGrowth -> Icons.Rounded.Accessibility
-    CalcCategory.Pulmonology -> Icons.Rounded.MonitorHeart
-    CalcCategory.Neurology -> Icons.Rounded.MonitorHeart
-    CalcCategory.InfectiousDisease -> Icons.Rounded.HealthAndSafety
-    CalcCategory.ObstetricsNeonatology -> Icons.Rounded.FavoriteBorder
-    CalcCategory.Conversions -> Icons.Rounded.Tune
-    CalcCategory.Dental -> Icons.Rounded.HealthAndSafety
-    CalcCategory.OrthopedicsBone -> Icons.Rounded.Accessibility
-    CalcCategory.GeneralOther -> Icons.Rounded.Calculate
+    CalcCategory.BodyMetricsNutrition -> Lucide.PersonStanding
+    CalcCategory.Renal -> Lucide.Droplet
+    CalcCategory.AcidBaseElectrolytes -> Lucide.FlaskConical
+    CalcCategory.Cardiology -> Lucide.Activity
+    CalcCategory.HematologyCoagulation -> Lucide.Heart
+    CalcCategory.GastroHepatology -> Lucide.HeartPulse
+    CalcCategory.Toxicology -> Lucide.TriangleAlert
+    CalcCategory.CriticalCareEmergency -> Lucide.Siren
+    CalcCategory.DosingInfusions -> Lucide.Syringe
+    CalcCategory.Pharmacokinetics -> Lucide.Lightbulb
+    CalcCategory.EndocrineMetabolic -> Lucide.FlaskConical
+    CalcCategory.PediatricsGrowth -> Lucide.PersonStanding
+    CalcCategory.Pulmonology -> Lucide.Activity
+    CalcCategory.Neurology -> Lucide.Activity
+    CalcCategory.InfectiousDisease -> Lucide.HeartPulse
+    CalcCategory.ObstetricsNeonatology -> Lucide.Heart
+    CalcCategory.Conversions -> Lucide.SlidersHorizontal
+    CalcCategory.Dental -> Lucide.HeartPulse
+    CalcCategory.OrthopedicsBone -> Lucide.PersonStanding
+    CalcCategory.GeneralOther -> Lucide.Calculator
 }
 @Composable fun Feature.tone(): Tone = Med.extras.let {
     when (this) {

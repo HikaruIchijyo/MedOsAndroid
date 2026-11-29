@@ -1,5 +1,8 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,19 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
-import androidx.compose.material.icons.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloseFullscreen
-import androidx.compose.material.icons.rounded.Highlight
-import androidx.compose.material.icons.rounded.HighlightOff
-import androidx.compose.material.icons.rounded.List
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -202,7 +192,7 @@ fun EpubReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    IconButton(onBack) { Icon(Icons.Rounded.ArrowBack, "Back") }
+                    IconButton(onBack) { Icon(Lucide.ArrowLeft, "Back") }
                     Column(Modifier.weight(1f)) {
                         Text(book.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -217,10 +207,10 @@ fun EpubReaderScreen(
                         )
                     }
                     FilledTonalIconButton({ findOpen = !findOpen; if (!findOpen) find = "" }) {
-                        Icon(Icons.Rounded.Search, "Find in book")
+                        Icon(Lucide.Search, "Find in book")
                     }
                     FilledTonalIconButton({ showIndex = true }) {
-                        Icon(Icons.Rounded.List, "Chapters")
+                        Icon(Lucide.List, "Chapters")
                     }
                 }
                 if (findOpen) {
@@ -229,7 +219,7 @@ fun EpubReaderScreen(
                         label = { Text("Find in this book") },
                         singleLine = true,
                         trailingIcon = {
-                            if (find.isNotEmpty()) IconButton({ find = "" }) { Icon(Icons.Rounded.Close, "Clear") }
+                            if (find.isNotEmpty()) IconButton({ find = "" }) { Icon(Lucide.X, "Clear") }
                         },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     )
@@ -308,22 +298,22 @@ fun EpubReaderScreen(
                 { reader.focusMode = false },
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
                 shape = RoundedCornerShape(13.dp),
-            ) { Icon(Icons.Rounded.CloseFullscreen, "Exit focus mode") }
+            ) { Icon(Lucide.Minimize2, "Exit focus mode") }
         } else if (count > 0) {
             BottomDock(Modifier.align(Alignment.BottomCenter)) {
-                DockButton(Icons.Rounded.ArrowBackIosNew) { goTo(chapter - 1) }
+                DockButton(Lucide.ChevronLeft) { goTo(chapter - 1) }
                 Text("${chapter + 1} / $count", style = MaterialTheme.typography.labelMedium)
-                DockButton(Icons.Rounded.ArrowForwardIos) { goTo(chapter + 1) }
+                DockButton(Lucide.ChevronRight) { goTo(chapter + 1) }
                 DockDivider()
-                DockButton(Icons.Rounded.Remove) { vm.setScale(scale - 0.1f) }
+                DockButton(Lucide.Minus) { vm.setScale(scale - 0.1f) }
                 Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
-                DockButton(Icons.Rounded.Add) { vm.setScale(scale + 0.1f) }
+                DockButton(Lucide.Plus) { vm.setScale(scale + 0.1f) }
                 DockDivider()
                 DockButton(
-                    if (reader.highlighting) Icons.Rounded.Highlight else Icons.Rounded.HighlightOff,
+                    if (reader.highlighting) Lucide.Highlighter else Lucide.CircleX,
                     active = reader.highlighting,
                 ) { reader.highlighting = !reader.highlighting }
-                DockButton(Icons.Rounded.Tune) { toolsOpen = true }
+                DockButton(Lucide.SlidersHorizontal) { toolsOpen = true }
             }
         }
     }

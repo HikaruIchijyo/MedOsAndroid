@@ -1,13 +1,14 @@
 package com.medos.mobile.ui.screens
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,21 +59,21 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         item {
             Section("Personalise") {
                 ItemCard(
-                    Icons.Rounded.Person, x.green, "Profile & security",
+                    Lucide.User, x.green, "Profile & security",
                     "${settings.profileName.ifBlank { "Your profile" }} · ${if (settings.appLock) "App lock on" else "App lock off"}",
                     { onOpen("settings/profile") },
                 )
-                ItemCard(Icons.Rounded.Palette, x.violet, "Appearance", "Theme · ${settings.themeMode.label}", { onOpen("settings/appearance") })
+                ItemCard(Lucide.Palette, x.violet, "Appearance", "Theme · ${settings.themeMode.label}", { onOpen("settings/appearance") })
                 // One Reading entry holds every reader control (text, font, highlights, notes).
                 // A second "Reader toolkit" card used to appear here as a confusing duplicate.
-                ItemCard(Icons.Rounded.MenuBook, x.blue, "Reading", "Text size, font, highlights and notes", { onOpen("settings/reading") })
-                ItemCard(Icons.Rounded.Tune, x.amber, "Home and feedback", "Recent items, haptics", { onOpen("settings/experience") })
+                ItemCard(Lucide.BookOpen, x.blue, "Reading", "Text size, font, highlights and notes", { onOpen("settings/reading") })
+                ItemCard(Lucide.SlidersHorizontal, x.amber, "Home and feedback", "Recent items, haptics", { onOpen("settings/experience") })
             }
         }
         item {
             Section("Navigation") {
                 ItemCard(
-                    Icons.Rounded.Tab, x.teal, "Navigation & startup",
+                    Lucide.AppWindow, x.teal, "Navigation & startup",
                     "${settings.pinnedRoutes.size} in the bar · launch behaviour",
                     { onOpen("settings/navigation") },
                 )
@@ -80,14 +81,14 @@ fun SettingsHub(settings: AppSettings, onBack: () -> Unit, onOpen: (String) -> U
         }
         item {
             Section("Your data") {
-                ItemCard(Icons.Rounded.Backup, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
-                ItemCard(Icons.Rounded.Inventory2, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onOpen("modules") })
-                ItemCard(Icons.Rounded.Build, x.blue, "Convert data packs", "Turn readable databases in a folder into MedOS packs", { onOpen("convert") })
-                ItemCard(Icons.Rounded.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
-                ItemCard(Icons.Rounded.DeleteForever, x.rose, "Delete all data", "Packs, logs, notes, settings and progress", { onOpen("settings/data") })
+                ItemCard(Lucide.CloudUpload, x.teal, "Backup & restore", "Save and restore your progress to a file", { onSheet(SheetPage.UserData) })
+                ItemCard(Lucide.Package, x.green, "Modules", "Installed packs, direct data-ZIP import and integrity checks", { onOpen("modules") })
+                ItemCard(Lucide.Wrench, x.blue, "Convert data packs", "Turn readable databases in a folder into MedOS packs", { onOpen("convert") })
+                ItemCard(Lucide.Terminal, x.amber, "Logs", "Diagnostics and recent events", { onOpen("logs") })
+                ItemCard(Lucide.Trash2, x.rose, "Delete all data", "Packs, logs, notes, settings and progress", { onOpen("settings/data") })
             }
         }
-        item { Section("About") { ItemCard(Icons.Rounded.Info, x.green, "About MedOS", "Version ${rememberAppVersion()}", { onOpen("settings/about") }) } }
+        item { Section("About") { ItemCard(Lucide.Info, x.green, "About MedOS", "Version ${rememberAppVersion()}", { onOpen("settings/about") }) } }
     }
 }
 
@@ -214,7 +215,7 @@ fun ProfileSecuritySettings(settings: AppSettings, vm: AppViewModel, onBack: () 
         item {
             Section("App lock") {
                 SwitchCard(
-                    Icons.Rounded.Lock, x.blue, "Require device unlock",
+                    Lucide.Lock, x.blue, "Require device unlock",
                     if (lock.available) "Use your fingerprint, face or screen lock" else "Set a PIN, pattern or password on this device first",
                     settings.appLock,
                     { enabled ->
@@ -258,7 +259,7 @@ fun ReaderToolkitSettings(settings: AppSettings, vm: AppViewModel, onBack: () ->
         item {
             Section("PDF reading") {
                 SwitchCard(
-                    Icons.Rounded.AutoStories, Med.extras.blue, "Continuous reading",
+                    Lucide.BookOpen, Med.extras.blue, "Continuous reading",
                     "Flow pages into one scrollable strip instead of turning them one at a time",
                     settings.continuousReading, vm::setContinuousReading,
                 )
@@ -313,7 +314,7 @@ fun AppearanceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
             item {
                 Section("Material You") {
                     SwitchCard(
-                        Icons.Rounded.Palette, Med.extras.violet,
+                        Lucide.Palette, Med.extras.violet,
                         "Wallpaper colours",
                         "Take the system palette instead of the brand accent",
                         settings.dynamicColor, vm::setDynamicColor,
@@ -384,7 +385,7 @@ fun AccentPicker(selected: Accent, onSelect: (Accent) -> Unit) {
                             Modifier.size(34.dp).clip(CircleShape).background(a.swatch()),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (on) Icon(Icons.Rounded.Check, "Selected", Modifier.size(18.dp), tint = Color.White)
+                            if (on) Icon(Lucide.Check, "Selected", Modifier.size(18.dp), tint = Color.White)
                         }
                         Text(a.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
@@ -437,8 +438,8 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
                 pinned.forEachIndexed { i, f ->
                     ItemCard(f.icon, f.tone(), f.label) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton({ vm.movePin(f.route, -1) }, Modifier.size(32.dp), enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up", Modifier.size(20.dp)) }
-                            IconButton({ vm.movePin(f.route, 1) }, Modifier.size(32.dp), enabled = i < pinned.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move down", Modifier.size(20.dp)) }
+                            IconButton({ vm.movePin(f.route, -1) }, Modifier.size(32.dp), enabled = i > 0) { Icon(Lucide.ChevronUp, "Move up", Modifier.size(20.dp)) }
+                            IconButton({ vm.movePin(f.route, 1) }, Modifier.size(32.dp), enabled = i < pinned.lastIndex) { Icon(Lucide.ChevronDown, "Move down", Modifier.size(20.dp)) }
                             Spacer(Modifier.width(8.dp))
                             Switch(true, { vm.togglePin(f.route) }, enabled = f != Feature.Home)
                         }
@@ -458,13 +459,13 @@ fun NavigationSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Un
         item {
             Section("Startup") {
                 SwitchCard(
-                    Icons.Rounded.History, Med.extras.teal, "Continue where you left off",
+                    Lucide.History, Med.extras.teal, "Continue where you left off",
                     if (settings.continueOnLaunch) "Reopen the last screen when the app starts"
                     else "Always start on Home",
                     settings.continueOnLaunch, { vm.setContinueOnLaunch(it) },
                 )
                 SwitchCard(
-                    Icons.Rounded.PlayArrow, Med.extras.violet, "Resume each screen",
+                    Lucide.Play, Med.extras.violet, "Resume each screen",
                     if (settings.resumeScreens) "Topics, questions and lists reopen where you left them"
                     else "Every screen starts fresh",
                     settings.resumeScreens, { vm.setResumeScreens(it) },
@@ -538,7 +539,7 @@ fun DeveloperTabControls(settings: AppSettings, vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Section("Browser-style tabs") {
             SwitchCard(
-                Icons.Rounded.Tab, Med.extras.blue, "Browser-like tabs",
+                Lucide.AppWindow, Med.extras.blue, "Browser-like tabs",
                 if (settings.browserTabs) "Open several topics side by side and switch between them"
                 else "One screen at a time — opening something replaces the current view",
                 settings.browserTabs, { vm.setBrowserTabs(it) },
@@ -570,7 +571,7 @@ fun DeveloperTabControls(settings: AppSettings, vm: AppViewModel) {
         }
         Section("Desktop tab bar") {
             SwitchCard(
-                Icons.Rounded.Tab, Med.extras.violet, "Show top tab bar",
+                Lucide.AppWindow, Med.extras.violet, "Show top tab bar",
                 "Visible only while browser-like tabs are on",
                 settings.showTopTabs, { vm.setTopTabs(it) }, enabled = settings.browserTabs,
             )
@@ -588,7 +589,7 @@ fun DeveloperTabControls(settings: AppSettings, vm: AppViewModel) {
 private fun BarPreview(pinned: List<Feature>) {
     val nav = com.medos.mobile.ui.theme.LocalNavColors.current
     val shape = RoundedCornerShape(22.dp)
-    val entries = pinned.map { it.icon to it.shortLabel } + (Icons.Rounded.MoreHoriz to "More")
+    val entries = pinned.map { it.icon to it.shortLabel } + (Lucide.Ellipsis to "More")
     Row(
         Modifier.fillMaxWidth().clip(shape).background(nav.container).border(1.dp, nav.border, shape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -633,7 +634,7 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
         item {
             Section("PDF reading") {
                 SwitchCard(
-                    Icons.Rounded.AutoStories, Med.extras.blue, "Continuous reading",
+                    Lucide.BookOpen, Med.extras.blue, "Continuous reading",
                     "Flow pages into one scrollable strip instead of turning them one at a time",
                     settings.continuousReading, vm::setContinuousReading,
                 )
@@ -662,14 +663,14 @@ fun ReadingSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit)
 fun ExperienceSettings(settings: AppSettings, vm: AppViewModel, onBack: () -> Unit) {
     val x = Med.extras
     SubScreen("Home and feedback", "Recent items and haptics", onBack) {
-        item { Section("Home") { SwitchCard(Icons.Rounded.History, x.teal, "Show recent content on Home", "Quick links to recently opened content", settings.showRecents, vm::setRecents) } }
+        item { Section("Home") { SwitchCard(Lucide.History, x.teal, "Show recent content on Home", "Quick links to recently opened content", settings.showRecents, vm::setRecents) } }
         item { Section("Feedback") {
-            SwitchCard(Icons.Rounded.Vibration, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics)
-            SwitchCard(Icons.Rounded.VolumeUp, x.blue, "Sound effects", "Quiet UI sounds; turn off for a fully silent app", settings.sound, vm::setSound)
+            SwitchCard(Lucide.Vibrate, x.blue, "Haptic feedback", "Subtle feedback when switching tabs", settings.haptics, vm::setHaptics)
+            SwitchCard(Lucide.Volume2, x.blue, "Sound effects", "Quiet UI sounds; turn off for a fully silent app", settings.sound, vm::setSound)
         } }
         item { Section("Diagnostics") {
             SwitchCard(
-                Icons.Rounded.Terminal, x.amber, "Debug logs",
+                Lucide.Terminal, x.amber, "Debug logs",
                 "Include low-level timing and module events in Logs; the readable event log stays on either way",
                 settings.debugLogs, vm::setDebugLogs,
             )
@@ -696,15 +697,15 @@ fun AboutSettings(onBack: () -> Unit, onOpen: (String) -> Unit) {
     SubScreen("About", "MedOS Mobile", onBack) {
         item {
             Section("App") {
-                ItemCard(Icons.Rounded.Info, x.green, "Version", version, {
+                ItemCard(Lucide.Info, x.green, "Version", version, {
                     taps++
                     if (taps >= 5) {
                         taps = 0
                         onOpen("settings/developer")
                     }
                 })
-                ItemCard(Icons.Rounded.Gavel, x.violet, "Open source licenses", "Libraries this app is built on", { onOpen("settings/licenses") })
-                ItemCard(Icons.Rounded.Mail, x.blue, "Send feedback", "Opens the share sheet with app details", {
+                ItemCard(Lucide.Gavel, x.violet, "Open source licenses", "Libraries this app is built on", { onOpen("settings/licenses") })
+                ItemCard(Lucide.Mail, x.blue, "Send feedback", "Opens the share sheet with app details", {
                     share("MedOS $version\n\nWhat happened:\n\nWhat you expected:\n")
                 })
             }
