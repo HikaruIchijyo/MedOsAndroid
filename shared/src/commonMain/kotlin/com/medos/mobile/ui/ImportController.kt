@@ -412,41 +412,54 @@ class ImportController(
         return true
     }
 
+    /** Outcome of an off-thread file check in [importPath], applied back on the UI thread. */
+    private sealed interface PathCheck {
+        data class Bad(val safeName: String, val message: String) : PathCheck
+        data class Good(val file: PackFile) : PathCheck
+    }
+
     /** Import a single file chosen in the system picker, independent of the folder scan. */
     fun importPath(path: String) {
         // An Open-with/Share-to file must show up in the Import sheet from the first frame: the
         // pending card is driven by the same token as a Modules-sheet import, and a rejection that
-        // happens before tryBegin still needs an open sheet to render its sanitized error.
+        // happens before tryBegin still needs an open sheet to render its sanitized error. Keep
+        // this token on the caller — the coroutine below must not delay the first-frame sheet.
         requestSheet()
-        val file = java.io.File(path)
-        // Only a base name reaches user-visible text: a staged path or a shared display name may
-        // contain control characters or folder segments we must not echo back to the sheet.
-        val safeName = Diagnostics.sanitizeFileName(file.name)
-        if (!file.isFile) {
-            val msg = "FAILED · $safeName is not a file"
-            line(msg); reportVisibleError(msg)
-            data.logEvent(
-                Diagnostics.Phase.IMPORT, "import_rejected", target = safeName,
-                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
-            )
-            return
+        scope.launch(Dispatchers.Main) {
+            // isFile/length are a stat on a folder that may be network-backed (OneDrive, SD card).
+            // Do that off the UI thread; only the tiny state updates come back to Main.
+            val check = withContext(Dispatchers.IO) {
+                val file = java.io.File(path)
+                // Only a base name reaches user-visible text: a staged path or a shared display
+                // name may contain control characters or folder segments we must not echo back.
+                val safeName = Diagnostics.sanitizeFileName(file.name)
+                if (!file.isFile) {
+                    PathCheck.Bad(safeName, "FAILED · $safeName is not a file")
+                } else {
+                    val kind = when {
+                        file.name.endsWith(".zip", true) -> PackFileKind.Zip
+                        file.name.endsWith(".db", true) || file.name.endsWith(".sqlite", true) ||
+                            file.name.endsWith(".sqlite3", true) -> PackFileKind.Database
+                        else -> null
+                    }
+                    if (kind == null) {
+                        PathCheck.Bad(safeName, "FAILED · $safeName is not a pack .zip or SQLite database")
+                    } else {
+                        PathCheck.Good(PackFile(file.absolutePath, file.name, file.length(), kind))
+                    }
+                }
+            }
+            when (check) {
+                is PathCheck.Good -> importOne(check.file)
+                is PathCheck.Bad -> {
+                    line(check.message); reportVisibleError(check.message)
+                    data.logEvent(
+                        Diagnostics.Phase.IMPORT, "import_rejected", target = check.safeName,
+                        out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
+                    )
+                }
+            }
         }
-        val kind = when {
-            file.name.endsWith(".zip", true) -> PackFileKind.Zip
-            file.name.endsWith(".db", true) || file.name.endsWith(".sqlite", true) ||
-                file.name.endsWith(".sqlite3", true) -> PackFileKind.Database
-            else -> null
-        }
-        if (kind == null) {
-            val msg = "FAILED · $safeName is not a pack .zip or SQLite database"
-            line(msg); reportVisibleError(msg)
-            data.logEvent(
-                Diagnostics.Phase.IMPORT, "import_rejected", target = safeName,
-                out = Diagnostics.Out.FAIL, reason = Diagnostics.Reason.IMPORT_BAD_FILE,
-            )
-            return
-        }
-        importOne(PackFile(file.absolutePath, file.name, file.length(), kind))
     }
 
     /**

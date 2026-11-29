@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.medos.mobile.applicationScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 
 /** Compact spaced-repetition state for one question. Due times are epoch milliseconds, UTC. */
@@ -211,7 +214,10 @@ class QuizProgress(private val storage: SettingsStorage?) {
     }
 
     private fun save() {
-        runCatching { storage?.write(Key, encode()) }
+        // encode() walks the snapshot-backed maps; build the string on the caller and persist it
+        // off the UI thread. Those maps must never be read from IO.
+        val raw = encode()
+        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(Key, raw) } }
     }
 
     private companion object {

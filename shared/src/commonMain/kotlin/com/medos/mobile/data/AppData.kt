@@ -189,14 +189,13 @@ class AppData(
             bankId, subjectId, questionId, activeQuizTutor, activeQuizBlockSize, persistedAt,
             quizMixedSubjectIds,
         )
-        runCatching {
-            val ids = quizMixedSubjectIds.sorted().joinToString(",")
-            storage?.write(
-                QuizResumeKey,
-                listOf(bankId, subjectId ?: -1, questionId ?: -1, if (activeQuizTutor) 1 else 0, activeQuizBlockSize, persistedAt, ids)
-                    .joinToString("|"),
-            )
-        }
+        // Capture an immutable line on the caller: quizMixedSubjectIds is Compose-backed and must
+        // not be read from IO. The in-memory QuizResume above is already set for the Resume card.
+        val ids = quizMixedSubjectIds.sorted().joinToString(",")
+        val raw = listOf(
+            bankId, subjectId ?: -1, questionId ?: -1, if (activeQuizTutor) 1 else 0, activeQuizBlockSize, persistedAt, ids,
+        ).joinToString("|")
+        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(QuizResumeKey, raw) } }
     }
 
     private fun restoreQuizSession() {
@@ -679,9 +678,16 @@ class AppData(
     }
 
     private fun saveTabs() {
-        runCatching {
-            storage?.write(TabsKey, TabsJson.encodeToString(openTabs.toList()))
-            storage?.write(ActiveTabKey, activeTabId.orEmpty())
+        // Snapshot both values on the caller: openTabs is a mutable state list and activeTabId is
+        // Compose state, neither may be read from IO. Both writes stay in one coroutine so a rapid
+        // second tab action cannot tear the tabs/active-tab pair apart.
+        val rawTabs = TabsJson.encodeToString(openTabs.toList())
+        val rawActive = activeTabId.orEmpty()
+        applicationScope().launch(Dispatchers.IO) {
+            runCatching {
+                storage?.write(TabsKey, rawTabs)
+                storage?.write(ActiveTabKey, rawActive)
+            }
         }
     }
 
