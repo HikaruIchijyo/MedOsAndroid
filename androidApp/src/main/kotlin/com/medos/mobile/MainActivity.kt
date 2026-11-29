@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +27,11 @@ import java.io.File
 class MainActivity : ComponentActivity() {
 
     private val legacyStorage = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        AndroidEnv.notificationsGranted = granted
+        if (granted) Log.i(TAG, "Notification permission granted")
+        else Log.w(TAG, "Notifications denied; imports still run without progress in the shade")
+    }
 
     private lateinit var root: File
     private lateinit var store: JvmPackStore
@@ -70,10 +75,11 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT <= 29) legacyStorage.launch(
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
         )
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            AndroidEnv.notificationsGranted = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!AndroidEnv.notificationsGranted) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         // A rotation replays the same Intent; only a cold start stages it. A fresh intent while the
         // activity is already up arrives through onNewIntent instead.
@@ -183,5 +189,9 @@ class MainActivity : ComponentActivity() {
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
             )
         }
+    }
+
+    companion object {
+        private const val TAG = "MedOS/MainActivity"
     }
 }

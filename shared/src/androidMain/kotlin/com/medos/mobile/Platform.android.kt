@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -438,6 +439,7 @@ actual fun startImportForeground(label: String) {
     }.onFailure {
         // A foreground-service restriction must not stop the import: the app-scoped coroutine
         // still runs; it just lacks the extra process priority and notification this run.
+        Log.w("MedOS/Platform", "Import foreground service could not start; import continues in app scope", it)
     }
 }
 

@@ -30,6 +30,10 @@ object AndroidEnv {
     /** Observed by the in-app storage prompt; updated by MainActivity whenever access may have changed. */
     val storageGranted = mutableStateOf(true)
     var requestStorageAccess: (() -> Unit)? = null
+
+    /** Android 13+ notification permission state, refreshed by MainActivity after the request. */
+    @Volatile
+    var notificationsGranted = true
 }
 
 /**
