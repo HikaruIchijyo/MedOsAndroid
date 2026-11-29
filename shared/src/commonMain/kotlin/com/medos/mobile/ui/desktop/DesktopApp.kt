@@ -392,6 +392,27 @@ private fun isContentRoute(r: String): Boolean =
         r == "egfr" || r.startsWith("calc:") || r == "question" || r.startsWith("question:") || r == "book" ||
         r == "pdf" || r.startsWith("glb:")
 
+/**
+ * The shell item a detail route belongs to. Keeping this next to [isContentRoute] lets the
+ * sidebar and top tabs highlight the parent instead of looking unselected while a child is open.
+ */
+private fun desktopNavParent(route: String): String = when {
+    route == "reader" || route.startsWith("reader:") -> "clinical"
+    route == "egfr" || route == "dose" || route.startsWith("calc:") -> "calculators"
+    route == "drug" || route.startsWith("drug:") -> "drugs"
+    route == "book" || route == "pdf" || route == "epub" || route.startsWith("glb:") -> "library"
+    route == "question" || route.startsWith("question:") || route == "qbank" ||
+        route.startsWith("qbank:") || route == "incorrect" -> "qbank"
+    route == "notes" || route == "highlights" || route == "help" -> "home"
+    else -> route
+}
+
+/** Module metadata stays in the drawer; every page in that stack keeps the Modules rail lit. */
+private fun isModulePage(page: SheetPage?): Boolean = when (page) {
+    is SheetPage.Modules, is SheetPage.ModuleDetails, is SheetPage.ModuleGroupDetail, is SheetPage.GenericDb -> true
+    else -> false
+}
+
 // ───────────── Sidebar ─────────────
 /** Phone screens reused on desktop: centred, max 760dp wide. */
 @Composable
@@ -402,6 +423,7 @@ private fun Centered(content: @Composable () -> Unit) {
 @Composable
 private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (String) -> Unit, openDrawer: (SheetPage) -> Unit) {
     val availableRoutes = availableFeatures().map { it.route }.toSet()
+    val selected = desktopNavParent(current)
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.width(if (labels) 168.dp else 56.dp).fillMaxHeight().clip(shape)
@@ -416,19 +438,19 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
         listOf(Feature.Home, Feature.Clinical, Feature.QBank, Feature.Library, Feature.Diseases, Feature.Glossary)
             .filter { it.route in availableRoutes }
             .forEach { f ->
-                RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
+                RailItem(f.icon, f.label, selected == f.route && drawer == null, labels) { go(f.route) }
             }
         HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
         listOf(Feature.Calculators, Feature.Drugs, Feature.Acls)
             .filter { it.route in availableRoutes }
             .forEach { f ->
-                RailItem(f.icon, f.label, current == f.route && drawer == null, labels) { go(f.route) }
+                RailItem(f.icon, f.label, selected == f.route && drawer == null, labels) { go(f.route) }
             }
         Spacer(Modifier.weight(1f))
-        RailItem(Lucide.Folder, "Modules", drawer is SheetPage.Modules, labels) { openDrawer(SheetPage.Modules(false)) }
+        RailItem(Lucide.Folder, "Modules", isModulePage(drawer), labels) { openDrawer(SheetPage.Modules(false)) }
         RailItem(Lucide.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
-        RailItem(Lucide.Bookmark, "Bookmarks", current == "bookmarks" && drawer == null, labels) { go("bookmarks") }
-        RailItem(Lucide.Settings, "Settings", current == "settings" && drawer == null, labels) { go("settings") }
+        RailItem(Lucide.Bookmark, "Bookmarks", selected == "bookmarks" && drawer == null, labels) { go("bookmarks") }
+        RailItem(Lucide.Settings, "Settings", selected == "settings" && drawer == null, labels) { go("settings") }
     }
 }
 
@@ -466,9 +488,10 @@ private fun FloatingPill(modifier: Modifier, content: @Composable RowScope.() ->
 
 @Composable
 private fun TopTabs(tabs: List<TabView>, current: String, onSelect: (String) -> Unit, onClose: (TabView) -> Unit, modifier: Modifier) {
+    val selected = desktopNavParent(current)
     FloatingPill(modifier) {
         tabs.forEach { t ->
-            val on = t.id == current
+            val on = t.id == current || t.id == selected
             val fg = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
             Row(
                 Modifier.height(28.dp).clip(RoundedCornerShape(16.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
