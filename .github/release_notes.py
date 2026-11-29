@@ -39,7 +39,7 @@ their tags are retired automatically.
 ## 📲 Download
 - **Android (arm64-v8a):** `MedOS-0.2.0.{build}-android-arm64-v8a.apk` — installable on Android 8.0+ (API 26+).
 - **Android (armeabi-v7a):** `MedOS-0.2.0.{build}-android-armeabi-v7a.apk` — installable on Android 8.0+ (API 26+).
-- **Windows:** compressed `.exe`/`.msi` desktop package.
+- **Windows:** `MedOS-0.2.0.{build}-windows-x64.exe` — installer with Start Menu and Desktop shortcuts.
 - **macOS:** compressed `.dmg` desktop package.
 - **Linux:** compressed `.deb` desktop package.
 - **Checksums:** `SHA256SUMS.txt`
@@ -50,7 +50,7 @@ their tags are retired automatically.
 <details>
 <summary><b>🧪 Focus for testing</b></summary>
 
-1. Install the package for your platform — the app ships **no medical data**; content appears only from packs you import.
+1. Install the package for your platform — the app ships **no medical data**; content appears only from packs you import. On Windows, launch from the **MedOS** Start Menu group or Desktop shortcut.
 2. Copy a `.zip` pack to `/sdcard/MedOs` (Android) or `~/MedOs` (desktop), then **Settings → Modules** and grant file access if asked.
 3. Search, open a result, try the **Reader**, a **Library** book and a **Q-Bank** block.
 4. Check a few **calculators**, then **Settings → Backup & restore**: save and restore a file.

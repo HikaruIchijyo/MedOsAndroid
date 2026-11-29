@@ -14,11 +14,17 @@ compose.desktop {
     application {
         mainClass = "com.medos.desktop.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "MedOS"
             packageVersion = "1.0.0"
             macOS { iconFile.set(project.file("src/main/resources/icon.icns")) }
-            windows { iconFile.set(project.file("src/main/resources/icon.ico")) }
+            windows {
+                iconFile.set(project.file("src/main/resources/icon.ico"))
+                menu = true
+                shortcut = true
+                menuGroup = "MedOS"
+                upgradeUuid = "E7C7F1C1-DC1A-4B67-8A9A-3CCE57087072"
+            }
             linux { iconFile.set(project.file("src/main/resources/icon.png")) }
         }
     }

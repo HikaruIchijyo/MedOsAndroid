@@ -199,23 +199,16 @@ jobs:
           java-version: '17'
       - name: Package Windows desktop
         shell: bash
-        run: ./gradlew :desktopApp:packageExe :desktopApp:packageMsi --no-daemon
-      - name: Collect and compress
+        run: ./gradlew :desktopApp:packageExe --no-daemon
+      - name: Collect Windows installer
         shell: bash
         run: |
           set -euo pipefail
           B="${{ github.run_number }}"
           mkdir -p dist
-          found=0
-          while IFS= read -r -d '' f; do
-            base=$(basename "$f")
-            out="dist/MedOS-${BASE_VERSION}.${B}-windows-${base}"
-            cp "$f" "$out"
-            7z a -tzip -mx=9 "${out}.zip" "$out" > /dev/null
-            rm -f "$out"
-            found=1
-          done < <(find desktopApp/build/compose/binaries -type f \( -name '*.exe' -o -name '*.msi' \) -print0)
-          [ "$found" -eq 1 ] || { echo "No Windows package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
+          exe=$(find desktopApp/build/compose/binaries -type f -name '*.exe' -print -quit)
+          [ -n "$exe" ] || { echo "No Windows package produced"; find desktopApp/build -maxdepth 6 -type f | sort; exit 1; }
+          cp "$exe" "dist/MedOS-${BASE_VERSION}.${B}-windows-x64.exe"
           ( cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt )
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4

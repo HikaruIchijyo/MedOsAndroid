@@ -24,11 +24,13 @@ All notable changes to MedOS. The installed app reports `0.2.0`, and CI tags and
 - **Lighter More sheet** (`125bfa3`) — the first open and first scroll compose a bounded set of tiles instead of the whole sheet.
 - **Lazy Modules scroll** (`9b29427`) — the nested-scroll body is composed lazily so large installs open without a long first frame.
 - **Intent import UI** (`752f7b6`) — a pack opened or shared from another app raises the Import sheet in both the Android and desktop shells, with progress and a visible result.
+- **Windows installer** — releases ship a raw `.exe` installer instead of a `.zip`; setup creates a **MedOS** Start Menu group and a Desktop shortcut, using the Android launcher icon.
 
 ### Fixed
 
 - **Off-thread pack images** (`fcd42e6`) — Q-Bank icons and question/reader figures decode on the IO dispatcher at the size they are drawn, so scrolling no longer stalls the UI thread and a recycled row never paints another row's figure while its decode is pending.
 - **Startup cache fingerprint** (`affc424`) — priming now waits for the installed-pack snapshot before reading the cache, so a complete snapshot is no longer judged against the empty seed. A mismatched cache paints only bank and drug titles for continuity, never stale clinical identities; this removes the stall on the first Q-Bank open.
 - **Q-Bank origin and first-scroll cost** (`3838012`) — a missing publisher catalog no longer stamps `imported` into every manifest; unknown ids stay blank so the repository's id fallback decides. Q-Bank icons decode at card size and the family picker counts wrong answers per bank instead of scanning every record for every bank.
+- **Question answer pill** — the question screen no longer repeats the source id as a prominent pill above the prompt; the header subtitle and glossary lookup still use it.
 
 See the [README](README.md) for features and [data schemas](docs/SCHEMAS.md) to author your own packs.
