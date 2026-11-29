@@ -36,6 +36,8 @@ import com.medos.mobile.data.packs.V3PackSelfTest
 import com.medos.mobile.ui.HighlightSelfTest
 import com.medos.mobile.ui.MedApp
 import com.medos.mobile.ui.PackSources
+import com.medos.mobile.ui.QBankPickerScrollSelfTest
+import com.medos.mobile.ui.QuestionSnapshotSelfTest
 import com.medos.mobile.ui.ScreenCoverageSelfTest
 import com.medos.mobile.ui.SearchUiSelfTest
 import java.io.File
@@ -67,6 +69,8 @@ private fun ciSelfTests() {
         "schema-registry" to { SchemaRegistrySelfTest.run() },
         "import-rewire" to { ImportRewireSelfTest.run() },
         "qbank-family" to { QBankFamilySelfTest.run() },
+        "qbank-picker-scroll" to { QBankPickerScrollSelfTest.run() },
+        "question-snapshot" to { QuestionSnapshotSelfTest.run() },
         "screen-coverage" to { ScreenCoverageSelfTest.run() },
     )
     val failures = ArrayList<String>()

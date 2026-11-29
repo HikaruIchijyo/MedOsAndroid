@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,8 @@ import com.medos.mobile.data.packs.sortedBanks
 import com.medos.mobile.data.packs.visibleFamilyRows
 import com.medos.mobile.saveMedOsFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
@@ -83,6 +87,32 @@ private fun BankIcon(packId: String, iconPath: String?, fallback: ImageVector, t
     } else {
         IconChip(fallback, tone, size = 40.dp)
     }
+}
+
+/**
+ * A picker list with session scroll memory. The state is created from the saved position for this
+ * key, and writes back only while the unfiltered, loaded list is on screen: a search result or a
+ * loading skeleton must never overwrite the user's place in the real list. Stale indices are
+ * clamped to the live item count before they are stored.
+ */
+@Composable
+private fun rememberPickerList(data: AppData, key: String, enabled: Boolean): LazyListState {
+    val state = remember(key) {
+        val saved = data.qBankScroll(key)
+        LazyListState(saved?.index ?: 0, saved?.offset ?: 0)
+    }
+    LaunchedEffect(state, enabled) {
+        if (!enabled) return@LaunchedEffect
+        val count = state.layoutInfo.totalItemsCount
+        if (count > 0 && state.firstVisibleItemIndex >= count) state.scrollToItem(count - 1)
+        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (index, offset) ->
+                val total = state.layoutInfo.totalItemsCount
+                if (total > 0) data.rememberQBankScroll(key, index.coerceIn(0, total - 1), offset)
+            }
+    }
+    return state
 }
 
 /**
@@ -179,7 +209,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         if (selected == null || groups.isEmpty()) {
             FamilyPicker(
                 groups = groups, banks = banks, titles = bankTitles, loading = !rd.loaded,
-                refreshing = isRefreshing, onRefresh = onRefresh,
+                data = data, refreshing = isRefreshing, onRefresh = onRefresh,
                 query = query, onQuery = { query = it },
                 progress = data.quizProgress, resume = data.quizResume, onBack = onBack,
                 onResume = { saved ->
@@ -205,7 +235,7 @@ fun QBankScreen(repo: MedRepository, data: AppData, onOpen: (String) -> Unit, on
         } else {
             val row = selected!!
             BankPicker(
-                banks = banksForGroup(banks, row),
+                banks = banksForGroup(banks, row), family = row.family,
                 titles = bankTitles, repo = repo, data = data,
                 loading = !rd.loaded, query = query, onQuery = { query = it },
                 progress = data.quizProgress,
@@ -316,7 +346,7 @@ private fun ResumeCard(bankName: String?, subjectName: String?, resume: QuizResu
 @Composable
 private fun FamilyPicker(
     groups: List<QBankGroup>, banks: List<QuizBank>, titles: Map<Int, String>, loading: Boolean,
-    refreshing: Boolean, onRefresh: () -> Unit,
+    data: AppData, refreshing: Boolean, onRefresh: () -> Unit,
     query: String, onQuery: (String) -> Unit, progress: QuizProgress,
     resume: QuizResume?, onBack: (() -> Unit)?,
     onResume: (QuizResume) -> Unit, onIncorrect: () -> Unit, onPick: (QBankGroup) -> Unit,
@@ -336,6 +366,7 @@ private fun FamilyPicker(
                 }
         }
     }
+    val listState = rememberPickerList(data, QBankScrollKeys.FAMILIES, !loading && needle.isEmpty())
     val totalQuestions = banks.sumOf { it.questionCount }
     val answered = banks.sumOf { progress.answered(it.id) }
     // Count the same rows the Incorrect-answers screen can actually show, so the card's number and
@@ -352,6 +383,7 @@ private fun FamilyPicker(
     ) {
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = listPadding(main = onBack == null),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -459,7 +491,7 @@ private fun FamilyCard(family: String, banks: List<QuizBank>, progress: QuizProg
 
 @Composable
 private fun BankPicker(
-    banks: List<QuizBank>, titles: Map<Int, String>,
+    banks: List<QuizBank>, family: String, titles: Map<Int, String>,
     repo: MedRepository, data: AppData,
     loading: Boolean, query: String, onQuery: (String) -> Unit,
     progress: QuizProgress, onBack: (() -> Unit)?, onPick: (QuizBank) -> Unit,
@@ -475,10 +507,12 @@ private fun BankPicker(
         }
         sortedBanks(matching)
     }
+    val listState = rememberPickerList(data, QBankScrollKeys.banks(family), !loading && needle.isEmpty())
     val answered = banks.sumOf { progress.answered(it.id) }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
+        state = listState,
         contentPadding = listPadding(main = onBack == null),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -659,6 +693,9 @@ private fun SubjectPicker(
     val startCount = if (available == 0) 0 else if (block == -1) available else block.coerceIn(1, available)
     var showCount by remember { mutableStateOf(false) }
     var countInput by remember { mutableStateOf("") }
+    val listState = rememberPickerList(
+        data, QBankScrollKeys.subjects(bank.packId, bank.rel, bank.family), needle.isEmpty(),
+    )
 
     fun applyCount(requested: Int) {
         if (requested <= 0) {
@@ -715,6 +752,7 @@ private fun SubjectPicker(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding(),
+            state = listState,
             // Reserve room for the floating dock so the last subject is never hidden under it.
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp,
                 bottom = 300.dp + LocalBarLift.current),

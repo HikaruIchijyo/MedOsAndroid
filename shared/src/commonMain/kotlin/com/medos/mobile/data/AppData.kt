@@ -60,6 +60,20 @@ data class QuizResume(
     val mixedSubjectIds: Set<Int> = emptySet(),
 )
 
+/** Session-only scroll position of one Q-Bank picker level. Never persisted or logged. */
+data class ScrollMemory(val index: Int, val offset: Int)
+
+/**
+ * Stable scroll keys for the three Q-Bank picker levels. The subject key uses the source pack id,
+ * relative database path and family — not the numeric bank id — so a re-import that re-ids the bank
+ * still returns to the same row.
+ */
+object QBankScrollKeys {
+    const val FAMILIES = "family"
+    fun banks(family: String) = "bank:$family"
+    fun subjects(packId: String, rel: String, family: String) = "subject:$packId|$rel|$family"
+}
+
 /** Reader state shared by the reader screen, its dock and the Reader tools sheet. */
 class ReaderState {
     var highlighting by mutableStateOf(true)
@@ -135,6 +149,26 @@ class AppData(
     var activeQuizBlockSize by mutableStateOf(40)
     /** Mixed-subject selection inside one bank. Empty = the single-subject picker. */
     var quizMixedSubjectIds by mutableStateOf<Set<Int>>(emptySet())
+
+    /**
+     * Scroll positions of the three picker levels, keyed by [QBankScrollKeys]. In-memory only: a
+     * process death clears them, which is preferable to restoring a stale offset against changed
+     * packs. Writes are disabled while loading or searching so those transient lists never replace
+     * the user's real position.
+     */
+    private val qbankScrolls = LinkedHashMap<String, ScrollMemory>()
+
+    fun qBankScroll(key: String): ScrollMemory? {
+        val hit = qbankScrolls.remove(key) ?: return null
+        qbankScrolls[key] = hit // most recently used last
+        return hit
+    }
+
+    fun rememberQBankScroll(key: String, index: Int, offset: Int) {
+        if (key.isBlank()) return
+        qbankScrolls[key] = ScrollMemory(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+        while (qbankScrolls.size > MaxQBankScrolls) qbankScrolls.remove(qbankScrolls.keys.first())
+    }
     /** One-line explanation when a typed count was snapped down to the real available count. */
     var quizCountNote by mutableStateOf<String?>(null)
     /** Tutor shows the answer and explanation right after submitting; timed hides them. */
@@ -674,6 +708,7 @@ class AppData(
 
         /** Enough for a session's reading; older tabs drop off the front. */
         const val MaxTabs = 12
+        const val MaxQBankScrolls = 16
         const val TabsKey = "open_tabs"
         const val ActiveTabKey = "active_tab"
         const val ActiveBookKey = "active_book"

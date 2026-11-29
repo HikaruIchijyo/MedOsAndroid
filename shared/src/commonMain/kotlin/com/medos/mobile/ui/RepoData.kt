@@ -19,6 +19,7 @@ import com.medos.mobile.data.GenericDbRef
 import com.medos.mobile.data.MedRepository
 import com.medos.mobile.data.RepoDiagnostic
 import com.medos.mobile.data.QuizBank
+import com.medos.mobile.data.QuizQuestion
 import com.medos.mobile.data.QuizSubject
 import com.medos.mobile.data.QuizSystem
 import com.medos.mobile.data.ReaderDocument
@@ -227,6 +228,34 @@ class RepoData(
     private var liveFingerprint: String? = null
     /** Per-drug detail reads, keyed by fingerprint + id. Dropped whenever the packs change. */
     private val detailCache = ConcurrentHashMap<Pair<String, Int>, RealDrug>()
+    /**
+     * Last confirmed question blocks, at most two and at most 200 rows in total. Display-provisional
+     * only: they let a repeat block paint a prompt instantly while the real read runs, and they are
+     * dropped on any pack change so no stale question survives an import.
+     */
+    private val questionSnapshots = LinkedHashMap<String, List<QuizQuestion>>()
+    private var questionSnapshotRows = 0
+
+    fun questionSnapshot(key: String): List<QuizQuestion>? {
+        val hit = questionSnapshots.remove(key) ?: return null
+        questionSnapshots[key] = hit // most recently used last
+        return hit
+    }
+
+    fun rememberQuestionSnapshot(key: String, questions: List<QuizQuestion>) {
+        if (key.isBlank() || questions.isEmpty() || questionSnapshots.containsKey(key)) return
+        questionSnapshots[key] = questions
+        questionSnapshotRows += questions.size
+        while (questionSnapshots.size > MaxQuestionSnapshots || questionSnapshotRows > MaxQuestionSnapshotRows) {
+            val oldest = questionSnapshots.keys.first()
+            questionSnapshotRows -= questionSnapshots.remove(oldest)?.size ?: 0
+        }
+    }
+
+    fun clearQuestionSnapshots() {
+        questionSnapshots.clear()
+        questionSnapshotRows = 0
+    }
 
     /**
      * Paint the previous session's display identities before the packs are opened.
@@ -379,6 +408,7 @@ class RepoData(
                 if (liveFingerprint != current) {
                     liveListsLoaded = false
                     detailCache.clear()
+                    clearQuestionSnapshots()
                 }
                 val snapshot = currentSnapshot(current)
                 primedSnapshot = snapshot
@@ -450,6 +480,7 @@ class RepoData(
      */
     suspend fun reload() = withContext(Dispatchers.IO) {
         val reloadMark = Diagnostics.mark()
+        clearQuestionSnapshots()
         repo.diagnostic(RepoDiagnostic("reload_begin", target = "repo"))
         val usableCache = prime()
         val fp = fingerprintProvider()
@@ -577,6 +608,11 @@ class RepoData(
             )
         },
     )
+
+    private companion object {
+        const val MaxQuestionSnapshots = 2
+        const val MaxQuestionSnapshotRows = 200
+    }
 
     /** Bounded, deterministic 8-hex digest — the raw fingerprint never reaches a log line. */
     private fun shortHash(value: String): String {

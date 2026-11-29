@@ -35,6 +35,7 @@ import com.medos.mobile.ui.Feature
 import com.medos.mobile.ui.LocalPacks
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.QuizQuestionLoads
+import com.medos.mobile.ui.questionSnapshotKey
 import com.medos.mobile.ui.savedHighlights
 import com.medos.mobile.ui.highlightSaved
 import com.medos.mobile.ui.rememberPackImage
@@ -56,12 +57,18 @@ private fun Muted(t: String, m: Modifier = Modifier) = Text(t, m, style = Materi
 private fun lazyPad(bottomBar: Boolean = false) = listPadding(main = false, bottomBar = bottomBar)
 
 /** First-frame state of a question block: never claim "no questions" before the read finishes. */
-private data class QuestionLoad(val loading: Boolean, val questions: List<QuizQuestion>) {
+private data class QuestionLoad(
+    val loading: Boolean,
+    val questions: List<QuizQuestion>,
+    /** Rows painted from the last confirmed block while the real read is still running. */
+    val provisional: Boolean = false,
+) {
     val empty: Boolean get() = !loading && questions.isEmpty()
 
     companion object {
         val Loading = QuestionLoad(true, emptyList())
         val Empty = QuestionLoad(false, emptyList())
+        fun provisional(questions: List<QuizQuestion>) = QuestionLoad(true, questions, true)
         fun ready(questions: List<QuizQuestion>) = QuestionLoad(false, questions)
     }
 }
@@ -135,24 +142,36 @@ fun QuestionScreen(
     // player can show a prompt while later pages (or the redo id set) are still being read.
     val redoIds = data.quizRedoIds
     val blockSize = data.activeQuizBlockSize
-    val loadState by produceState(QuestionLoad.Loading, repo, bankId, subjectId, systemId, blockSize, redoIds, mixedIds) {
+    // Stable for a block across a provisional paint and its confirmed read, and across a re-import
+    // that re-ids the bank. Every side effect below waits for the confirmed read, so a snapshot can
+    // never open a tab, log a session or file an answer before the real rows are known.
+    val subject = if (mixed) null else bank?.subjects?.firstOrNull { it.id == subjectId }
+    val blockKey = questionSnapshotKey(
+        bank, subject, bank?.family.orEmpty(), systemId, mixedIds, redoIds, blockSize,
+    ).value()
+    val loadState by produceState(QuestionLoad.Loading, repo, bankId, blockKey) {
         val mark = Diagnostics.mark()
-        var painted = false
+        var landed = 0
+        rd.questionSnapshot(blockKey)?.takeIf { it.isNotEmpty() }?.let {
+            value = QuestionLoad.provisional(it)
+        }
+        val confirmed = ArrayList<QuizQuestion>()
         fun publishPage(page: List<QuizQuestion>) {
             if (page.isEmpty()) return
-            if (!painted) {
-                painted = true
+            if (landed == 0) {
                 data.logEvent(
                     Diagnostics.Phase.NAV, "question_first_paint",
-                    kv = Diagnostics.sanitizeKv(
-                        "bank" to bankId, "questions" to (value.questions.size + page.size),
-                    ),
+                    kv = Diagnostics.sanitizeKv("bank" to bankId, "questions" to (landed + page.size)),
                     durMs = Diagnostics.elapsedMs(mark),
                 )
             }
-            value = QuestionLoad.ready(value.questions + page)
+            landed += page.size
+            confirmed += page
+            // The first confirmed page replaces provisional rows instead of appending to them.
+            value = QuestionLoad.ready(confirmed.toList())
         }
-        value = QuestionLoad.Loading
+        // The read still runs on IO. Pages publish as they land; only a confirmed page may replace
+        // the snapshot, and no snapshot is kept unless the read confirms real rows.
         val loaded = when {
             bankId == null -> emptyList()
             redoIds != null -> QuizQuestionLoads.ids(repo, bankId, redoIds.toSet(), ::publishPage)
@@ -166,7 +185,7 @@ fun QuestionScreen(
             )
         }
         if (loaded.isEmpty()) {
-            if (!painted) {
+            if (landed == 0) {
                 data.logEvent(
                     Diagnostics.Phase.NAV, "question_first_paint",
                     kv = Diagnostics.sanitizeKv("bank" to bankId, "questions" to 0),
@@ -178,12 +197,15 @@ fun QuestionScreen(
             value = QuestionLoad.Empty
         } else {
             value = QuestionLoad.ready(loaded)
+            rd.rememberQuestionSnapshot(blockKey, loaded)
         }
     }
     val questions = loadState.questions
     val loadingQuestions = loadState.loading
+    val provisionalQuestions = loadState.provisional
     val total = questions.size
-    LaunchedEffect(bankId, subjectId, systemId, questions) {
+    LaunchedEffect(bankId, subjectId, blockKey, questions, loadingQuestions) {
+        if (loadingQuestions) return@LaunchedEffect
         if (bankId == null || subjectId == null) {
             data.log(LogLevel.Warn, "Q-Bank", "Opened · no subject selected")
         } else if (questions.isEmpty()) {
@@ -192,23 +214,34 @@ fun QuestionScreen(
             data.log(LogLevel.Info, "Q-Bank", "Opened · ${bank?.name ?: "bank"} · ${subjectName ?: "subject"} · ${questions.size} questions")
         }
     }
-    var idx by remember(questions) {
+    // State is owned by the block identity, not by the question rows: provisional rows are replaced
+    // by confirmed ones a moment later and must never wipe an answer given in the meantime.
+    var idx by remember(blockKey) {
         mutableIntStateOf(
             data.activeQuizQuestionId?.let { id -> questions.indexOfFirst { it.id == id } }
                 ?.takeIf { it >= 0 } ?: 0
         )
     }
+    LaunchedEffect(blockKey, loadingQuestions, total) {
+        if (loadingQuestions) return@LaunchedEffect
+        if (total > 0 && idx >= total) idx = total - 1
+        // A fresh block had no rows to resolve the saved question against when idx was created.
+        if (idx == 0) {
+            val resume = data.activeQuizQuestionId?.let { id -> questions.indexOfFirst { it.id == id } }
+            if (resume != null && resume > 0) idx = resume
+        }
+    }
     // Answers of this block, kept while moving between questions so Previous shows what you chose.
-    val chosen = remember(questions) { mutableStateMapOf<Int, Int>() }
-    val submitted = remember(questions) { mutableStateMapOf<Int, Boolean>() }
-    var finished by remember(questions) { mutableStateOf(false) }
+    val chosen = remember(blockKey) { mutableStateMapOf<Int, Int>() }
+    val submitted = remember(blockKey) { mutableStateMapOf<Int, Boolean>() }
+    var finished by remember(blockKey) { mutableStateOf(false) }
     // Let the host know whether leaving is still "in progress". A completed block navigates back
     // without the leave-confirmation prompt; an unfinished one still asks.
     LaunchedEffect(finished) { onFinished(finished) }
-    val flagged = remember(questions) { mutableStateMapOf<Int, Boolean>() }
-    val showHint = remember(questions) { mutableStateMapOf<Int, Boolean>() }
-    val explanationOpen = remember(questions) { mutableStateMapOf<Int, Boolean>() }
-    var showNavigator by remember(questions) { mutableStateOf(false) }
+    val flagged = remember(blockKey) { mutableStateMapOf<Int, Boolean>() }
+    val showHint = remember(blockKey) { mutableStateMapOf<Int, Boolean>() }
+    val explanationOpen = remember(blockKey) { mutableStateMapOf<Int, Boolean>() }
+    var showNavigator by remember(blockKey) { mutableStateOf(false) }
 
     val q = questions.getOrNull(idx)
     // Peek is a real glossary definition for the question's own topic, never a generated guess.
@@ -217,14 +250,16 @@ fun QuestionScreen(
             q?.sourceId?.takeIf { it.isNotBlank() }?.let(repo::glossaryDefinition)
         }
     }
-    LaunchedEffect(bankId, subjectId, q?.id, redoIds) {
+    LaunchedEffect(bankId, subjectId, q?.id, redoIds, loadingQuestions) {
+        if (loadingQuestions) return@LaunchedEffect
         // A redo pass is a temporary filter, not a new session to resume later.
         if (bankId != null && q != null && redoIds == null) data.rememberQuizSession(bankId, subjectId, q.id)
     }
     // The block is a tab, named after its bank and subject, with the first prompt as its preview.
     val tabRoute = if (bankId == null) null else "question:$bankId:${subjectId ?: -1}"
-    LaunchedEffect(tabRoute, total, bankTitle, subjectName) {
+    LaunchedEffect(tabRoute, total, bankTitle, subjectName, loadingQuestions) {
         val route = tabRoute ?: return@LaunchedEffect
+        if (loadingQuestions) return@LaunchedEffect
         val first = questions.firstOrNull()?.prompt.orEmpty().replace(Regex("\\s+"), " ").trim().take(170)
         data.openTab(
             OpenTab(
@@ -254,7 +289,7 @@ fun QuestionScreen(
                     when {
                         finished -> if (mixed) "Mixed · block complete" else "Block complete"
                         redoIds != null -> "Incorrect answers · redo"
-                        loadingQuestions -> "Loading questions"
+                        loadingQuestions && total == 0 -> "Loading questions"
                         total == 0 -> "Question"
                         mixed -> "Mixed · ${idx + 1}/$total"
                         else -> "Question ${idx + 1} of $total"
@@ -346,10 +381,17 @@ fun QuestionScreen(
                         }
                     }
                 }
+                if (provisionalQuestions) item {
+                    Text(
+                        "Confirming question block…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (q?.sourceId?.isNotBlank() == true) item {
                     StatusBadge(q.sourceId.orEmpty(), tone.fg, tone.bg)
                 }
-                if (loadingQuestions) {
+                if (loadingQuestions && questions.isEmpty()) {
                     item {
                         MedCard {
                             Text("Loading questions…", Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium)
