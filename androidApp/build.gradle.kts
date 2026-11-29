@@ -20,10 +20,17 @@ android {
         versionName = "0.2.0"
         // Ship English resources only; Compose/AndroidX pull in many locales we never use.
         resourceConfigurations += listOf("en")
-        // The bundled SQLite native library is ~1.8 MB per ABI. Only the two ARM ABIs are
-        // shipped: the x86/x86_64 copies exist for emulators and would otherwise add ~1.2 MB
-        // of dead weight to every install.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Per-ABI packaging below keeps each install to one native library instead of shipping
+        // both ARM ABIs in a single APK.
+    }
+    // One APK per ARM ABI. Split apks share versionCode/versionName; no per-ABI offsets.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
     }
     signingConfigs {
         if (releaseKeystore != null) {

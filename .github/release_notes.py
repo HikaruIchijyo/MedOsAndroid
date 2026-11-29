@@ -37,7 +37,8 @@ print(f"""# 🩺 MedOS 0.2.0 · build {build}
 their tags are retired automatically.
 
 ## 📲 Download
-- **Android:** `MedOS-0.2.0.{build}-android.apk` — installable on Android 8.0+ (API 26+).
+- **Android (arm64-v8a):** `MedOS-0.2.0.{build}-android-arm64-v8a.apk` — installable on Android 8.0+ (API 26+).
+- **Android (armeabi-v7a):** `MedOS-0.2.0.{build}-android-armeabi-v7a.apk` — installable on Android 8.0+ (API 26+).
 - **Windows:** compressed `.exe`/`.msi` desktop package.
 - **macOS:** compressed `.dmg` desktop package.
 - **Linux:** compressed `.deb` desktop package.

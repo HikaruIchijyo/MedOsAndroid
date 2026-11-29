@@ -111,18 +111,36 @@ jobs:
           set -euo pipefail
           B="${{ github.run_number }}"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          mkdir -p dist
-          SRC=$(find androidApp/build/outputs/apk/release -name '*.apk' | head -1)
-          test -n "$SRC"
-          OUT="dist/MedOS-${BASE_VERSION}.${B}-android.apk"
-          cp "$SRC" "$OUT"
-          "$APKSIGNER" verify --print-certs "$OUT"
-          echo "APK size: $(du -h "$OUT" | cut -f1)"
-          echo "APK contents (largest first):"
-          unzip -l "$OUT" | sort -rn | head -25
           APKANALYZER=$(find "$ANDROID_HOME" -name apkanalyzer -type f | head -1 || true)
-          if [ -n "$APKANALYZER" ]; then
-            "$APKANALYZER" apk summary "$OUT" || true
+          mkdir -p dist
+          for ABI in arm64-v8a armeabi-v7a; do
+            mapfile -t SOURCES < <(find androidApp/build/outputs/apk/release -type f -name "*${ABI}*.apk" | sort)
+            if [ "${#SOURCES[@]}" -ne 1 ]; then
+              echo "Expected exactly one ${ABI} APK, found ${#SOURCES[@]}"
+              find androidApp/build/outputs/apk/release -type f -name '*.apk' | sort
+              exit 1
+            fi
+            SRC="${SOURCES[0]}"
+            OUT="dist/MedOS-${BASE_VERSION}.${B}-android-${ABI}.apk"
+            cp "$SRC" "$OUT"
+            "$APKSIGNER" verify --print-certs "$OUT"
+            echo "${ABI} APK size: $(du -h "$OUT" | cut -f1)"
+            echo "${ABI} APK contents (largest first):"
+            unzip -l "$OUT" | sort -rn | head -25
+            native_dirs=$(unzip -Z1 "$OUT" | sed -n 's#^lib/\([^/]*\)/.*#\1#p' | sort -u)
+            if [ "$native_dirs" != "$ABI" ]; then
+              echo "Unexpected native dirs in ${ABI} APK: ${native_dirs:-none}"
+              exit 1
+            fi
+            if [ -n "$APKANALYZER" ]; then
+              "$APKANALYZER" apk summary "$OUT" || true
+            fi
+          done
+          APK_COUNT=$(find androidApp/build/outputs/apk/release -type f -name '*.apk' | wc -l)
+          if [ "$APK_COUNT" -ne 2 ]; then
+            echo "Expected exactly 2 Android APKs, found ${APK_COUNT}"
+            find androidApp/build/outputs/apk/release -type f -name '*.apk' | sort
+            exit 1
           fi
           # Ship the R8 mapping with every pre-release: obfuscated crash logs from a device
           # are useless without it, and retrace -verbose mapping.txt <crash.txt pinpoints the line.
