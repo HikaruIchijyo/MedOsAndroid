@@ -158,6 +158,39 @@ object QBankFamilySelfTest {
         check("a source qualifier is not appended twice to a cleaned bank title",
             artifactTitles[84] == "Form 1" && artifactTitles[85] == "Form 1" &&
                 duplicateArtifacts.all { it.name == "medos-Form 1.zip" }, artifactTitles.toString())
+
+        // A plain artifact stem is already the title a person chose; no family/source override.
+        val stemBanks = listOf(
+            QuizBank(90, "NBME 1.db", "medos-data", 1, family = "NBME",
+                sourceId = "src-medical", sourceTitle = "Medical Database"),
+            QuizBank(91, "2.db", "medos-data", 1, family = "NBME",
+                sourceId = "src-medical", sourceTitle = "Medical Database"),
+            QuizBank(92, "3.sqlite3", "medos-data", 1, family = "NBME",
+                sourceId = "src-medical", sourceTitle = "Medical Database"),
+            QuizBank(93, "4.zip", "medos-data", 1, family = "NBME",
+                sourceId = "src-medical", sourceTitle = "Medical Database"),
+        )
+        val stemTitles = stemBanks.map(::displayBankTitle)
+        check("plain artifact stems give four distinct display titles",
+            stemTitles == listOf("NBME 1", "2", "3", "4") && stemTitles.toSet().size == 4,
+            stemTitles.joinToString())
+        check("plain stem cleanup leaves stored bank identity verbatim",
+            stemBanks.map { it.name } == listOf("NBME 1.db", "2.db", "3.sqlite3", "4.zip") &&
+                stemBanks.all { it.family == "NBME" && it.sourceId == "src-medical" &&
+                    it.sourceTitle == "Medical Database" })
+        val qualifiedStems = qualifiedBankTitles(stemBanks)
+        check("same family and source add no qualifier to plain stems",
+            qualifiedStems.values.toSet() == setOf("NBME 1", "2", "3", "4"), qualifiedStems.toString())
+        val scopedStems = listOf(
+            QuizBank(94, "NBME 1.db", "medos-data-a", 1, family = "NBME",
+                sourceId = "src-a", sourceTitle = "Medical Database"),
+            QuizBank(95, "NBME 1.db", "medos-data-b", 1, family = "NBME",
+                sourceId = "src-b", sourceTitle = "Other Database"),
+        )
+        val scopedStemTitles = qualifiedBankTitles(scopedStems)
+        check("same stem across sources gets one qualifier each",
+            scopedStemTitles[94] == "NBME 1 (Medical Database)" &&
+                scopedStemTitles[95] == "NBME 1 (Other Database)", scopedStemTitles.toString())
         check("family rows are tappable and uniquely keyed",
             visibleFamilyRows(rows).all { it.banks.isNotEmpty() && it.key == "family:${it.family}" } &&
                 visibleFamilyRows(rows).size == rows.size &&

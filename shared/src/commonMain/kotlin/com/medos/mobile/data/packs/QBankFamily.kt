@@ -61,6 +61,15 @@ private fun artifactStem(raw: String): String? {
         ?.let { name.dropLast(it.length).trim() }
 }
 
+/** Labels that name the container, not a bank a person would look for. */
+private val GENERIC_BANK_TITLES = setOf(
+    "question bank", "question banks", "medical database", "medical databases",
+    "database", "databases", "qbank", "qbanks", "other",
+)
+
+/** Install prefixes added by the importer; a prefixed stem still needs the readable-title fallback. */
+private val INSTALL_PREFIXES = listOf("medos-", "incoming-", "qbanks-")
+
 /** Display-safe source label: never a path, install-folder prefix or archive name. */
 fun displaySourceTitle(raw: String): String {
     val stem = artifactStem(raw) ?: raw.trim().substringAfterLast('/').substringAfterLast('\\').trim()
@@ -79,16 +88,16 @@ fun displaySourceTitle(raw: String): String {
  */
 fun displayBankTitle(bank: QuizBank): String {
     val raw = bank.name.trim()
-    if (artifactStem(raw) == null) return raw
-    val generic = setOf(
-        "question bank", "question banks", "medical database", "medical databases",
-        "qbank", "qbanks", "other",
-    )
+    val stem = artifactStem(raw) ?: return raw
+    // A bare artifact such as "NBME 1.db" is already a title a person chose: return its stem before
+    // consulting family/source metadata. Prefixed or generic stems keep the readable-title fallback.
+    val lower = stem.lowercase()
+    if (INSTALL_PREFIXES.none { lower.startsWith(it) } && lower !in GENERIC_BANK_TITLES) return stem
     // The source/folder label names the database a person can recognise; the family is a coarser
     // fallback. Both are already carried by the bank, so neither is invented from the file name.
     val specific = listOf(bank.sourceTitle.let(::displaySourceTitle), bank.family)
         .map { it.trim() }
-        .filter { it.isNotBlank() && it.lowercase() !in generic }
+        .filter { it.isNotBlank() && it.lowercase() !in GENERIC_BANK_TITLES }
         .maxByOrNull { it.length }
     return specific ?: displaySourceTitle(raw)
 }
