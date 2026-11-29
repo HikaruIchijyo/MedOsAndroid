@@ -180,11 +180,16 @@ fun DesktopClinical(scale: Float, repo: MedRepository, data: AppData) {
 }
 
 // ───────────── Calculators: list | form + result ─────────────
+private const val EGFR_CATALOG_ID = "7246238"
+
 @Composable
 fun DesktopCalculators(calc: CalcState) {
-    var sel by remember { mutableStateOf("eGFR (CKD-EPI)") }
     val catalog = remember { calculatorCatalog() }
-    val picked = catalog.first { it.title == sel }
+    // The old default title was never in the audit catalog; select the real CKD-EPI row instead.
+    var sel by remember(catalog) {
+        mutableStateOf(catalog.firstOrNull { it.id == EGFR_CATALOG_ID }?.title ?: catalog.firstOrNull()?.title.orEmpty())
+    }
+    val picked = catalog.firstOrNull { it.title == sel } ?: catalog.firstOrNull() ?: return
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(220.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             catalog.groupBy { it.category }.forEach { (cat, list) ->
@@ -197,7 +202,7 @@ fun DesktopCalculators(calc: CalcState) {
             Column(Modifier.widthIn(max = 540.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(picked.category.label.uppercase(), style = MaterialTheme.typography.labelSmall, color = picked.category.tone().fg)
                 H1(picked.title); Muted(picked.subtitle)
-                if (picked.title.startsWith("eGFR")) {
+                if (picked.id == EGFR_CATALOG_ID) {
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(calc.age, { calc.age = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text("Age (years)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                         OutlinedTextField(calc.creat, { calc.creat = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.fillMaxWidth(), label = { Text(if (calc.si) "Creatinine (µmol/L)" else "Creatinine (mg/dL)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
