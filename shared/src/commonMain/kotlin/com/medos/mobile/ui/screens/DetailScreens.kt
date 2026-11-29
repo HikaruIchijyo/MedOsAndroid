@@ -297,8 +297,8 @@ fun QuestionScreen(
                     listOfNotNull(bankTitle,
                         if (mixed) "Mixed · ${mixedIds.size} ${if (mixedIds.size == 1) "subject" else "subjects"}"
                         else subjectName,
-                        if (finished) "$sessionCorrect of $answeredCount correct" else q?.sourceId,
-                        q?.let { "text: ${it.scheme}" })
+                        if (finished) "$sessionCorrect of $answeredCount correct" else null,
+                        )
                         .joinToString(" · "),
                     onBack,
                 ) {

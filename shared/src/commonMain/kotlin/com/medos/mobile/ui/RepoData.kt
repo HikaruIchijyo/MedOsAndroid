@@ -246,14 +246,16 @@ class RepoData(
      */
     private val questionSnapshots = LinkedHashMap<String, List<QuizQuestion>>()
     private var questionSnapshotRows = 0
+    /** One lock for the map and its row count: reads run on Main, clears on IO. */
+    private val questionSnapshotLock = Any()
 
-    fun questionSnapshot(key: String): List<QuizQuestion>? {
+    fun questionSnapshot(key: String): List<QuizQuestion>? = synchronized(questionSnapshotLock) {
         val hit = questionSnapshots.remove(key) ?: return null
         questionSnapshots[key] = hit // most recently used last
-        return hit
+        hit
     }
 
-    fun rememberQuestionSnapshot(key: String, questions: List<QuizQuestion>) {
+    fun rememberQuestionSnapshot(key: String, questions: List<QuizQuestion>) = synchronized(questionSnapshotLock) {
         if (key.isBlank() || questions.isEmpty() || questionSnapshots.containsKey(key)) return
         questionSnapshots[key] = questions
         questionSnapshotRows += questions.size
@@ -263,7 +265,7 @@ class RepoData(
         }
     }
 
-    fun clearQuestionSnapshots() {
+    fun clearQuestionSnapshots() = synchronized(questionSnapshotLock) {
         questionSnapshots.clear()
         questionSnapshotRows = 0
     }
