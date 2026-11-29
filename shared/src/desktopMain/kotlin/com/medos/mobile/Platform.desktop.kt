@@ -197,7 +197,10 @@ actual fun discoverConvertSources(folder: String, packsRoot: String): List<Conve
 
 actual fun migratePackFolders(packsRoot: String) {
     if (packsRoot.isBlank()) return
-    com.medos.mobile.data.packs.JvmPackStore(packsRoot).migrateFolderNames()
+    com.medos.mobile.data.packs.JvmPackStore(packsRoot).apply {
+        migrateFolderNames()
+        groupMedicalFolders()
+    }
 }
 
 actual fun startConverterWork(sources: List<String>, packsRoot: String) {

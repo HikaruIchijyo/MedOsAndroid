@@ -232,18 +232,50 @@ class JvmPackStore(override val root: String) : PackStore {
     /** Cached manifests for nested DBs that had no manifest of their own. */
     private val nestedSynthetic = HashMap<String, InstalledPack>()
 
+    /** Published family whose sibling installs are really one database set. */
+    private val medicalGroupFolder = "Medical database"
+    private val folderGroupMarker = ".folder-group-v2"
+
     override fun installed(): List<InstalledPack> = installedSnapshot()
 
     /**
-     * Top-level packs only: manifest reads under a short lock, never the DB-opening nested walk.
-     * The returned list is immutable and shared by composition and fingerprint publication.
+     * Cache key for a pack folder. Top-level packs keep their plain name; packs grouped under the
+     * Medical database parent use their root-relative path so two families cannot collide.
+     */
+    private fun nestedCacheKey(dir: File): String {
+        val root = rootDir().canonicalFile
+        return runCatching { root.toPath().relativize(dir.canonicalFile.toPath()).toString() }
+            .getOrDefault(dir.name).replace('\\', '/')
+    }
+
+    /** A pack is "top level" when it sits at the root or directly inside the grouped family. */
+    private fun isTopLevelEquivalent(dir: File): Boolean {
+        val parent = dir.parentFile?.canonicalFile ?: return false
+        val root = rootDir().canonicalFile
+        if (parent == root) return true
+        return parent.name.equals(medicalGroupFolder, true) && parent.parentFile?.canonicalFile == root
+    }
+
+    /**
+     * Reads every top-level-equivalent pack: the root folders plus the children of the one grouped
+     * family. Called only under [lock]. A group folder without a manifest is not itself a pack.
+     */
+    private fun topLevelPacks(): List<InstalledPack> {
+        val root = rootDir()
+        val dirs = root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }.orEmpty()
+        val grouped = dirs.filter { it.name.equals(medicalGroupFolder, true) }
+            .flatMap { parent -> parent.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") } }
+        return (dirs.mapNotNull(::read) + grouped.mapNotNull(::read))
+            .distinctBy { it.id }.sortedBy { it.title.lowercase() }
+    }
+
+    /**
+     * Top-level packs only (including the grouped family): manifest reads under a short lock,
+     * never the DB-opening nested walk. immutable and shared by composition and fingerprint.
      */
     override fun installedSnapshot(): List<InstalledPack> = synchronized(lock) {
         all?.let { return it }
-        val dirs = rootDir().listFiles() ?: run { all = emptyList(); return emptyList() }
-        val top = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
-            .mapNotNull { dir -> read(dir) }
-        val list = top.distinctBy { it.id }.sortedBy { it.title.lowercase() }
+        val list = topLevelPacks()
         all = list
         list
     }
@@ -260,9 +292,7 @@ class JvmPackStore(override val root: String) : PackStore {
             val snapshot = all
             // If all is still empty, discover top-level packs from the directory structure first.
             if (snapshot == null || snapshot.isEmpty()) {
-                val dirs = rootDir().listFiles() ?: run { all = emptyList(); return }
-                val tops = dirs.filter { it.isDirectory && !it.name.startsWith(".") }
-                    .mapNotNull { dir -> read(dir) }
+                val tops = topLevelPacks()
                 nested.clear()
                 nestedSynthetic.clear()
                 val discovered = tops.flatMap { pack -> discoverNested(pack) }
@@ -273,7 +303,7 @@ class JvmPackStore(override val root: String) : PackStore {
             val base = snapshot
             nested.clear()
             nestedSynthetic.clear()
-            val tops = base.filter { File(it.directory).parentFile?.canonicalFile == rootDir().canonicalFile }
+            val tops = base.filter { isTopLevelEquivalent(File(it.directory)) }
             val discovered = tops.flatMap { pack -> discoverNested(pack) }
             merged = (base + discovered).distinctBy { it.id }.sortedBy { it.title.lowercase() }
             all = merged
@@ -288,9 +318,7 @@ class JvmPackStore(override val root: String) : PackStore {
     /** Canonical directory of a registered pack, top-level or nested — never guessed from the id. */
     private fun packDir(id: String): File? {
         val registered = find(id)?.directory?.let { File(it) }
-        if (registered != null && registered.isDirectory &&
-            registered.parentFile?.canonicalFile == rootDir().canonicalFile
-        ) return registered.canonicalFile
+        if (registered != null && registered.isDirectory && isTopLevelEquivalent(registered)) return registered.canonicalFile
         nested[id]?.canonicalFile?.let { if (it.isDirectory) return it }
         return null
     }
@@ -394,9 +422,10 @@ class JvmPackStore(override val root: String) : PackStore {
         if (!validId(id)) return false
         val pack = find(id) ?: return false
         // A discovered nested DB lives inside another pack: deleting it would silently destroy that
-        // pack's data. Only a top-level pack folder may be removed; its readable name is cosmetic.
+        // pack's data. Only a top-level-equivalent pack folder may be removed; its readable name and
+        // its place under the grouped family are both cosmetic.
         val dir = File(pack.directory).canonicalFile
-        if (dir.parentFile?.canonicalFile != rootDir().canonicalFile || nested.containsKey(id)) return false
+        if (!isTopLevelEquivalent(dir) || nested.containsKey(id)) return false
         val ok = dir.isDirectory && dir.deleteRecursively()
         invalidate()
         return ok
@@ -405,8 +434,7 @@ class JvmPackStore(override val root: String) : PackStore {
     override fun isNested(id: String): Boolean {
         if (nested.containsKey(id)) return true
         val pack = find(id) ?: return false
-        val dir = File(pack.directory).canonicalFile
-        return dir.parentFile?.canonicalFile != rootDir().canonicalFile
+        return !isTopLevelEquivalent(File(pack.directory).canonicalFile)
     }
 
     override fun invalidate() = synchronized(lock) {
@@ -519,7 +547,8 @@ class JvmPackStore(override val root: String) : PackStore {
         if (!manifestFile.isFile) return null
         val mtime = manifestFile.lastModified()
         val length = manifestFile.length()
-        byDir[dir.name]?.let { if (it.mtime == mtime && it.length == length) return it.pack }
+        val cacheKey = nestedCacheKey(dir)
+        byDir[cacheKey]?.let { if (it.mtime == mtime && it.length == length) return it.pack }
         val text = runCatching { manifestFile.readText() }.getOrNull() ?: return null
         val manifest0 = parseManifest(text) ?: return null
         if (manifest0.id.isBlank()) return null
@@ -547,7 +576,7 @@ class JvmPackStore(override val root: String) : PackStore {
         val bytes = if (manifest.installBytes > 0) manifest.installBytes
         else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         val pack = InstalledPack(manifest, dir.absolutePath, bytes)
-        byDir[dir.name] = Cached(mtime, length, pack)
+        byDir[cacheKey] = Cached(mtime, length, pack)
         return pack
     }
 
@@ -658,6 +687,105 @@ class JvmPackStore(override val root: String) : PackStore {
             runCatching { marker.writeText(java.time.Instant.now().toString()) }
             invalidate()
         }
+    }
+
+    /**
+     * One-shot grouping for the published Medical database family. Shipped installs can arrive as
+     * sibling folders (`Medical database -2`, `-3`, …) even though they are one database set. Each
+     * folder is MOVED intact under a single `Medical database` parent: no manifest merge, no delete,
+     * no re-id, no rewriting of stored names or bank ids. Only the cosmetic `folderName` field and
+     * the directory path change. A failed move rolls back, and the marker is written only after the
+     * whole pass, so an interrupted grouping finishes on the next launch.
+     */
+    internal fun groupMedicalFolders() {
+        val marker = File(rootDir(), folderGroupMarker)
+        synchronized(lock) {
+            if (marker.isFile) return
+            val root = rootDir()
+            val group = File(root, medicalGroupFolder)
+            val used = HashSet<String>()
+            val children = root.listFiles()?.filter {
+                it.isDirectory && !it.name.startsWith(".") && !it.name.equals(medicalGroupFolder, true)
+            }.orEmpty()
+            children.forEach { used += it.name.lowercase() }
+            val warnings = ArrayList<String>()
+            for (dir in children) {
+                val manifestFile = File(dir, PackJson.MANIFEST)
+                if (!manifestFile.isFile) continue
+                val original = runCatching { manifestFile.readText() }.getOrNull() ?: continue
+                val manifest = parseManifest(original) ?: continue
+                if (!isMedicalGroupMember(manifest, dir)) continue
+
+                // Remember pre-group nested ids before the root-relative path changes. An existing
+                // map already carries its own ids and is left alone.
+                if (!File(dir, ".nested-ids.json").isFile) {
+                    val nestedIds = legacyNestedIds(dir, root)
+                    if (nestedIds.isNotEmpty()) writeNestedIds(dir, nestedIds)
+                }
+                val desired = uniqueReadableFolder(root, medicalGroupFolder, manifest.id, medicalGroupFolder, used)
+                val target = File(group, desired)
+                if (target.exists()) {
+                    groupRenameWarning(dir, warnings, "target already exists")
+                    continue
+                }
+                if (!group.isDirectory && !group.mkdirs()) {
+                    groupRenameWarning(dir, warnings, "group folder could not be created")
+                    continue
+                }
+                // Stage first: a failed second rename can always put the pack back where it was.
+                val staged = File(root, ".old-${manifest.id}-${System.nanoTime()}")
+                if (!dir.renameTo(staged)) {
+                    groupRenameWarning(dir, warnings, "rename failed")
+                    continue
+                }
+                val patched = patchManifestIdentity(original, manifest.origin, medicalGroupFolder)
+                if (patched != original &&
+                    !runCatching { File(staged, PackJson.MANIFEST).writeText(patched) }.isSuccess
+                ) {
+                    staged.renameTo(dir)
+                    groupRenameWarning(dir, warnings, "manifest patch failed")
+                    continue
+                }
+                if (!staged.renameTo(target)) {
+                    runCatching { File(staged, PackJson.MANIFEST).writeText(original) }
+                    if (!staged.renameTo(dir)) {
+                        warnings += "${dir.name} → ${medicalGroupFolder}/$desired: rollback failed; pack is at ${staged.name}"
+                    }
+                    groupRenameWarning(dir, warnings, "rename failed")
+                    continue
+                }
+                used += desired.lowercase()
+            }
+            if (warnings.isNotEmpty()) {
+                runCatching {
+                    File(root, ".folder-group-warnings.log").appendText(
+                        warnings.joinToString("\n", postfix = "\n"),
+                    )
+                }
+            }
+            runCatching { marker.writeText(java.time.Instant.now().toString()) }
+            invalidate()
+        }
+    }
+
+    /** Only the published Medical database family, never a user import that happens to share the title. */
+    private fun isMedicalGroupMember(manifest: PackManifest, dir: File): Boolean {
+        val title = manifest.title.trim()
+        val familyTitle = title.equals(medicalGroupFolder, true) ||
+            title.startsWith("$medicalGroupFolder -", true) ||
+            title.startsWith("$medicalGroupFolder (", true)
+        if (!familyTitle) return false
+        if (manifest.origin.equals("first_party", true) || FirstPartyCatalog.isPublishedId(manifest.id)) return true
+        val sha = manifest.zipSha256.ifBlank { readMetaMap(dir)["zipSha256"].orEmpty() }
+        return sha.isNotBlank() &&
+            FirstPartyCatalog.classifyInstalled(sha, manifest.id, "", rootDir().absolutePath) != null
+    }
+
+    private fun groupRenameWarning(dir: File, warnings: MutableList<String>, reason: String) {
+        val line = "${dir.name} → $medicalGroupFolder: $reason; kept the old folder"
+        warnings += line
+        val manifestFile = File(dir, PackJson.MANIFEST)
+        runCatching { manifestFile.writeText(appendManifestWarning(manifestFile.readText(), line)) }
     }
 
     /** Report a skipped rename both in the pack's own health and in the migration log. */
@@ -1201,19 +1329,69 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     }.getOrNull()
 
     /**
-     * Ghost-only structural reconciliation fallback: every database the archive ships must already
-     * exist in an installed pack's manifest entries. Unlike [archiveConsumed] this does not require
+     * Ghost-only structural reconciliation fallback. Unlike [archiveConsumed] this does not require
      * a source-string (SHA/path/name) match — it is used solely when that metadata is stale because
-     * the archive was repacked, renamed or came from a legacy build missing source metadata. It
-     * reads only the central directory, never rewrites a stored name or rule, and an archive with a
-     * missing database stays pending so it can be re-imported.
+     * the archive was repacked, renamed or came from a legacy build missing source metadata. A path
+     * match alone is NOT enough: each shipped database must also carry payload evidence (a matching
+     * SHA, or size/locator evidence) against the installed entry. Encrypted entries whose payload
+     * cannot be checked and have no size/locator evidence stay pending. Nothing is rewritten here;
+     * an archive with a missing or mismatched database stays pending so it can be re-imported.
      */
     private fun structurallyConsumed(file: File, installed: List<InstalledPack>): Boolean {
         if (!file.name.endsWith(".zip", true)) return false
-        val shipped = shippedDatabases(file) ?: return false
+        val shipped = runCatching {
+            ZipCrypto.entries(file.absolutePath) { name ->
+                !DeviceConverter.isExcludedName(name) && !ModuleFamily.unsupported(name)
+            }.filter { it.uncompressedSize > 0 && isDatabasePath(it.name) }
+        }.getOrNull() ?: return false
         if (shipped.isEmpty()) return false
-        val have = installed.flatMap { pack -> pack.manifest.entries.map { archiveRelPath(it.path) } }.toSet()
-        return shipped.all { it in have }
+        val have = HashMap<String, MutableList<PackEntryInfo>>()
+        installed.forEach { pack ->
+            pack.manifest.entries.forEach { entry ->
+                have.getOrPut(archiveRelPath(entry.path)) { ArrayList() }.add(entry)
+            }
+        }
+        return shipped.all { source ->
+            have[archiveRelPath(source.name)].orEmpty().any { target ->
+                payloadEvidenceMatches(file, source, target)
+            }
+        }
+    }
+
+    /**
+     * One source/installed entry pair. A usable stored SHA is decisive: when the source is readable
+     * we hash its payload and require equality. Encrypted sources have no key here, so they fall
+     * back to the recorded size or lazy locator. A path match by itself never qualifies.
+     */
+    private fun payloadEvidenceMatches(
+        file: File, source: ZipCrypto.Entry, target: PackEntryInfo,
+    ): Boolean {
+        val sha = target.sha256.trim().lowercase()
+        val usable = sha.length == 64 && sha.all { it in '0'..'9' || it in 'a'..'f' }
+        if (usable && source.flags and 1 == 0) {
+            val actual = runCatching {
+                val digest = MessageDigest.getInstance("SHA-256")
+                ZipCrypto.open(file.absolutePath, source, ZipCrypto.Keys(0, 0, 0)).use { input ->
+                    val buf = ByteArray(1 shl 20)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        digest.update(buf, 0, n)
+                    }
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }.getOrNull() ?: return false
+            return actual == sha
+        }
+        val locator = target.zipOffset >= 0 &&
+            archiveRelPath(target.zipName) == archiveRelPath(source.name) &&
+            target.zipUncompressed == source.uncompressedSize &&
+            target.zipCrc == source.crc &&
+            target.zipMethod == source.method &&
+            target.zipFlags == source.flags
+        val size = (target.bytes > 0 && target.bytes == source.uncompressedSize) ||
+            (target.zipUncompressed > 0 && target.zipUncompressed == source.uncompressedSize)
+        return locator || size
     }
 
     /** The raw manifest text inside [zipPath], read from the central directory only. */
