@@ -206,6 +206,24 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
             go("qbank")
         }
     }
+    // Leaving a question block through the shell (sidebar, dock, Escape, a tab) bypasses
+    // QBankScreen's own back handler. Mirror the phone's route-change cleanup so the Q-Bank
+    // detail state cannot linger and hide the dock on the screen we land on. A qbank deep link
+    // or a restored question route keeps its ids: those are the routes that need them.
+    LaunchedEffect(current) {
+        val inQBankDetail = data.activeQuizBankId != null || data.activeQuizSubjectId != null ||
+            data.activeQuizSystemId != null || data.activeQuizQuestionId != null
+        val qbankDetailRoute = current == "question" || current.startsWith("question:") ||
+            (current == "qbank" && inQBankDetail)
+        if (!qbankDetailRoute && inQBankDetail) {
+            data.activeQuizBankId = null
+            data.activeQuizSubjectId = null
+            data.activeQuizQuestionId = null
+            data.activeQuizSystemId = null
+            data.activeQuizFamily = null
+            data.quizMixedSubjectIds = emptySet()
+        }
+    }
     val selectTab: (String) -> Unit = { id ->
         data.logEvent(Diagnostics.Phase.TAB, "tab_select", target = Diagnostics.sanitizeRelPath(id))
         data.openTabs.firstOrNull { it.route == id }?.let { data.activateTab(it.id) }
