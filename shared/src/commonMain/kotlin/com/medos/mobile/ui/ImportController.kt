@@ -479,7 +479,7 @@ class ImportController(
             if (clearResults) {
                 results = emptyList()
                 line("Import started · ${pendingQueue.size} file${if (pendingQueue.size == 1) "" else "s"} in ${Diagnostics.sanitizeRelPath(p.importFolder)}")
-                line("Running in background · you can close this screen or leave the app; progress continues in the notification")
+                line("Import running · you can close this screen; live progress stays in the Import panel")
                 data.logEvent(
                     Diagnostics.Phase.IMPORT, "import_batch_start",
                     kv = Diagnostics.sanitizeKv("files" to pendingQueue.size),

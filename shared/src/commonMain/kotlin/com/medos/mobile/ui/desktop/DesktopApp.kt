@@ -32,6 +32,7 @@ import com.medos.mobile.ui.availableFeatures
 import com.medos.mobile.ui.saveTextHighlight
 import com.medos.mobile.ui.removeTextHighlight
 import com.medos.mobile.ui.ImportController
+import com.medos.mobile.ui.ImportForeground
 import com.medos.mobile.ui.LocalOpenNewTab
 import com.medos.mobile.ui.LocalRepoData
 import com.medos.mobile.ui.components.IconChip
@@ -284,7 +285,7 @@ fun DesktopApp(settings: AppSettings, vm: AppViewModel, data: AppData, repo: Med
         },
     ) {
         Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Sidebar(current, settings.sidebarLabels, drawer, go) { setDrawer(it) }
+            Sidebar(current, settings.sidebarLabels, drawer, import, go) { setDrawer(it) }
             Box(
                 Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.background)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
@@ -421,7 +422,14 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (String) -> Unit, openDrawer: (SheetPage) -> Unit) {
+private fun Sidebar(
+    current: String,
+    labels: Boolean,
+    drawer: SheetPage?,
+    import: ImportController,
+    go: (String) -> Unit,
+    openDrawer: (SheetPage) -> Unit,
+) {
     val availableRoutes = availableFeatures().map { it.route }.toSet()
     val selected = desktopNavParent(current)
     val shape = RoundedCornerShape(22.dp)
@@ -447,6 +455,20 @@ private fun Sidebar(current: String, labels: Boolean, drawer: SheetPage?, go: (S
                 RailItem(f.icon, f.label, selected == f.route && drawer == null, labels) { go(f.route) }
             }
         Spacer(Modifier.weight(1f))
+        // Desktop has no ongoing notification or tray icon. This is the one live surface while a
+        // batch runs: closing the Import drawer never hides all progress. No foreground service,
+        // no system notification, and no forced re-open when the batch finishes.
+        if (ImportForeground.active) {
+            val pr = import.progress
+            val detail = when {
+                pr != null && pr.totalFiles > 0 -> "${pr.doneFiles}/${pr.totalFiles}"
+                import.batchTotal > 0 -> "${import.batchDone}/${import.batchTotal}"
+                else -> pr?.stage?.takeIf { it.isNotBlank() } ?: "running"
+            }
+            RailItem(Lucide.Download, "Import $detail", drawer is SheetPage.Import, labels) {
+                openDrawer(SheetPage.Import())
+            }
+        }
         RailItem(Lucide.Folder, "Modules", isModulePage(drawer), labels) { openDrawer(SheetPage.Modules(false)) }
         RailItem(Lucide.Terminal, "Logs", drawer is SheetPage.Logs, labels) { openDrawer(SheetPage.Logs(false)) }
         RailItem(Lucide.Bookmark, "Bookmarks", selected == "bookmarks" && drawer == null, labels) { go("bookmarks") }
