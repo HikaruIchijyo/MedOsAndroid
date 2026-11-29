@@ -465,16 +465,20 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // Back restores the exact pinned route, so the bar reappears by itself.
     val topLevel = Feature.fromRoute(route)?.route == route
     val inQBankDetail = data.activeQuizBankId != null || data.activeQuizSubjectId != null ||
-        data.activeQuizSystemId != null
+        data.activeQuizSystemId != null || data.activeQuizQuestionId != null ||
+        data.activeQuizFamily != null
+    val qbankDetailRoute = route == "question" || route.startsWith("question:") ||
+        route.startsWith("qbank:") ||
+        (route == "qbank" && (data.activeQuizBankId != null || data.activeQuizSubjectId != null ||
+            data.activeQuizSystemId != null || data.activeQuizQuestionId != null))
     val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
 
-    // Clear activeQuiz IDs when leaving QBank detail via nav bar (not back button).
-    // The back handler in QBankScreen clears them on back press, but nav bar navigation
-    // bypasses that. This effect runs on every route change and clears stale IDs.
+    // Leaving a question block through the shell (dock, tab, deep link target, etc.) bypasses
+    // QBankScreen's own back handler. Clear stale Q-Bank detail state so the dock cannot be
+    // hidden on the screen we land on. A qbank/question deep link or restored question route
+    // keeps its ids: those are the routes that need them.
     LaunchedEffect(route) {
-        val isQBankDetail = route == "qbank" && (data.activeQuizBankId != null || data.activeQuizSubjectId != null)
-            || route.startsWith("qbank:") && route.count { it == ':' } >= 1
-        if (!isQBankDetail && inQBankDetail) {
+        if (!qbankDetailRoute && inQBankDetail) {
             data.activeQuizBankId = null
             data.activeQuizSubjectId = null
             data.activeQuizQuestionId = null
