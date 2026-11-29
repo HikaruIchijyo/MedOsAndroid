@@ -383,7 +383,7 @@ actual fun migratePackFolders(packsRoot: String) {
     if (packsRoot.isBlank()) return
     com.medos.mobile.data.packs.JvmPackStore(packsRoot).apply {
         migrateFolderNames()
-        groupMedicalFolders()
+        groupMedicalFolders(java.io.File(Environment.getExternalStorageDirectory(), "MedOs/pdf-notes"))
     }
 }
 

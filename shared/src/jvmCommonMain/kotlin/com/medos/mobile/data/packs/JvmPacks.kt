@@ -1,6 +1,7 @@
 package com.medos.mobile.data.packs
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.medos.mobile.data.pdfNotesKey
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 import kotlinx.serialization.decodeFromString
@@ -695,9 +696,11 @@ class JvmPackStore(override val root: String) : PackStore {
      * folder is MOVED intact under a single `Medical database` parent: no manifest merge, no delete,
      * no re-id, no rewriting of stored names or bank ids. Only the cosmetic `folderName` field and
      * the directory path change. A failed move rolls back, and the marker is written only after the
-     * whole pass, so an interrupted grouping finishes on the next launch.
+     * whole pass, so an interrupted grouping finishes on the next launch. [pdfNotesDir] is the
+     * platform's PDF-note folder: notes are keyed by a document's absolute path, so a moved pack's
+     * PDF highlights are re-keyed to the new location after a successful move.
      */
-    internal fun groupMedicalFolders() {
+    internal fun groupMedicalFolders(pdfNotesDir: File? = null) {
         val marker = File(rootDir(), folderGroupMarker)
         synchronized(lock) {
             if (marker.isFile) return
@@ -722,6 +725,9 @@ class JvmPackStore(override val root: String) : PackStore {
                     val nestedIds = legacyNestedIds(dir, root)
                     if (nestedIds.isNotEmpty()) writeNestedIds(dir, nestedIds)
                 }
+                // Note keys are derived from absolute paths, so capture the PDF relatives before
+                // the folder moves; they are re-keyed only once the move has actually succeeded.
+                val pdfRels = if (pdfNotesDir == null) emptyList() else pdfRelativePaths(dir)
                 val desired = uniqueReadableFolder(root, medicalGroupFolder, manifest.id, medicalGroupFolder, used)
                 val target = File(group, desired)
                 if (target.exists()) {
@@ -754,6 +760,7 @@ class JvmPackStore(override val root: String) : PackStore {
                     groupRenameWarning(dir, warnings, "rename failed")
                     continue
                 }
+                if (pdfNotesDir != null) remapMovedPdfNotes(pdfNotesDir, dir, target, pdfRels)
                 used += desired.lowercase()
             }
             if (warnings.isNotEmpty()) {
@@ -765,6 +772,34 @@ class JvmPackStore(override val root: String) : PackStore {
             }
             runCatching { marker.writeText(java.time.Instant.now().toString()) }
             invalidate()
+        }
+    }
+
+    /** PDF documents inside a pack, as paths relative to its root — captured before a folder move. */
+    private fun pdfRelativePaths(dir: File): List<String> = runCatching {
+        dir.walkTopDown().maxDepth(8).filter { it.isFile && it.name.endsWith(".pdf", true) }
+            .map { pdf ->
+                runCatching { dir.toPath().relativize(pdf.toPath()).toString() }
+                    .getOrDefault(pdf.name).replace('\\', '/')
+            }.toList()
+    }.getOrDefault(emptyList())
+
+    /**
+     * Move highlight notes that were keyed by a moved PDF's old absolute path to its new key. Notes
+     * live outside the pack (the platform's MedOs/pdf-notes folder), so a directory rename alone
+     * would orphan every annotation. A missing note is harmless and a colliding destination is left
+     * untouched rather than overwriting a user's newer highlight set.
+     */
+    private fun remapMovedPdfNotes(notesDir: File, oldDir: File, newDir: File, rels: List<String>) {
+        if (!notesDir.isDirectory || rels.isEmpty()) return
+        for (rel in rels) {
+            val oldKey = pdfNotesKey(File(oldDir, rel).absolutePath)
+            val newKey = pdfNotesKey(File(newDir, rel).absolutePath)
+            if (oldKey == newKey) continue
+            val from = File(notesDir, "$oldKey.json")
+            if (!from.isFile) continue
+            val to = File(notesDir, "$newKey.json")
+            runCatching { if (!to.exists()) from.renameTo(to) }
         }
     }
 
