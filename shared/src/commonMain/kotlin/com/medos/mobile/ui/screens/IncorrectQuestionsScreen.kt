@@ -295,7 +295,7 @@ private fun WrongCard(entry: WrongEntry, progress: QuizProgress, onRedo: () -> U
     val picked = pickedId?.let { id -> q.answers.firstOrNull { it.answerId == id }?.text }
     val correct = q.answers.firstOrNull { it.answerId == q.correctAnswerId }?.text.orEmpty()
         .ifBlank { "Not available in this pack" }
-    MedCard {
+    MedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(entry.bank.name, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant,

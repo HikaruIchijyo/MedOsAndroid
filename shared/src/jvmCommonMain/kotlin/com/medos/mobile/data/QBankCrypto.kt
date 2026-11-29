@@ -35,6 +35,9 @@ object QBankCrypto {
     private const val V2_SECRET = "YHYZYNVLBEKPQCGDWFNPDAAIO"
     private const val V2_PREFIX = "v2:"
     private const val MAX_HTML_BYTES = 4 * 1024 * 1024
+
+    /** Upper bound for a single media file we are willing to hold in memory/disk cache. */
+    internal const val MAX_MEDIA_BYTES = 48 * 1024 * 1024
     private const val BASE64_CHARS =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
 
@@ -126,6 +129,61 @@ object QBankCrypto {
             if (valid) return bytes.copyOf(bytes.size - pad)
         }
         return bytes
+    }
+
+    // ─── media-E files ──────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Decrypt one vendor media file (JPEG/PNG/MP4) in place. Same public content password and fixed
+     * IV as the HTML cells, but the salt is the file's own name — no gzip, ever. CBC has no MAC, so
+     * a wrong key or a flipped block yields noise; the device-verified magics make that fail closed.
+     */
+    internal fun decryptMedia(bytes: ByteArray, fileName: String): ByteArray? {
+        if (bytes.isEmpty() || bytes.size > MAX_MEDIA_BYTES) return null
+        if (fileName.isBlank()) return null
+        return try {
+            val key = mediaKey(fileName)
+            val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(PAYLOAD_IV))
+            val plain = stripPkcs7(cipher.doFinal(bytes))
+            if (plain.isEmpty() || !looksLikeMedia(plain)) null else plain
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Encryption counterpart used only by the self-test; never called on vendor files. */
+    internal fun encryptMediaForTest(plain: ByteArray, fileName: String): ByteArray? {
+        if (plain.isEmpty() || plain.size > MAX_MEDIA_BYTES - 16) return null
+        if (fileName.isBlank()) return null
+        return try {
+            val pad = 16 - (plain.size % 16)
+            val padded = plain + ByteArray(pad) { pad.toByte() }
+            val cipher = Cipher.getInstance("AES/CBC/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(mediaKey(fileName), "AES"), IvParameterSpec(PAYLOAD_IV))
+            cipher.doFinal(padded)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun mediaKey(fileName: String): ByteArray =
+        PBEKeySpec(CONTENT_PASSWORD.toCharArray(), fileName.toByteArray(Charsets.UTF_8), 19, 128)
+            .let { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(it).encoded }
+
+    /** Magic confirmed on-device: ffd8ffe0 JFIF, 89504e47 PNG, and ftyp at offset 4 for MP4. */
+    private fun looksLikeMedia(bytes: ByteArray): Boolean {
+        if (bytes.size >= 4) {
+            if (bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() && bytes[2] == 0xff.toByte()) return true
+            if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4e.toByte() && bytes[3] == 0x47.toByte()
+            ) return true
+        }
+        if (bytes.size >= 8) {
+            val brand = String(bytes, 4, 4, Charsets.US_ASCII)
+            if (brand == "ftyp") return true
+        }
+        return false
     }
 
     /** Bounded inflate: a corrupt or hostile cell must not be able to exhaust device memory. */

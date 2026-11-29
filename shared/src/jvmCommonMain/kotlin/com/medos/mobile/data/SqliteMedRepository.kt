@@ -12,6 +12,10 @@ import com.medos.mobile.data.packs.PackJson
 import com.medos.mobile.data.packs.PackLabels
 import com.medos.mobile.data.packs.PackStore
 import com.medos.mobile.data.packs.PackTableInfo
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.jsonObject
@@ -1397,8 +1401,106 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
 
     /** Aggregated, bounded counters for one question load — no paths or HTML reach diagnostics. */
     private data class MediaStats(
-        var refs: Int = 0, var found: Int = 0, var missing: Int = 0, var elapsedMs: Long = 0,
+        var refs: Int = 0, var found: Int = 0, var missing: Int = 0,
+        var decryptFailed: Int = 0, var elapsedMs: Long = 0,
     )
+
+    /**
+     * Plaintext media for the display path only: vendor files are never written to. Entries are
+     * keyed by source path + length + mtime, written through a tmp file and atomic rename, and
+     * evicted LRU at 24 files / 48 MB. One in-flight set coalesces duplicate work per source.
+     */
+    private class DecryptedMediaCache(private val root: File) {
+        private class Entry(val path: String, val bytes: Long)
+
+        private val lock = Any()
+        private val entries = LinkedHashMap<String, Entry>(32, 0.75f, true)
+        private val inFlight = HashSet<String>()
+        private var totalBytes = 0L
+
+        fun resolve(source: File): String? {
+            val key = source.absolutePath + '\u0000' + source.length() + '\u0000' + source.lastModified()
+            var waited = 0L
+            var acquired = false
+            while (!acquired) {
+                synchronized(lock) {
+                    entries[key]?.let { return it.path }
+                    acquired = inFlight.add(key)
+                }
+                if (acquired) break
+                // Another caller is already decrypting this exact source; wait for its result.
+                synchronized(lock) {
+                    while (inFlight.contains(key) && waited < 2_000L) {
+                        (lock as java.lang.Object).wait(50L)
+                        waited += 50L
+                    }
+                    if (inFlight.contains(key)) return null
+                }
+            }
+            return try {
+                val sourceLength = source.length()
+                if (sourceLength <= 0L || sourceLength > QBankCrypto.MAX_MEDIA_BYTES) return null
+                val cipher = runCatching { source.readBytes() }.getOrNull() ?: return null
+                val plain = QBankCrypto.decryptMedia(cipher, source.name) ?: return null
+                if (plain.isEmpty() || plain.size > CACHE_BYTES) return null
+                val out = File(root, shortHash(key) + extension(source.name))
+                if (!out.isFile) {
+                    val writeOk = runCatching {
+                        root.mkdirs()
+                        val tmp = File(root, ".tmp-${shortHash(key)}-${System.nanoTime()}")
+                        try {
+                            tmp.writeBytes(plain)
+                            val moved = runCatching {
+                                Files.move(
+                                    tmp.toPath(), out.toPath(),
+                                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
+                                )
+                            }.getOrElse {
+                                runCatching {
+                                    Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                                }.getOrNull()
+                            }
+                            moved != null
+                        } finally {
+                            if (tmp.isFile) runCatching { tmp.delete() }
+                        }
+                    }.getOrDefault(false)
+                    if (!writeOk) return null
+                }
+                synchronized(lock) {
+                    entries[key]?.let { return it.path }
+                    val entry = Entry(out.absolutePath, plain.size.toLong())
+                    entries[key] = entry
+                    totalBytes += entry.bytes
+                    while (entries.size > CACHE_FILES || totalBytes > CACHE_BYTES) {
+                        val oldest = entries.entries.first()
+                        entries.remove(oldest.key)
+                        totalBytes -= oldest.value.bytes
+                        runCatching { File(oldest.value.path).delete() }
+                    }
+                    entry.path
+                }
+            } finally {
+                synchronized(lock) { inFlight.remove(key); (lock as java.lang.Object).notifyAll() }
+            }
+        }
+
+        private fun shortHash(key: String): String =
+            MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
+                .take(8).joinToString("") { "%02x".format(it) }
+
+        private fun extension(name: String): String {
+            val dot = name.lastIndexOf('.')
+            return if (dot in 0 until name.length - 1 && name.length - dot <= 8) name.substring(dot) else ""
+        }
+
+        private companion object {
+            const val CACHE_FILES = 24
+            const val CACHE_BYTES = 48L * 1024 * 1024
+        }
+    }
+
+    private val decryptedMediaCache by lazy { DecryptedMediaCache(File(store.root, ".cache/qbank-media")) }
 
     /**
      * One filename index per database directory, built once. The old code walked the pack tree for
@@ -1433,13 +1535,17 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         return built
     }
 
-    /** Resolve media refs from HTML against the installed DB's sibling files, never the network. */
+    /**
+     * Resolve media refs from HTML against the installed DB's sibling files, never the network.
+     * Decryption is opt-in for `<img src>` refs only; a failure keeps the original path and is
+     * counted separately — it is never reported as a missing file.
+     */
     private fun resolveImagePaths(
-        refs: List<String>, dbPath: String?, stats: MediaStats? = null,
+        refs: List<String>, dbPath: String?, stats: MediaStats? = null, decrypt: Boolean = false,
     ): ImageRefs {
         if (refs.isEmpty()) return ImageRefs(emptyList(), 0)
         if (dbPath.isNullOrBlank()) return ImageRefs(emptyList(), refs.size)
-        val dir = java.io.File(dbPath).parentFile ?: return ImageRefs(emptyList(), refs.size)
+        val dir = File(dbPath).parentFile ?: return ImageRefs(emptyList(), refs.size)
         val mark = Diagnostics.mark()
         val index = mediaIndexFor(dir)
         val out = ArrayList<String>(refs.size)
@@ -1447,10 +1553,20 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
         for (src in refs) {
             val clean = src.substringBefore('?').substringBefore('#')
             if (clean.isBlank()) continue
-            val f = java.io.File(dir, clean)
+            val f = File(dir, clean)
             val hit = if (f.isFile) f.absolutePath
             else clean.substringAfterLast('/').takeIf { it.isNotBlank() }?.let { index[it.lowercase()] }
-            if (hit != null) out += hit else missing++
+            if (hit == null) {
+                missing++
+                continue
+            }
+            val path = if (decrypt) {
+                decryptedMediaCache.resolve(File(hit)) ?: run {
+                    stats?.let { it.decryptFailed++ }
+                    hit
+                }
+            } else hit
+            out += path
         }
         val resolved = out.distinct()
         if (stats != null) {
@@ -1469,7 +1585,7 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             .map { it.groupValues[1].trim() }
             .filter { it.isNotBlank() && !it.startsWith("data:", true) && !it.startsWith("http://", true) && !it.startsWith("https://", true) }
             .toList()
-        return resolveImagePaths(refs, dbPath, stats)
+        return resolveImagePaths(refs, dbPath, stats, decrypt = true)
     }
 
     private fun resolveSectionImages(sections: List<ReaderSection>, dbPath: String?): List<ReaderSection> =
@@ -1499,7 +1615,10 @@ class SqliteMedRepository(private val store: PackStore) : MedRepository {
             diagnostic(
                 RepoDiagnostic(
                     "media_resolve", target = "qbank",
-                    kv = Diagnostics.sanitizeKv("refs" to stats.refs, "found" to stats.found, "missing" to stats.missing),
+                    kv = Diagnostics.sanitizeKv(
+                        "refs" to stats.refs, "found" to stats.found, "missing" to stats.missing,
+                        "decrypt-failed" to stats.decryptFailed,
+                    ),
                     durMs = stats.elapsedMs,
                     out = if (stats.missing > 0) Diagnostics.Out.WARN else Diagnostics.Out.OK,
                 ),

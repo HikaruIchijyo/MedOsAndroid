@@ -19,6 +19,7 @@ import com.medos.mobile.data.GlbSelfTest
 import com.medos.mobile.data.ImportRewireSelfTest
 import com.medos.mobile.data.ModuleGroupsSelfTest
 import com.medos.mobile.data.QBankCryptoSelfTest
+import com.medos.mobile.data.QBankMediaCryptoSelfTest
 import com.medos.mobile.data.QuizProgressSelfTest
 import com.medos.mobile.data.RepositorySelfTest
 import com.medos.mobile.data.SchemaRegistrySelfTest
@@ -70,6 +71,7 @@ private fun ciSelfTests() {
         "schema-registry" to { SchemaRegistrySelfTest.run() },
         "import-rewire" to { ImportRewireSelfTest.run() },
         "qbank-family" to { QBankFamilySelfTest.run() },
+        "qbank-media-crypto" to { QBankMediaCryptoSelfTest.run() },
         "qbank-picker-scroll" to { QBankPickerScrollSelfTest.run() },
         "question-snapshot" to { QuestionSnapshotSelfTest.run() },
         "import-sheet" to { ImportSheetSelfTest.run() },
