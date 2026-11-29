@@ -1,7 +1,10 @@
 package com.medos.mobile.data
 
 import androidx.compose.runtime.*
+import com.medos.mobile.applicationScope
 import com.medos.mobile.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -522,7 +525,8 @@ class AppData(
     }
 
     private fun saveRecentSearches() {
-        runCatching { storage?.write(RecentSearchesKey, TabsJson.encodeToString(recentSearches.toList())) }
+        val raw = TabsJson.encodeToString(recentSearches.toList())
+        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(RecentSearchesKey, raw) } }
     }
 
     /** Note that the user opened this content; the same item moves back to the front. */
@@ -560,7 +564,8 @@ class AppData(
     }
 
     private fun saveRecentItems() {
-        runCatching { storage?.write(RecentItemsKey, TabsJson.encodeToString(recentItems.toList())) }
+        val raw = TabsJson.encodeToString(recentItems.toList())
+        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(RecentItemsKey, raw) } }
     }
 
     private fun restoreLibrary() {

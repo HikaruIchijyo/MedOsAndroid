@@ -468,6 +468,21 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         data.activeQuizSystemId != null
     val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
 
+    // Clear activeQuiz IDs when leaving QBank detail via nav bar (not back button).
+    // The back handler in QBankScreen clears them on back press, but nav bar navigation
+    // bypasses that. This effect runs on every route change and clears stale IDs.
+    LaunchedEffect(route) {
+        val isQBankDetail = route == "qbank" && (data.activeQuizBankId != null || data.activeQuizSubjectId != null)
+            || route.startsWith("qbank:") && route.count { it == ':' } >= 1
+        if (!isQBankDetail && inQBankDetail) {
+            data.activeQuizBankId = null
+            data.activeQuizSubjectId = null
+            data.activeQuizQuestionId = null
+            data.activeQuizSystemId = null
+            data.activeQuizFamily = null
+            data.quizMixedSubjectIds = emptySet()
+        }
+    }
     val activeTab = if (route in pinnedRoutes) route else parent
 
     // An import opens its log sheet by itself, over whatever the user is looking at. This shell
