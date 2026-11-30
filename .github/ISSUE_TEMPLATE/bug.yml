@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a reproducible MedOS problem and define how to confirm the fix.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        File one issue for one task. A maintainer assigns one human owner before work starts. Use synthetic or redacted examples and logs.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Provide the version or commit, platform, and relevant setup.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps and safe inputs someone else can use to see the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Actual and expected behavior
+      description: Describe what happened, what should happen, and whom or what it affects.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Describe the observable result or check that would confirm the fix.
+    validations:
+      required: true
