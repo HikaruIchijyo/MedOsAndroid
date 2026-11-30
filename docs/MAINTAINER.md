@@ -83,6 +83,16 @@ Fill in the [PR template](../.github/pull_request_template.md) for runnable work
 - Health and compatibility impact. Include affected platforms and versions, fixture use, any changed schema, data or permission boundary, and checks for existing-user state and recovery. Include screenshots or short clips for material UI changes with private details removed.
 - Rollback and follow-up. Name a recoverable prior version or commit when relevant and describe whether data needs backup, repair, or a forward fix. Identify the next owner and unresolved issues. Record AI involvement and the human review, and move important decisions from chat into the shared issue or PR.
 
+## Desktop update delivery
+
+Use one stable [upgrade page](UPGRADES.md#desktop-updates) for Windows, Apple silicon, and Intel Mac. The app opens that page in the user's browser. For the private repository, the user's existing GitHub sign-in handles downloads. The app and installer should never ask for a GitHub token. Record an exact release link for each supported platform once its installer has passed acceptance. [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+
+For each platform, produce a clean app-only package from a reviewed source commit. Give recipients one installer to open. The installer must verify the payload and confirm the exact existing MedOS folder before staging changes. Protect existing library location, accounts, settings, study progress, and optional content. Test health and restart, interruption recovery, rollback, and upgrade from each listed starting version on a disposable installation. Include one case where the download and installed app are on the same drive, and one existing installation in a custom path.
+
+- **Windows.** The current Setup Center wizard assumes an external setup drive for its volume selection. The recipient path needs a tested way to identify the existing installation on the same drive as the download, including a custom install folder. Use the reviewed Setup Center verification and install logic. Record the actual publisher signature status and installer checksum. [Windows update work](https://github.com/sarangdoctor/Living-Book/issues/11)
+- **Mac.** Use the [Mac frontend handoff](https://github.com/sarangdoctor/Living-Book/blob/codex/windows-collaboration/docs/MAC-FRONTEND-HANDOFF.md) to prepare app-only program assets. Verify the native installer and upgrade for each advertised architecture. Sign with Developer ID and notarize the installer before release. [Mac update work](https://github.com/sarangdoctor/Living-Book/issues/15) · [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
+
 ## Version and release
 
 1. Choose the scope and target version, then review the release changes in a PR. Use the [project map](PROJECT-MAP.md) and [version index](VERSIONS.md) to find historical tags, source checkpoints, and package records. Keep historic tags intact and identify the exact tested source commit for each new release.
