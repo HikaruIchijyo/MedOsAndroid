@@ -6,22 +6,22 @@ MedOS is an offline medical reference and study app. The desktop app uses Next.j
 
 | If you want to | Open |
 | --- | --- |
-| Find a version or download an available app build | [Version index](docs/VERSIONS.md) and [GitHub Releases](https://github.com/sarangdoctor/Living-Book/releases) |
-| Find the current source or recover earlier work | [Project map and branch inventory](docs/PROJECT-MAP.md) |
+| Update the app from GitHub | [Download and upgrade MedOS](docs/UPGRADES.md) |
+| Find an older version | [Version index](docs/VERSIONS.md) |
+| Find development source or recover earlier work | [Source library](docs/SOURCE-LIBRARY.md) and [project map](docs/PROJECT-MAP.md) |
 | Report a problem or pick up a task | [GitHub Issues](https://github.com/sarangdoctor/Living-Book/issues) |
 | Contribute as a developer or with an AI tool | [Contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md) |
 | Review work, check project health, or publish a release | [Maintainer guide](docs/MAINTAINER.md) |
 
 ## Using MedOS
 
-Choose the version and platform in the version index. Android release pages list the signed APK and checksum. Windows source checkpoints and the original installer records have separate entries in the index. Use the release instructions and verification notes for the package you have. For an existing Windows installation, use the MedOS shortcut. On earlier portable folders, launch with the package’s `START.bat`. Use the Windows guide that matches your installed version. For source checkout instructions, use the platform guide for your branch.
+Use the [upgrade guide](docs/UPGRADES.md) for the current GitHub download and Windows package status. For an existing Windows installation, use the MedOS shortcut. On earlier portable folders, launch with the package’s `START.bat`. Use the Windows guide that matches your installed version.
 
 - [Windows 1.1.4 user guide](https://github.com/sarangdoctor/Living-Book/blob/8d193d00b119ce6132cfbf76246b06f79d86216a/MedOS_USER_GUIDE.md)
-- [Windows source setup](https://github.com/sarangdoctor/Living-Book/blob/codex/windows-collaboration/README.md#developing-from-source)
+- [Windows source setup](docs/DESKTOP-DEVELOPMENT.md)
 - [Android source and testing](https://github.com/sarangdoctor/Living-Book/blob/codex/android-collaboration/phone/CONTRIBUTING.md)
 
-
-Keep your books, data packs, accounts, study progress, credentials, and signing keys in your local installation. The repository is for source, documentation, review, and release records.
+Keep your books, data packs, accounts, and study progress in your local installation. Store credentials and signing keys in private configuration and release storage. The repository is for source, documentation, review, and release records.
 
 ## Working on MedOS
 

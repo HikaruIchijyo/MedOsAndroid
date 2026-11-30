@@ -1,6 +1,6 @@
 # MedOS version index
 
-Use this page to find the current source, compare past versions, and identify an installer before using it. [GitHub Issues](https://github.com/sarangdoctor/Living-Book/issues) is the shared task list. [Pull requests](https://github.com/sarangdoctor/Living-Book/pulls) show changes ready for review.
+Use this page to find the current source, compare past versions, and identify an installer before using it. For the current GitHub download and update steps, see [Download and upgrade MedOS](UPGRADES.md). [GitHub Issues](https://github.com/sarangdoctor/Living-Book/issues) is the shared task list. [Pull requests](https://github.com/sarangdoctor/Living-Book/pulls) show changes ready for review.
 
 ## Current source
 
@@ -22,7 +22,7 @@ Once reviewed source lands on `main`, start each new task from `main`. Put the o
 | 1.1.3 candidate | [Release](https://github.com/sarangdoctor/Living-Book/releases/tag/android-source-v1.1.3) | [1.1.3 source](https://github.com/sarangdoctor/Living-Book/tree/android-source-v1.1.3) |
 | 1.2.0 | [Release](https://github.com/sarangdoctor/Living-Book/releases/tag/android-source-v1.2.0) | [1.2.0 source](https://github.com/sarangdoctor/Living-Book/tree/android-source-v1.2.0) |
 
-The [Android source history](https://github.com/sarangdoctor/Living-Book/tree/codex/android-source-history) records original commit IDs for comparisons. Historical source checkpoints are for review. The release notes record each retained APK's SHA-256.
+The [Android source history](https://github.com/sarangdoctor/Living-Book/tree/codex/android-source-history) records original commit IDs for comparisons. Historical source checkpoints are for review. The release notes record each retained APK's SHA-256. These pre-releases are historical records. Use the [upgrade guide](UPGRADES.md) to find the recommended update.
 
 ## Windows builds and supplied executables
 
