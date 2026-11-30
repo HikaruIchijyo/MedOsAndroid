@@ -168,15 +168,33 @@ object QBankCrypto {
         }
     }
 
-    private fun mediaKey(fileName: String): ByteArray =
-        PBEKeySpec(CONTENT_PASSWORD.toCharArray(), fileName.toByteArray(Charsets.UTF_8), 19, 128)
+    /**
+     * Salt is the on-disk file name, padded with spaces to eight characters — the same derivation
+     * as the reference reader. Vendor libraries include short names, so an unpadded salt would
+     * derive a different key and fail the post-decrypt guard.
+     */
+    private fun mediaKey(fileName: String): ByteArray {
+        val salt = fileName.padEnd(8, ' ')
+        return PBEKeySpec(CONTENT_PASSWORD.toCharArray(), salt.toByteArray(Charsets.UTF_8), 19, 128)
             .let { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(it).encoded }
+    }
+
+    /** Exposes the derivation for the self-test only, so it can be compared with an explicit key. */
+    internal fun mediaKeyForTest(fileName: String): ByteArray = mediaKey(fileName)
 
     /**
-     * Magics confirmed on-device: JPEG, PNG, ISO-BMFF (mp4/m4a/mov), plus common audio/video
-     * containers. CBC has no MAC, so this is the fail-closed guard against garbage plaintext.
+     * Magics confirmed on-device: JPEG, PNG, GIF, SVG/XML text, ISO-BMFF (mp4/m4a/mov), plus common
+     * audio/video containers. CBC has no MAC, so this is the fail-closed guard against garbage
+     * plaintext. Leading whitespace is ignored for the text formats; no other transformation is
+     * applied to the decrypted bytes.
      */
     internal fun looksLikeMedia(bytes: ByteArray): Boolean {
+        var start = 0
+        while (start < bytes.size && bytes[start].toInt() and 0xff <= 0x20) start++
+        if (start < bytes.size) {
+            val text = String(bytes, start, minOf(5, bytes.size - start), Charsets.US_ASCII)
+            if (text.startsWith("<svg", ignoreCase = true) || text.startsWith("<?xml")) return true
+        }
         if (bytes.size >= 4) {
             val b0 = bytes[0].toInt() and 0xff
             val b1 = bytes[1].toInt() and 0xff
@@ -184,10 +202,12 @@ object QBankCrypto {
             val b3 = bytes[3].toInt() and 0xff
             if (b0 == 0xff && b1 == 0xd8 && b2 == 0xff) return true // JPEG
             if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4e && b3 == 0x47) return true // PNG
+            if (b0 == 0x47 && b1 == 0x49 && b2 == 0x46 && b3 == 0x38) return true // GIF87a/GIF89a
             if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) return true // ID3 (mp3)
             if (b0 == 0x4f && b1 == 0x67 && b2 == 0x67 && b3 == 0x53) return true // OggS
             if (b0 == 0x1a && b1 == 0x45 && b2 == 0xdf && b3 == 0xa3) return true // EBML/webm/mkv
             if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) return true // RIFF (wav/webp/avi)
+            if (b0 == 0x00 && b1 == 0x00 && b2 == 0x00) return true // ISO-BMFF/QuickTime size prefix
             if (b0 == 0xff && (b1 == 0xfb || b1 == 0xf3 || b1 == 0xf2 || b1 == 0xfa || b1 == 0xe3)) return true // MP3 sync
         }
         if (bytes.size >= 8) {
