@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -43,6 +45,9 @@ import com.example.myapplication.data.CalculatorRegistry
 import com.example.myapplication.data.CalculatorText
 import com.example.myapplication.data.ClinicalToolEvaluator
 import com.example.myapplication.data.FieldError
+import com.example.myapplication.data.FormulaFailureReason
+import com.example.myapplication.data.FormulaRejected
+import com.example.myapplication.data.ImportedCalculationMessages
 import com.example.myapplication.data.ImportedCalculatorDefinition
 import com.example.myapplication.data.ImportedCalculationState
 import com.example.myapplication.data.ImportedCalculatorOutput
@@ -51,6 +56,7 @@ import com.example.myapplication.data.ToolEvaluation
 import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
@@ -625,29 +631,46 @@ fun CalculatorUnavailableDetail(requestedId: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
     val definition = entry.importedDefinition ?: return
     val inputValues = remember(definition.sourceId) { mutableStateMapOf<String, String>() }
-    val currentInputSnapshot = definition.fields.associate { it.id to inputValues[it.id].orEmpty() }
+    fun currentInputs(): Map<String, String> =
+        definition.fields.associate { field -> field.id to inputValues[field.id].orEmpty() }
+
+    val currentInputSnapshot = currentInputs()
     var execution by remember(definition.sourceId) { mutableStateOf(ImportedCalculationState.initial(currentInputSnapshot)) }
     val scope = rememberCoroutineScope()
     val outputs = execution.outputs.takeIf { execution.inputSnapshot == currentInputSnapshot }.orEmpty()
-    val referenceError = execution.error.takeIf { execution.inputSnapshot == currentInputSnapshot }
-    val effectiveStatus = if (entry.executionStatus == CalculatorExecutionStatus.VALIDATED) execution.status else entry.executionStatus
+    val visibleError = execution.error
+        ?.takeIf { execution.inputSnapshot == currentInputSnapshot }
+        ?.let { ImportedCalculationMessages.failure(execution.reason, it) }
     val categoryColor = getCategoryColor(entry.category)
 
-    if (effectiveStatus != CalculatorExecutionStatus.VALIDATED) {
+    if (entry.executionStatus != CalculatorExecutionStatus.VALIDATED) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("LOCAL REFERENCE", color = MedOrange, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            referenceError?.let { Text(readable(it) ?: it, color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
             Text(readable(entry.description) ?: "", color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
             ImportedReferenceContent(definition, categoryColor)
         }
         return
+    }
+
+    val stateLabel = when {
+        execution.loading -> "Calculating locally…"
+        outputs.isNotEmpty() -> "Local results ready"
+        visibleError != null -> "Local result unavailable"
+        else -> ImportedCalculationMessages.inputNeeded()
+    }
+    val stateColor = when {
+        execution.loading -> appTextSecondary
+        outputs.isNotEmpty() -> categoryColor
+        visibleError != null -> MedOrange
+        else -> appTextSecondary
     }
 
     Column(
@@ -656,6 +679,14 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
     ) {
         Text("VALIDATED LOCAL FORMULA", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         Text(readable(entry.description) ?: "", color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(stateLabel, color = stateColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        if (execution.loading) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                color = categoryColor,
+                trackColor = categoryColor.copy(alpha = 0.15f),
+            )
+        }
         definition.fields.forEach { field ->
             val fieldLabel = readable(field.label).orEmpty().ifBlank { field.id }
             if (field.options.isNotEmpty()) {
@@ -663,26 +694,49 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                     option.copy(label = readable(option.label).orEmpty())
                 }
                 Text(fieldLabel, color = appOnSurface, fontSize = 14.sp)
-                options.forEach { option ->
-                    FilterChip(
-                        selected = inputValues[field.id] == option.value,
-                        onClick = {
-                            inputValues[field.id] = option.value
-                            execution = execution.inputsChanged(
-                                definition.fields.associate { it.id to inputValues[it.id].orEmpty() }
-                            )
-                        },
-                        label = { Text(option.label.ifBlank { option.value }) },
-                    )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    options.forEach { option ->
+                        val selected = inputValues[field.id] == option.value
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                inputValues[field.id] = option.value
+                                execution = execution.inputsChanged(currentInputs())
+                            },
+                            modifier = Modifier.heightIn(min = 32.dp),
+                            label = {
+                                Text(
+                                    option.label.ifBlank { option.value },
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = appSurface,
+                                labelColor = appOnSurface,
+                                selectedContainerColor = categoryColor.copy(alpha = 0.18f),
+                                selectedLabelColor = categoryColor,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = appBorder,
+                                selectedBorderColor = categoryColor,
+                                borderWidth = 1.dp,
+                            ),
+                        )
+                    }
                 }
             } else {
                 OutlinedTextField(
                     value = inputValues[field.id].orEmpty(),
                     onValueChange = { value ->
                         inputValues[field.id] = value
-                        execution = execution.inputsChanged(
-                            definition.fields.associate { it.id to inputValues[it.id].orEmpty() }
-                        )
+                        execution = execution.inputsChanged(currentInputs())
                     },
                     label = { Text(fieldLabel) },
                     supportingText = readable(field.unit)?.let { unit -> { Text(unit) } },
@@ -694,9 +748,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
         }
         Button(
             onClick = {
-                val snapshot = definition.fields.associate { field ->
-                    field.id to inputValues[field.id].orEmpty()
-                }
+                val snapshot = currentInputs()
                 val numbers = definition.fields.associate { field ->
                     field.id to snapshot.getValue(field.id).trim().toDoubleOrNull()
                 }
@@ -715,13 +767,30 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                                 }
                             }
                             execution = execution.completeSuccess(started.generation, snapshot, result)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Throwable) {
+                        } catch (timeout: TimeoutCancellationException) {
+                            val reason = FormulaFailureReason.EXECUTION_BUDGET
                             execution = execution.completeRuntimeFailure(
                                 started.generation,
                                 snapshot,
-                                "This local formula could not be safely evaluated within its bounded local budget. Reference details are shown instead.",
+                                ImportedCalculationMessages.failure(reason),
+                                reason,
+                            )
+                        } catch (error: FormulaRejected) {
+                            execution = execution.completeRuntimeFailure(
+                                started.generation,
+                                snapshot,
+                                ImportedCalculationMessages.failure(error.reason),
+                                error.reason,
+                            )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            val reason = FormulaFailureReason.RUNTIME
+                            execution = execution.completeRuntimeFailure(
+                                started.generation,
+                                snapshot,
+                                ImportedCalculationMessages.failure(reason),
+                                reason,
                             )
                         }
                     }
@@ -731,6 +800,13 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (execution.loading) "Calculating locally…" else "Calculate locally") }
 
+        visibleError?.let {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MedOrange.copy(alpha = 0.12f)),
+                border = BorderStroke(1.dp, MedOrange.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(it, color = appOnSurface, modifier = Modifier.padding(14.dp)) }
+        }
         if (outputs.isNotEmpty()) {
             Text("Local results", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             outputs.forEach { output ->
@@ -747,13 +823,6 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                     }
                 }
             }
-        }
-        referenceError?.let {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MedOrange.copy(alpha = 0.12f)),
-                border = BorderStroke(1.dp, MedOrange.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(readable(it) ?: it, color = appOnSurface, modifier = Modifier.padding(14.dp)) }
         }
         ImportedReferenceContent(definition, categoryColor)
     }

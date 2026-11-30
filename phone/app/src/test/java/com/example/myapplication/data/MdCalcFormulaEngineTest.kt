@@ -333,6 +333,163 @@ class MdCalcFormulaEngineTest {
         assertTrue(state.outputs.isEmpty())
     }
 
+    @Test
+    fun bounded_for_loop_with_postfix_increment_is_supported() {
+        val formula = """
+            var total = 0;
+            for (var i = 0; i < 4; i++) { total += i; }
+            calc_output.push({name:'total', value:total});
+        """.trimIndent()
+
+        assertEquals("6", MdCalcFormulaEngine.evaluate(formula, emptyMap()).single().value)
+    }
+
+    @Test
+    fun bounded_for_loop_with_postfix_decrement_is_supported() {
+        val formula = """
+            var total = 0;
+            for (var i = 3; i > 0; i--) { total += i; }
+            calc_output.push({name:'total', value:total});
+        """.trimIndent()
+
+        assertEquals("6", MdCalcFormulaEngine.evaluate(formula, emptyMap()).single().value)
+    }
+
+    @Test
+    fun bounded_while_loop_with_prefix_increment_is_supported() {
+        val formula = """
+            var total = 0;
+            var i = 0;
+            while (i < 4) { total += i; ++i; }
+            calc_output.push({name:'total', value:total});
+        """.trimIndent()
+
+        assertEquals("6", MdCalcFormulaEngine.evaluate(formula, emptyMap()).single().value)
+    }
+
+    @Test
+    fun bounded_do_while_loop_is_supported() {
+        val formula = """
+            var total = 0;
+            var i = 0;
+            do { total += i; i++; } while (i < 4);
+            calc_output.push({name:'total', value:total});
+        """.trimIndent()
+
+        assertEquals("6", MdCalcFormulaEngine.evaluate(formula, emptyMap()).single().value)
+    }
+
+    @Test
+    fun numeric_update_expressions_outside_loops_are_supported() {
+        val formula = """
+            var i = 1;
+            i++;
+            calc_output.push({name:'i', value:i});
+        """.trimIndent()
+
+        assertEquals("2", MdCalcFormulaEngine.evaluate(formula, emptyMap()).single().value)
+    }
+
+    @Test
+    fun unproven_loop_is_rejected_with_unsupported_operation_reason() {
+        val formula = """
+            var count = 0;
+            while (age > 0) { count++; }
+            calc_output.push({name:'count', value:count});
+        """.trimIndent()
+
+        assertFormulaRejectedWithReason(FormulaFailureReason.UNSUPPORTED_OPERATION) {
+            MdCalcFormulaEngine.evaluate(formula, mapOf("age" to 3.0))
+        }
+        assertFormulaRejectedWith("unsupported local operations") {
+            MdCalcFormulaEngine.evaluate(formula, mapOf("age" to 3.0))
+        }
+    }
+
+    @Test
+    fun execution_budget_failure_has_a_readable_reason() {
+        assertFormulaRejectedWithReason(FormulaFailureReason.EXECUTION_BUDGET) {
+            MdCalcFormulaEngine.evaluate("while (true) {}", emptyMap())
+        }
+    }
+
+    @Test
+    fun non_finite_input_has_an_input_reason() {
+        assertFormulaRejectedWithReason(FormulaFailureReason.INVALID_INPUT) {
+            MdCalcFormulaEngine.evaluate("calc_output.push({name:'x', value:x});", mapOf("x" to Double.NaN))
+        }
+    }
+
+    @Test
+    fun nested_bounded_loops_are_rejected() {
+        val formula = """
+            var total = 0;
+            for (var i = 0; i < 3; i++) {
+                for (var j = 0; j < 3; j++) { total++; }
+            }
+            calc_output.push({name:'total', value:total});
+        """.trimIndent()
+
+        assertFormulaRejectedWithReason(FormulaFailureReason.UNSUPPORTED_OPERATION) {
+            MdCalcFormulaEngine.evaluate(formula, emptyMap())
+        }
+        assertFormulaRejectedWith("nested loop") {
+            MdCalcFormulaEngine.evaluate(formula, emptyMap())
+        }
+    }
+
+    @Test
+    fun airq_style_formula_with_parsefloat_and_calc_output_reinit_is_supported() {
+        val formula = """
+            var calc_output = [];
+            var q1 = parseFloat(q1);
+            var q2 = parseFloat(q2);
+            var q3 = parseFloat(q3);
+            var q4 = parseFloat(q4);
+            var q5 = parseFloat(q5);
+            var q6 = parseFloat(q6);
+            var q7 = parseFloat(q7);
+            var q8 = parseFloat(q8);
+            var q9 = parseFloat(q9);
+            var q10 = parseFloat(q10);
+            var score = q1 + q2 + q3 + q4 + q5 + q6 + q7 + q8 + q9 + q10;
+            var severity;
+            if (score <= 1) {
+                severity = 'Well-controlled';
+            } else if (score <= 4) {
+                severity = 'Not well-controlled';
+            } else {
+                severity = 'Very poorly controlled';
+            }
+            calc_output.push({name:'mini', value:score, value_text:'points', message:severity + ' asthma'});
+            calc_output.push({name:'10495_AIRQ_result', value:score, value_text:'points', message:'AIRQ Score'});
+        """.trimIndent()
+
+        val outputs = MdCalcFormulaEngine.evaluate(
+            formula,
+            mapOf(
+                "q1" to 0.0, "q2" to 1.0, "q3" to 0.0, "q4" to 1.0, "q5" to 0.0,
+                "q6" to 1.0, "q7" to 0.0, "q8" to 1.0, "q9" to 0.0, "q10" to 1.0,
+            ),
+        )
+
+        assertEquals("5", outputs[0].value)
+        assertEquals("points", outputs[0].valueText)
+        assertEquals("Very poorly controlled asthma", outputs[0].message)
+        assertEquals("10495_AIRQ_result", outputs[1].name)
+    }
+
+    @Test
+    fun number_coercion_and_calc_output_reassignment_are_supported() {
+        val formula = """
+            calc_output = [];
+            var x = Number(x);
+            calc_output.push({name:'x', value:x});
+        """.trimIndent()
+
+        assertEquals("3", MdCalcFormulaEngine.evaluate(formula, mapOf("x" to 3.0)).single().value)
+    }
+
     private fun mdCalcFixtureJson() = """
         {
           "calculators": [{
@@ -361,7 +518,25 @@ class MdCalcFormulaEngineTest {
             block()
             fail("Expected FormulaRejected")
         } catch (error: FormulaRejected) {
-            assertTrue("Expected '$expectedMessage' but was '${error.message}'", error.message.orEmpty().contains(expectedMessage))
+            java.lang.System.err.println("DEBUG assertFormulaRejectedWith: expectedMessage='$expectedMessage' reason=${error.reason} message='${error.message}' cause=${error.cause}")
+            assertTrue(
+                "Expected message containing '$expectedMessage' but reason=${error.reason} message='${error.message}' cause=${error.cause}",
+                error.message.orEmpty().contains(expectedMessage),
+            )
+        }
+    }
+
+    private fun assertFormulaRejectedWithReason(expected: FormulaFailureReason, block: () -> Unit) {
+        try {
+            block()
+            fail("Expected FormulaRejected")
+        } catch (error: FormulaRejected) {
+            java.lang.System.err.println("DEBUG assertFormulaRejectedWithReason: expected=$expected reason=${error.reason} message='${error.message}' cause=${error.cause}")
+            assertEquals(
+                "Expected reason $expected but was ${error.reason}; message='${error.message}' cause=${error.cause}",
+                expected,
+                error.reason,
+            )
         }
     }
 }
