@@ -28,6 +28,32 @@ class MdCalcFormulaEngineTest {
     }
 
     @Test
+    fun imported_display_text_is_readable_when_parsed() {
+        val definition = MdCalcDefinitionParser.parse(
+            """
+            {
+              "id":"html",
+              "title":"<p>Risk <b>score</b></p>",
+              "inputs":[{"id":"age","label":"<p>Age&nbsp;in years</p>","type":"number","options":[{"value":"1","label":"<strong>Yes</strong>"}]}],
+              "formula":"age >= 65 ? 2 : 0",
+              "equationLogicText":"<p>Age &ge; 65<br>adds two points.</p>",
+              "details":{"whenToUseText":"<p>Use with <em>adults</em>.</p>","notesText":"<ul><li>One</li><li>Two</li></ul>","text":"<p>&amp; raw details</p>"},
+              "references":[{"text":"<p>Citation &amp; source</p>"}]
+            }
+            """.trimIndent()
+        ).single()
+
+        assertEquals("Risk score", definition.title)
+        assertEquals("Age in years", definition.fields.single().label)
+        assertEquals("Yes", definition.fields.single().options.single().label)
+        assertEquals("Age ≥ 65\nadds two points.", definition.equationLogicText)
+        assertEquals("Use with adults.", definition.details.whenToUseText)
+        assertEquals("• One\n• Two", definition.details.notesText)
+        assertEquals("& raw details", definition.details.rawText)
+        assertEquals("Citation & source", definition.references.single().text)
+    }
+
+    @Test
     fun formula_returns_multiple_named_outputs_and_messages() {
         val formula = """
             var score = age >= 65 ? 2 : 0;

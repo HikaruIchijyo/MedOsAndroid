@@ -18,14 +18,15 @@ object MdCalcDefinitionParser {
         val details = detailsValue as? JsonValue.Object
         return ImportedCalculatorDefinition(
             sourceId = sourceId,
-            title = calculator.text("title", "shortTitle", "name").orEmpty(),
+            title = readable(calculator.text("title", "shortTitle", "name")).orEmpty(),
             fields = parseFields(calculator.arrayValue("inputs")),
             formula = calculator.text("formula"),
-            equationLogicText = calculator.text("equationLogicText"),
+            equationLogicText = readable(calculator.text("equationLogicText")),
             details = ImportedCalculatorDetails(
-                whenToUseText = details?.text("whenToUseText", "whenToUse", "when_to_use"),
-                notesText = details?.text("notesText", "notes"),
-                rawText = details?.text("text", "description") ?: (detailsValue as? JsonValue.Scalar)?.value?.trim()?.takeIf { it.isNotBlank() },
+                whenToUseText = readable(details?.text("whenToUseText", "whenToUse", "when_to_use")),
+                notesText = readable(details?.text("notesText", "notes")),
+                rawText = readable(details?.text("text", "description"))
+                    ?: readable((detailsValue as? JsonValue.Scalar)?.value?.trim()?.takeIf { it.isNotBlank() }),
             ),
             references = parseReferences(calculator.arrayValue("references")),
         )
@@ -36,9 +37,9 @@ object MdCalcDefinitionParser {
         val id = input.text("id", "key", "name") ?: return@mapNotNull null
         ImportedCalculatorField(
             id = id,
-            label = input.text("label", "title", "name").orEmpty(),
+            label = readable(input.text("label", "title", "name")).orEmpty(),
             type = input.text("type", "inputType"),
-            unit = input.text("unit", "units"),
+            unit = readable(input.text("unit", "units")),
             options = parseOptions(input.arrayValue("options")),
         )
     }
@@ -47,19 +48,19 @@ object MdCalcDefinitionParser {
         when (value) {
             is JsonValue.Object -> ImportedCalculatorOption(
                 value = value.text("value", "id", "key").orEmpty(),
-                label = value.text("label", "title", "name", "text").orEmpty(),
+                label = readable(value.text("label", "title", "name", "text")).orEmpty(),
             )
-            is JsonValue.Scalar -> ImportedCalculatorOption(value.value, value.value)
+            is JsonValue.Scalar -> readable(value.value)?.let { ImportedCalculatorOption(value.value, it) }
             else -> null
         }
     }
 
     private fun parseReferences(references: JsonValue.Array?): List<ImportedCalculatorReference> = references?.values.orEmpty().mapNotNull { value ->
         when (value) {
-            is JsonValue.Object -> value.text("text", "citation", "title", "name")?.let {
-                ImportedCalculatorReference(it, value.text("url", "href", "locator"))
+            is JsonValue.Object -> value.text("text", "citation", "title", "name")?.let { raw ->
+                readable(raw)?.let { ImportedCalculatorReference(it, value.text("url", "href", "locator")) }
             }
-            is JsonValue.Scalar -> value.value.takeIf { it.isNotBlank() }?.let { ImportedCalculatorReference(it, null) }
+            is JsonValue.Scalar -> readable(value.value)?.let { ImportedCalculatorReference(it, null) }
             else -> null
         }
     }
@@ -67,6 +68,8 @@ object MdCalcDefinitionParser {
     private fun JsonValue.Object.text(vararg keys: String): String? = keys.asSequence()
         .mapNotNull { (values[it] as? JsonValue.Scalar)?.value?.trim() }
         .firstOrNull { it.isNotBlank() }
+
+    private fun readable(raw: String?): String? = CalculatorText.toReadableText(raw)
 
     private fun JsonValue.Object.objectValue(key: String): JsonValue.Object? = values[key] as? JsonValue.Object
     private fun JsonValue.Object.arrayValue(key: String): JsonValue.Array? = values[key] as? JsonValue.Array

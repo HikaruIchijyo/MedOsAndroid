@@ -176,7 +176,7 @@ object CalculatorRegistry {    val allCalculators: List<Calculator> = listOf(
                     CalcField("na", "Sodium (Na⁺)", "number", "mEq/L", 100.0, 180.0, null, null, null),
                     CalcField("cl", "Chloride (Cl⁻)", "number", "mEq/L", 50.0, 150.0, null, null, null),
                     CalcField("bicarb", "HCO₃⁻", "number", "mEq/L", 1.0, 60.0, null, null, null),
-                    CalcField("albumin", "Albumin (optional)", "number", "g/dL", 0.0, 6.0, 0.1, 4.0, null)
+                    CalcField("albumin", "Albumin (optional)", "number", "g/dL", 0.0, 6.0, 0.1, 4.0, null, required = false)
                 )
             override val bands = emptyList<CalcBand>()
             override fun compute(inputs: Map<String, Double>): CalcResult {
@@ -425,7 +425,7 @@ object CalculatorRegistry {    val allCalculators: List<Calculator> = listOf(
             override val bands = emptyList<CalcBand>()
             override fun compute(inputs: Map<String, Double>): CalcResult {
                 val sum = inputs.values.sum()
-        return CalcResult(sum.toInt().toString(), "points")
+        return CalcResult(CalculatorText.formatScore(sum), "points")
             }
         },
         object : Calculator {

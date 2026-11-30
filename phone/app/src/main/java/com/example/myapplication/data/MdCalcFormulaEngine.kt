@@ -467,15 +467,8 @@ object MdCalcFormulaEngine {
         return result
     }
 
-    private fun sanitizeMessage(message: String): String = message
-        .replace(Regex("(?is)<script[^>]*>.*?</script>"), "")
-        .replace(Regex("<[^>]*>"), "")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    private fun sanitizeMessage(message: String): String =
+        CalculatorText.toReadableText(message)?.replace('\n', ' ').orEmpty()
 
     private object SandboxContextFactory : ContextFactory() {
         private const val MAX_INSTRUCTIONS = 10_000

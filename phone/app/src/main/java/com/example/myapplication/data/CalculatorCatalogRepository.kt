@@ -18,6 +18,9 @@ object CalculatorCatalogRepository {
         else -> CalculatorExecutionStatus.REFERENCE
     }
 
+    /** Shows bundled catalog text as plain text without changing stored data. */
+    fun readableDescription(raw: String?, fallback: String): String = readable(raw) ?: fallback
+
     /** Resolves only after the caller's local catalog load has completed. */
     fun resolveAfterLoad(id: String, entries: List<CalculatorCatalogEntry>): CalculatorCatalogEntry? {
         val canonicalId = CalculatorCatalogIds.normalize(id)
@@ -86,8 +89,9 @@ object CalculatorCatalogRepository {
                 val rows = mutableListOf<CalculatorCatalogEntry>()
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0)
-                    val title = cursor.getString(1).orEmpty()
+                    val title = readable(cursor.getString(1)).orEmpty()
                     if (title.isBlank()) continue
+                    val chapter = readable(cursor.getString(2)).orEmpty()
                     rows += CalculatorCatalogEntry(
                         id = "lexi_$id",
                         title = title,
@@ -96,7 +100,7 @@ object CalculatorCatalogRepository {
                         source = "Lexi",
                         executionStatus = classify("Lexi", localDataPresent = true, executable = false),
                         localContent = LocalContentLocator.LexiDocument(id),
-                        searchText = "$title ${cursor.getString(2).orEmpty()}"
+                        searchText = listOf(title, chapter).filter { it.isNotBlank() }.joinToString(" ")
                     )
                 }
                 rows
@@ -120,18 +124,26 @@ object CalculatorCatalogRepository {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
                     val id = item.optString("id")
-                    val title = item.optString("title", item.optString("shortTitle"))
+                    val title = readable(item.optString("title", item.optString("shortTitle"))).orEmpty()
                     if (title.isBlank()) continue
                     val systems = item.optJSONArray("systems")
                     val diseases = item.optJSONArray("diseases")
-                    val category = firstJsonString(systems) ?: firstJsonString(diseases) ?: inferCategory(title)
-                    val description = listOf(
+                    val category = readable(firstJsonString(systems))
+                        ?: readable(firstJsonString(diseases))
+                        ?: inferCategory(title)
+                    val rawDescription = listOf(
                         item.optString("shortDescription"),
                         item.optString("mediumDescription"),
                         item.optString("description")
-                    ).firstOrNull { it.isNotBlank() } ?: "MDCalc calculator catalog entry. Not implemented as a native executable calculator yet."
+                    ).firstOrNull { it.isNotBlank() }
+                    val description = readableDescription(
+                        rawDescription,
+                        "MDCalc calculator catalog entry. Not implemented as a native executable calculator yet.",
+                    )
                     val definition = definitions[id]
                     val executable = definition?.fields?.isNotEmpty() == true && !definition.formula.isNullOrBlank()
+                    val slug = readable(item.optString("slug")).orEmpty()
+                    val formulaName = readable(item.optString("formulaName")).orEmpty()
                     add(
                         CalculatorCatalogEntry(
                             id = "mdcalc_$id",
@@ -145,8 +157,10 @@ object CalculatorCatalogRepository {
                                 executable = executable,
                             ),
                             importedDefinition = definition,
-                            references = definition?.references?.map { it.text }.orEmpty(),
-                            searchText = "$title $category $description ${item.optString("slug")} ${item.optString("formulaName")}"
+                            references = definition?.references?.map { readableDescription(it.text, it.text) }.orEmpty(),
+                            searchText = listOf(title, category, description, slug, formulaName)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" ")
                         )
                     )
                 }
@@ -179,6 +193,8 @@ object CalculatorCatalogRepository {
             else -> "General"
         }
     }
+
+    private fun readable(raw: String?): String? = CalculatorText.toReadableText(raw)
 
     private fun normalize(value: String): String {
         return value.lowercase().replace(Regex("""[^a-z0-9]+"""), "")

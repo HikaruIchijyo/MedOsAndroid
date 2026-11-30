@@ -8,11 +8,11 @@ push. No schema, bundled-data, application-ID, versionCode, or build-output
 changes.
 
 COMPLETE: Phase 0 — minified R8 prerelease CI.
-NEXT: Phase 1 — calculator correctness bundle.
-PRIORITY NOW: finish Phase 1 before starting any later phase; no data import or
-schema change in this run. MingMing data import stays deferred until its own
-issue and data-policy approval. Phase 2 stays skipped.
-After Phase 1, the remaining order is Phase 3 → Phase 4 → Phase 5 → Phase 6.
+IN PROGRESS: Phase 1 — calculator correctness and readability bundle.
+PRIORITY NOW: finish Phase 1 before starting any later phase. No schema change
+in Phase 1. Phase 2 is MingMing data import; start it only after the maintainer
+records its issue and data-policy approval. After Phase 1, the remaining order
+is Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6.
 
 Rules for every phase:
 
@@ -56,31 +56,37 @@ Rules for every phase:
   user reported an install; Buddy and CI observed no installation and make no
   installation claim.
 
-## Phase 1 — NEXT / PRIORITY NOW — Calculator correctness bundle
+## Phase 1 — IN PROGRESS / PRIORITY NOW — Calculator correctness and readability bundle
 
 Phase 1 is immediate next. Do not start Phase 3, Phase 4, Phase 5, or Phase 6
 before it lands. Do not add MingMing data import or any schema change here.
 
-- **BIG:** NEWS2 conditional SpO₂ scale visibility/validation.
+- **BIG:** NEWS2 conditional SpO₂ scale visibility/validation and readable
+  calculator text for native and imported detail surfaces.
 - **FIX 1:** Wells PE half-point score formatting.
-- **FIX 2:** Anion-gap albumin marked optional.
-- **Verify:** Focused JVM evaluator tests, then the full JVM suite and
-  Android-test compilation.
-- **Deferred:** New score datasets and schema changes.
+- **FIX 2:** Anion-gap albumin optional; visible-field errors stay visible with
+  field labels instead of being filtered out of the error card.
+- **Verify:** `CalculatorTextTest`, focused JVM evaluator/registry tests, then
+  the full JVM suite and Android-test compilation.
+- **Deferred:** New score datasets and schema changes; MingMing data import
+  remains Phase 2.
 
-## Phase 2 — SKIPPED FOR NOW (Q-Bank deep-link and AMBOSS routing)
+## Phase 2 — GATED — MingMing data import
 
-> Skipped by maintainer decision (2026-11-30). Do not implement or push this
-> phase in the current run; the detail below is kept for reference only.
+> Blocked until the maintainer records the issue and explicit data-policy
+> approval. Plan preparation only: no import code, bundled data, or schema
+> edits before that approval is recorded.
 
-- **BIG:** Preserve qbank `<bank>:<qid>` identity through global search/deep
-  links without touching `SearchResult`.
-- **FIX 1:** AMBOSS CSV/query filtering at read time; no CSV edits or new
-  columns.
-- **FIX 2:** Q-Bank family label/grouping from existing bank/id fields.
-- **Verify:** JVM `SearchBankRoutingTest`, the full JVM suite, and Android-test
-  compilation.
-- **Deferred:** Licensed question content and live provider credentials.
+- **BIG:** Import approved MingMing calculator/reference content through the
+  existing catalog and local-content seams.
+- **FIX 1:** Keep imported source identity, display text, and search text
+  readable without adding schema fields or committing licensed content.
+- **FIX 2:** Preserve existing catalog filtering, availability states, and
+  deep-link routing for the imported entries.
+- **Verify:** Isolated-fixture JVM import/catalog tests, then the full JVM
+  suite and Android-test compilation.
+- **Gate:** Maintainer-recorded issue and data-policy approval before any
+  implementation or push.
 
 ## Phase 3 — QBank review page + incorrect pool/resume
 
@@ -96,7 +102,7 @@ before it lands. Do not add MingMing data import or any schema change here.
 
 - **BIG:** Render Rhino-generated `ResultBand` labels/colors using the existing
   `ResultBand` model.
-- **FIX 1:** Clean calculator HTML/preview text with a pure helper.
+- **FIX 1:** Reuse the Phase 1 `CalculatorText` helper for Rhino/preview text.
 - **FIX 2:** Preserve calculator catalog filters across navigation.
 - **Verify:** `RhinoResultBandTest`, `CalculatorTextTest`, the full JVM suite,
   and Android-test compilation.
@@ -125,6 +131,6 @@ before it lands. Do not add MingMing data import or any schema change here.
 
 Explicitly deferred beyond these phases: AI walkthroughs, exam score prediction,
 new bundled datasets, persisted favorites/recents, all 193 imported calculators,
-MingMing data import, and any new schema field. Each needs its own issue,
-approval, and data-policy review; MingMing data import needs its own issue and
-data-policy approval before any import work starts.
+and any new schema field. Each needs its own issue, approval, and data-policy
+review. MingMing data import is Phase 2, not deferred beyond these phases, and
+starts only after the maintainer records its issue and data-policy approval.
