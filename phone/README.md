@@ -4,6 +4,8 @@ MedOS is a native Kotlin/Jetpack Compose Android application that reads installe
 
 This document describes the `1.2.0` application behavior. Deeper implementation and schema notes are in [`docs/search-and-reader-architecture.md`](docs/search-and-reader-architecture.md).
 
+When an Android release is available, sign in with a GitHub account that has repository access and download the maintainer-signed APK from [GitHub Releases](https://github.com/sarangdoctor/Living-Book/releases). Obtain your authorized content pack and its passwords separately. To build and test from source, follow the [Android contributor setup](CONTRIBUTING.md#join-and-build).
+
 ## Passwords for installed content
 
 Encrypted items need a password on this device after this update. Open **Content passwords**

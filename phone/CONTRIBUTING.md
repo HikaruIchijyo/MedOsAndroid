@@ -24,14 +24,22 @@ Pick the work areas together based on experience and interest. Record each task'
    ```
 
 3. After the Android baseline is merged, use `main` for new tasks. For a first look before the merge, run `git switch --track origin/codex/android-collaboration`. Keep review of the baseline in its pull request.
-4. Open `Living-Book/phone` in Android Studio. Use its bundled JDK, install Android SDK Platform 37 through SDK Manager, and let Gradle sync.
-5. From `phone/`, run the debug build and JVM tests. On macOS or Linux, use `./gradlew`.
+4. Install Android Studio and open `Living-Book/phone`. In SDK Manager, install Android SDK Platform 37. Use Android Studio’s bundled JDK for Gradle and let Gradle sync. Android Studio records the SDK directory as `sdk.dir` in the Git-ignored `phone/local.properties`. See the [Android SDK setup guide](https://developer.android.com/about/versions/17/setup-sdk).
+5. From a terminal at the repository root, set `JAVA_HOME` to the bundled JDK and run the Gradle wrapper. Adjust the example path to match your Android Studio installation. On macOS or Linux, enter `phone/` and use `./gradlew` with the same Gradle tasks.
 
    ```powershell
-   .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+   Set-Location phone
+   $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+   .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
    ```
 
-Use an emulator with synthetic fixtures for smoke testing. The debug APK is under `phone/app/build/outputs/apk/debug/`. Laptop pairing and its live TLS tests require a desktop build that supports the Android companion protocol. See the [Android README](README.md) and [testing guide](docs/testing.md) for details.
+For command-line setup, set `ANDROID_HOME` to your installed SDK directory, or copy [`local.properties.example`](local.properties.example) to `phone/local.properties` and set `sdk.dir`. Use an unquoted absolute path with forward slashes in `local.properties` on Windows. See the [Android SDK environment variable reference](https://developer.android.com/tools/variables).
+
+Gradle signs debug builds automatically with a local debug key. Install `phone/app/build/outputs/apk/debug/app-debug.apk` on a disposable emulator and use synthetic fixtures for smoke testing. Laptop pairing and its live TLS tests require a desktop build that supports the Android companion protocol. See the [Android README](README.md) and [testing guide](docs/testing.md) for details.
+
+### Release signing for maintainers
+
+For an approved release, the maintainer copies [`keystore.properties.example`](keystore.properties.example) to the Git-ignored `phone/keystore.properties` and fills in the four values locally. Set `storeFile` to the private keystore’s absolute path, using forward slashes on Windows. Gradle resolves relative paths from `phone/app`. If the `storeFile` property is omitted, Gradle defaults to `../medos-release.jks`, which resolves to `phone/medos-release.jks`. If `phone/keystore.properties` is absent, Gradle produces an unsigned release APK. Keep the production `.jks` and filled-in `keystore.properties` private.
 
 ## One task from issue to merge
 
