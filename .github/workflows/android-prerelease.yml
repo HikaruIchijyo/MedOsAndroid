@@ -1,0 +1,218 @@
+name: Android prerelease (minified)
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BASE_VERSION: "1.2.1"
+  EXPECTED_CERT_SHA256: "DE:04:AC:5E:4C:B5:31:E2:23:43:1A:CA:BE:E2:A7:7C:D4:8D:CC:93:A9:C4:65:F8:F5:8A:5A:07:E7:6D:D6:F1"
+
+jobs:
+  check:
+    name: Guard and host-JVM checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Accept SDK licences and install the compile platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+
+          # yes exits on SIGPIPE once sdkmanager stops reading; disable pipefail
+          # only inside this subshell so that signal cannot fail the job.
+          (
+            set +o pipefail
+            yes | "$sdkmanager" --licenses > /dev/null
+          )
+          "$sdkmanager" --install "platforms;android-37.0" "build-tools;35.0.0"
+
+      - name: Reject tracked data, signing, and local-config files
+        shell: bash
+        run: |
+          set -euo pipefail
+          matches="$(git ls-files | grep -Ei '(^|/)([^/]*\.(db|sqlite|sqlite3|zip|part|keystore|jks|pem|p12)|\.env[^/]*|local\.properties|keystore\.properties)$' || true)"
+          forbidden=()
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            case "$path" in
+              *.example) continue ;; # documented example env templates, no credentials
+              app/chrome-extension/*.zip) continue ;; # tracked extension source archives
+              phone/app/src/test/resources/companion/*.pem) continue ;; # synthetic TLS fixtures
+            esac
+            forbidden+=("$path")
+          done <<< "$matches"
+          if [ "${#forbidden[@]}" -gt 0 ]; then
+            printf 'Forbidden tracked data, signing, or local-config files:\n%s\n' "${forbidden[@]}"
+            exit 1
+          fi
+
+      - name: Host-JVM unit tests (fresh run)
+        working-directory: phone
+        run: ./gradlew :app:testDebugUnitTest --rerun-tasks --no-daemon
+
+      - name: Compile Android instrumentation tests (no device)
+        working-directory: phone
+        run: ./gradlew :app:compileDebugAndroidTestKotlin --no-daemon
+
+  android:
+    name: Minified release APK and signature evidence
+    needs: check
+    runs-on: ubuntu-latest
+    outputs:
+      check_result: ${{ needs.check.result }}
+      apksigner_result: ${{ steps.verify.outputs.apksigner_result }}
+      cert_fingerprint: ${{ steps.verify.outputs.cert_fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Accept SDK licences and install the build platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+
+          # yes exits on SIGPIPE once sdkmanager stops reading; disable pipefail
+          # only inside this subshell so that signal cannot fail the job.
+          (
+            set +o pipefail
+            yes | "$sdkmanager" --licenses > /dev/null
+          )
+          "$sdkmanager" --install "platforms;android-37.0" "build-tools;35.0.0"
+
+      - name: Decode maintainer signing keystore from repository secrets
+        shell: bash
+        env:
+          MEDOS_KEYSTORE_BASE64: ${{ secrets.MEDOS_KEYSTORE_BASE64 }}
+          MEDOS_STORE_PASSWORD: ${{ secrets.MEDOS_STORE_PASSWORD }}
+          MEDOS_KEY_ALIAS: ${{ secrets.MEDOS_KEY_ALIAS }}
+          MEDOS_KEY_PASSWORD: ${{ secrets.MEDOS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in MEDOS_KEYSTORE_BASE64 MEDOS_STORE_PASSWORD MEDOS_KEY_ALIAS MEDOS_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required repository secret $name"
+              exit 1
+            fi
+          done
+          keystore="$RUNNER_TEMP/medos-release.jks"
+          printf '%s' "$MEDOS_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=$MEDOS_STORE_PASSWORD"
+            echo "keyAlias=$MEDOS_KEY_ALIAS"
+            echo "keyPassword=$MEDOS_KEY_PASSWORD"
+          } > phone/keystore.properties
+
+      - name: Assemble minified release APK
+        working-directory: phone
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Verify signature and collect release evidence
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          signer="$(find "$sdk_root/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          apk="phone/app/build/outputs/apk/release/app-release.apk"
+          "$signer" verify --print-certs "$apk" | tee certs.txt
+          fingerprint="$(awk '/SHA-256 digest:/ {print $NF; exit}' certs.txt | tr -d '\r')"
+          if [ -z "$fingerprint" ]; then
+            echo "::error::apksigner did not report a certificate SHA-256 digest"
+            exit 1
+          fi
+          # apksigner prints hex without colons; the pinned value is human-readable
+          # with colons. Compare only the hex digits, case-insensitively.
+          actual_hex="$(printf '%s' "$fingerprint" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          expected_hex="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          if [ "$actual_hex" != "$expected_hex" ]; then
+            echo "::error::Unexpected APK signing certificate: $fingerprint"
+            exit 1
+          fi
+          echo "apksigner_result=passed" >> "$GITHUB_OUTPUT"
+          echo "cert_fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          mkdir -p dist
+          cp "$apk" "dist/MedOS-1.2.1.${GITHUB_RUN_NUMBER}.apk"
+          cp phone/app/build/outputs/mapping/release/mapping.txt dist/mapping.txt
+          sha256sum "dist/MedOS-1.2.1.${GITHUB_RUN_NUMBER}.apk" > "dist/MedOS-1.2.1.${GITHUB_RUN_NUMBER}.apk.sha256"
+          rm -f certs.txt "$RUNNER_TEMP/medos-release.jks" phone/keystore.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: medos-prerelease
+          path: |
+            dist/MedOS-1.2.1.*.apk
+            dist/mapping.txt
+            dist/*.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish prerelease (create or edit only)
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: medos-prerelease
+          path: dist
+
+      - name: Write release notes from observed job evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="dist/MedOS-1.2.1.${GITHUB_RUN_NUMBER}.apk"
+          digest="$(cat "${apk}.sha256")"
+          {
+            echo "MedOS 1.2.1 minified prerelease, CI run ${GITHUB_RUN_NUMBER}."
+            echo
+            echo "- Source commit: ${GITHUB_SHA}"
+            echo "- Host-JVM unit tests and Android-test compilation (check job): ${{ needs.android.outputs.check_result }}. No connected-device or emulator tests were run."
+            echo "- Release build: signed with the maintainer's private key decoded from repository secrets, not a throwaway CI key."
+            echo "- apksigner verify --print-certs: ${{ needs.android.outputs.apksigner_result }}. Certificate SHA-256: ${{ needs.android.outputs.cert_fingerprint }} (matched the pinned maintainer fingerprint)."
+            echo "- APK SHA256: ${digest}"
+            echo "- R8 mapping.txt is attached as a release asset."
+            echo "- No device installation or upgrade was performed by this workflow."
+          } > notes.md
+
+      - name: Create or edit prerelease and upload assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # This job only downloads artifacts, so there is no .git directory for
+          # gh to infer the repository from; give it the repository explicitly.
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="v1.2.1.${GITHUB_RUN_NUMBER}"
+          apk="dist/MedOS-1.2.1.${GITHUB_RUN_NUMBER}.apk"
+          title="MedOS 1.2.1 prerelease ${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --prerelease --title "$title" --notes-file notes.md
+          else
+            gh release create "$tag" --prerelease --title "$title" --notes-file notes.md
+          fi
+          # Never delete an existing release: only add or replace this run's assets.
+          gh release upload "$tag" "$apk" "dist/mapping.txt" "${apk}.sha256" --clobber

@@ -44,7 +44,7 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             // Only sign when keystore.properties is present; otherwise ship unsigned.
             if (keystorePropsFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
