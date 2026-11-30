@@ -1,0 +1,136 @@
+name: Contribution checks
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-summary:
+    name: PR summary
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate the pull request summary
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          PLACEHOLDERS = {"n/a", "na", "none", "pending", "tbd", "todo", "fill in", "not applicable"}
+
+          def supplied(text):
+              value = text.strip(" \t-*_`.:—–").lower()
+              return bool(re.search(r"\w", value)) and value not in PLACEHOLDERS
+
+          def sections(body):
+              fields = {}
+              heading = ("", "")
+              fence = ""
+              for line in re.sub(r"<!--.*?-->", "", body, flags=re.S).splitlines():
+                  if fence:
+                      if re.fullmatch(rf" {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}[ \t]*", line):
+                          fence = ""
+                      continue
+                  opening = re.match(r" {0,3}(```+|~~~+)", line)
+                  if opening:
+                      fence = opening[1]
+                      continue
+                  match = re.fullmatch(r" {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*", line)
+                  if match:
+                      level, title = match.groups()
+                      if len(level) <= 2:
+                          heading = (title, "")
+                      elif len(level) == 3:
+                          heading = (heading[0], title)
+                      continue
+                  fields.setdefault(heading, []).append(line)
+              return fields
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          fields = sections(event["pull_request"]["body"] or "")
+          issues = [
+              line for line in fields.get(("Issue", ""), [])
+              if re.fullmatch(r"\s*(?:Closes|Refs)[ \t]+#[1-9][0-9]*\s*", line, re.I)
+          ]
+          evidence = [
+              match[1] for line in fields.get(("Tests", ""), [])
+              if (match := re.fullmatch(r"\s*-\s+(?:PASS|FAIL|SKIP)\b(.*)", line, re.I))
+          ]
+          acknowledged = any(
+              re.fullmatch(r"\s*-\s+\[x\]\s+I followed CONTRIBUTING\.md\.\s*", line, re.I)
+              for line in fields.get(("Acknowledgement", ""), [])
+          )
+
+          errors = []
+          if len(issues) != 1:
+              errors.append("Under Issue, provide one Closes #123 or Refs #123 line.")
+          if not any(map(supplied, fields.get(("Changes", ""), []))):
+              errors.append("Under Changes, describe what changed and why.")
+          if not evidence or not all(map(supplied, evidence)):
+              errors.append("Under Tests, add PASS, FAIL, or SKIP bullets with the check and its result or reason.")
+          for section in ("Health", "Risk", "Rollback"):
+              if not any(map(supplied, fields.get(("Health, risk, and rollback", section), []))):
+                  errors.append(f"Complete the {section} subsection.")
+          if not acknowledged:
+              errors.append("Check the acknowledgement that you followed CONTRIBUTING.md.")
+          if errors:
+              for error in errors:
+                  print(f"::error::{error}")
+              sys.exit(1)
+          print("The pull request summary includes all required sections.")
+          PY
+
+  changed-files:
+    name: Changed-file checks
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out the proposed merge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check new paths, whitespace, and Python syntax
+        id: diff
+        shell: pwsh
+        run: python -I -B .github/scripts/check_diff.py 'HEAD^1' HEAD
+
+      - name: Check PowerShell syntax
+        if: ${{ !cancelled() && (steps.diff.outcome == 'success' || steps.diff.outcome == 'failure') }}
+        shell: pwsh
+        run: |
+          $manifest = Join-Path $env:RUNNER_TEMP 'medos-powershell-paths.json'
+          $paths = (Get-Content -LiteralPath $manifest -Encoding UTF8 -Raw | ConvertFrom-Json).paths
+          $failed = $false
+          foreach ($path in $paths) {
+            $file = Join-Path $env:GITHUB_WORKSPACE $path
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              $file, [ref]$tokens, [ref]$errors
+            )
+            foreach ($errorItem in $errors) {
+              $line = $errorItem.Extent.StartLineNumber
+              $id = $errorItem.ErrorId
+              Write-Host "  PowerShell syntax error in $path at line $line ($id)."
+              $failed = $true
+            }
+          }
+          Write-Host "Checked PowerShell syntax in $($paths.Count) changed file(s)."
+          if ($failed) {
+            Write-Host "::error::PowerShell syntax check failed. See this step's log for locations."
+            exit 1
+          }
