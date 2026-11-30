@@ -1,26 +1,28 @@
 # Download and upgrade MedOS
 
-Bookmark this page for the latest downloadable package for your platform. Sign in to GitHub with the account that accepted the Living-Book invitation. Installing the app does not require Git, Android Studio, or a GitHub token. If a download shows 404, check that you are signed into the invited account. [Repository invitation](https://github.com/sarangdoctor/Living-Book/invitations)
+Sign in to GitHub with the account that accepted the Living-Book invitation. Bookmark this page for current Windows and Mac downloads. If GitHub shows 404, check the account you are signed into. [Repository invitation](https://github.com/sarangdoctor/Living-Book/invitations)
 
-| Platform | GitHub download | Release status |
-| --- | --- | --- |
-| Android | A new signed GitHub update is pending review. Keep using the app you have installed. | Version 1.2.0 was a historical pre-release. [Android update status](https://github.com/sarangdoctor/Living-Book/issues/12) |
-| Windows | A GitHub update package is pending. Keep using the app you have installed. | 1.1.4 and 1.1.5 are source checkpoints. [Windows update status](https://github.com/sarangdoctor/Living-Book/issues/11) |
-| macOS | A GitHub installation package is pending. | [Mac handoff source and verification steps](https://github.com/sarangdoctor/Living-Book/blob/codex/windows-collaboration/docs/MAC-FRONTEND-HANDOFF.md) |
+## Desktop updates
 
-## Update on Android when a package is available
+| Your computer | Package status |
+| --- | --- |
+| Windows | GitHub update package pending. The 1.1.4 and 1.1.5 entries are source checkpoints. [Windows release work](https://github.com/sarangdoctor/Living-Book/issues/11) |
+| Mac with Apple silicon | Native update package pending. [Mac release work](https://github.com/sarangdoctor/Living-Book/issues/15) |
+| Mac with Intel | Native update package pending. [Mac release work](https://github.com/sarangdoctor/Living-Book/issues/15) |
 
-1. Keep your existing MedOS installation. Once the Android row links to an approved release, sign in to GitHub on your phone and download its signed APK.
-2. Open the downloaded file. If Android asks for permission to install from your browser or file manager, allow it for that app, install the update, and turn the permission off again if you enabled it.
-3. Choose **Update** when prompted. Reopen MedOS and check your saved progress. Android can update an existing copy when the app ID and signing identity match and the version is compatible.
-4. If Android reports an incompatible signature, refuses the update, or the installed version is newer, stop and keep your existing copy. Tell the maintainer your installed version and the error. Uninstalling can erase app data. [How Android app updates work](https://developer.android.com/google/play/app-updates)
+Keep using your current installation until your row links to a package. On a Mac, open the Apple menu and choose **About This Mac**. An Apple chip uses the Apple silicon download. An Intel processor uses the Intel download.
 
-For an optional integrity check, compare the downloaded APK's SHA-256 with the value in its release notes.
+### How a desktop update will work
 
-## Update on Windows when a package is available
+1. Open this page. New desktop builds will also link here from **Content Manager → Desktop updates**.
+2. Choose the download for your platform and check that the release supports the MedOS version you have installed.
+3. Download the app update while signed into GitHub in your browser. Open the supplied installer and confirm the existing MedOS installation it will update.
+4. The installer will verify and stage the program update. Reopen MedOS and check that your library, accounts, and study progress are present. Follow the release's recovery steps if Setup reports a problem.
 
-The Windows row will link to a versioned GitHub Release with the update file, supported starting versions, package checksum, and instructions. Follow that release's backup and installation steps. Open MedOS again and verify that your books, settings, and study progress are available. For now, use the [version index](VERSIONS.md) to inspect Windows source and original package records.
+The planned update package replaces program files and reuses the library and progress from your installed copy. GitHub hosts the downloads. The installer performs the upgrade on your computer. The maintainer publishes platform updates individually, so Windows and Mac can show different available versions.
 
-## How future updates appear here
+## Android
 
-The maintainer reviews a release, tests an upgrade from a supported older version, attaches the approved package to its own GitHub Release, and updates this page. Check this page again whenever you want to look for an update. Downloads are manual. The private repository uses your GitHub browser session for access, and the packages install on your device. [All GitHub Releases](https://github.com/sarangdoctor/Living-Book/releases)
+Android packages use a separate release workflow. For a signed private build supplied by the maintainer, open the APK on your phone and choose **Update** while keeping your existing MedOS installation. Android requires a matching app ID and signing identity. If it refuses the update, keep your existing copy and report the error. Uninstalling can erase its data. [How Android app updates work](https://developer.android.com/google/play/app-updates)
+
+See the [version index](VERSIONS.md) for past source checkpoints and package records.
