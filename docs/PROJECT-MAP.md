@@ -1,6 +1,6 @@
 # MedOS project map
 
-This page is the starting point for code navigation and historical research. The [version index](VERSIONS.md) links release assets, source checkpoints, and the supplied Windows installer records. The [contribution guide](../CONTRIBUTING.md) governs changes.
+This page is the starting point for code navigation and historical research. The [version index](VERSIONS.md) links release assets, source checkpoints, and the supplied Windows installer records. Use the [source library](SOURCE-LIBRARY.md) for development checkouts and recovered local work. The [contribution guide](../CONTRIBUTING.md) governs changes.
 
 ## Where the work lives
 
@@ -54,7 +54,7 @@ These refs were observed in the maintainer’s Git history while preparing this 
 | `medos-android-port-rebuild` | `46edd2f` | Original Android port starting point |
 | `codex/android-reliability` | `f09f5c4` | Android indexed search and content reliability |
 | `codex/fast-self-contained-installer` | `260f82e` | Early self-contained installation and cleanup |
-| `codex/installers-content-study` | `d869f00` | Integrated setup, readers, study, and private content work |
+| `codex/installers-content-study` | `57a941d` local tip, `d869f00` archived checkpoint | Integrated setup, readers, study, and private content work |
 | `codex/release-reliability` | `cb6967b` | Desktop 1.1.5 and Android 1.1.3 release candidate records |
 | `codex/ssd-setup-center` | `e3c82ba` | Offline SSD setup and verification |
 | `codex/task10-network-settings` | `35f539c` | Network settings implementation |
