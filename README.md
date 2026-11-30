@@ -4,6 +4,10 @@ MedOS is a local Windows app — Next.js frontend + FastAPI backend — for offl
 
 ---
 
+## Android development
+
+The native Android project lives in [`phone/`](phone/). See the [Android contribution guide](phone/CONTRIBUTING.md) for team roles, setup, and the issue-to-pull-request workflow.
+
 ## Quickstart: SSD / Copy-Paste Transfer
 
 **This is the primary way to move MedOS to a new PC.**

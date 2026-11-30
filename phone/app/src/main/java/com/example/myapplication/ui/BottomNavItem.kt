@@ -1,0 +1,36 @@
+package com.example.myapplication.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.graphics.vector.ImageVector
+
+enum class Screen {
+    Home,
+    Search,         // global unified search
+    Clinical,       // merged UTD + AMBOSS + Drugs
+    Calculators,
+    Qbank,
+    More,
+    // Sub-screens (not in bottom nav directly)
+    FirstAid,
+    Library,
+    Storage,        // manage on-device content: offload / download from desktop
+    UworldLibrary,  // UWorld reference library reader
+    Diseases,       // Clinic Consult disease reference + algorithm images
+    Emergency,      // Emergency/ACLS: walkable resuscitation algorithms + live code mode
+}
+
+sealed class BottomNavItem(
+    val screen: Screen,
+    val title: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
+) {
+    object Home        : BottomNavItem(Screen.Home,        "Home",        Icons.Outlined.Home,           Icons.Filled.Home)
+    object Search      : BottomNavItem(Screen.Search,      "Search",      Icons.Outlined.Search,         Icons.Filled.Search)
+    object Clinical    : BottomNavItem(Screen.Clinical,    "Clinical",    Icons.Outlined.MenuBook,       Icons.Filled.MenuBook)
+    object Calculators : BottomNavItem(Screen.Calculators, "Calculators", Icons.Outlined.Calculate,      Icons.Filled.Calculate)
+    object Qbank       : BottomNavItem(Screen.Qbank,       "QBank",       Icons.Outlined.School,         Icons.Filled.School)
+    object More        : BottomNavItem(Screen.More,        "More",        Icons.Outlined.MoreHoriz,      Icons.Filled.MoreHoriz)
+}

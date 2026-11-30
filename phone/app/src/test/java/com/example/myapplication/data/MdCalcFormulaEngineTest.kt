@@ -1,0 +1,341 @@
+package com.example.myapplication.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class MdCalcFormulaEngineTest {
+    @Test
+    fun structured_inputs_and_details_are_preserved() {
+        val definition = MdCalcDefinitionParser.parse(mdCalcFixtureJson()).single()
+
+        assertEquals("10514", definition.sourceId)
+        assertTrue(definition.fields.isNotEmpty())
+        assertEquals("Use only for the stated population.", definition.details.whenToUseText)
+        assertEquals("Primary citation", definition.references.first().text)
+        assertEquals("age >= 65 ? 2 : 0", definition.formula)
+        assertEquals("Age contributes two points at 65 years.", definition.equationLogicText)
+    }
+
+    @Test
+    fun unstructured_local_details_are_preserved_as_raw_text() {
+        val definition = MdCalcDefinitionParser.parse(
+            """{"id":"raw","details":"Local details that must remain visible."}"""
+        ).single()
+
+        assertEquals("Local details that must remain visible.", definition.details.rawText)
+    }
+
+    @Test
+    fun formula_returns_multiple_named_outputs_and_messages() {
+        val formula = """
+            var score = age >= 65 ? 2 : 0;
+            calc_output.push({name:'score', value:score, value_text:'points', message:'Risk <b>score</b>'});
+            calc_output.push({name:'age', value:age, value_text:'years', message:'Entered age'});
+        """.trimIndent()
+
+        val outputs = MdCalcFormulaEngine.evaluate(formula, mapOf("age" to 70.0))
+
+        assertEquals(listOf("2", "70"), outputs.map { it.value })
+        assertEquals(listOf("Risk score", "Entered age"), outputs.map { it.message })
+        assertEquals(listOf("score", "age"), outputs.map { it.name })
+    }
+
+    @Test
+    fun formula_cannot_access_java_classes_or_network_objects() {
+        listOf("java", "Packages", "Runtime", "ClassLoader", "fetch", "WebView", "socket").forEach { token ->
+            assertFormulaRejectedWith("blocked class or network access") {
+                MdCalcFormulaEngine.evaluate("$token;", emptyMap())
+            }
+        }
+    }
+
+    @Test
+    fun non_finite_input_is_rejected_before_formula_execution() {
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate("calc_output.push({name:'x', value:x});", mapOf("x" to Double.NaN))
+        }
+    }
+
+    @Test
+    fun malformed_output_entry_rejects_the_whole_formula() {
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate(
+                """
+                    calc_output.push({name:'valid', value:1});
+                    calc_output.push({name:'broken'});
+                """.trimIndent(),
+                emptyMap(),
+            )
+        }
+    }
+
+    @Test
+    fun nonfinite_output_rejects_the_whole_formula() {
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate("calc_output.push({name:'broken', value:NaN});", emptyMap())
+        }
+    }
+
+    @Test(timeout = 2_000)
+    fun infinite_loop_is_rejected_by_fixed_execution_budget() {
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate("while (true) {}", emptyMap())
+        }
+    }
+
+    @Test
+    fun each_evaluation_has_a_fresh_scope() {
+        MdCalcFormulaEngine.evaluate("var leaked = 7; calc_output.push({name:'ok', value:leaked});", emptyMap())
+
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate("calc_output.push({name:'leaked', value:leaked});", emptyMap())
+        }
+    }
+
+    @Test
+    fun unsigned_native_array_length_is_rejected_before_integer_conversion() {
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate("calc_output.length = 4294967295;", emptyMap())
+        }
+    }
+
+    @Test
+    fun excessive_int_sized_output_is_rejected_before_partial_reading() {
+        val formula = (0..64).joinToString("\n") { index ->
+            "calc_output.push({name:'result$index', value:$index});"
+        }
+        assertFormulaRejectedWith("too many") {
+            MdCalcFormulaEngine.evaluate(formula, emptyMap())
+        }
+    }
+
+    @Test
+    fun formula_source_and_input_count_are_bounded() {
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate(" ".repeat(40_000), emptyMap())
+        }
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate(
+                "calc_output.push({name:'x', value:1});",
+                (0..128).associate { "input$it" to it.toDouble() },
+            )
+        }
+    }
+
+    @Test(timeout = 5_000)
+    fun source_limit_sized_left_associative_expression_is_safely_rejected() {
+        val formula = List(16_384) { "1" }.joinToString("+") + ";"
+
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate(formula, emptyMap())
+        }
+    }
+
+    @Test(timeout = 5_000)
+    fun deeply_nested_expression_is_safely_rejected() {
+        val formula = "(".repeat(12_000) + "1" + ")".repeat(12_000)
+
+        assertFormulaRejected {
+            MdCalcFormulaEngine.evaluate(formula, emptyMap())
+        }
+    }
+
+    @Test
+    fun output_name_value_unit_and_message_lengths_are_bounded() {
+        listOf(
+            "calc_output.push({name:'${"n".repeat(257)}', value:1});",
+            "calc_output.push({name:'x', value:'${"v".repeat(1025)}'});",
+            "calc_output.push({name:'x', value:1, value_text:'${"u".repeat(257)}'});",
+            "calc_output.push({name:'x', value:1, message:'${"m".repeat(2049)}'});",
+        ).forEach { formula -> assertFormulaRejected { MdCalcFormulaEngine.evaluate(formula, emptyMap()) } }
+    }
+
+    @Test
+    fun native_allocation_primitives_are_rejected_before_execution() {
+        listOf(
+            "new Array(1000)",
+            "Array(1000)",
+            "'x'.repeat(1000)",
+            "[1,2].join('')",
+            "String.fromCharCode(65)",
+            "eval('1+1')",
+            "Function('return 1')()",
+        ).forEach { formula ->
+            assertFormulaRejectedWith("allocation") { MdCalcFormulaEngine.evaluate("$formula;", emptyMap()) }
+        }
+    }
+
+    @Test
+    fun computed_string_and_array_allocation_methods_are_unavailable_at_runtime() {
+        listOf(
+            "'x'['re' + 'peat'](3)",
+            "[1, 2]['jo' + 'in']('')",
+            "this['Str' + 'ing']['from' + 'CharCode'](65)",
+        ).forEach { expression ->
+            assertFormulaRejected {
+                MdCalcFormulaEngine.evaluate(
+                    "calc_output.push({name:'blocked', value:$expression});",
+                    emptyMap(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun constructor_and_prototype_chains_are_unavailable_at_runtime() {
+        listOf(
+            "({}).constructor.constructor('return 7')()",
+            "({})['con' + 'structor']['con' + 'structor']('return 7')()",
+            "({}).__proto__.constructor.constructor('return 7')()",
+            "({})['__' + 'proto__']['con' + 'structor']['con' + 'structor']('return 7')()",
+            "([])['con' + 'structor'](3).length",
+            "String.prototype.repeat.call('x', 3)",
+            "this['Str' + 'ing']['pro' + 'totype']['re' + 'peat'].call('x', 3)",
+        ).forEach { expression ->
+            assertFormulaRejected {
+                MdCalcFormulaEngine.evaluate(
+                    "calc_output.push({name:'blocked', value:$expression});",
+                    emptyMap(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun computed_global_constructor_reflection_and_evaluation_paths_are_unavailable() {
+        listOf(
+            "Obj" to "ect",
+            "Refl" to "ect",
+            "Pro" to "xy",
+            "Sym" to "bol",
+            "Fun" to "ction",
+            "ev" to "al",
+            "Arr" to "ay",
+            "Str" to "ing",
+        ).forEach { (prefix, suffix) ->
+            listOf(prefix + suffix, "this['$prefix' + '$suffix']").forEach { globalAccess ->
+                assertFormulaRejected {
+                    MdCalcFormulaEngine.evaluate(
+                        "if (typeof $globalAccess !== 'undefined') " +
+                            "calc_output.push({name:'blocked', value:1});",
+                        emptyMap(),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun hardened_runtime_retains_the_formula_language_subset() {
+        val outputs = MdCalcFormulaEngine.evaluate(
+            """
+                var adjusted = Math.max(score * 2, 3);
+                calc_output.push({name:'score', value:adjusted >= 4 ? adjusted : 0});
+            """.trimIndent(),
+            mapOf("score" to 2.0),
+        )
+
+        assertEquals(listOf("score"), outputs.map { it.name })
+        assertEquals(listOf("4"), outputs.map { it.value })
+    }
+
+    @Test
+    fun intermediate_string_growth_is_rejected_by_static_validation_before_execution() {
+        val formulas = listOf(
+            "var s='x'; for(var i=0;i<31;i++) s=s+s; calc_output.push({name:'x', value:s});",
+            "var a='x'; var b=a+a; var c=b+b; var d=c+c; var e=d+d; var f=e+e; " +
+                "var g=f+f; var h=g+g; var i=h+h; var j=i+i; var k=j+j; var l=k+k; " +
+                "var m=l+l; var n=m+m; var o=n+n; calc_output.push({name:'x', value:o});",
+            "var s='x'; var alias=s; alias=alias+alias; calc_output.push({name:'x', value:alias});",
+        )
+
+        formulas.forEach { formula ->
+            assertFormulaRejectedWith("static") { MdCalcFormulaEngine.evaluate(formula, emptyMap()) }
+        }
+    }
+
+    @Test
+    fun string_number_concatenation_and_dynamic_calls_are_statically_rejected() {
+        listOf(
+            "calc_output.push({name:'x', value:'risk ' + score});" to mapOf("score" to 4.0),
+            "var target=Math; target['max'](1,2); calc_output.push({name:'x', value:1});" to emptyMap(),
+            "var call=Math.max; call(1,2); calc_output.push({name:'x', value:1});" to emptyMap(),
+        ).forEach { (formula, inputs) ->
+            assertFormulaRejectedWith("static") { MdCalcFormulaEngine.evaluate(formula, inputs) }
+        }
+    }
+
+    @Test
+    fun focused_numeric_formula_corpus_remains_supported() {
+        val cases = listOf(
+            Triple("var score=age>=65?2:0; calc_output.push({name:'score',value:score});", mapOf("age" to 70.0), "2"),
+            Triple("var score=0; if(age>=65){score+=2;} calc_output.push({name:'score',value:score});", mapOf("age" to 70.0), "2"),
+            Triple("var ratio=weight/(height*height); calc_output.push({name:'ratio',value:ratio,value_text:'kg/m2'});", mapOf("weight" to 80.0, "height" to 2.0), "20"),
+            Triple("var result=Math.max(0,a-b); calc_output.push({name:'result',value:result,message:'Local result'});", mapOf("a" to 9.0, "b" to 4.0), "5"),
+        )
+
+        cases.forEach { (formula, inputs, expected) ->
+            assertEquals(expected, MdCalcFormulaEngine.evaluate(formula, inputs).single().value)
+        }
+    }
+
+    @Test
+    fun current_input_snapshot_invalidates_output_and_rejects_stale_completion() {
+        val first = ImportedCalculationState.initial(mapOf("age" to "70"))
+            .start(mapOf("age" to "70"))
+        val edited = first.inputsChanged(mapOf("age" to "71"))
+        val stale = edited.completeSuccess(
+            first.generation,
+            first.inputSnapshot,
+            listOf(ImportedCalculatorOutput("score", "2", "points", null)),
+        )
+
+        assertTrue(edited.outputs.isEmpty())
+        assertTrue(stale.outputs.isEmpty())
+        assertEquals(CalculatorExecutionStatus.VALIDATED, stale.status)
+    }
+
+    @Test
+    fun correctable_invalid_input_keeps_validated_status() {
+        val state = ImportedCalculationState.initial(mapOf("age" to ""))
+            .correctableError("Enter a finite number for every local input.")
+
+        assertEquals(CalculatorExecutionStatus.VALIDATED, state.status)
+        assertTrue(state.error!!.contains("finite"))
+        assertTrue(state.outputs.isEmpty())
+    }
+
+    private fun mdCalcFixtureJson() = """
+        {
+          "calculators": [{
+            "id": "10514",
+            "title": "Fixture score",
+            "inputs": [{"id":"age","label":"Age","type":"number","unit":"years"}],
+            "formula": "age >= 65 ? 2 : 0",
+            "equationLogicText": "Age contributes two points at 65 years.",
+            "details": {"whenToUseText":"Use only for the stated population.","notesText":"Local note."},
+            "references": [{"text":"Primary citation","url":"local://reference/1"}]
+          }]
+        }
+    """.trimIndent()
+
+    private fun assertFormulaRejected(block: () -> Unit) {
+        try {
+            block()
+            fail("Expected FormulaRejected")
+        } catch (_: FormulaRejected) {
+            // Expected rejection from the offline evaluator.
+        }
+    }
+
+    private fun assertFormulaRejectedWith(expectedMessage: String, block: () -> Unit) {
+        try {
+            block()
+            fail("Expected FormulaRejected")
+        } catch (error: FormulaRejected) {
+            assertTrue("Expected '$expectedMessage' but was '${error.message}'", error.message.orEmpty().contains(expectedMessage))
+        }
+    }
+}

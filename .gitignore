@@ -1,5 +1,6 @@
 # ── Large data files (rebuilt from scripts) ──────────────────────────────────
-data/
+/data/
+/app/backend/data/
 models/
 phone-data/
 
@@ -69,3 +70,14 @@ installer/build/
 *.mov
 *.avi
 *.mkv
+
+# Android local settings, build output, release signing, and installed content
+!/phone/tools/
+/phone/**/build/
+/phone/app/release/
+/phone/keystore.properties
+/phone/app/src/main/assets/data/
+/phone/*.apk
+*.jks
+*.keystore
+*.aab

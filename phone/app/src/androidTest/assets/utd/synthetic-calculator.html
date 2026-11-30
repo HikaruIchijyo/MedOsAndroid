@@ -1,0 +1,25 @@
+<form id="fixture-calculator">
+  <label>Amount <input name="amount"></label>
+  <label>Multiplier
+    <select name="multiplier">
+      <option value="2">Double</option>
+      <option value="3">Triple</option>
+    </select>
+  </label>
+  <label>Result <input name="result" readonly></label>
+  <p id="fixture-status" role="status"></p>
+</form>
+<script>
+  function calculateFixture() {
+    var form = document.getElementById('fixture-calculator');
+    var fields = form.elements;
+    var value = Number(fields.amount.value);
+    var valid = fields.amount.value.trim() !== '' && Number.isFinite(value) && value > 0;
+    fields.result.value = valid ? String(value * Number(fields.multiplier.value)) : '';
+    document.getElementById('fixture-status').textContent = valid ? '' : 'Enter a positive amount';
+  }
+  var calculator = document.getElementById('fixture-calculator');
+  calculator.elements.amount.addEventListener('change', calculateFixture);
+  calculator.elements.amount.addEventListener('blur', calculateFixture);
+  calculator.elements.multiplier.addEventListener('change', calculateFixture);
+</script>

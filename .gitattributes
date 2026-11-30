@@ -3,3 +3,4 @@
 *.ps1  text eol=crlf
 *.vbs  text eol=crlf
 *.cmd  text eol=crlf
+/phone/gradlew text eol=lf
