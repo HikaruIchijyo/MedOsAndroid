@@ -7,7 +7,7 @@ Use this page to find the current source, compare past versions, and identify an
 | Area | Where to work | Owner |
 | --- | --- | --- |
 | Windows app and setup | [Windows collaboration branch](https://github.com/sarangdoctor/Living-Book/tree/codex/windows-collaboration). The app is in `app/`, and its Windows setup code is in `setup_center/` and the root launch scripts. | Sanjay decides release scope and merges reviewed work. |
-| Android app | [Android collaboration branch](https://github.com/sarangdoctor/Living-Book/tree/codex/android-collaboration). App version 1.2.0, build 5, in `phone/`. | Android contributors claim one issue each. See the [Android contribution guide](https://github.com/sarangdoctor/Living-Book/blob/codex/android-collaboration/phone/CONTRIBUTING.md). |
+| Android app | [Android collaboration branch](https://github.com/sarangdoctor/Living-Book/tree/codex/android-collaboration). App version 1.2.1, build 6, in `phone/`. | Android contributors claim one issue each. See the [Android contribution guide](https://github.com/sarangdoctor/Living-Book/blob/codex/android-collaboration/phone/CONTRIBUTING.md). |
 | Contributor installer and updater | Use a Windows installer issue for wrapper source, build instructions, and isolated install and rollback tests. | Abdul Rahim can provide provenance for the supplied executables. |
 
 Once reviewed source lands on `main`, start each new task from `main`. Put the owner, area, target version, and how to verify the result in its issue. Give an AI coding tool that issue and the task branch. Request one review before merging.
@@ -21,8 +21,9 @@ Once reviewed source lands on `main`, start each new task from `main`. Put the o
 | 1.1.2 | [Release](https://github.com/sarangdoctor/Living-Book/releases/tag/android-source-v1.1.2) | [1.1.2 source](https://github.com/sarangdoctor/Living-Book/tree/android-source-v1.1.2) |
 | 1.1.3 candidate | [Release](https://github.com/sarangdoctor/Living-Book/releases/tag/android-source-v1.1.3) | [1.1.3 source](https://github.com/sarangdoctor/Living-Book/tree/android-source-v1.1.3) |
 | 1.2.0 | [Release](https://github.com/sarangdoctor/Living-Book/releases/tag/android-source-v1.2.0) | [1.2.0 source](https://github.com/sarangdoctor/Living-Book/tree/android-source-v1.2.0) |
+| 1.2.1, build 6 | Maintainer distributes the signed APK directly. [Build and upgrade verification](https://github.com/sarangdoctor/Living-Book/pull/17). | [Exact build source](https://github.com/sarangdoctor/Living-Book/tree/22a0d4a985323c108a2c2623ed40200050618219) |
 
-The [Android source history](https://github.com/sarangdoctor/Living-Book/tree/codex/android-source-history) records original commit IDs for comparisons. Historical source checkpoints are for review. The release notes record each retained APK's SHA-256. These pre-releases are historical records. Use the [upgrade guide](UPGRADES.md) to find the recommended update.
+The [Android source history](https://github.com/sarangdoctor/Living-Book/tree/codex/android-source-history) records original commit IDs for comparisons. Historical source checkpoints are for review. The release notes record each retained APK's SHA-256. The GitHub APK entries above are historical pre-releases. Use the [upgrade guide](UPGRADES.md) for the current distribution instructions.
 
 ## Windows builds and supplied executables
 

@@ -14,7 +14,7 @@ Keep using your current installation until your row links to a package. On a Mac
 
 ### How a desktop update will work
 
-1. Open this page. New desktop builds will also link here from **Content Manager → App update**.
+1. Open this page. New desktop builds will also link here from **Content Manager → Desktop updates**.
 2. Choose the download for your platform and check that the release supports the MedOS version you have installed.
 3. Download the app update while signed into GitHub in your browser. Open the supplied installer and confirm the existing MedOS installation it will update.
 4. The installer will verify and stage the program update. Reopen MedOS and check that your library, accounts, and study progress are present. Follow the release's recovery steps if Setup reports a problem.
