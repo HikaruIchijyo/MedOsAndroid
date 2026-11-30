@@ -1,8 +1,8 @@
-# MedOS Android 1.2.0
+# MedOS Android 1.2.1
 
 MedOS is a native Kotlin/Jetpack Compose Android application that reads installed medical content directly from local SQLite databases, PDFs, images, and JSON catalogs. Article reading, search, calculators, drug tools, QBank, First Aid, and ACLS do not depend on the MedOS desktop backend.
 
-This document describes the `1.2.0` application behavior. Deeper implementation and schema notes are in [`docs/search-and-reader-architecture.md`](docs/search-and-reader-architecture.md).
+This document describes the `1.2.1` application behavior. Deeper implementation and schema notes are in [`docs/search-and-reader-architecture.md`](docs/search-and-reader-architecture.md).
 
 When an Android release is available, sign in with a GitHub account that has repository access and download the maintainer-signed APK from [GitHub Releases](https://github.com/sarangdoctor/Living-Book/releases). Obtain your authorized content pack and its passwords separately. To build and test from source, follow the [Android contributor setup](CONTRIBUTING.md#join-and-build).
 
@@ -28,7 +28,7 @@ on this device** and re-enter your pack's passwords. A restored device requires 
 ## Identity and upgrade warnings
 
 - Application ID and namespace: `com.example.myapplication`
-- Version: `1.2.0` (`versionCode 5`)
+- Version: `1.2.1` (`versionCode 6`)
 - Minimum Android version: API 28
 - Target API: 35; compile API: 37
 - Primary data root: `/sdcard/Android/data/com.example.myapplication/files/data`

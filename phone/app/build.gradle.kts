@@ -25,8 +25,8 @@ android {
         // androidx.pdf (the PDF reading surface) supports API 28+.
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
