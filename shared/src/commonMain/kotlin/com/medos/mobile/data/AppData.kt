@@ -1,10 +1,7 @@
 package com.medos.mobile.data
 
 import androidx.compose.runtime.*
-import com.medos.mobile.applicationScope
 import com.medos.mobile.ui.theme.ThemeMode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -146,6 +143,14 @@ class AppData(
     var activeQuizQuestionId by mutableStateOf<Int?>(null)
     /** Set when a stale Q-Bank recent falls back to the picker, to preselect its family once. */
     var activeQuizFamily by mutableStateOf<String?>(null)
+    /**
+     * One-shot marker: the Q-Bank ids currently in [activeQuizBankId] and friends were written for
+     * the route being shown (a deep link, a restored route, or an explicit Home shortcut), not left
+     * over from a previous visit. The shell consumes it on that route change so plain shell
+     * navigation to `qbank` can clear stale detail state without erasing a real deep link.
+     */
+    var qbankRoutePopulated by mutableStateOf(false)
+
     /** Optional system filter for the next block; null = the whole subject. */
     var activeQuizSystemId by mutableStateOf<Int?>(null)
     /** Q-Bank block size: -1 = all, otherwise the exact number of questions in the block. */
@@ -195,7 +200,7 @@ class AppData(
         val raw = listOf(
             bankId, subjectId ?: -1, questionId ?: -1, if (activeQuizTutor) 1 else 0, activeQuizBlockSize, persistedAt, ids,
         ).joinToString("|")
-        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(QuizResumeKey, raw) } }
+        SaveWriter.enqueue(storage, listOf(QuizResumeKey to raw))
     }
 
     private fun restoreQuizSession() {
@@ -304,7 +309,8 @@ class AppData(
     }
 
     private fun saveBookProgress() {
-        runCatching { storage?.write(BookProgressKey, TabsJson.encodeToString(bookProgress.values.toList())) }
+        val raw = TabsJson.encodeToString(bookProgress.values.toList())
+        SaveWriter.enqueue(storage, listOf(BookProgressKey to raw))
     }
 
     /** Page a saved PDF highlight wants to jump to; consumed by the PDF reader on entry. */
@@ -314,13 +320,13 @@ class AppData(
     fun jumpToPdfHighlight(path: String, page: Int) {
         activeBook = LibraryFile(path, path.substringAfterLast('/'), 0L, packEntryKind(path), "On this device")
         pendingPdfPage = page
-        runCatching { storage?.write(ActiveBookKey, path) }
+        SaveWriter.enqueue(storage, listOf(ActiveBookKey to path))
     }
 
     /** Remember the selected book by path so a restored "book" tab still shows the real file. */
     fun selectBook(book: LibraryFile?) {
         activeBook = book
-        runCatching { storage?.write(ActiveBookKey, book?.path.orEmpty()) }
+        SaveWriter.enqueue(storage, listOf(ActiveBookKey to book?.path.orEmpty()))
     }
 
     private fun restoreActiveBook() {
@@ -382,7 +388,8 @@ class AppData(
     }
 
     private fun saveHighlights() {
-        runCatching { storage?.write(HighlightsKey, TabsJson.encodeToString(highlights.toList())) }
+        val raw = TabsJson.encodeToString(highlights.toList())
+        SaveWriter.enqueue(storage, listOf(HighlightsKey to raw))
     }
 
     /** Newest first. */
@@ -491,7 +498,8 @@ class AppData(
     }
 
     private fun saveCalcHistory() {
-        runCatching { storage?.write(CalcHistoryKey, TabsJson.encodeToString(calcHistory.toList())) }
+        val raw = TabsJson.encodeToString(calcHistory.toList())
+        SaveWriter.enqueue(storage, listOf(CalcHistoryKey to raw))
     }
 
     /** Record a search the user actually ran; repeated terms move back to the front. */
@@ -525,7 +533,7 @@ class AppData(
 
     private fun saveRecentSearches() {
         val raw = TabsJson.encodeToString(recentSearches.toList())
-        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(RecentSearchesKey, raw) } }
+        SaveWriter.enqueue(storage, listOf(RecentSearchesKey to raw))
     }
 
     /** Note that the user opened this content; the same item moves back to the front. */
@@ -564,7 +572,7 @@ class AppData(
 
     private fun saveRecentItems() {
         val raw = TabsJson.encodeToString(recentItems.toList())
-        applicationScope().launch(Dispatchers.IO) { runCatching { storage?.write(RecentItemsKey, raw) } }
+        SaveWriter.enqueue(storage, listOf(RecentItemsKey to raw))
     }
 
     private fun restoreLibrary() {
@@ -581,11 +589,13 @@ class AppData(
     }
 
     private fun saveBookmarks() {
-        runCatching { storage?.write(BookmarksKey, TabsJson.encodeToString(bookmarks.toList())) }
+        val raw = TabsJson.encodeToString(bookmarks.toList())
+        SaveWriter.enqueue(storage, listOf(BookmarksKey to raw))
     }
 
     private fun saveNotes() {
-        runCatching { storage?.write(NotesKey, TabsJson.encodeToString(notes.toList())) }
+        val raw = TabsJson.encodeToString(notes.toList())
+        SaveWriter.enqueue(storage, listOf(NotesKey to raw))
     }
     /**
      * Open [tab], or focus it when it is already open. The live title and preview replace what the
@@ -683,12 +693,9 @@ class AppData(
         // second tab action cannot tear the tabs/active-tab pair apart.
         val rawTabs = TabsJson.encodeToString(openTabs.toList())
         val rawActive = activeTabId.orEmpty()
-        applicationScope().launch(Dispatchers.IO) {
-            runCatching {
-                storage?.write(TabsKey, rawTabs)
-                storage?.write(ActiveTabKey, rawActive)
-            }
-        }
+        // One job keeps the two writes adjacent in the single queue: a later tab action cannot
+        // slip between them and leave tabs/active-tab pointing at different sessions.
+        SaveWriter.enqueue(storage, listOf(TabsKey to rawTabs, ActiveTabKey to rawActive))
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.medos.mobile.data
 
+import kotlinx.coroutines.runBlocking
+
 /**
  * Regression for the startup NPE that made MedOS crash before its first frame on any phone with
  * saved data. `AppData` used to call its restore methods from an init block placed above the
@@ -34,6 +36,8 @@ object AppDataRestoreSelfTest {
         // Tabs are off by default now; this restore path is only reachable when the user enabled them.
         first.openNextAsTab = true
         first.openTab(OpenTab("reader:12", "Sepsis", "Clinical", "reader:12", OpenTab.KIND_READER))
+        // Saves are ordered on the global writer; drain it before reading them back as session two.
+        runBlocking { SaveWriter.flush() }
 
         // Second session: the constructor used to throw NPE here. The app defers these reads to IO;
         // the self-test drives the same ordered restore explicitly.

@@ -445,6 +445,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // only an in-progress block still asks before discarding the session.
     var questionBlockFinished by remember { mutableStateOf(false) }
     val route = router.route
+    // Navigation callbacks live below the route-change effects; keep the current route current
+    // there so a Home shortcut that targets the screen already on screen can drop its one-shot
+    // marker instead of leaving it for the next navigation to consume.
+    val routeLatest = rememberUpdatedState(route)
     LaunchedEffect(route) {
         questionBlockFinished = false
         // An origin applies only while its route is on screen. Switching to any other screen
@@ -468,17 +472,57 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         data.activeQuizSystemId != null || data.activeQuizQuestionId != null ||
         data.activeQuizFamily != null
     val qbankDetailRoute = route == "question" || route.startsWith("question:") ||
-        route.startsWith("qbank:") ||
-        (route == "qbank" && (data.activeQuizBankId != null || data.activeQuizSubjectId != null ||
-            data.activeQuizSystemId != null || data.activeQuizQuestionId != null))
+        route.startsWith("qbank:")
     val showBar = !focus && topLevel && !inQBankDetail && route in pinnedRoutes
+
+    // Resolve a question route against the live banks, falling back to the path key of the recent
+    // that owns it. A re-import renumbers numeric ids but not the path key, so a restored/tapped
+    // route with stale ids still opens the right bank instead of pruning a valid recent (BUGFIX).
+    val questionResolves: (String) -> QuizRecentResolution? = { r ->
+        val banks = repoData.quizBanks
+        banks.resolveLegacyQuestionRoute(r)
+            ?: data.recentItems.firstOrNull { it.route == r }?.targetKey?.takeIf { it.isNotBlank() }
+                ?.let { banks.resolveQuizRecent(it) }
+    }
+
+    // Validate a tapped or restored `question:` route only after the live bank list has loaded.
+    // Every state write for this route — activeQuiz ids, family preselection, stale-recent removal —
+    // happens here in a coroutine, never during composition, where an empty cold-start bank list
+    // used to prune valid recents before the packs were read (BUGFIX). This effect runs before the
+    // cleanup below, which consumes the marker once the route has taken ownership of the ids.
+    LaunchedEffect(route, repoData.revision > 0) {
+        if (!route.startsWith("question:") || repoData.revision == 0) return@LaunchedEffect
+        val resolved = questionResolves(route)
+        if (repoData.quizBanks.isNotEmpty()) {
+            data.logEvent(
+                Diagnostics.Phase.NAV, "route_validate", target = Diagnostics.sanitizeRelPath(route),
+                kv = Diagnostics.sanitizeKv("resolved" to (resolved != null)),
+                out = if (resolved != null) Diagnostics.Out.OK else Diagnostics.Out.WARN,
+                reason = if (resolved != null) Diagnostics.Reason.NONE else Diagnostics.Reason.NAV_STALE_ROUTE,
+            )
+        }
+        if (resolved != null) {
+            data.qbankRoutePopulated = true
+            data.activeQuizBankId = resolved.bankId
+            data.activeQuizSubjectId = resolved.subjectId
+            data.activeQuizQuestionId = route.removePrefix("question:").split(":").getOrNull(2)?.toIntOrNull()
+        } else if (repoData.quizBanks.isNotEmpty()) {
+            // Genuinely stale: live banks loaded and no match. Preselect its family and drop it.
+            // The route itself is still a question detail route, so nothing clears the hint here.
+            val stale = data.recentItems.firstOrNull { it.route == route }
+            data.activeQuizFamily = stale?.targetKey?.let(QuizRecent::familyOf).orEmpty().ifBlank { null }
+            if (stale != null) data.removeRecent(stale)
+        }
+    }
 
     // Leaving a question block through the shell (dock, tab, deep link target, etc.) bypasses
     // QBankScreen's own back handler. Clear stale Q-Bank detail state so the dock cannot be
-    // hidden on the screen we land on. A qbank/question deep link or restored question route
-    // keeps its ids: those are the routes that need them.
-    LaunchedEffect(route) {
-        if (!qbankDetailRoute && inQBankDetail) {
+    // hidden on the screen we land on. A plain `qbank` reached through a deep link or an explicit
+    // Home shortcut carries the one-shot marker; everything else on plain `qbank` is stale.
+    LaunchedEffect(route, repoData.revision > 0) {
+        val populated = data.qbankRoutePopulated
+        data.qbankRoutePopulated = false
+        if (!qbankDetailRoute && inQBankDetail && !populated) {
             data.activeQuizBankId = null
             data.activeQuizSubjectId = null
             data.activeQuizQuestionId = null
@@ -575,43 +619,6 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
         if (!content) data.clearActiveTab()
     }
 
-    // Resolve a question route against the live banks, falling back to the path key of the recent
-    // that owns it. A re-import renumbers numeric ids but not the path key, so a restored/tapped
-    // route with stale ids still opens the right bank instead of pruning a valid recent (BUGFIX).
-    val questionResolves: (String) -> QuizRecentResolution? = { r ->
-        val banks = repoData.quizBanks
-        banks.resolveLegacyQuestionRoute(r)
-            ?: data.recentItems.firstOrNull { it.route == r }?.targetKey?.takeIf { it.isNotBlank() }
-                ?.let { banks.resolveQuizRecent(it) }
-    }
-
-    // Validate a tapped or restored `question:` route only after the live bank list has loaded.
-    // Every state write for this route — activeQuiz ids, family preselection, stale-recent removal —
-    // happens here in a coroutine, never during composition, where an empty cold-start bank list
-    // used to prune valid recents before the packs were read (BUGFIX).
-    LaunchedEffect(route, repoData.revision > 0) {
-        if (!route.startsWith("question:") || repoData.revision == 0) return@LaunchedEffect
-        val resolved = questionResolves(route)
-        if (repoData.quizBanks.isNotEmpty()) {
-            data.logEvent(
-                Diagnostics.Phase.NAV, "route_validate", target = Diagnostics.sanitizeRelPath(route),
-                kv = Diagnostics.sanitizeKv("resolved" to (resolved != null)),
-                out = if (resolved != null) Diagnostics.Out.OK else Diagnostics.Out.WARN,
-                reason = if (resolved != null) Diagnostics.Reason.NONE else Diagnostics.Reason.NAV_STALE_ROUTE,
-            )
-        }
-        if (resolved != null) {
-            data.activeQuizBankId = resolved.bankId
-            data.activeQuizSubjectId = resolved.subjectId
-            data.activeQuizQuestionId = route.removePrefix("question:").split(":").getOrNull(2)?.toIntOrNull()
-        } else if (repoData.quizBanks.isNotEmpty()) {
-            // Genuinely stale: live banks loaded and no match. Preselect its family and drop it.
-            val stale = data.recentItems.firstOrNull { it.route == route }
-            data.activeQuizFamily = stale?.targetKey?.let(QuizRecent::familyOf).orEmpty().ifBlank { null }
-            if (stale != null) data.removeRecent(stale)
-        }
-    }
-
     val tabHost = remember(data, setSheet) { TabHost({ data.openTabs.size }, { setSheet(SheetPage.OpenTabs) }) }
     // With browser tabs disabled there is no multi-tab switcher to show on the headers.
     val visibleTabHost = if (settings.browserTabs) tabHost else null
@@ -620,6 +627,10 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     // for every screen would invalidate the whole route content. rememberUpdatedState keeps the
     // bodies current while the references handed to screens stay the same.
     val openLatest = rememberUpdatedState<(String) -> Unit> { r ->
+        // A Home Q-Bank shortcut marked its ids for this navigation. If we are already on qbank no
+        // route-change effect will consume the marker, so drop it here instead of letting a later
+        // plain visit inherit it.
+        if (r == "qbank" && routeLatest.value == "qbank") data.qbankRoutePopulated = false
         // A topic list (DDx/Pathways) asks for its reader to be pushed so Back returns to the list.
         // Consume the one-shot request here, before any tab decision, so "Always open in tab" cannot
         // turn that reader into a tab with no way back.
@@ -639,6 +650,8 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     }
     val open = remember { { r: String -> openLatest.value(r) } }
     val openNewTabLatest = rememberUpdatedState<(String) -> Unit> { r ->
+        // Same marker housekeeping as a tap: no route change means no cleanup effect will consume it.
+        if (r == "qbank" && routeLatest.value == "qbank") data.qbankRoutePopulated = false
         // With browser tabs off, a long-press still just opens the item in place.
         data.openNextAsTab = settings.browserTabs
         if (settings.browserTabs && r in availableRoutes) router.tab(r) else router.push(r)
@@ -656,7 +669,6 @@ private fun PhoneApp(settings: AppSettings, vm: AppViewModel, data: AppData, rep
     val onSheet: (SheetPage) -> Unit = remember { { p: SheetPage -> onSheetLatest.value(p) } }
     // One provider for the whole app: long-press any text to copy it, search it, highlight it or
     // add a note, without each screen having to know how those actions are wired.
-    val routeLatest = rememberUpdatedState(route)
     val textActions = remember(data, open) {
         TextActions(
             onSearch = { text -> open("search:$text") },

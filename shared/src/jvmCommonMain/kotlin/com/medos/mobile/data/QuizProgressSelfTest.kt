@@ -1,5 +1,6 @@
 package com.medos.mobile.data
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Clock
 
 /**
@@ -55,7 +56,9 @@ object QuizProgressSelfTest {
         check("again requeued", again.attempts == 2 && again.intervalDays == 0 &&
             review.allDueIds(Clock.System.now().toEpochMilliseconds()).contains(11 to 2))
 
-        // persistence: a fresh instance over the same storage sees results and schedules.
+        // persistence: a fresh instance over the same storage sees results and schedules. Drain the
+        // ordered writer first — the answers above were queued, not written inline on this thread.
+        runBlocking { SaveWriter.flush() }
         val reopened = QuizProgress(store)
         check("persist result", reopened.result(7, 1) == true && reopened.result(7, 2) == false)
         check("persist schedule", reopened.schedule(7, 2)?.dueAt == wrongSrs.dueAt)
