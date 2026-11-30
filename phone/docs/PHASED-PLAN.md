@@ -7,9 +7,12 @@ before its push to `HikaruIchijyo/MedOsAndroid:dev`. CI must go green on every
 push. No schema, bundled-data, application-ID, versionCode, or build-output
 changes.
 
-Current sequence: Phase 0 → Phase 1 → Phase 3 → Phase 4 → Phase 5 → Phase 6.
-Phase 2 is skipped for now by maintainer decision; its notes remain below as
-reference only and must not be implemented in this run.
+COMPLETE: Phase 0 — minified R8 prerelease CI.
+NEXT: Phase 1 — calculator correctness bundle.
+PRIORITY NOW: finish Phase 1 before starting any later phase; no data import or
+schema change in this run. MingMing data import stays deferred until its own
+issue and data-policy approval. Phase 2 stays skipped.
+After Phase 1, the remaining order is Phase 3 → Phase 4 → Phase 5 → Phase 6.
 
 Rules for every phase:
 
@@ -23,7 +26,7 @@ Rules for every phase:
 - Keep signing files, passwords, credentials, licensed data, and build outputs
   out of Git and review material.
 
-## Phase 0 — Minified R8 prerelease CI
+## Phase 0 — COMPLETE — Minified R8 prerelease CI
 
 - **BIG:** New CI release pipeline producing a minified release APK and GitHub
   prerelease. It runs `check` → `android` → `publish`, rejects tracked
@@ -43,10 +46,20 @@ Rules for every phase:
   evaluates its formula through the real Rhino engine on the host JVM.
 - **Verify:** `./gradlew :app:testDebugUnitTest --rerun-tasks --no-daemon` and
   `./gradlew :app:compileDebugAndroidTestKotlin --no-daemon` from `phone/`.
-- **Deferred:** Connected/emulator runs, release installation, and release
-  deletion.
+- **Deferred by CI/Buddy:** Connected/emulator runs, release installation, and
+  release deletion.
+- **Status:** CI run 46409787781 was green on commit
+  `af982017119683b218b9168c7a1554f9a8c53bcc`. Prerelease `v1.2.1.6` was
+  published with `MedOS-1.2.1.6.apk`, `mapping.txt`, and
+  `MedOS-1.2.1.6.apk.sha256`. APK SHA256:
+  `cbe8c5ff2bbcadabd461faebb7a96cbd47cab5ef709b530b4b74402bc774d321`. The
+  user reported an install; Buddy and CI observed no installation and make no
+  installation claim.
 
-## Phase 1 — Calculator correctness bundle
+## Phase 1 — NEXT / PRIORITY NOW — Calculator correctness bundle
+
+Phase 1 is immediate next. Do not start Phase 3, Phase 4, Phase 5, or Phase 6
+before it lands. Do not add MingMing data import or any schema change here.
 
 - **BIG:** NEWS2 conditional SpO₂ scale visibility/validation.
 - **FIX 1:** Wells PE half-point score formatting.
@@ -112,5 +125,6 @@ Rules for every phase:
 
 Explicitly deferred beyond these phases: AI walkthroughs, exam score prediction,
 new bundled datasets, persisted favorites/recents, all 193 imported calculators,
-and any new schema field. Each needs its own issue, approval, and data-policy
-review.
+MingMing data import, and any new schema field. Each needs its own issue,
+approval, and data-policy review; MingMing data import needs its own issue and
+data-policy approval before any import work starts.
