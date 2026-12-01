@@ -116,7 +116,7 @@ object DataImporter {
             if (plan.mappings.isEmpty()) error("That zip has no files to import.")
             currentCoroutineContext().ensureActive()
 
-            val stagingId = "${System.nanoTime()}-${uri.toString().hashCode() and 0x7fffffff}"
+            val stagingId = "${java.lang.System.nanoTime()}-${uri.toString().hashCode() and 0x7fffffff}"
             val staging = File(root, "$STAGING_PREFIX$stagingId").apply {
                 if (!mkdirs() && !exists()) error("Could not create a staging folder for the import.")
             }
@@ -180,7 +180,7 @@ object DataImporter {
 
                 targets.forEach { dir ->
                     if (dir.exists()) {
-                        val relative = dir.relativeTo(root)
+                        val relative = dir.toRelativeString(root)
                         val backup = File(backupRoot, relative)
                         backup.parentFile?.mkdirs()
                         if (dir.exists() && !dir.renameTo(backup)) {
@@ -190,7 +190,7 @@ object DataImporter {
                     }
                 }
                 targets.forEach { dir ->
-                    val relative = dir.relativeTo(root)
+                    val relative = dir.toRelativeString(root)
                     val stagedDir = File(staging, relative)
                     if (stagedDir.exists()) {
                         dir.parentFile?.mkdirs()
