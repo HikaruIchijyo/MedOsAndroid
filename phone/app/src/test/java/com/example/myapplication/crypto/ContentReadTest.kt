@@ -99,7 +99,41 @@ class ContentReadTest {
         assertEquals(ContentCode.UNUSABLE, reason { AmbossCrypto.decryptDoc(42, encrypted(gz), fixed(ContentNeed.LIBRARY, password)) })
     }
 
+    @Test fun plaintext_qbank_answer_falls_back_without_credentials() {
+        assertEquals("Prostatic cancer", UWorldCrypto.decryptHtml(11, "Prostatic cancer", noCredentials()))
+        assertEquals("Prostatic cancer", UWorldCrypto.decryptLibraryDoc(11, "Prostatic cancer", noCredentials()))
+    }
+
+    @Test fun plaintext_answer_escapes_markup_quotes_and_newlines() {
+        assertEquals(
+            "A &amp; B &lt;C&gt;<br>&quot;D&quot; &#39;E&#39;",
+            UWorldCrypto.decryptHtml(11, "A & B <C>\n\"D\" 'E'", noCredentials()),
+        )
+    }
+
+    @Test fun non_base64_garbage_falls_back_but_short_base64_without_block_alignment_does_too() {
+        assertEquals("%%%% &amp; more", UWorldCrypto.decryptHtml(11, "%%%% & more", noCredentials()))
+        assertEquals("ABCD", UWorldCrypto.decryptHtml(11, "ABCD", noCredentials()))
+    }
+
+    @Test fun plausible_legacy_ciphertext_still_requires_its_own_credentials() {
+        val cell = java.util.Base64.getEncoder().encodeToString(ByteArray(16) { (it + 1).toByte() })
+
+        assertEquals(ContentCode.REQUIRED, reason { UWorldCrypto.decryptHtml(11, cell, noCredentials()) })
+    }
+
+    @Test fun plausible_legacy_ciphertext_with_a_key_never_returns_raw_base64() {
+        val password = UUID.randomUUID().toString().toByteArray()
+        val cell = java.util.Base64.getEncoder().encodeToString(ByteArray(16) { (it + 7).toByte() })
+
+        assertEquals(ContentCode.UNUSABLE, reason { UWorldCrypto.decryptHtml(42, cell, fixed(ContentNeed.QBANK, password)) })
+    }
+
     private fun reason(run: () -> Unit) = (runCatching(run).exceptionOrNull() as? ContentFailure)?.code
+    private fun noCredentials() = object : ContentAccess {
+        override fun <T> read(need: ContentNeed, operation: (ByteArray) -> T): T =
+            throw ContentFailure(ContentCode.REQUIRED, need)
+    }
     private fun fixed(expected: ContentNeed, password: ByteArray) = object : ContentAccess {
         override fun <T> read(need: ContentNeed, operation: (ByteArray) -> T): T {
             assertEquals(expected, need)
