@@ -1,10 +1,13 @@
-# Phase 2 — MingMing pack support (discovery slice landed, content import still GATED)
+# Phase 2 — MingMing pack support (discovery + user-supplied ZIP import landed; bundling still GATED)
 
-Status: **read-only pack discovery is implemented and unit-tested. Content import,
-copying, or bundling is still blocked** until the maintainer records the Phase 2
-issue **and** an explicit data-policy approval (`phone/docs/PHASED-PLAN.md`).
+Status: **read-only pack discovery and user-initiated ZIP import are implemented**
+with synthetic fixtures. **Copying, committing, or shipping content is still
+blocked** until the maintainer records the Phase 2 issue **and** an explicit
+data-policy approval (`phone/docs/PHASED-PLAN.md`). Importing a zip the user
+already has on the phone writes only inside that user's own app data; it adds no
+data to Git and performs no network transfer.
 
-This document now describes what the landed slice does, what remains gated, and
+This document describes the landed slices, what remains deferred or gated, and
 the policy checklist the gate needs. Everything in the repository is code plus
 synthetic fixtures: no MingMing database, no licensed text, no imported content,
 and no schema change.
@@ -18,7 +21,18 @@ Implementation on this branch (`medos-phase1-calculator-readability`):
   `discoverQbankKeys`, `orderedQbankKeys`.
 - `data/QbankRepository.kt` — bank list uses manifest display names.
 - `data/InstalledContentDiscovery.kt` — setup presence gate recognises packs.
+- `data/ZipImportLayout.kt` — pure classifier for MedOS and MingMing zip layouts.
+- `data/DataImporter.kt` — two-pass, staged, layout-aware extraction with scoped
+  replacement and rollback.
+- `MainActivity.kt` — in-app picker, setup import, external zip intent intake,
+  and one-shot consumed-URI handling.
+- `AndroidManifest.xml` — non-BROWSABLE VIEW and single-file SEND zip filters,
+  plus octet-stream fallbacks limited to `.zip` paths.
 - `app/src/test/…/MingMingPackTest.kt` — synthetic-fixture tests (no real pack).
+- `app/src/test/…/ZipImportLayoutTest.kt` and `IncomingImportRequestTest.kt` —
+  JVM tests for layout classification and zip-intent parsing.
+- `app/src/androidTest/…/DataImporterRefreshTest.kt` — synthetic pack import,
+  unrelated-folder survival, and cancellation/rollback cases.
 
 ## 1. What MingMing ships
 
@@ -59,8 +73,10 @@ responsibility** for anything it reads. That is the reason for the gate below.
 
 ## 2. What the landed slice does
 
-The slice answers one question without touching content: *which SQLite file in
-which folder is this bank?* It is Android-free so it is unit-tested on the JVM.
+The discovery slice answers one question without changing content: *which
+SQLite file in which folder is this bank?* It is Android-free so it is
+unit-tested on the JVM. The separate import slice in §2.1 writes only a zip the
+user chose into their own app data root.
 
 Accepted locations under every existing MedOS data root:
 
@@ -90,20 +106,78 @@ Accepted locations under every existing MedOS data root:
 - **Content gate:** `InstalledContentDiscovery` treats a pack as content when it
   holds a usable database, including `.sqlite`/`.sqlite3`/`.bin` and
   `local-databases/`.
-- **Read-only:** the database is opened through the existing `openReadOnly` path.
-  Nothing is copied, renamed, decompressed, or written into the pack.
+- **Read-only discovery:** the database is opened through the existing
+  `openReadOnly` path. Discovery itself copies, renames, decompresses, and writes
+  nothing; the separate §2.1 import writes a user-chosen zip into app data.
 
 Not in this slice (deliberately):
 
 - No library/flashcard readers. Only `type: "qbank"` packs appear as qbanks; a
   library or flashcard pack is validated and then ignored by discovery.
-- No ZIP import. `DataImporter` still expects a zip rooted at `data/`; a MingMing
-  zip (a `local-databases/<id>/` tree) needs its own mapping slice.
 - No media/icon use. `mediaDirectory` and `icon` are exposed by the model but no
   screen renders them yet.
 - No `searchDb` use. It is parsed and validated, not opened.
 - No schema validation. `QbankRepository` still validates `Questions`/`Answers`
   when it opens a bank; a pack with the wrong tables degrades like any bad DB.
+
+### 2.1 User-supplied ZIP import
+
+`DataImporter.importZip` makes two streaming passes and writes nothing until the
+plan is known. The first pass collects file names and every small
+`manifest.json` at its real zip path, including one wrapping folder, with
+per-file, per-manifest-count, and total-size caps. The pure classifier in
+`ZipImportLayout.kt` rejects unsafe or unsupported shapes; the second pass
+extracts only mapped entries into a staging folder under the app data root and
+commits whole target folders after cancellation and zip-slip checks.
+
+| Zip shape | Installed under | Replaced on import |
+| --- | --- | --- |
+| A: `data/<group>/…`, including `data/local-databases/<id>/…` inside the same bundle | unchanged `data/<group>/…` and `data/local-databases/<id>/…` | only carried data groups and carried pack folders |
+| B: `local-databases/<id>/…` at the zip root (or inside one wrapping folder) | `data/local-databases/<id>/…` | only carried pack folders |
+| C: one pack at the zip root (or inside one wrapping folder) | `data/local-databases/<id>/…` | only that pack folder |
+
+Rules:
+
+- Exactly one top-level wrapping folder is unwrapped when the whole zip sits
+  under it. Raw entry names are remapped to installed paths, and a valid
+  unwrapped manifest `resourceId` (`manifestVersion == "1"`) wins over the
+  database filename stem. A root database beside a wrapper is genuine ambiguity
+  and stops the unwrap.
+- A `data/…` bundle may also carry `data/local-databases/<id>/…` packs. Those
+  pack ids join the plan, and both the carried data-group folders and the
+  carried pack folders are replacement targets. A bare root `local-databases/`
+  beside a `data/` tree remains ambiguous and is rejected before writing.
+- Other unsupported combinations of layouts in one zip are rejected before any
+  file is touched.
+- `__MACOSX/`, `.DS_Store`, `Thumbs.db`, directory-only entries, and root junk
+  beside a real layout are skipped. Directory markers are rejected before path
+  trimming. Root files count as a pack only when at least one database-looking
+  file is present.
+- A pack id comes from `canonicalId`. Layout C prefers a valid manifest
+  `resourceId` and otherwise uses the primary database filename stem; layout B
+  uses the folder name. Casing variants of the same raw name merge; two
+  different raw names that canonicalise to one id are rejected as ambiguous.
+- A database-looking file has `.db`, `.sqlite`, `.sqlite3`, or `.bin` (from
+  `MingMingPacks.DATABASE_EXTENSIONS`), excluding `search`/`fts`/`index` names
+  and `-wal`/`-shm` journals. A MingMing tree with no database is rejected.
+- `MingMingPacks.isSafeRelativePath` filters hostile manifest/pack paths, and
+  `DataImporter` keeps a canonical zip-slip guard on both the staged and final
+  destination paths.
+- Staging lives under the app data root. Each entry and the commit are
+  cancellation checked; existing target folders are moved into the staging
+  backup before staged folders are renamed into place. Any failure or
+  cancellation removes committed folders, restores backups, and cleans staging
+  in `finally`.
+- Database handles and artifact/search caches are invalidated before and after
+  the mutation, including on a partial failure, so the next read sees disk state.
+- The picker accepts zip MIME types. A zip shared or opened from another app is
+  parsed only for `content`/`file` URIs, opens an explicit confirmation dialog,
+  and never navigates away from the current screen. The manifest declares
+  non-BROWSABLE VIEW and single-stream SEND filters for zip MIME types, plus
+  VIEW/SEND `application/octet-stream` fallbacks restricted to a `.zip` path;
+  the resolver also requires a `.zip` filename. Consumed URIs are saved across
+  recreation so the same import is not offered twice, while a genuine new share
+  of that URI is accepted.
 
 ## 3. Known limitation: shipped `-wal` files
 
@@ -113,9 +187,10 @@ be applied. A pack should be checkpointed before distribution; if a real pack
 turns out to depend on its `-wal`, that becomes a new slice with an explicit
 write-or-copy decision (and therefore a data-policy question).
 
-## 4. Data-policy checklist (still required before content import)
+## 4. Data-policy checklist (still required before bundling or shipping content)
 
-Discovery reads no content, but anything beyond it does. The gate needs written
+Discovery reads no content, and ZIP import only unwraps a file the user chose,
+but copying that content into the repository or shipping it needs written
 answers to:
 
 - [ ] The licence/terms for the user's source data allow offline use inside the
@@ -144,27 +219,37 @@ Unanswered rows are open risks, not implicit approvals.
 > existing `qbank/<key>/` layout.
 >
 > Landed: read-only pack discovery, manifest validation, name-sniffing fallback,
-> display names, and the setup content gate. Synthetic-fixture JVM tests only.
+> display names, the setup content gate, and user-supplied ZIP import for MedOS
+> and MingMing layouts. Synthetic fixtures only.
 >
-> Still blocked: any content import, copying, media serving, library/flashcard
-> readers, ZIP mapping, or bundled data, pending the data-policy approval above.
+> Still blocked: copying/committed data, bundled content, media serving,
+> library/flashcard readers, direct `.db`/non-zip sharing, and password-protected
+> zips, pending the data-policy approval above or their own slices.
 >
-> Verification: `MingMingPackTest` and the full JVM suite; CI is the build proof.
-> No device, release, or install claim.
+> Verification: `MingMingPackTest`, `ZipImportLayoutTest`,
+> `IncomingImportRequestTest`, and `DataImporterRefreshTest` contain the cases
+> for this slice. CI is the compile/test proof. No device, release, or install
+> claim is made here.
 
 ## 6. Deferred slices (each needs its own review)
 
-1. **Library and flashcard adapters.** `library` → `article`/`uptodate`/
+Unchanged by the ZIP-import rework:
+
+1. **Library and flashcard readers.** `library` → `article`/`uptodate`/
    `lexi-drugs`/`visualdx`/`access-medicine`, `flashcard` → `flashcard`. Each
    needs a reader that speaks that schema; none exists yet.
-2. **ZIP import.** Map a MingMing zip (`local-databases/<id>/…`) into the app's
-   data root, reusing `DataImporter`'s progress/space checks but not its `data/`
-   assumption.
-3. **Media and icon surfacing.** Serve `media/` through the existing qbank media
-   resolver and show `icon.png` on the resource card.
-4. **`searchDb` and FTS.** Open a pack's search database only if the base reader
+2. **Direct `.db` and non-zip shares.** Import only accepts `.zip` files. A bare
+   `.db`/`.sqlite` file or another archive format needs its own intake and safety
+   rules.
+3. **Password-protected zips.** Not supported; the importer reports a failure
+   without changing files. Adding a decryption dependency needs separate review.
+4. **Media and icon rendering.** Serve `media/` through the existing qbank media
+   resolver and show `icon.png` on the resource card; neither is rendered yet.
+5. **`searchDb` and FTS.** Open a pack's search database only if the base reader
    proves it is faster and safe; otherwise the existing index stays authoritative.
-5. **WAL handling** if section 3 turns out to matter in practice.
+6. **WAL handling** if section 3 turns out to matter in practice.
+7. **Bundling or committing content.** Still requires the data-policy approval;
+   this slice only imports user-supplied zips.
 
 ## 7. Verification
 
@@ -177,9 +262,20 @@ Unanswered rows are open risks, not implicit approvals.
   relative-path safety.
 - `InstalledContentDiscoveryTest` — existing gate cases still pass; sub-folder
   packs are now found by the scanner.
-- Full JVM suite and Android-test compilation run in CI. There is no local
-  Gradle/SDK on this machine, so **CI is the only compile proof**; no device,
-  release, signature, hash, or install claim is made here.
+- `ZipImportLayoutTest` — synthetic A/B/C layouts, one wrapping folder with a
+  wrapped manifest, data-bundle packs folded into the plan, bare-root mixed
+  ambiguity, hostile paths, junk/directory entries, casing merge, ambiguous
+  duplicate ids, no-database rejection, and invalid-manifest fallback.
+- `IncomingImportRequestTest` — VIEW/SEND parsing, octet-stream `.zip` filename
+  handling, consumed-URI suppression, a genuine new share of the same URI,
+  non-local scheme rejection, deep-link rejection, and blank data.
+- `DataImporterRefreshTest` — synthetic MingMing pack replacement, an unrelated
+  pack folder surviving the import, and cancellation before commit restoring the
+  old database with no staged files left behind.
+- Full JVM suite and Android-test compilation are expected to run in CI. There is
+  no local Gradle/SDK on this machine, so **CI is the only compile proof**; no
+  `:app:testDebugUnitTest`, `:app:compileDebugAndroidTestKotlin`, device, emulator,
+  release, signature, hash, or install result is claimed here.
 
 ## 8. Stop conditions
 
@@ -198,5 +294,6 @@ Stop and ask the maintainer if:
 1. Which packs are approved for testing, and may a checkpointed synthetic pack be
    committed as a fixture? (Default: no real content in Git or tests.)
 2. Is library/flashcard support in scope, or qbank packs only for now?
-3. Should a MingMing zip import land next, or is manual folder placement enough?
+3. Is user-supplied ZIP import sufficient, or is manual folder placement also
+   needed for support/debugging? (ZIP import has landed.)
 4. Where should `publisher` attribution appear in the UI?

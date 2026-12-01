@@ -4,22 +4,31 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /**
- * Extracts `medos-phone-data.zip` (entries rooted at `data/…`) straight into the app's own
- * external files dir, so a non-technical user never needs adb/developer-mode. They copy the zip
- * to the phone (USB drag into Downloads, or a download), then pick it from the in-app importer.
+ * Extracts `medos-phone-data.zip` (entries rooted at `data/…`), a MingMing pack tree, or a single
+ * pack at the zip root straight into the app's own external files dir, so a non-technical user
+ * never needs adb/developer-mode. They copy the zip to the phone (USB drag into Downloads, or a
+ * download), then pick it from the in-app importer.
  *
  * The app writes to its OWN storage (`getExternalFilesDir(null)`), which needs no permission and
  * — unlike adb-pushed files under scoped storage — is always readable by the app afterwards.
  */
 object DataImporter {
     private const val TAG = "DataImporter"
+    private const val MAX_MANIFEST_JSON_BYTES = 512 * 1024
+    private const val MAX_MANIFEST_FILES = 16
+    private const val MAX_TOTAL_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val STAGING_PREFIX = ".medos-import-"
 
     data class Progress(val files: Int, val bytes: Long, val current: String)
 
@@ -28,21 +37,64 @@ object DataImporter {
 
     fun targetRoot(context: Context): File = context.getExternalFilesDir(null) ?: context.filesDir
 
-    /** Top-level `data/<group>` names contained in the zip (first, cheap pass). */
-    private fun zipGroups(context: Context, uri: Uri): Set<String> {
-        val groups = mutableSetOf<String>()
-        val input = context.contentResolver.openInputStream(uri) ?: return groups
+    private data class ZipScan(val entryNames: List<String>, val manifestFiles: Map<String, String>)
+
+    /**
+     * First, cheap pass: collect file names and every small manifest without writing anything.
+     * A zip is opened twice on purpose so an unsupported layout changes no bytes on disk.
+     */
+    private fun scanZip(context: Context, uri: Uri): ZipScan {
+        val entryNames = mutableListOf<String>()
+        val manifestFiles = LinkedHashMap<String, String>()
+        var manifestBudget = MAX_TOTAL_MANIFEST_BYTES
+        val input = context.contentResolver.openInputStream(uri)
+            ?: error("Could not open the selected file.")
         ZipInputStream(BufferedInputStream(input, 1 shl 16)).use { zin ->
             var entry = zin.nextEntry
             while (entry != null) {
-                val parts = entry.name.replace('\\', '/').split('/')
-                if (parts.size >= 2 && parts[0] == "data" && parts[1].isNotBlank()) {
-                    groups += parts[1]
+                if (!entry.isDirectory && !entry.name.endsWith("/")) {
+                    entryNames += entry.name
+                    val isManifest = entry.name.substringAfterLast('/')
+                        .equals(MingMingPacks.MANIFEST_FILE, ignoreCase = true)
+                    if (isManifest && manifestFiles.size < MAX_MANIFEST_FILES && manifestBudget > 0) {
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(1 shl 13)
+                        val limit = minOf(MAX_MANIFEST_JSON_BYTES, manifestBudget)
+                        var total = 0
+                        var n = zin.read(buf)
+                        while (n >= 0 && total < limit) {
+                            val take = minOf(n, limit - total)
+                            out.write(buf, 0, take)
+                            total += take
+                            n = zin.read(buf)
+                        }
+                        manifestFiles[entry.name.lowercase(Locale.ROOT)] =
+                            out.toString(Charsets.UTF_8.name())
+                        manifestBudget -= total
+                    }
                 }
-                zin.closeEntry(); entry = zin.nextEntry
+                zin.closeEntry()
+                entry = zin.nextEntry
             }
         }
-        return groups
+        return ZipScan(entryNames, manifestFiles)
+    }
+
+    /** Directories that may be replaced. A partial zip never wipes unrelated content. */
+    private fun replacementDirs(root: File, plan: ZipImportClassification): List<File> = when (plan.kind) {
+        ZipImportLayoutKind.MEDOS_GROUPS -> {
+            // A MedOS bundle may also carry local-databases/<id> packs. Those are part of the
+            // same plan, so both their group folders and their pack folders must be replaced.
+            val dataDir = File(root, "data")
+            (plan.groups.map { File(dataDir, it) } +
+                plan.packIds.map { File(File(dataDir, "local-databases"), it) }).distinct()
+        }
+        ZipImportLayoutKind.MINGMING_PACKS,
+        ZipImportLayoutKind.MINGMING_ROOT_PACK -> {
+            val packsDir = File(File(root, "data"), "local-databases")
+            plan.packIds.map { File(packsDir, it) }
+        }
+        null -> emptyList()
     }
 
     suspend fun importZip(
@@ -54,64 +106,115 @@ object DataImporter {
         val outcome = runCatching {
             val root = targetRoot(context)
             root.mkdirs()
-            val rootCanon = root.canonicalPath + File.separator
-            // Replace ONLY the groups this zip carries. A full bundle replaces
-            // everything as before; a partial update zip (e.g. just
-            // data/drugs/) must not wipe the other ~10 GB of content.
-            val groups = zipGroups(context, uri)
-            if (groups.isEmpty()) {
-                error("That zip doesn't look like a MedOS data bundle (no 'data' folder inside).")
-            }
-            // SQLite keeps a file descriptor to the old inode after replacement. Release every
-            // reader and data-derived search cache before deleting even one carried group.
-            DatabaseManager.invalidateArtifactState()
-            artifactsMayHaveChanged = true
-            val dataDir = File(root, "data")
-            groups.forEach { g ->
-                File(dataDir, g).takeIf { it.exists() }?.deleteRecursively()
-            }
+            val rootPath = root.canonicalPath
+            val rootCanon = rootPath + File.separator
 
-            val input = context.contentResolver.openInputStream(uri)
-                ?: error("Could not open the selected file.")
-            var files = 0
-            var bytes = 0L
-            val buf = ByteArray(1 shl 16)
-            ZipInputStream(BufferedInputStream(input, 1 shl 16)).use { zin ->
-                var entry = zin.nextEntry
-                while (entry != null) {
-                    val outFile = File(root, entry.name)
-                    // zip-slip guard: never write outside the target root.
-                    if (!(outFile.canonicalPath + File.separator).startsWith(rootCanon) &&
-                        outFile.canonicalPath != root.canonicalPath
-                    ) {
-                        Log.w(TAG, "skip unsafe entry: ${entry.name}")
-                        zin.closeEntry(); entry = zin.nextEntry; continue
-                    }
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { out ->
-                            var n = zin.read(buf)
-                            while (n >= 0) {
-                                out.write(buf, 0, n)
-                                bytes += n
-                                n = zin.read(buf)
+            currentCoroutineContext().ensureActive()
+            val scan = scanZip(context, uri)
+            val plan = ZipImportLayouts.classify(scan.entryNames, scan.manifestFiles)
+            if (plan.error != null) error(plan.error)
+            if (plan.mappings.isEmpty()) error("That zip has no files to import.")
+            currentCoroutineContext().ensureActive()
+
+            val stagingId = "${System.nanoTime()}-${uri.toString().hashCode() and 0x7fffffff}"
+            val staging = File(root, "$STAGING_PREFIX$stagingId").apply {
+                if (!mkdirs() && !exists()) error("Could not create a staging folder for the import.")
+            }
+            val stagingPath = staging.canonicalPath
+            val stagingCanon = stagingPath + File.separator
+            val backupRoot = File(staging, "backup")
+            val targets = replacementDirs(root, plan)
+            val backedUp = LinkedHashMap<File, File>()
+            val committed = mutableListOf<File>()
+
+            try {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error("Could not open the selected file.")
+                var files = 0
+                var bytes = 0L
+                val buf = ByteArray(1 shl 16)
+                ZipInputStream(BufferedInputStream(input, 1 shl 16)).use { zin ->
+                    var entry = zin.nextEntry
+                    while (entry != null) {
+                        currentCoroutineContext().ensureActive()
+                        val relative = plan.mappings[entry.name]
+                        if (relative != null && !entry.isDirectory && !entry.name.endsWith("/")) {
+                            val stagedFile = File(staging, relative)
+                            val stagedPath = stagedFile.canonicalPath
+                            // zip-slip guard: never write outside staging, and check the final
+                            // destination too in case a future classifier changes its rules.
+                            val stagedSafe = stagedPath == stagingPath ||
+                                (stagedPath + File.separator).startsWith(stagingCanon)
+                            val finalPath = File(root, relative).canonicalPath
+                            val finalSafe = finalPath == rootPath ||
+                                (finalPath + File.separator).startsWith(rootCanon)
+                            if (stagedSafe && finalSafe) {
+                                stagedFile.parentFile?.mkdirs()
+                                FileOutputStream(stagedFile).use { out ->
+                                    var n = zin.read(buf)
+                                    while (n >= 0) {
+                                        out.write(buf, 0, n)
+                                        bytes += n
+                                        n = zin.read(buf)
+                                    }
+                                }
+                                files++
+                                if (files == 1 || files % 20 == 0) {
+                                    onProgress(Progress(files, bytes, relative))
+                                }
+                            } else {
+                                Log.w(TAG, "skip unsafe entry: ${entry.name}")
                             }
                         }
-                        files++
-                        if (files % 20 == 0) onProgress(Progress(files, bytes, entry.name))
+                        zin.closeEntry()
+                        entry = zin.nextEntry
                     }
-                    zin.closeEntry()
-                    entry = zin.nextEntry
                 }
+
+                // No target is touched until every mapped byte is staged and the caller is still
+                // active. SQLite keeps file descriptors to old inodes, so every reader and cache
+                // is released before the first rename.
+                currentCoroutineContext().ensureActive()
+                DatabaseManager.invalidateArtifactState()
+                artifactsMayHaveChanged = true
+
+                targets.forEach { dir ->
+                    if (dir.exists()) {
+                        val relative = dir.relativeTo(root)
+                        val backup = File(backupRoot, relative)
+                        backup.parentFile?.mkdirs()
+                        if (dir.exists() && !dir.renameTo(backup)) {
+                            error("Could not back up $relative before replacing it.")
+                        }
+                        backedUp[dir] = backup
+                    }
+                }
+                targets.forEach { dir ->
+                    val relative = dir.relativeTo(root)
+                    val stagedDir = File(staging, relative)
+                    if (stagedDir.exists()) {
+                        dir.parentFile?.mkdirs()
+                        if (!stagedDir.renameTo(dir)) error("Could not install $relative.")
+                        committed += dir
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                onProgress(Progress(files, bytes, "done"))
+                files
+            } catch (t: Throwable) {
+                // A cancelled or failed commit must look like it never happened.
+                committed.forEach { dir -> if (dir.exists()) dir.deleteRecursively() }
+                backedUp.forEach { (dir, backup) ->
+                    if (dir.exists()) dir.deleteRecursively()
+                    backup.parentFile?.mkdirs()
+                    if (backup.exists() && !backup.renameTo(dir)) {
+                        Log.e(TAG, "Could not restore ${dir.relativeTo(root)} from import backup.")
+                    }
+                }
+                throw t
+            } finally {
+                staging.deleteRecursively()
             }
-            // Surface zips that were not the MedOS bundle (no data/ root).
-            if (!File(root, "data").exists()) {
-                error("That zip doesn't look like the MedOS data bundle (no 'data' folder inside).")
-            }
-            onProgress(Progress(files, bytes, "done"))
-            files
         }
         if (artifactsMayHaveChanged) {
             // Also run on partial extraction failure: the next reader must discover what is
