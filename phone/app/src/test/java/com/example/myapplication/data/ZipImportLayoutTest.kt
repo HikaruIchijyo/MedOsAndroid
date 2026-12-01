@@ -7,6 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ZipImportLayoutTest {
+    private val nestedError =
+        "Zip is nested more than one folder deep; unzip so `data/` or `local-databases/` is at the top."
+
     @Test
     fun layout_a_keeps_data_paths_and_reports_only_carried_groups() {
         val result = ZipImportLayouts.classify(
@@ -162,6 +165,59 @@ class ZipImportLayoutTest {
             ),
             result.mappings,
         )
+    }
+
+    @Test
+    fun nested_local_databases_below_one_wrapper_is_rejected_even_with_a_root_manifest() {
+        val manifest = """{"manifestVersion":"1","resourceId":"Step-2_CK","primaryDb":"step2ck.db"}"""
+        val result = ZipImportLayouts.classify(
+            listOf(
+                "Outer/manifest.json",
+                "Outer/Inner/local-databases/step2ck/step2ck.db",
+                "Outer/Inner/local-databases/step2ck/manifest.json",
+            ),
+            mapOf(
+                "outer/manifest.json" to manifest,
+                "outer/inner/local-databases/step2ck/manifest.json" to manifest,
+            ),
+        )
+
+        assertEquals(nestedError, result.error)
+        assertNull(result.kind)
+        assertTrue(result.mappings.isEmpty())
+        assertTrue(result.packIds.isEmpty())
+    }
+
+    @Test
+    fun nested_data_tree_below_one_wrapper_is_rejected_even_with_a_root_manifest() {
+        val manifest = """{"manifestVersion":1,"resourceId":"bundle","primaryDb":"x.db"}"""
+        val result = ZipImportLayouts.classify(
+            listOf(
+                "Outer/manifest.json",
+                "Outer/Inner/data/search/global.sqlite",
+                "Outer/Inner/data/calculators/catalog.json",
+            ),
+            mapOf("outer/manifest.json" to manifest),
+        )
+
+        assertEquals(nestedError, result.error)
+        assertNull(result.kind)
+        assertTrue(result.mappings.isEmpty())
+        assertTrue(result.groups.isEmpty())
+    }
+
+    @Test
+    fun multiple_unrelated_wrapped_roots_with_databases_are_rejected() {
+        val manifest = """{"manifestVersion":1,"resourceId":"bundle","primaryDb":"x.db"}"""
+        val result = ZipImportLayouts.classify(
+            listOf("Outer/manifest.json", "Outer/A/x.db", "Outer/B/y.db"),
+            mapOf("outer/manifest.json" to manifest),
+        )
+
+        assertEquals(nestedError, result.error)
+        assertNull(result.kind)
+        assertTrue(result.mappings.isEmpty())
+        assertTrue(result.packIds.isEmpty())
     }
 
     @Test

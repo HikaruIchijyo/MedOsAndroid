@@ -75,7 +75,7 @@
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
-            <!-- Some file managers label zips as octet-stream. Keep that fallback narrow to a
+            <!-- Some file managers label zips as octet-stream. Keep the VIEW fallback narrow to a
                  .zip path; the resolver also checks the filename before showing the dialog. -->
             <intent-filter android:label="Import data (.zip)">
                 <action android:name="android.intent.action.VIEW" />
@@ -84,11 +84,11 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/octet-stream" android:pathPattern=".*\\.zip" />
             </intent-filter>
+            <!-- ACTION_SEND carries the stream in EXTRA_STREAM, not intent.data, so this filter
+                 must not declare scheme data or it would not match. -->
             <intent-filter android:label="Import data (.zip)">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
                 <data android:mimeType="application/octet-stream" android:pathPattern=".*\\.zip" />
             </intent-filter>
         </activity>

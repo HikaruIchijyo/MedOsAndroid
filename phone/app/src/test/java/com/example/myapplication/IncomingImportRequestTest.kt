@@ -41,6 +41,17 @@ class IncomingImportRequestTest {
     }
 
     @Test
+    fun other_or_missing_mime_types_still_need_a_zip_filename() {
+        val uri = "content://com.example.provider/document/pack"
+
+        assertNull(IncomingImportRequest.resolve(view, uri, "text/plain"))
+        assertEquals(
+            "$uri.zip",
+            IncomingImportRequest.resolve(view, "$uri.zip", "text/plain"),
+        )
+    }
+
+    @Test
     fun other_actions_and_deep_links_are_rejected() {
         assertNull(IncomingImportRequest.resolve("android.intent.action.MAIN", "file:///tmp/a.zip", "application/zip"))
         assertNull(IncomingImportRequest.resolve(view, "medos://search?q=sepsis", null))

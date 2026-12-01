@@ -148,6 +148,8 @@ internal object ZipImportLayouts {
         }
 
         if (rootPack.isNotEmpty()) {
+            val nestingError = rootPackNestingError(files)
+            if (nestingError != null) return ZipImportClassification(error = nestingError)
             if (!rootHasDatabase) {
                 return ZipImportClassification(
                     error = "That zip doesn't look like a MingMing pack (no database file).",
@@ -269,6 +271,22 @@ internal object ZipImportLayouts {
         return MingMingPacks.canonicalId(stem).takeIf(String::isNotEmpty)
     }
 
+    /**
+     * After one wrapper is stripped, a root pack may still contain plain subdirectories such as
+     * `media/`. It may not contain another database below the root or another `data/`/
+     * `local-databases/` tree: either would be installed inside the real pack target as nested
+     * junk and could replace an existing pack with unusable files.
+     */
+    private fun rootPackNestingError(files: List<ZipEntryView>): String? {
+        val nestedDatabase = files.any { it.parts.size > 1 && databaseLike(it.name) }
+        val reservedBelowRoot = files.any { view ->
+            view.parts.drop(1).any { part ->
+                part.equals(DATA, ignoreCase = true) || part.equals(PACK_ROOT, ignoreCase = true)
+            }
+        }
+        return if (nestedDatabase || reservedBelowRoot) NESTED_ROOT_PACK_ERROR else null
+    }
+
     private fun manifestResourceId(json: String?): String? {
         if (json.isNullOrBlank() || json.length > MAX_MANIFEST_JSON_BYTES) return null
         val root = runCatching { JsonDecoder(json).parse() }.getOrNull() as? JsonValue.Object
@@ -282,4 +300,6 @@ internal object ZipImportLayouts {
         (values[key] as? JsonValue.Scalar)?.value?.trim()?.takeIf(String::isNotEmpty)
 
     private const val MAX_MANIFEST_JSON_BYTES = 512 * 1024
+    private const val NESTED_ROOT_PACK_ERROR =
+        "Zip is nested more than one folder deep; unzip so `data/` or `local-databases/` is at the top."
 }

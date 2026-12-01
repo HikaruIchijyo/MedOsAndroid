@@ -27,7 +27,7 @@ Implementation on this branch (`medos-phase1-calculator-readability`):
 - `MainActivity.kt` — in-app picker, setup import, external zip intent intake,
   and one-shot consumed-URI handling.
 - `AndroidManifest.xml` — non-BROWSABLE VIEW and single-file SEND zip filters,
-  plus octet-stream fallbacks limited to `.zip` paths.
+  plus octet-stream fallbacks gated by a `.zip` filename/path.
 - `app/src/test/…/MingMingPackTest.kt` — synthetic-fixture tests (no real pack).
 - `app/src/test/…/ZipImportLayoutTest.kt` and `IncomingImportRequestTest.kt` —
   JVM tests for layout classification and zip-intent parsing.
@@ -173,9 +173,12 @@ Rules:
 - The picker accepts zip MIME types. A zip shared or opened from another app is
   parsed only for `content`/`file` URIs, opens an explicit confirmation dialog,
   and never navigates away from the current screen. The manifest declares
-  non-BROWSABLE VIEW and single-stream SEND filters for zip MIME types, plus
-  VIEW/SEND `application/octet-stream` fallbacks restricted to a `.zip` path;
-  the resolver also requires a `.zip` filename. Consumed URIs are saved across
+  non-BROWSABLE VIEW and single-stream SEND filters for zip MIME types, plus an
+  `application/octet-stream` VIEW fallback restricted to a `.zip` path and a
+  matching SEND fallback without scheme data (ACTION_SEND carries the stream in
+  `EXTRA_STREAM`). The resolver accepts the zip MIME types regardless of
+  filename, requires a `.zip` filename for octet-stream, and for any other or
+  missing MIME accepts only a `.zip` filename. Consumed URIs are saved across
   recreation so the same import is not offered twice, while a genuine new share
   of that URI is accepted.
 
@@ -264,11 +267,13 @@ Unchanged by the ZIP-import rework:
   packs are now found by the scanner.
 - `ZipImportLayoutTest` — synthetic A/B/C layouts, one wrapping folder with a
   wrapped manifest, data-bundle packs folded into the plan, bare-root mixed
-  ambiguity, hostile paths, junk/directory entries, casing merge, ambiguous
-  duplicate ids, no-database rejection, and invalid-manifest fallback.
-- `IncomingImportRequestTest` — VIEW/SEND parsing, octet-stream `.zip` filename
-  handling, consumed-URI suppression, a genuine new share of the same URI,
-  non-local scheme rejection, deep-link rejection, and blank data.
+  ambiguity, nested data/local-databases and multiple-wrapper rejection,
+  hostile paths, junk/directory entries, casing merge, ambiguous duplicate ids,
+  no-database rejection, and invalid-manifest fallback.
+- `IncomingImportRequestTest` — VIEW/SEND parsing, octet-stream and other/unknown
+  MIME `.zip` filename handling, consumed-URI suppression, a genuine new share
+  of the same URI, non-local scheme rejection, deep-link rejection, and blank
+  data.
 - `DataImporterRefreshTest` — synthetic MingMing pack replacement, an unrelated
   pack folder surviving the import, and cancellation before commit restoring the
   old database with no staged files left behind.
