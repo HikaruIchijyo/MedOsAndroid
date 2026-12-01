@@ -9,6 +9,8 @@ changes.
 
 COMPLETE: Phase 0 — minified R8 prerelease CI.
 IN PROGRESS: Phase 1 — calculator correctness and readability bundle.
+PENDING: imported MDCalc formulas execute the wrong catalog field — recorded in
+`PENDING-CALCULATOR-FORMULA-FIX.md`, intentionally not implemented yet.
 PRIORITY NOW: finish Phase 1 before starting any later phase. No schema change
 in Phase 1. Phase 2 is MingMing data import; start it only after the maintainer
 records its issue and data-policy approval. After Phase 1, the remaining order
@@ -69,7 +71,8 @@ before it lands. Do not add MingMing data import or any schema change here.
 - **Verify:** `CalculatorTextTest`, focused JVM evaluator/registry tests, then
   the full JVM suite and Android-test compilation.
 - **Deferred:** New score datasets and schema changes; MingMing data import
-  remains Phase 2.
+  remains Phase 2. Imported MDCalc formulas run the wrong catalog field — see
+  `PENDING-CALCULATOR-FORMULA-FIX.md` (recorded, not implemented).
 
 ## Phase 2 — GATED — MingMing data import
 
@@ -87,6 +90,8 @@ before it lands. Do not add MingMing data import or any schema change here.
   suite and Android-test compilation.
 - **Gate:** Maintainer-recorded issue and data-policy approval before any
   implementation or push.
+- **Preparation:** `PHASE2-MINGMING-PREP.md` (seams, acceptance criteria,
+  data-policy checklist, issue draft). Documentation only; the gate still holds.
 
 ## Phase 3 — QBank review page + incorrect pool/resume
 
