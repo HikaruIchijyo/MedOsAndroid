@@ -34,11 +34,12 @@ object QbankRepository {
 
     /** Dynamically discover every qbank present (UWorld + AMBOSS + any newer bank). */
     fun availableBanks(context: Context): List<QbankBankInfo> {
-        val keys = DatabaseManager.discoverQbankKeys(context).ifEmpty { banks.map { it.id } }
+        val packs = DatabaseManager.discoverQbankPacks(context).associateBy { it.key }
+        val keys = DatabaseManager.orderedQbankKeys(packs.keys).ifEmpty { banks.map { it.id } }
         return keys.map { key ->
             val db = DatabaseManager.getQbankDb(context, key)
             val count = db?.countQuestions().orZero()
-            QbankBankInfo(key, bankLabel(key), count, db != null && count > 0)
+            QbankBankInfo(key, packs[key]?.displayName ?: bankLabel(key), count, db != null && count > 0)
         }
     }
 

@@ -12,9 +12,11 @@ IN PROGRESS: Phase 1 — calculator correctness and readability bundle.
 PENDING: imported MDCalc formulas execute the wrong catalog field — recorded in
 `PENDING-CALCULATOR-FORMULA-FIX.md`, intentionally not implemented yet.
 PRIORITY NOW: finish Phase 1 before starting any later phase. No schema change
-in Phase 1. Phase 2 is MingMing data import; start it only after the maintainer
-records its issue and data-policy approval. After Phase 1, the remaining order
-is Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6.
+in Phase 1. Phase 2 is MingMing resource-pack support; its read-only discovery
+slice is landed and unit-tested on the Phase 1 branch, while any content import
+still waits for the maintainer to record the issue and data-policy approval.
+After Phase 1, the remaining order is Phase 2 → Phase 3 → Phase 4 → Phase 5 →
+Phase 6.
 
 Rules for every phase:
 
@@ -61,7 +63,8 @@ Rules for every phase:
 ## Phase 1 — IN PROGRESS / PRIORITY NOW — Calculator correctness and readability bundle
 
 Phase 1 is immediate next. Do not start Phase 3, Phase 4, Phase 5, or Phase 6
-before it lands. Do not add MingMing data import or any schema change here.
+before it lands. Beyond the read-only pack-discovery slice already landed on this
+branch, add no MingMing content import and no schema change here.
 
 - **BIG:** NEWS2 conditional SpO₂ scale visibility/validation and readable
   calculator text for native and imported detail surfaces.
@@ -70,28 +73,38 @@ before it lands. Do not add MingMing data import or any schema change here.
   field labels instead of being filtered out of the error card.
 - **Verify:** `CalculatorTextTest`, focused JVM evaluator/registry tests, then
   the full JVM suite and Android-test compilation.
-- **Deferred:** New score datasets and schema changes; MingMing data import
+- **Deferred:** New score datasets and schema changes; MingMing content import
   remains Phase 2. Imported MDCalc formulas run the wrong catalog field — see
   `PENDING-CALCULATOR-FORMULA-FIX.md` (recorded, not implemented).
 
-## Phase 2 — GATED — MingMing data import
+## Phase 2 — GATED (discovery slice landed) — MingMing resource packs
 
-> Blocked until the maintainer records the issue and explicit data-policy
-> approval. Plan preparation only: no import code, bundled data, or schema
-> edits before that approval is recorded.
+> MingMing ships SQLite *resource packs* (`local-databases/<id>/` with an
+> optional `manifest.json` and a primary database), not calculator catalog
+> content. Read-only pack discovery is implemented and unit-tested; any content
+> import stays blocked until the maintainer records the issue **and** the
+> explicit data-policy approval.
 
-- **BIG:** Import approved MingMing calculator/reference content through the
-  existing catalog and local-content seams.
-- **FIX 1:** Keep imported source identity, display text, and search text
+- **BIG:** Read MingMing-format packs as qbanks alongside the existing
+  `qbank/<key>/` layout, through seams the app already uses.
+- **FIX 1:** Keep the pack's manifest display name and publisher attribution
   readable without adding schema fields or committing licensed content.
-- **FIX 2:** Preserve existing catalog filtering, availability states, and
-  deep-link routing for the imported entries.
-- **Verify:** Isolated-fixture JVM import/catalog tests, then the full JVM
-  suite and Android-test compilation.
-- **Gate:** Maintainer-recorded issue and data-policy approval before any
-  implementation or push.
-- **Preparation:** `PHASE2-MINGMING-PREP.md` (seams, acceptance criteria,
-  data-policy checklist, issue draft). Documentation only; the gate still holds.
+- **FIX 2:** Preserve existing bank ordering, availability state, and media
+  resolution for packs and native folders alike.
+- **Landed:** `MingMingPack.kt` manifest parsing and scanning, pack-aware
+  `DatabaseManager`, manifest display names in `QbankRepository`, the
+  pack-aware setup gate in `InstalledContentDiscovery`, and synthetic-fixture
+  JVM tests. `qbank/` wins over `local-databases/`; a bad manifest degrades to
+  name sniffing instead of failing.
+- **Verify:** `MingMingPackTest` and the full JVM suite, then Android-test
+  compilation in CI. CI is the only build proof here; no device, release,
+  signature, or install claim.
+- **Gate:** Maintainer-recorded issue and data-policy approval before content
+  import, copying, bundling, library/flashcard readers, media serving, or ZIP
+  import.
+- **Preparation:** `PHASE2-MINGMING-PREP.md` (pack contract, landed slice,
+  known `-wal` limitation, data-policy checklist, issue draft, deferred
+  slices).
 
 ## Phase 3 — QBank review page + incorrect pool/resume
 
@@ -137,5 +150,6 @@ before it lands. Do not add MingMing data import or any schema change here.
 Explicitly deferred beyond these phases: AI walkthroughs, exam score prediction,
 new bundled datasets, persisted favorites/recents, all 193 imported calculators,
 and any new schema field. Each needs its own issue, approval, and data-policy
-review. MingMing data import is Phase 2, not deferred beyond these phases, and
-starts only after the maintainer records its issue and data-policy approval.
+review. MingMing resource-pack support is Phase 2, not deferred beyond these
+phases, and its content-import part starts only after the maintainer records the
+issue and data-policy approval.

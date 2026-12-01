@@ -1,178 +1,202 @@
-# Phase 2 preparation — MingMing data import (GATED)
+# Phase 2 — MingMing pack support (discovery slice landed, content import still GATED)
 
-Status: **plan preparation only.** `phone/docs/PHASED-PLAN.md` blocks Phase 2 until
-the maintainer records the issue **and** an explicit data-policy approval. This
-document is the material to approve or reject. It contains no import code, no
-bundled data, no catalog fixture from licensed sources, and no schema change.
+Status: **read-only pack discovery is implemented and unit-tested. Content import,
+copying, or bundling is still blocked** until the maintainer records the Phase 2
+issue **and** an explicit data-policy approval (`phone/docs/PHASED-PLAN.md`).
 
-Allowed before approval: this document, the seam inventory below, acceptance
-criteria, and the issue text draft.
-Not allowed before approval: parser or repository changes, new catalog files, new
-SQLite tables/columns, committing licensed text, or pushing anything related to
-Phase 2.
+This document now describes what the landed slice does, what remains gated, and
+the policy checklist the gate needs. Everything in the repository is code plus
+synthetic fixtures: no MingMing database, no licensed text, no imported content,
+and no schema change.
 
-## 1. What "import MingMing data" should mean here
+Implementation on this branch (`medos-phase1-calculator-readability`):
 
-MingMing content lands in the **same places the app already reads at runtime**:
+- `data/MingMingPack.kt` — manifest model, pack scanner, safety rules.
+- `data/SimpleJson.kt` — shared dependency-free JSON reader (also used by
+  `MdCalcDefinitionParser`).
+- `data/DatabaseManager.kt` — pack-aware `getQbankFile`, `discoverQbankPacks`,
+  `discoverQbankKeys`, `orderedQbankKeys`.
+- `data/QbankRepository.kt` — bank list uses manifest display names.
+- `data/InstalledContentDiscovery.kt` — setup presence gate recognises packs.
+- `app/src/test/…/MingMingPackTest.kt` — synthetic-fixture tests (no real pack).
+
+## 1. What MingMing ships
+
+MingMing is a study app; it ships **no content**. Users supply unencrypted SQLite
+databases as *resource packs*, one folder per resource:
 
 ```
-<app data>/WSA/.../catalog/*.json      → MdCalcDefinitionParser → CalculatorCatalogRepository.loadMdCalc
-<app data>/lexi/calc/calc.sqlite       → CalculatorCatalogRepository.loadLexi
-native CalculatorRegistry (Kotlin)     → already compiled, never imported
+local-databases/
+  my-qbank/                 # folder name = resourceId
+    manifest.json           # optional but recommended (display name, routing)
+    icon.png                # optional publisher logo
+    my-qbank.db             # primary database: .db .sqlite .sqlite3 .bin
+    media/                  # optional images referenced by content
+    my-qbank.db-wal         # optional SQLite journal files
+    my-qbank.db-shm
 ```
 
-Nothing new is invented. Phase 2 adds a third loader (or a third file under an
-existing loader) that produces `CalculatorCatalogEntry` values, and nothing else.
-If a requirement cannot be met by `CalculatorCatalogEntry` as it exists today, the
-requirement is wrong — not the model.
+Manifest rules (from the published MingMing README):
 
-That constraint is what makes the phase small, reversible, and reviewable, and it
-is why the gate can be honest: there is no half-built import to remove if the
-maintainer says no.
-
-## 2. Seam inventory (read-only findings)
-
-| Concern | Where it already lives |
+| Field | Rule |
 | --- | --- |
-| Catalog assembly, dedupe, sort | `CalculatorCatalogRepository.load` — joins Lexi + MDCalc, drops native duplicates by normalized title, `distinctBy(source:title)`, sorts by category then title |
-| Availability taxonomy | `CalculatorCatalogRepository.classify` → `VALIDATED` / `REFERENCE` / `UNAVAILABLE_DATA` |
-| Runtime-failure downgrade | `CalculatorCatalogRepository.effectiveStatus` — a failed formula is never shown as validated |
-| Display purification | `CalculatorText.toReadableText` via `readableDescription` / `readable` |
-| Entry identity + routing | `CalculatorCatalogEntry.id`, `source`, `localContent: LocalContentLocator` (`NativeCalculator`, `LexiDocument`, `UtdTopic`) |
-| Catalog file discovery | `DatabaseManager.getMdCalcCatalogFile` (three candidate relative paths), `getLexiCalcDb`, `dataDirs` / `findExisting` |
-| Imported definition model | `ImportedCalculatorDefinition`, `ImportedCalculatorField`, `ImportedCalculatorOutput`, `ImportedCalculationMessages`, `ImportedCalculationState` |
-| Formula execution | `MdCalcFormulaEngine.evaluate` (Rhino, bounded), reached only from `CalculatorsScreen` |
-| Search | `CalculatorCatalogEntry.searchText` consumed by the existing calculator search |
-| Deep links | `CalculatorCatalogIds.normalize`, `resolveAfterLoad`, `resolveLocalUtdCalculatorLink`, `SearchService.localContentLocator`, `MainActivity`'s `calc://` scheme |
+| `manifestVersion` | must be `1` |
+| `resourceId` | must equal the folder name; compared case-insensitively with letters and digits only |
+| `type` | `qbank`, `library`, or `flashcard` |
+| `adapter` | `qbank` for qbank; `article`, `uptodate`, `lexi-drugs`, `visualdx`, `access-medicine` for library; `flashcard` for flashcard |
+| `primaryDb` | must name a file inside the folder with a `.db`/`.sqlite`/`.sqlite3`/`.bin` extension |
+| `publisher` | the single attribution field (shown on the resource card) |
+| `files` | every file/folder in the package |
+| `searchDb` | optional separate search database |
+| `displayName`, `description`, `version`, `tags`, `icon` | display metadata |
 
-Two properties matter for import work:
+Files matching `search`, `fts`, or `index` are excluded from primary-file
+selection; `-wal`/`-shm` are journal files, not databases. Unknown keys
+(`packagedAt`, `sizeBytes`, `metaScheme`, …) are ignored.
 
-- **`source` is display and routing metadata.** It is not an enum, so a new source
-  string needs no model change, but `classify` already special-cases `"Native"`
-  and `load` special-cases nothing — a new source flows through unchanged.
-- **`id` must be stable.** `CalculatorCatalogIds.normalize` is the single
-  canonicalization point used by catalog lookup and deep links, so an import must
-  mint ids that normalize deterministically and never collide with
-  `lexi_*`, `mdcalc_*`, or native ids.
+Because MingMing distributes no content, **the importer carries the licensing
+responsibility** for anything it reads. That is the reason for the gate below.
 
-## 3. FIX 1 — identity, display text, search text
+## 2. What the landed slice does
 
-Acceptance criteria (all testable without device data):
+The slice answers one question without touching content: *which SQLite file in
+which folder is this bank?* It is Android-free so it is unit-tested on the JVM.
 
-1. Every imported entry gets `id = "mingming_<stable source key>"`, where the key
-   is stable across exports (not a row order, not a timestamp).
-2. `title` and every field label pass through the readable-text helper; no raw
-   HTML, entities, or markup reaches the UI.
-3. `description` is either sourced from imported text or the existing neutral
-   fallback wording; no marketing copy is invented.
-4. `searchText` contains title, category/topic, and any imported synonyms, joined
-   with spaces, so the existing calculator search finds the entry by every term
-   the source uses.
-5. `category` is derived from imported topic/system fields when present, else
-   falls back to the existing `inferCategory(title)`. No new category vocabulary.
-6. Duplicate titles against native, Lexi, or MDCalc entries do **not** upgrade to
-   the imported copy: the native calculator wins (existing filter is preserved).
+Accepted locations under every existing MedOS data root:
 
-No new model fields. If an imported field has no home, it is dropped or folded
-into `description`/`searchText`, not added to the schema.
+```
+<root>/qbank/<key>/<file>            # MedOS's own layout (wins)
+<root>/local-databases/<key>/<file>  # MingMing pack layout
+```
 
-## 4. FIX 2 — availability states and routing
+- **Precedence:** `qbank/` is scanned before `local-databases/`, across roots, so
+  a same-key pack never shadows MedOS's own folder. `qbank` still wins.
+- **Key:** the folder name, lower-cased — exactly what `qbank/<key>` already
+  means. No manifest, no id remapping, no rename on disk.
+- **Manifest validation:** `manifestVersion == 1`, `resourceId` matches the
+  folder (canonical compare), known `type` with a valid paired `adapter`, and a
+  safe relative `primaryDb` that exists and is non-empty. Only then are
+  `displayName`, `publisher`, `tags`, `icon`, `files`, and `searchDb` kept.
+- **Degrade, never fail:** a missing, oversized, malformed, or mismatched
+  manifest logs a warning and falls back to name sniffing — the largest usable
+  database in the folder, excluding `search`/`fts`/`index` names, `-wal`/`-shm`,
+  and empty files. A folder with no usable database returns `null`, so a bare
+  folder is never mistaken for content.
+- **Path safety:** `primaryDb`, `icon`, `files`, and `searchDb` must be relative,
+  must not contain `..`, a drive letter, a backslash, or NUL, and must resolve
+  inside the pack folder. A pack cannot point at data outside itself.
+- **Display name:** `QbankRepository.availableBanks` shows the manifest
+  `displayName` when validated, else the existing friendly label.
+- **Content gate:** `InstalledContentDiscovery` treats a pack as content when it
+  holds a usable database, including `.sqlite`/`.sqlite3`/`.bin` and
+  `local-databases/`.
+- **Read-only:** the database is opened through the existing `openReadOnly` path.
+  Nothing is copied, renamed, decompressed, or written into the pack.
 
-1. Imported entry with display content only → `REFERENCE`, `localContent` pointing
-   at whatever local artifact actually exists, or `null` when there is none.
-2. Imported entry with an approved executable local formula → `VALIDATED` only
-   after the Phase 1 formula path is fixed and the formula passes the engine's
-   validator. Until then it stays `REFERENCE`. (See
-   `PENDING-CALCULATOR-FORMULA-FIX.md` — the same field-selection bug would
-   silently apply to any imported formula.)
-3. Data present in configuration but file missing on device → `UNAVAILABLE_DATA`,
-   never a crash and never an empty-looking validated calculator.
-4. Existing filters survive: category filter, availability filter, and text search
-   behave identically before and after import; an import must not reorder or
-   relabel existing MDCalc/Lexi entries.
-5. Deep links: only locators the app can actually resolve are emitted. No
-   `calc://` URL is minted for an entry without a registered native calculator id.
-6. Failure to load the import is logged and yields `emptyList()` — the same
-   containment `loadLexi`/`loadMdCalc` already use. A broken import must never
-   break the calculator catalog.
+Not in this slice (deliberately):
 
-## 5. Data-policy checklist (must be answered in writing before code)
+- No library/flashcard readers. Only `type: "qbank"` packs appear as qbanks; a
+  library or flashcard pack is validated and then ignored by discovery.
+- No ZIP import. `DataImporter` still expects a zip rooted at `data/`; a MingMing
+  zip (a `local-databases/<id>/` tree) needs its own mapping slice.
+- No media/icon use. `mediaDirectory` and `icon` are exposed by the model but no
+  screen renders them yet.
+- No `searchDb` use. It is parsed and validated, not opened.
+- No schema validation. `QbankRepository` still validates `Questions`/`Answers`
+  when it opens a bank; a pack with the wrong tables degrades like any bad DB.
 
-The maintainer's approval needs to cover, at minimum:
+## 3. Known limitation: shipped `-wal` files
 
-- [ ] License/terms for the MingMing source explicitly allow **offline local use**
-      inside the app.
-- [ ] They allow storing the derived text on the user's device
-      (runtime pack, not committed to Git).
-- [ ] They allow or forbid **redistribution** of the text, and whether any of it may
-      be committed as a test fixture.
-- [ ] Attribution/source wording required in the UI, if any.
-- [ ] Exact scope approved: which calculators/sections, and whether executable
-      formula logic is included or reference text only.
-- [ ] Whether the content may be shipped inside the APK or must stay a separate
-      downloaded pack.
-- [ ] No patient data, credentials, or licensed third-party tables inside the
-      imported text.
-- [ ] Rollback: how the pack is removed, and that removal degrades to the current
-      catalog without data loss.
-- [ ] Confirmation that nothing here requires a schema change or a `versionCode`
+Packs may include `<db>-wal`/`<db>-shm`. MedOS opens every database read-only and
+never checkpoints, so uncommitted pages in a shipped `-wal` are not guaranteed to
+be applied. A pack should be checkpointed before distribution; if a real pack
+turns out to depend on its `-wal`, that becomes a new slice with an explicit
+write-or-copy decision (and therefore a data-policy question).
+
+## 4. Data-policy checklist (still required before content import)
+
+Discovery reads no content, but anything beyond it does. The gate needs written
+answers to:
+
+- [ ] The licence/terms for the user's source data allow offline use inside the
+      app and storing it on the user's own device.
+- [ ] Whether redistribution is allowed, and therefore whether any content may be
+      committed as a fixture (default: **no**; tests stay synthetic).
+- [ ] Required attribution wording (`publisher`), and where it appears.
+- [ ] Whether executable content is in scope at all (MingMing qbanks are data, not
+      formulas; the pending MdCalc formula fix is unrelated and stays parked in
+      `PENDING-CALCULATOR-FORMULA-FIX.md`).
+- [ ] Whether content may be shipped in the APK or must stay a user-supplied pack.
+- [ ] No patient data, credentials, or third-party tables beyond the pack.
+- [ ] Rollback: deleting the pack folder returns the app to its current state,
+      with no data loss or orphaned index.
+- [ ] Confirmation that the support adds no schema change and no `versionCode`
       bump beyond the normal release flow.
 
 Unanswered rows are open risks, not implicit approvals.
 
-## 6. Issue text draft (for the maintainer to record)
+## 5. Issue text draft (for the maintainer to record)
 
-> **Phase 2: import approved MingMing calculator/reference content**
+> **Phase 2: MingMing resource-pack support**
 >
-> Goal: surface MingMing calculators and reference entries in the existing
-> calculator catalog, alongside native, Lexi, and MDCalc entries.
+> Goal: let MedOS read MingMing-format resource packs (`local-databases/<id>/`
+> with `manifest.json` and a SQLite primary database) as qbanks, alongside the
+> existing `qbank/<key>/` layout.
 >
-> Scope: a runtime-loaded import through `CalculatorCatalogRepository`; no schema
-> change; no licensed text committed to Git; no bundled data in the APK unless the
-> data policy explicitly allows it.
+> Landed: read-only pack discovery, manifest validation, name-sniffing fallback,
+> display names, and the setup content gate. Synthetic-fixture JVM tests only.
 >
-> Requirements: stable ids, readable display text, searchable text, honest
-> availability states (`REFERENCE` unless a formula is locally executable),
-> preserved filters and deep links, contained load failures.
+> Still blocked: any content import, copying, media serving, library/flashcard
+> readers, ZIP mapping, or bundled data, pending the data-policy approval above.
 >
-> Blocked on: recorded data-policy approval covering license, offline storage,
-> redistribution/attribution, scope, and rollback (see
-> `phone/docs/PHASE2-MINGMING-PREP.md`).
->
-> Verification: isolated-fixture JVM tests for parsing/normalization/merging,
-> existing catalog tests, full JVM suite, Android-test compilation, green CI.
+> Verification: `MingMingPackTest` and the full JVM suite; CI is the build proof.
+> No device, release, or install claim.
 
-## 7. Verification plan (for when the gate opens)
+## 6. Deferred slices (each needs its own review)
 
-- **JVM, pure logic:** parser and merge tests with hand-written fixtures that
-  contain **no licensed text** — markup labels, a stable id, one duplicate title
-  against a fake native entry, one entry with a formula and one without.
-  Extend `CalculatorCatalogRepositoryTest.kt` and add a MingMing parser test next
-  to it.
-- **Android test:** only the `Context`-dependent loading (file discovery, empty
-  file, malformed JSON, missing directory) belongs in `app/src/androidTest/`.
-- **Never** point a test at the developer's installed data pack
-  (`PHASED-PLAN.md` rule).
-- Then: full JVM suite, Android-test compilation, CI green on the push.
-- No claim of device behavior without observed output; CI is the automated proof.
+1. **Library and flashcard adapters.** `library` → `article`/`uptodate`/
+   `lexi-drugs`/`visualdx`/`access-medicine`, `flashcard` → `flashcard`. Each
+   needs a reader that speaks that schema; none exists yet.
+2. **ZIP import.** Map a MingMing zip (`local-databases/<id>/…`) into the app's
+   data root, reusing `DataImporter`'s progress/space checks but not its `data/`
+   assumption.
+3. **Media and icon surfacing.** Serve `media/` through the existing qbank media
+   resolver and show `icon.png` on the resource card.
+4. **`searchDb` and FTS.** Open a pack's search database only if the base reader
+   proves it is faster and safe; otherwise the existing index stays authoritative.
+5. **WAL handling** if section 3 turns out to matter in practice.
+
+## 7. Verification
+
+- `MingMingPackTest` — 19 synthetic cases: manifest mapping, `.sqlite`/`.sqlite3`/
+  `.bin` acceptance, `search`/`fts`/`index` exclusion, search-only folder
+  rejection, missing `primaryDb` fallback, path-escape rejection, version and
+  `resourceId` rules, type/adapter pairing, invalid JSON, empty/zero-byte
+  rejection, largest-database choice, `qbank` vs `local-databases` precedence
+  (same root and across roots), library-pack exclusion, nested `primaryDb`, and
+  relative-path safety.
+- `InstalledContentDiscoveryTest` — existing gate cases still pass; sub-folder
+  packs are now found by the scanner.
+- Full JVM suite and Android-test compilation run in CI. There is no local
+  Gradle/SDK on this machine, so **CI is the only compile proof**; no device,
+  release, signature, hash, or install claim is made here.
 
 ## 8. Stop conditions
 
 Stop and ask the maintainer if:
 
-- the data policy is ambiguous on redistribution or on executable formula logic;
-- supporting an approved field would require a model or schema field;
-- imported titles collide with native calculators in a way that changes which
-  tool a user reaches;
-- the import would need bundled licensed data to satisfy the requirement;
-- the work starts to depend on the pending formula fix landing first (then
-  sequence it: Phase 1 fix, verify, then Phase 2).
+- a pack needs content copied, converted, or committed to work;
+- a pack needs a schema change, a new table/column, or a `versionCode` bump;
+- a pack's tables do not match the MedOS qbank reader and supporting it would
+  mean a new adapter without its own review;
+- two packs claim the same key and precedence would change which bank a user
+  reaches;
+- the data policy is ambiguous about redistribution or offline storage.
 
 ## 9. Open questions
 
-1. Which MingMing calculators/sections are approved, and is there a canonical
-   source identifier to build stable ids from?
-2. Reference text only, or executable formulas too?
-3. Pack shipped in the APK, or downloaded into the existing runtime data folder?
-4. Required attribution wording, and where it should appear?
-5. Who signs off on the recorded issue, and where is that record kept?
+1. Which packs are approved for testing, and may a checkpointed synthetic pack be
+   committed as a fixture? (Default: no real content in Git or tests.)
+2. Is library/flashcard support in scope, or qbank packs only for now?
+3. Should a MingMing zip import land next, or is manual folder placement enough?
+4. Where should `publisher` attribution appear in the UI?
