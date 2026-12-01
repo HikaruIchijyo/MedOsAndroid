@@ -22,27 +22,28 @@ object UWorldCrypto {
     }
 
     /**
-     * Cells that are neither HTML nor `v2:` are tried as the legacy encrypted format first. Some
-     * packs (Prometric) store plaintext answers in the same column; those fail with FORMAT because
-     * they are not base64 ciphertext. Fall back to escaped text only when the value cannot be
-     * legacy ciphertext, so real encrypted cells keep their credential/UNUSABLE errors.
+     * Cells that are neither HTML nor `v2:` are either the legacy encrypted format or plaintext
+     * written by a pack. Prose is decided before the credential prompt, so a plaintext pack stays
+     * readable without a content password; everything that could be ciphertext keeps its own
+     * REQUIRED/UNUSABLE/FORMAT errors.
      */
     private fun readLegacyOrPlainText(id: Int, value: String, need: ContentNeed, access: ContentAccess): String {
+        if (!couldBeLegacyCiphertext(value)) return escapePlainText(value)
         return try {
             AmbossCrypto.readText(id.toString(), value, need, access)
         } catch (failure: ContentFailure) {
-            // Known residual: rare plaintext that coincidentally decodes as block-aligned base64
-            // still takes the legacy path (REQUIRED/UNUSABLE), not FORMAT; no regression here.
-            if (failure.code == ContentCode.FORMAT && !looksLikeLegacyCiphertext(value)) {
-                escapePlainText(value)
-            } else {
-                throw failure
-            }
+            if (failure.code == ContentCode.FORMAT) escapePlainText(value) else throw failure
         }
     }
 
-    private fun looksLikeLegacyCiphertext(value: String): Boolean {
-        val compact = value.filterNot { it in " \t\r\n" }
+    /**
+     * Legacy ciphertext is one unbroken base64 run whose bytes fill whole AES blocks. A space or
+     * tab is a word break in prose and never appears in base64, so any whitespace inside the value
+     * (other than `\r`/`\n` line wrapping) proves it is text.
+     */
+    private fun couldBeLegacyCiphertext(value: String): Boolean {
+        if (value.any { it == ' ' || it == '\t' }) return false
+        val compact = value.filterNot { it in "\r\n" }
         if (compact.isEmpty() || compact.length % 4 != 0) return false
         if (!compact.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }) return false
         val decodedSize = try {

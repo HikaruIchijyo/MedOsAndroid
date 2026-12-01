@@ -122,6 +122,13 @@ class ContentReadTest {
         assertEquals(ContentCode.REQUIRED, reason { UWorldCrypto.decryptHtml(11, cell, noCredentials()) })
     }
 
+    @Test fun prose_that_would_be_block_aligned_base64_stays_text_without_credentials() {
+        val prose = List(16) { "AAAA" }.joinToString(" ")
+
+        assertEquals(prose, UWorldCrypto.decryptHtml(11, prose, noCredentials()))
+        assertEquals(prose, UWorldCrypto.decryptLibraryDoc(11, prose, noCredentials()))
+    }
+
     @Test fun plausible_legacy_ciphertext_with_a_key_never_returns_raw_base64() {
         val password = UUID.randomUUID().toString().toByteArray()
         val cell = java.util.Base64.getEncoder().encodeToString(ByteArray(16) { (it + 7).toByte() })
