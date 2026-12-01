@@ -173,6 +173,9 @@ class DataImporterRefreshTest {
             cursor.getString(0)
         }
 
+    private fun marker(file: File): String =
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { marker(it) }
+
     private fun createZip(zip: File, entries: Map<String, File>) {
         ZipOutputStream(zip.outputStream()).use { out ->
             entries.forEach { (name, source) ->
