@@ -2,7 +2,7 @@ name: Android prerelease (minified)
 
 on:
   push:
-    branches: [dev]
+    branches: [features]
   workflow_dispatch:
 
 permissions:
