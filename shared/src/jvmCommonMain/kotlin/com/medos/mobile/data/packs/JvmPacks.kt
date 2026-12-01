@@ -1432,8 +1432,28 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
     /** The raw manifest text inside [zipPath], read from the central directory only. */
     private fun readManifestText(zipPath: String): String? = runCatching {
         java.util.zip.ZipFile(File(zipPath)).use { zip ->
-            val entry = zip.getEntry(PackJson.MANIFEST) ?: return@runCatching null
-            zip.getInputStream(entry).readBytes().decodeToString()
+            // Try to find manifest.json at root, then with a single folder prefix.
+            // Normalise backslash → forward slash so Windows-style paths (FCPS, etc.) work.
+            val entryRoot = zip.getEntry(PackJson.MANIFEST)
+            if (entryRoot != null) {
+                zip.getInputStream(entryRoot).readBytes().decodeToString().takeIf { it.isNotBlank() }
+            } else {
+                // Try entries that have a single folder prefix, e.g. "FCPS_Ethics/manifest.json"
+                val normalized = ZipCrypto.entries(zipPath) { true }
+                    .firstOrNull { it.name.replace('\\', '/') == "manifest.json" }
+                    ?.name
+                    ?.replace('\\', '/')
+                val entryName = if (normalized != null) {
+                    val parts = normalized.split("/")
+                    if (parts.size == 2) parts[1] else normalized
+                } else null
+                if (entryName != null) {
+                    val entry = zip.getEntry(entryName)
+                    if (entry != null) {
+                        zip.getInputStream(entry).readBytes().decodeToString().takeIf { it.isNotBlank() }
+                    } else null
+                } else null
+            }
         }
     }.getOrNull() ?: readManifestTextViaCentralDirectory(zipPath)
 
@@ -1931,6 +1951,8 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
             var manifest = runCatching {
                 PackJson.format.decodeFromString<PackManifest>(manifestText)
             }.getOrNull() ?: return PackImportResult("", false, "The manifest in ${zipFile.name} could not be read")
+            // The id scheme is defined as lowercase ASCII; normalise mixed-case ids (e.g. from FCPS zip).
+            manifest = manifest.copy(id = manifest.id.toLowerCase())
             if (manifest.schemaVersion == 3) {
                 return importV3Zip(zip, zipFile, manifestText, progress, containerSha)
             }
@@ -2760,8 +2782,14 @@ class JvmPackInstaller(private val store: JvmPackStore) : PackInstaller {
 
     /** Rejects absolute paths, `..` and empty segments: a pack may only write inside its own folder. */
     private fun safeRelative(name: String): String? {
-        if (name.isBlank() || name.startsWith("/") || name.contains('\\')) return null
-        val parts = name.split('/')
+        // Normalise backslash → forward slash so Windows-style paths (FCPS, etc.) work.
+        val n = name.replace('\\', '/')
+        if (n.isBlank() || n.startsWith("/")) return null
+        // Allow a single folder prefix like "FCPS_Ethics/manifest.json" → strip the folder
+        // and return just the relative path "manifest.json".
+        val parts = n.split("/")
+        if (parts.size == 2) return parts[1]  // "FCPS_Ethics/manifest.json" → "manifest.json"
+        if (parts.size == 1 && parts[0].isNotBlank()) return parts[0]
         if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
         return parts.joinToString("/")
     }
