@@ -301,6 +301,98 @@ class ZipImportLayoutTest {
     }
 
     @Test
+    fun windows_backslash_root_pack_is_recognised_with_its_manifest_id() {
+        // Zips written on Windows store one entry name such as `FCPS_Ethics\Ethics.db`, with no
+        // real directory entries at all. `\` is a separator here and nothing else.
+        val manifest = """
+            {"manifestVersion":1,"resourceId":"FCPS_Ethics","displayName":"FCPS Ethics",
+             "type":"qbank","adapter":"qbank","primaryDb":"Ethics.db","icon":"icon.png"}
+        """.trimIndent()
+        val result = ZipImportLayouts.classify(
+            listOf(
+                "FCPS_Ethics\\Ethics.db",
+                "FCPS_Ethics\\manifest.json",
+                "FCPS_Ethics\\icon.png",
+                "FCPS_Ethics\\logo.png",
+            ),
+            // The importer keys manifests by the raw entry name it read.
+            mapOf("fcps_ethics\\manifest.json" to manifest),
+        )
+
+        assertNull(result.error)
+        assertEquals(ZipImportLayoutKind.MINGMING_ROOT_PACK, result.kind)
+        assertEquals(setOf("fcpsethics"), result.packIds)
+        assertEquals(
+            mapOf(
+                "FCPS_Ethics\\Ethics.db" to "data/local-databases/fcpsethics/Ethics.db",
+                "FCPS_Ethics\\manifest.json" to "data/local-databases/fcpsethics/manifest.json",
+                "FCPS_Ethics\\icon.png" to "data/local-databases/fcpsethics/icon.png",
+                "FCPS_Ethics\\logo.png" to "data/local-databases/fcpsethics/logo.png",
+            ),
+            result.mappings,
+        )
+    }
+
+    @Test
+    fun windows_backslash_local_databases_tree_maps_to_the_normalised_target() {
+        val result = ZipImportLayouts.classify(
+            listOf(
+                "data\\local-databases/foo\\bank.db",
+                "local-databases\\Baz\\note.sqlite",
+            )
+        )
+
+        assertNull(result.error)
+        assertEquals(ZipImportLayoutKind.MINGMING_PACKS, result.kind)
+        assertEquals(setOf("foo", "baz"), result.packIds)
+        assertEquals(
+            mapOf(
+                "data\\local-databases/foo\\bank.db" to "data/local-databases/foo/bank.db",
+                "local-databases\\Baz\\note.sqlite" to "data/local-databases/baz/note.sqlite",
+            ),
+            result.mappings,
+        )
+    }
+
+    @Test
+    fun backslash_traversal_and_drive_letters_are_ignored_instead_of_mapped() {
+        val result = ZipImportLayouts.classify(
+            listOf(
+                "..\\..\\escape.db",
+                "C:\\windows.db",
+                "\\absolute.db",
+                "data\\group\\ok.db",
+            )
+        )
+
+        assertNull(result.error)
+        assertEquals(ZipImportLayoutKind.MEDOS_GROUPS, result.kind)
+        assertEquals(setOf("group"), result.groups)
+        assertEquals(mapOf("data\\group\\ok.db" to "data/group/ok.db"), result.mappings)
+    }
+
+    @Test
+    fun trailing_backslash_marks_a_directory_entry() {
+        val result = ZipImportLayouts.classify(
+            listOf("FCPS_Ethics\\", "FCPS_Ethics\\Ethics.db")
+        )
+
+        assertNull(result.error)
+        assertEquals(ZipImportLayoutKind.MINGMING_ROOT_PACK, result.kind)
+        assertEquals(setOf("ethics"), result.packIds)
+        assertEquals(mapOf("FCPS_Ethics\\Ethics.db" to "data/local-databases/ethics/Ethics.db"), result.mappings)
+    }
+
+    @Test
+    fun manifest_entries_are_detected_and_keyed_across_separators() {
+        assertEquals("manifest.json", ZipImportLayouts.manifestKey("manifest.json"))
+        assertEquals("fcps_ethics/manifest.json", ZipImportLayouts.manifestKey("FCPS_Ethics\\MANIFEST.JSON"))
+        assertEquals("data/foo/manifest.json", ZipImportLayouts.manifestKey("data\\foo/manifest.json"))
+        assertNull(ZipImportLayouts.manifestKey("FCPS_Ethics\\Ethics.db"))
+        assertNull(ZipImportLayouts.manifestKey("sub/manifesto.json"))
+    }
+
+    @Test
     fun a_zip_without_a_supported_layout_is_rejected() {
         val result = ZipImportLayouts.classify(
             listOf("__MACOSX/notes", ".DS_Store", "README.txt")

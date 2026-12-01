@@ -53,7 +53,8 @@ internal object ZipImportLayouts {
         manifestFiles: Map<String, String>,
     ): ZipImportClassification {
         val files = safeEntries(entryNames)
-        val manifests = manifestFiles.mapKeys { (key, _) -> key.lowercase(Locale.ROOT) }
+        val manifests = manifestFiles.mapKeys { (key, _) -> normalize(key) }
+            .filterKeys(String::isNotEmpty)
         val (working, workingManifests, rawByName) = unwrap(files, manifests)
         return classifyWorking(working, workingManifests, rawByName)
     }
@@ -177,20 +178,38 @@ internal object ZipImportLayouts {
         )
     }
 
+    /**
+     * The zip entry name with `/` as its only separator, or null when the entry is not a manifest.
+     *
+     * Windows-written zips store `pack\manifest.json` as a single entry name, so the separator has
+     * to be normalised before the file name is compared and before the manifest is looked up again.
+     */
+    fun manifestKey(name: String): String? {
+        val normalized = normalize(name)
+        if (!normalized.substringAfterLast('/').equals(MingMingPacks.MANIFEST_FILE, ignoreCase = true)) {
+            return null
+        }
+        return normalized.takeIf(String::isNotEmpty)
+    }
+
+    /** `\` and `/` are both separators in a zip entry name; everything else is compared as is. */
+    private fun normalize(name: String): String =
+        name.replace('\\', '/').trim().lowercase(Locale.ROOT)
+
     private fun safeEntries(entryNames: Collection<String>): List<ZipEntryView> =
         entryNames.mapNotNull { raw ->
-            // Windows zips and some file managers mark directories with a trailing slash. Check
-            // it before trimming; `MingMingPacks.isSafeRelativePath` intentionally allows `/`.
-            if (raw.endsWith("/")) return@mapNotNull null
-            val name = raw.trim()
-            if (name.isEmpty() || name.endsWith("/")) return@mapNotNull null
-            if (!MingMingPacks.isSafeRelativePath(name)) return@mapNotNull null
-            val parts = name.split('/').filter(String::isNotEmpty)
+            // Windows zips and some file managers mark directories with a trailing separator and
+            // use `\` between folders. Normalise first, then let the shared path rules judge the
+            // result: `..\..\evil` and `C:\x` stay unsafe, a plain `pack\file.db` becomes safe.
+            val normalized = raw.replace('\\', '/').trim()
+            if (normalized.isEmpty() || normalized.endsWith("/")) return@mapNotNull null
+            if (!MingMingPacks.isSafeRelativePath(normalized)) return@mapNotNull null
+            val parts = normalized.split('/').filter(String::isNotEmpty)
             if (parts.isEmpty() || parts.any { it.equals("__MACOSX", ignoreCase = true) }) {
                 return@mapNotNull null
             }
             if (parts.last().lowercase(Locale.ROOT) in JUNK_FILES) return@mapNotNull null
-            ZipEntryView(name, parts, raw)
+            ZipEntryView(normalized, parts, raw)
         }
 
     /**

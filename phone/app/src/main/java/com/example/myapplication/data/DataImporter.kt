@@ -11,7 +11,6 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.util.Locale
 import java.util.zip.ZipInputStream
 
 /**
@@ -52,11 +51,15 @@ object DataImporter {
         ZipInputStream(BufferedInputStream(input, 1 shl 16)).use { zin ->
             var entry = zin.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory && !entry.name.endsWith("/")) {
+                if (!entry.isDirectory && !entry.name.endsWith("/") && !entry.name.endsWith("\\")) {
                     entryNames += entry.name
-                    val isManifest = entry.name.substringAfterLast('/')
-                        .equals(MingMingPacks.MANIFEST_FILE, ignoreCase = true)
-                    if (isManifest && manifestFiles.size < MAX_MANIFEST_FILES && manifestBudget > 0) {
+                    // A Windows-written zip has `pack\manifest.json` as one entry name, so the
+                    // separator is normalised before the manifest is read and keyed.
+                    val manifestKey = ZipImportLayouts.manifestKey(entry.name)
+                    if (manifestKey != null &&
+                        manifestFiles.size < MAX_MANIFEST_FILES &&
+                        manifestBudget > 0
+                    ) {
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(1 shl 13)
                         val limit = minOf(MAX_MANIFEST_JSON_BYTES, manifestBudget)
@@ -68,7 +71,7 @@ object DataImporter {
                             total += take
                             n = zin.read(buf)
                         }
-                        manifestFiles[entry.name.lowercase(Locale.ROOT)] =
+                        manifestFiles[manifestKey] =
                             out.toString(Charsets.UTF_8.name())
                         manifestBudget -= total
                     }
