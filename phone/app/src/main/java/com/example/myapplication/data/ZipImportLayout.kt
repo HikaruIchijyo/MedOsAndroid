@@ -130,9 +130,10 @@ internal object ZipImportLayouts {
         }
 
         if (groups.isNotEmpty()) {
+            val bundlePackMappings = packs.filterKeys { it in dataPackNames }
             return ZipImportClassification(
                 kind = ZipImportLayoutKind.MEDOS_GROUPS,
-                mappings = rawMappings(groups, rawByName),
+                mappings = rawMappings(groups, rawByName) + rawMappings(bundlePackMappings, rawByName),
                 groups = groups.values.map { it.split('/').getOrNull(1).orEmpty() }
                     .filter(String::isNotEmpty).toSet(),
                 packIds = packTargets.keys.filter(String::isNotEmpty).toSet(),
