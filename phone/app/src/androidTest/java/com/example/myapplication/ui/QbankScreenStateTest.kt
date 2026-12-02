@@ -101,4 +101,14 @@ class QbankScreenStateTest {
         compose.onNodeWithTag("qbank-navigator-pane").assertDoesNotExist()
         compose.runOnIdle { assertEquals(blockId, SessionStore.activeStudy(context)!!.id) }
     }
+
+    @Test(timeout = 30_000) fun hints_toggle_is_available_before_submitting() {
+        compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Show hints").assertIsDisplayed()
+        compose.onNodeWithText("Show hints").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Hide hints").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Hide hints").assertIsDisplayed()
+    }
 }

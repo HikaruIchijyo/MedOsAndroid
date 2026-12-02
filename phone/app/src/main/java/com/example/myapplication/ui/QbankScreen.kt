@@ -239,7 +239,7 @@ fun QbankScreen(
     // Hints are a per-question reveal: switching question resets them synchronously.
     var showHints by remember(current?.id, currentId) { mutableStateOf(false) }
     val feedback = current?.revealFeedback(index) == true
-    val hintsVisible = feedback && showHints
+    val hintsVisible = showHints
     LaunchedEffect(current?.id, currentId, feedback, hintsVisible, lease) {
         val block = current ?: return@LaunchedEffect
         val qid = currentId ?: return@LaunchedEffect
@@ -876,22 +876,20 @@ fun ActiveQuizView(
             }
         }
 
-        if (revealFeedback) {
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    OutlinedButton(
-                        onClick = onToggleHints,
-                        enabled = !isSubmitting,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            if (showHints) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (showHints) "Hide hints" else "Show hints")
-                    }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                OutlinedButton(
+                    onClick = onToggleHints,
+                    enabled = !isSubmitting,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        if (showHints) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (showHints) "Hide hints" else "Show hints")
                 }
             }
         }
