@@ -3,9 +3,19 @@ package com.example.myapplication.data
 import android.content.Context
 import android.util.Log
 import org.json.JSONObject
+import java.io.File
 
 object CalculatorCatalogRepository {
     private const val TAG = "CalculatorCatalogRepo"
+
+    // Building the catalog opens the Lexi database and parses the whole imported catalog JSON,
+    // which takes seconds on a cold process. Keep the result for the installed artifact set so a
+    // screen that opens later shows it at once. The files' signature invalidates it after an
+    // import or removal.
+    @Volatile
+    private var cacheSignature: String? = null
+    @Volatile
+    private var cacheEntries: List<CalculatorCatalogEntry> = emptyList()
 
     fun classify(
         source: String,
@@ -63,15 +73,50 @@ object CalculatorCatalogRepository {
         else -> null
     }
 
+    /** Entries built by the last completed [load], without touching disk (safe on the main thread). */
+    fun peekCached(): List<CalculatorCatalogEntry> = cacheEntries
+
+    /** Warms the catalog on a worker thread so the first calculator screen opens already filled. */
+    fun preload(context: Context) {
+        runCatching { load(context) }
+            .onFailure { Log.w(TAG, "Unable to preload the calculator catalog", it) }
+    }
+
+    @Synchronized
+    fun clearCache() {
+        cacheSignature = null
+        cacheEntries = emptyList()
+    }
+
+    @Synchronized
     fun load(context: Context): List<CalculatorCatalogEntry> {
+        val signature = catalogSignature(context)
+        if (signature == cacheSignature) return cacheEntries
         val nativeIds = CalculatorRegistry.allCalculators.map { normalize(it.name) }.toSet()
         val entries = mutableListOf<CalculatorCatalogEntry>()
         entries += loadLexi(context)
         entries += loadMdCalc(context)
-        return entries
+        val loaded = entries
             .filterNot { normalize(it.title) in nativeIds }
             .distinctBy { "${it.source}:${normalize(it.title)}" }
             .sortedWith(compareBy<CalculatorCatalogEntry> { it.category }.thenBy { it.title.lowercase() })
+        cacheSignature = signature
+        cacheEntries = loaded
+        return loaded
+    }
+
+    /** Identity of the installed artifact files; changes after an import, update or removal. */
+    private fun catalogSignature(context: Context): String {
+        val files = buildList {
+            DatabaseManager.getMdCalcCatalogFile(context)?.let(::add)
+            DatabaseManager.dataDirectories(context).forEach { root ->
+                listOf(File(root, "lexi/calc/calc.sqlite"), File(root, "Lexi/calc/calc.sqlite"))
+                    .filterTo(this, File::isFile)
+            }
+        }
+        return files.sortedBy(File::getAbsolutePath).joinToString("|") { file ->
+            "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        }
     }
 
     private fun loadLexi(context: Context): List<CalculatorCatalogEntry> {

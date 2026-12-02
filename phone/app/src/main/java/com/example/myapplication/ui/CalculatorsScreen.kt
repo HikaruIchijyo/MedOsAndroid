@@ -266,7 +266,9 @@ fun CalculatorsScreen(
     }
     var selectedCalc by remember { mutableStateOf<Calculator?>(null) }
     var selectedCatalogEntry by remember { mutableStateOf<CalculatorCatalogEntry?>(null) }
-    var catalogEntries by remember { mutableStateOf<List<CalculatorCatalogEntry>>(emptyList()) }
+    // Seed from the warmed catalog so an imported list is on screen on the first frame; the
+    // load below only rebuilds it when installed content changed.
+    var catalogEntries by remember { mutableStateOf(CalculatorCatalogRepository.peekCached()) }
     var catalogLoaded by remember { mutableStateOf(false) }
     var unavailableCatalogId by remember { mutableStateOf<String?>(null) }
 
