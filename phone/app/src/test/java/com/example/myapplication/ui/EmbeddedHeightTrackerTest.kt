@@ -54,4 +54,25 @@ class EmbeddedHeightTrackerTest {
         assertFalse(tracker.accept(0, "doc-a"))
         assertFalse(tracker.accept(-20, "doc-a"))
     }
+
+    @Test
+    fun a_small_shrink_in_the_same_document_is_ignored_as_reflow() {
+        val tracker = EmbeddedHeightTracker(tolerancePx = 4)
+        tracker.beginDocument("doc-a")
+        assertTrue(tracker.accept(1_000, "doc-a"))
+
+        assertFalse(tracker.accept(800, "doc-a"))
+        assertTrue(tracker.accept(740, "doc-a"))
+    }
+
+    @Test
+    fun a_large_shrink_in_the_same_document_is_accepted() {
+        val tracker = EmbeddedHeightTracker(tolerancePx = 4)
+        tracker.beginDocument("doc-a")
+        assertTrue(tracker.accept(3_000, "doc-a"))
+
+        // A blocked image reported at placeholder size, then hidden: the card must shrink.
+        assertTrue(tracker.accept(900, "doc-a"))
+        assertFalse(tracker.accept(880, "doc-a"))
+    }
 }

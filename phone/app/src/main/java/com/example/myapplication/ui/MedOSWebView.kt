@@ -171,8 +171,10 @@ class ReaderHeightProbeRetryScheduler(
 /**
  * Accepts embedded-content heights for the current document only. The first report after a new
  * document (or a deliberate relayout such as a text-zoom change) sets the height, so moving to a
- * shorter question can shrink. Later reports may only grow, which stops reflow, late media, and
- * resize observers from collapsing the view and snapping back in a loop.
+ * shorter question can shrink. Later reports may grow, and may shrink only when the drop is large
+ * (a quarter or more): a small shrink is still reflow (a scrollbar, rounding) that would snap back
+ * and loop, while a large one means the earlier report measured content that is gone — a blocked
+ * image placeholder that was then hidden, for instance.
  */
 class EmbeddedHeightTracker(private val tolerancePx: Int = 1) {
     private var documentToken: String? = null
@@ -199,6 +201,10 @@ class EmbeddedHeightTracker(private val tolerancePx: Int = 1) {
         if (documentToken != token) return false
         val previous = acceptedHeightPx
         if (previous == null || heightPx > previous + tolerancePx) {
+            acceptedHeightPx = heightPx
+            return true
+        }
+        if (heightPx < previous - (previous / 4).coerceAtLeast(tolerancePx)) {
             acceptedHeightPx = heightPx
             return true
         }
@@ -1356,6 +1362,12 @@ internal fun readerArticleEnhancementJavascript(): String = """
                                 'Image unavailable in the installed pack. Re-import the source media to view it.';
                             image.insertAdjacentElement('afterend', notice);
                             image.style.display = 'none';
+                            // Hiding the placeholder changes the intrinsic height; report it now
+                            // so an embedded reader can shrink instead of keeping the gap.
+                            if (typeof window.__medosReportHeight === 'function') {
+                                window.__medosReportHeight();
+                                window.requestAnimationFrame(window.__medosReportHeight);
+                            }
                         };
                         image.addEventListener('error', unavailable, { once: true });
                         if (image.complete && image.naturalWidth === 0 && image.getAttribute('src')) unavailable();
@@ -1404,9 +1416,14 @@ private fun readerJavascript(embedInScrollParent: Boolean = false): String {
                 return meta ? String(meta.getAttribute('content') || '') : '';
             }
             ${readerMeasuredHeightJavascript(embedInScrollParent)}
+            var readerInstalledAt = Date.now();
             function reportHeight() {
                 try {
                     if (!window.AndroidBridge || !AndroidBridge.onContentHeight) return;
+                    // A still-loading document can measure a blocked image at its placeholder
+                    // size, which would leave a long empty card. Wait for load, but never hold
+                    // the layout hostage to a stalled subresource.
+                    if (document.readyState !== 'complete' && Date.now() - readerInstalledAt < 1500) return;
                     var height = measuredHeight();
                     var token = contentToken();
                     if (height > 0 && token) {
@@ -1467,6 +1484,9 @@ private fun readerJavascript(embedInScrollParent: Boolean = false): String {
             reportHeight();
             setTimeout(reportHeight, 100);
             setTimeout(reportHeight, 350);
+            // Past the still-loading grace in reportHeight, so a stalled subresource that keeps
+            // readyState below complete still gets measured.
+            setTimeout(reportHeight, 1600);
             setTimeout(reportSettledHeight, 900);
             window.addEventListener('load', reportSettledHeight, { once: true });
 
