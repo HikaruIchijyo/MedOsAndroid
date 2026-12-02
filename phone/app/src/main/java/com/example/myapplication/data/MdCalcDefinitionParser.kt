@@ -20,8 +20,10 @@ object MdCalcDefinitionParser {
             sourceId = sourceId,
             title = readable(calculator.text("title", "shortTitle", "name")).orEmpty(),
             fields = parseFields(calculator.arrayValue("inputs")),
-            formula = calculator.text("formula"),
-            equationLogicText = readable(calculator.text("equationLogicText")),
+            formula = readable(calculator.text("formula")),
+            equationLogicText = calculator.text("equationLogicText")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() },
             details = ImportedCalculatorDetails(
                 whenToUseText = readable(details?.text("whenToUseText", "whenToUse", "when_to_use")),
                 notesText = readable(details?.text("notesText", "notes")),

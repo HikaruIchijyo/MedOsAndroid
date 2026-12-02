@@ -1,9 +1,10 @@
-# PENDING — imported MDCalc formulas never evaluate
+# Imported MDCalc formulas never evaluate
 
-Status: **recorded, intentionally not implemented.** Phase 1 work continues; this
-fix is parked until the maintainer says to land it. It is a parser/data-selection
-bug, not a formula-engine capability gap, so it should be a small, testable change
-with no schema or bundled-data edits.
+Status: **implemented.** The parser now hands the executable field to the engine,
+keeps that field raw, and the engine validates structure instead of running a
+type-inference pass, so the bundled JavaScript subset actually reaches Rhino.
+This is a parser/data-selection bug first, followed by a validator-capability
+gap that had to be closed for the corpus to run locally.
 
 ## Symptom
 
@@ -76,7 +77,7 @@ is full of that shape:
 The parser must keep the executable string raw and only purify text at display
 time (the UI already calls `readable(...)` on its own display strings).
 
-## Intended patch (not applied)
+## Applied patch
 
 1. **Parser** — swap the sources, keep execution text raw:
    - `formula = readable(calculator.text("formula"))` — human-readable scoring text.
@@ -86,23 +87,19 @@ time (the UI already calls `readable(...)` on its own display strings).
    executable field:
    `executable = definition?.fields?.isNotEmpty() == true && !definition.equationLogicText.isNullOrBlank()`
 3. **`CalculatorsScreen` (~772)** — execute the executable field:
-   `MdCalcFormulaEngine.evaluate(definition.equationLogicText.orEmpty(), safeInputs)`.
+   `MdCalcFormulaEngine.evaluate(definition.equationLogicText.orEmpty(), safeInputs)`,
+   with an 8 s coroutine timeout because structural validation may parse a large script.
 4. **`CalculatorsScreen` (~838, `ImportedReferenceContent`)** — show
-   `definition.formula` (readable HTML table) as the local scoring notes. Today it
-   shows the parser-purified JS under "Local equation notes", which is neither
-   useful nor stable.
-5. **Tests** — add a parser/regression test in
-   `phone/app/src/test/java/com/example/myapplication/data/` with a fixture that
-   has an HTML `formula` and a JS `equationLogicText`, asserting:
-   - `formula` comes back as plain text without tags,
-   - `equationLogicText` still starts with `var calc_output` and keeps
-     `&&`, `<`, `>`, and newlines,
-   - `MdCalcFormulaEngine.evaluate(definition.equationLogicText!!, inputs)` returns
-     the expected output for that fixture.
-   Extend, do not replace, `MdCalcFormulaEngineTest.kt`.
-
-No model field is added, so this stays inside Phase 1's "no schema change" rule.
-`ImportedCalculatorDefinition` already carries both strings.
+   `definition.formula` (already readable) as the local scoring notes instead of
+   the executable script.
+5. **Engine** — `MdCalcFormulaEngine` no longer type-infers the script. It keeps a
+   hardened Rhino scope, bounded AST structure, a narrow text-growth guard and the
+   instruction/wall-clock budget. The budget is the real boundary; the subset of
+   JavaScript the corpus uses (truthiness, `switch`, functions, arrays, dates,
+   `null`/`undefined`, `typeof`, `console` no-ops) is allowed.
+6. **Tests** — the parser regression fixture and the engine suite cover the field
+   swap, the untouched operators, and the newly supported JavaScript subset. All
+   fixtures are synthetic; no catalog data is committed.
 
 ## What this fix does not guarantee
 

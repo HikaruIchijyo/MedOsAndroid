@@ -6,21 +6,22 @@ import org.junit.Test
 
 /**
  * End-to-end host-JVM smoke test for the imported-calculator path: a synthetic
- * catalog definition is parsed without Android classes, then its own formula is
- * executed by the real Rhino-backed engine and the structured outputs are
+ * catalog definition is parsed without Android classes, then its own executable
+ * logic is run by the real Rhino-backed engine and the structured outputs are
  * checked. No medical pack, device, or Android framework is involved.
  */
 class RhinoCalculatorSmokeTest {
     @Test
-    fun parsed_definition_formula_evaluates_through_real_rhino() {
+    fun parsed_definition_logic_evaluates_through_real_rhino() {
         val definition = MdCalcDefinitionParser.parse(SMOKE_CATALOG_JSON).single()
-        val formula = requireNotNull(definition.formula)
+        val logic = requireNotNull(definition.equationLogicText)
 
         assertEquals("smoke-score", definition.sourceId)
         assertEquals(listOf("age", "unit"), definition.fields.map { it.id })
-        assertTrue("Fixture formula must come from the parsed definition", formula.contains("calc_output.push"))
+        assertEquals("Two points at 65 years or older.", definition.formula)
+        assertTrue("Fixture logic must come from the parsed definition", logic.contains("calc_output.push"))
 
-        val outputs = MdCalcFormulaEngine.evaluate(formula, mapOf("age" to 70.0))
+        val outputs = MdCalcFormulaEngine.evaluate(logic, mapOf("age" to 70.0))
 
         assertEquals(2, outputs.size)
         assertEquals(ImportedCalculatorOutput("risk", "2", "points", "Risk band"), outputs[0])
@@ -30,9 +31,9 @@ class RhinoCalculatorSmokeTest {
     @Test
     fun parsed_definition_recomputes_when_input_changes() {
         val definition = MdCalcDefinitionParser.parse(SMOKE_CATALOG_JSON).single()
-        val formula = requireNotNull(definition.formula)
+        val logic = requireNotNull(definition.equationLogicText)
 
-        assertEquals("0", MdCalcFormulaEngine.evaluate(formula, mapOf("age" to 40.0)).first().value)
+        assertEquals("0", MdCalcFormulaEngine.evaluate(logic, mapOf("age" to 40.0)).first().value)
     }
 
     private companion object {
@@ -45,8 +46,8 @@ class RhinoCalculatorSmokeTest {
                   {"id":"age","label":"Age","type":"number","unit":"years"},
                   {"id":"unit","label":"Unit","type":"select","options":[{"value":"a","label":"A"}]}
                 ],
-                "formula": "var points = age >= 65 ? 2 : 0; calc_output.push({name:'risk', value:points, value_text:'points', message:'Risk <b>band</b>'}); calc_output.push({name:'age', value:age, value_text:'years'});",
-                "equationLogicText": "Two points at 65 years or older."
+                "formula": "Two points at 65 years or older.",
+                "equationLogicText": "var points = age >= 65 ? 2 : 0; calc_output.push({name:'risk', value:points, value_text:'points', message:'Risk <b>band</b>'}); calc_output.push({name:'age', value:age, value_text:'years'});"
               }]
             }
         """

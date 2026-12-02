@@ -7,8 +7,9 @@ push to `HikaruIchijyo/MedOsAndroid`. CI must go green on every push. No schema,
 bundled-data, application-ID, versionCode, or build-output changes.
 
 COMPLETE: Phase 0 — minified R8 prerelease CI.
-IN PROGRESS: Phase 1 — calculator correctness and readability bundle (uncommitted
-work in the working tree; not part of the qbank fix commit).
+IN PROGRESS: Phase 1 — calculator correctness and readability bundle; the parser
+and engine fix is landed on `features` (see `PENDING-CALCULATOR-FORMULA-FIX.md`
+for what it does and does not guarantee).
 PENDING: imported MDCalc formulas execute the wrong catalog field — recorded in
 `PENDING-CALCULATOR-FORMULA-FIX.md`, intentionally not implemented yet.
 PRIORITY NOW: the qbank UX fixes below, delivered on `features`. They are

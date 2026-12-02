@@ -141,7 +141,8 @@ object CalculatorCatalogRepository {
                         "MDCalc calculator catalog entry. Not implemented as a native executable calculator yet.",
                     )
                     val definition = definitions[id]
-                    val executable = definition?.fields?.isNotEmpty() == true && !definition.formula.isNullOrBlank()
+                    val executable = definition?.fields?.isNotEmpty() == true &&
+                        !definition.equationLogicText.isNullOrBlank()
                     val slug = readable(item.optString("slug")).orEmpty()
                     val formulaName = readable(item.optString("formulaName")).orEmpty()
                     add(

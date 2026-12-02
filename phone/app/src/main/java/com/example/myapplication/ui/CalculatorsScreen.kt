@@ -767,9 +767,9 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                     execution = started
                     scope.launch {
                         try {
-                            val result = withTimeout(750L) {
+                            val result = withTimeout(8_000L) {
                                 withContext(Dispatchers.Default) {
-                                    MdCalcFormulaEngine.evaluate(definition.formula.orEmpty(), safeInputs)
+                                    MdCalcFormulaEngine.evaluate(definition.equationLogicText.orEmpty(), safeInputs)
                                 }
                             }
                             execution = execution.completeSuccess(started.generation, snapshot, result)
@@ -835,7 +835,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
 
 @Composable
 private fun ImportedReferenceContent(definition: ImportedCalculatorDefinition, categoryColor: Color) {
-    readable(definition.equationLogicText)?.let {
+    definition.formula?.takeIf { it.isNotBlank() }?.let {
         Text("Local equation notes", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Text(it, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
