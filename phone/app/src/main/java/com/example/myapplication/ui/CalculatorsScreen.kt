@@ -744,7 +744,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                         execution = execution.inputsChanged(currentInputs())
                     },
                     label = { Text(fieldLabel) },
-                    supportingText = readable(field.unit)?.let { unit -> { Text(unit) } },
+                    supportingText = CalculatorText.displayUnit(field.unit, field.label)?.let { unit -> { Text(unit) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

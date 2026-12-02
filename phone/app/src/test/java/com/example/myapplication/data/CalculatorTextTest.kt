@@ -46,4 +46,46 @@ class CalculatorTextTest {
         assertEquals("3", CalculatorText.formatScore(3.0))
         assertEquals("1.5", CalculatorText.formatScore(1.5))
     }
+
+    @Test
+    fun identifier_like_units_use_the_label_hint() {
+        assertEquals("cm", CalculatorText.displayUnit("height_cm", "Height"))
+        assertEquals("%", CalculatorText.displayUnit("spo2_percent", "SpO2"))
+        assertEquals("bpm", CalculatorText.displayUnit("heart_rate", "Pulse"))
+        assertEquals("years", CalculatorText.displayUnit("age_years", "Age"))
+    }
+
+    @Test
+    fun a_real_unit_is_never_replaced() {
+        assertEquals("in", CalculatorText.displayUnit("in", "Height"))
+        assertEquals("lbs", CalculatorText.displayUnit("lbs", "Weight"))
+        assertEquals("kg", CalculatorText.displayUnit("<p>kg</p>", "Weight"))
+        assertEquals("°F", CalculatorText.displayUnit("°F", "Temperature"))
+    }
+
+    @Test
+    fun remaining_label_hints_are_readable() {
+        assertEquals("cm", CalculatorText.displayUnit(null, "Height"))
+        assertEquals("kg", CalculatorText.displayUnit("  ", "Weight"))
+        assertEquals("breaths/min", CalculatorText.displayUnit(null, "Respiratory rate"))
+        assertEquals("%", CalculatorText.displayUnit(null, "Oxygen saturation"))
+        assertEquals("%", CalculatorText.displayUnit(null, "SpO2"))
+        assertEquals("kg/m²", CalculatorText.displayUnit(null, "BMI"))
+        assertEquals("mmHg", CalculatorText.displayUnit(null, "Systolic blood pressure"))
+        assertEquals("mmHg", CalculatorText.displayUnit(null, "Diastolic"))
+        assertEquals("mmHg", CalculatorText.displayUnit(null, "Blood pressure"))
+        assertEquals("bpm", CalculatorText.displayUnit(null, "Heart rate"))
+        assertEquals("bpm", CalculatorText.displayUnit(null, "Pulse"))
+        assertEquals("°C", CalculatorText.displayUnit(null, "Temperature"))
+        assertEquals("m", CalculatorText.displayUnit(null, "Distance"))
+        assertEquals("years", CalculatorText.displayUnit(null, "Age"))
+    }
+
+    @Test
+    fun unmatched_labels_have_no_hint() {
+        assertNull(CalculatorText.displayUnit(null, "Sodium"))
+        assertNull(CalculatorText.displayUnit(null, null))
+        assertNull(CalculatorText.displayUnit(null, "Age (months)"))
+        assertNull(CalculatorText.displayUnit(null, "Percentage"))
+    }
 }

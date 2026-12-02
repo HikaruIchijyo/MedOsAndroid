@@ -71,6 +71,36 @@ object CalculatorText {
         return if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
     }
 
+    /**
+     * Prefers the data's real unit. A blank or identifier-like unit (`height_cm`,
+     * `spo2_percent`) falls back to a readable hint from the field label; a real unit
+     * is never replaced.
+     */
+    fun displayUnit(raw: String?, label: String?): String? {
+        val rawText = raw?.trim().orEmpty()
+        if (rawText.isNotEmpty() && '_' !in rawText) return toReadableText(rawText)
+        return unitHint(label)
+    }
+
+    private fun unitHint(label: String?): String? {
+        val text = toReadableText(label)?.lowercase() ?: return null
+        return when {
+            "respiratory rate" in text -> "breaths/min"
+            "oxygen saturation" in text || Regex("""\bspo2\b""").containsMatchIn(text) -> "%"
+            "blood pressure" in text -> "mmHg"
+            Regex("""\bsystolic\b""").containsMatchIn(text) -> "mmHg"
+            Regex("""\bdiastolic\b""").containsMatchIn(text) -> "mmHg"
+            "heart rate" in text || Regex("""\bpulse\b""").containsMatchIn(text) -> "bpm"
+            Regex("""\bbmi\b""").containsMatchIn(text) -> "kg/m²"
+            Regex("""\bheight\b""").containsMatchIn(text) -> "cm"
+            Regex("""\bweight\b""").containsMatchIn(text) -> "kg"
+            Regex("""\btemperature\b""").containsMatchIn(text) -> "°C"
+            Regex("""\bdistance\b""").containsMatchIn(text) -> "m"
+            Regex("""\bage\b""").containsMatchIn(text) && "month" !in text -> "years"
+            else -> null
+        }
+    }
+
     private fun decodeEntities(text: String): String = entityPattern.replace(text) { match ->
         when {
             match.groupValues[1].isNotEmpty() -> decodeNumericEntity(match.groupValues[1], 16, match.value)
