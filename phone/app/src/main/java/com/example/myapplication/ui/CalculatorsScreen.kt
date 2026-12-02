@@ -805,6 +805,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                 }
             },
             enabled = !execution.loading,
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (execution.loading) "Calculating locally…" else "Calculate locally") }
 
@@ -1107,7 +1108,7 @@ fun CalculatorDetail(
                 Text("Result", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
                 Card(
                     colors = CardDefaults.cardColors(containerColor = resultColor.copy(alpha = 0.12f)),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                     border = ButtonDefaults.outlinedButtonBorder.copy(brush = androidx.compose.ui.graphics.SolidColor(resultColor.copy(alpha = 0.4f)))
                 ) {
