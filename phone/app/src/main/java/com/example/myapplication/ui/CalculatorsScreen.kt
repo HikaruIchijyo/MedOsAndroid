@@ -814,17 +814,29 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
         }
         if (outputs.isNotEmpty()) {
             Text("Results", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            outputs.forEach { output ->
-                Card(colors = CardDefaults.cardColors(containerColor = appSurface), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(readable(output.name).orEmpty(), color = appTextSecondary, fontSize = 12.sp)
-                        Text(
-                            listOfNotNull(readable(output.value), readable(output.valueText)).joinToString(" "),
-                            color = appOnSurface,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 19.sp,
-                        )
-                        readable(output.message)?.let { Text(it, color = appTextSecondary, fontSize = 13.sp) }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = appSurface),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    outputs.forEachIndexed { index, output ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = appBorder.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(vertical = 10.dp),
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(readable(output.name).orEmpty(), color = appTextSecondary, fontSize = 12.sp)
+                            Text(
+                                listOfNotNull(readable(output.value), readable(output.valueText)).joinToString(" "),
+                                color = appOnSurface,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                            )
+                            readable(output.message)?.let { Text(it, color = appTextSecondary, fontSize = 13.sp) }
+                        }
                     }
                 }
             }
