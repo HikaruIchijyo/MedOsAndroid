@@ -58,6 +58,7 @@ import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
@@ -139,6 +140,16 @@ internal fun resultBandColor(raw: String?): Color? = when (raw?.trim()?.lowercas
 }
 
 private fun readable(value: String?): String? = CalculatorText.toReadableText(value)
+
+/** Output names can carry a source row id (`10495_AIRQ_result`); show words, not the id. */
+internal fun calculatorOutputName(raw: String?): String? =
+    readable(raw)
+        ?.replace(Regex("""^\d+[_\s-]+"""), "")
+        ?.replace('_', ' ')
+        ?.replace(Regex("""\s+"""), " ")
+        ?.trim()
+        ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        ?.takeIf { it.isNotBlank() }
 
 private fun readableLines(values: Iterable<String?>): List<String> =
     values.mapNotNull { readable(it) }.filter { it.isNotBlank() }
@@ -830,29 +841,67 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
             ) { Text(it, color = appOnSurface, modifier = Modifier.padding(14.dp)) }
         }
         if (outputs.isNotEmpty()) {
-            Text("Results", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            // Imported formulas often emit one real answer plus parallel copies of it under
+            // internal names (`10495_AIRQ_result`). Show the first as the answer to use, and
+            // keep the rest as supporting detail instead of three equal, ambiguous results.
+            val answer = outputs.first()
+            val supporting = outputs.drop(1)
+            Text("Answer", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Card(
                 colors = CardDefaults.cardColors(containerColor = appSurface),
+                border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.4f)),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    outputs.forEachIndexed { index, output ->
-                        if (index > 0) {
-                            HorizontalDivider(
-                                color = appBorder.copy(alpha = 0.5f),
-                                modifier = Modifier.padding(vertical = 10.dp),
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(readable(output.name).orEmpty(), color = appTextSecondary, fontSize = 12.sp)
-                            Text(
-                                listOfNotNull(readable(output.value), readable(output.valueText)).joinToString(" "),
-                                color = appOnSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 19.sp,
-                            )
-                            readable(output.message)?.let { Text(it, color = appTextSecondary, fontSize = 13.sp) }
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    calculatorOutputName(answer.name)?.let {
+                        Text(it, color = appTextSecondary, fontSize = 13.sp)
+                    }
+                    Text(
+                        listOfNotNull(readable(answer.value), readable(answer.valueText))
+                            .distinct()
+                            .joinToString(" "),
+                        color = appOnSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                    )
+                    readable(answer.message)?.let {
+                        Text(it, color = appOnSurface, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
+                }
+            }
+            if (supporting.isNotEmpty()) {
+                Text("Other results", color = appTextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = appSurface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        supporting.forEachIndexed { index, output ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    color = appBorder.copy(alpha = 0.5f),
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                calculatorOutputName(output.name)?.let {
+                                    Text(it, color = appTextSecondary, fontSize = 12.sp)
+                                }
+                                Text(
+                                    listOfNotNull(readable(output.value), readable(output.valueText))
+                                        .distinct()
+                                        .joinToString(" "),
+                                    color = appOnSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                )
+                                readable(output.message)?.let { Text(it, color = appTextSecondary, fontSize = 13.sp) }
+                            }
                         }
                     }
                 }
