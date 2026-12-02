@@ -36,6 +36,42 @@ data class StudySession(
         if (isCompleted || index !in questionIds.indices || answer.choiceIndex < 0) this
         else copy(answers = answers + (index to answer), drafts = drafts - index, updatedAt = answer.answeredAt)
     fun revealFeedback(index: Int) = isCompleted || (!isTimed && index in answers)
+    /**
+     * Indices this session should display. A completed block is a review of what was answered, so
+     * unanswered questions stay hidden instead of exposing their answers. An unfinished block
+     * keeps every question so the user can keep working through it.
+     */
+    fun visibleIndices(): List<Int> =
+        if (!isCompleted) questionIds.indices.toList()
+        else questionIds.indices.filter { it in answers }
+
+    /** Maps an index to the question shown in its place; nearest answered question in review. */
+    fun visibleIndex(index: Int = currentIndex): Int {
+        val visible = visibleIndices()
+        if (visible.isEmpty()) return 0
+        if (index in visible) return index
+        return visible.firstOrNull { it >= index } ?: visible.last()
+    }
+
+    /** 1-based position inside [visibleIndices], or 0 when a review has nothing to show. */
+    fun visibleNumber(index: Int = currentIndex): Int {
+        val visible = visibleIndices()
+        if (visible.isEmpty()) return 0
+        return visible.indexOf(visibleIndex(index)) + 1
+    }
+
+    fun previousVisibleIndex(index: Int = currentIndex): Int? {
+        val visible = visibleIndices()
+        val position = visible.indexOf(visibleIndex(index))
+        return if (position > 0) visible[position - 1] else null
+    }
+
+    fun nextVisibleIndex(index: Int = currentIndex): Int? {
+        val visible = visibleIndices()
+        val position = visible.indexOf(visibleIndex(index))
+        return if (position in 0 until visible.lastIndex) visible[position + 1] else null
+    }
+
     fun totalElapsedMs(nowMs: Long): Long = elapsedMs + if (runningSinceMs > 0L) (nowMs - runningSinceMs).coerceAtLeast(0L) else 0L
     fun remainingMs(nowMs: Long): Long = (durationMs - totalElapsedMs(nowMs)).coerceAtLeast(0L)
     fun pause(nowMs: Long) = copy(elapsedMs = totalElapsedMs(nowMs), runningSinceMs = 0L)

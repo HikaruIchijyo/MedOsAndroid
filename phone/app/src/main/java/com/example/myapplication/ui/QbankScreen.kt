@@ -233,17 +233,24 @@ fun QbankScreen(
     }
 
     val current = study
-    val currentId = current?.questionIds?.getOrNull(current.currentIndex)
-    val feedback = current?.revealFeedback(current.currentIndex) == true
-    LaunchedEffect(current?.id, currentId, feedback, lease) {
+    val visibleIndices = current?.visibleIndices().orEmpty()
+    val index = current?.visibleIndex() ?: 0
+    val currentId = current?.questionIds?.getOrNull(index)
+    // Hints are a per-question reveal: switching question resets them synchronously.
+    var showHints by remember(current?.id, currentId) { mutableStateOf(false) }
+    val feedback = current?.revealFeedback(index) == true
+    val hintsVisible = feedback && showHints
+    LaunchedEffect(current?.id, currentId, feedback, hintsVisible, lease) {
         val block = current ?: return@LaunchedEffect
         val qid = currentId ?: return@LaunchedEffect
+        // A review with no answered questions shows only the empty-state message.
+        if (block.isCompleted && block.visibleIndices().isEmpty()) return@LaunchedEffect
         val newQuestion = question?.id != qid || question?.bank != block.bank
         questionLoading = newQuestion; questionError = null
         if (newQuestion) { question = null; answers = emptyList() }
         try {
             val loaded = withContext(Dispatchers.IO) {
-                QbankRepository.question(readContext, block.bank, qid, includeExplanation = feedback, annotateReferences = feedback) to
+                QbankRepository.question(readContext, block.bank, qid, includeExplanation = feedback, annotateReferences = hintsVisible) to
                     QbankRepository.answers(readContext, block.bank, qid)
             }
             lease.current { question = loaded.first; answers = loaded.second }
@@ -308,7 +315,8 @@ fun QbankScreen(
                         scope.launch {
                             try {
                                 val marks = withContext(Dispatchers.IO) { SessionStore.progress(context, record.bank).markedIds }
-                                checkpoint(record.copy(markedIds = marks.intersect(record.questionIds.toSet())).resume(nowMillis()).copy(updatedAt = nowIso()))
+                                val resumed = record.copy(currentIndex = record.visibleIndex(), markedIds = marks.intersect(record.questionIds.toSet()))
+                                checkpoint(resumed.resume(nowMillis()).copy(updatedAt = nowIso()))
                             } catch (failure: Exception) {
                                 if (failure is CancellationException) throw failure
                                 error = "This saved block could not be reopened. Its progress is preserved."
@@ -330,12 +338,12 @@ fun QbankScreen(
                         }
                     })
             } else {
-                val index = current.currentIndex
                 val marked = currentId != null && currentId in current.markedIds
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { requestLeave {} }, enabled = !saving) { Icon(Icons.Default.Close, "Close block") }
                     Column(Modifier.weight(1f)) {
-                        Text("${if (current.isCompleted) "Review" else "Question"} ${index + 1} of ${current.questionIds.size}", style = MaterialTheme.typography.titleSmall)
+                        val position = if (visibleIndices.isEmpty()) "Review" else "${if (current.isCompleted) "Review" else "Question"} ${current.visibleNumber(index)} of ${visibleIndices.size}"
+                        Text(position, style = MaterialTheme.typography.titleSmall)
                         Text(if (current.isCompleted) "${current.correctCount} correct · ${current.answers.size} answered" else if (current.isTimed) formatClock((current.remainingMs(tick) / 1000).toInt()) else "Tutor · ${current.answers.size} answered", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(enabled = !saving, onClick = {
@@ -385,16 +393,22 @@ fun QbankScreen(
                                 }
                                 if (!current.isCompleted) TextButton(onClick = { pendingLeave = {} }, enabled = !saving) { Text("End / save") }
                             }
-                            if (questionLoading) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            if (current.isCompleted && visibleIndices.isEmpty()) {
+                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Text("This block ended without answers, so there is nothing to review.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else if (questionLoading) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             else {
                                 if (settingsFailure) ContentPasswordAction()
                                 questionError?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                                 val loadedQuestion = question
+                                val previousIndex = current.previousVisibleIndex(index)
+                                val nextIndex = current.nextVisibleIndex(index)
                                 if (loadedQuestion != null && questionError == null) {
                                     val draft = current.drafts[index]
                                     val selectedIndex = if (current.isCompleted) current.answers[index]?.choiceIndex else draft ?: current.answers[index]?.choiceIndex
                                     key(current.id, currentId, lease) {
-                                        ActiveQuizView(loadedQuestion, answers, index + 1, current.questionIds.size,
+                                        ActiveQuizView(loadedQuestion, answers, current.visibleNumber(index), visibleIndices.size,
                                             answers.getOrNull(selectedIndex ?: -1)?.answerId,
                                             submitted = current.isCompleted || (index in current.answers && draft == null),
                                             isSubmitting = saving,
@@ -409,13 +423,15 @@ fun QbankScreen(
                                                 if (choice != null) checkpoint(current.submit(index, StudyAnswer(choice, answers.indexOfFirst { it.answerId == loadedQuestion.corrAns }, nowIso())), protectedAction = true)
                                             }, onTermClicked = onTermClicked,
                                             onLinkClicked = { link -> requestLeave { onLinkClicked(link) } },
-                                            onPrevious = { checkpoint(current.navigate(index - 1).copy(updatedAt = nowIso())) },
-                                            onNext = { if (index < current.questionIds.lastIndex) checkpoint(current.navigate(index + 1).copy(updatedAt = nowIso())) else requestLeave {} },
+                                            showHints = hintsVisible,
+                                            onToggleHints = { showHints = !showHints },
+                                            onPrevious = { previousIndex?.let { checkpoint(current.navigate(it).copy(updatedAt = nowIso())) } },
+                                            onNext = { if (nextIndex != null) checkpoint(current.navigate(nextIndex).copy(updatedAt = nowIso())) else requestLeave {} },
                                             revealFeedback = feedback, readOnly = current.isCompleted)
                                     }
                                 } else Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    OutlinedButton(enabled = index > 0 && !saving, onClick = { checkpoint(current.navigate(index - 1)) }) { Text("Previous") }
-                                    Button(enabled = index < current.questionIds.lastIndex && !saving, onClick = { checkpoint(current.navigate(index + 1)) }) { Text("Next question") }
+                                    OutlinedButton(enabled = previousIndex != null && !saving, onClick = { previousIndex?.let { checkpoint(current.navigate(it)) } }) { Text("Previous") }
+                                    Button(enabled = nextIndex != null && !saving, onClick = { if (nextIndex != null) checkpoint(current.navigate(nextIndex)) else requestLeave {} }) { Text("Next question") }
                                 }
                             }
                         }
@@ -564,14 +580,17 @@ private fun QbankSetupView(
 
 @Composable
 private fun StudyNavigator(session: StudySession, busy: Boolean, onNavigate: (Int) -> Unit) {
+    val visible = session.visibleIndices()
+    val currentVisible = session.visibleIndex()
     Text("${session.answers.size} answered · ${session.markedIds.size} marked", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
     LazyVerticalGrid(GridCells.Adaptive(56.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        items(session.questionIds.size) { index ->
+        items(visible.size) { position ->
+            val index = visible[position]
             val marked = session.questionIds[index] in session.markedIds
             val answered = index in session.answers
-            val description = "Question ${index + 1}, ${if (answered) "answered" else "unanswered"}${if (marked) ", marked" else ""}"
-            FilterChip(session.currentIndex == index, { onNavigate(index) }, enabled = !busy,
-                label = { Text("${index + 1}${if (marked) " ⚑" else if (answered) " ✓" else ""}") },
+            val description = "Question ${position + 1}, ${if (answered) "answered" else "unanswered"}${if (marked) ", marked" else ""}"
+            FilterChip(currentVisible == index, { onNavigate(index) }, enabled = !busy,
+                label = { Text("${position + 1}${if (marked) " ⚑" else if (answered) " ✓" else ""}") },
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description })
         }
     }
@@ -768,6 +787,8 @@ fun ActiveQuizView(
     onLinkClicked: (String) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    showHints: Boolean = false,
+    onToggleHints: () -> Unit = {},
     revealFeedback: Boolean = submitted,
     readOnly: Boolean = false,
 ) {
@@ -852,6 +873,26 @@ fun ActiveQuizView(
                     onTermClicked = onTermClicked,
                     onLinkClicked = qbankLinkHandler
                 )
+            }
+        }
+
+        if (revealFeedback) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(
+                        onClick = onToggleHints,
+                        enabled = !isSubmitting,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            if (showHints) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (showHints) "Hide hints" else "Show hints")
+                    }
+                }
             }
         }
 

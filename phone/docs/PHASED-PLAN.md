@@ -2,21 +2,25 @@
 
 This is the agreed working plan. Sequence matters: each phase is one big feature
 plus two small fixes, independently committable and pushable. Each phase gets a
-local commit on `dev`, Checker review, and an explicit maintainer confirmation
-before its push to `HikaruIchijyo/MedOsAndroid:dev`. CI must go green on every
-push. No schema, bundled-data, application-ID, versionCode, or build-output
-changes.
+local commit, Checker review, and an explicit maintainer confirmation before its
+push to `HikaruIchijyo/MedOsAndroid`. CI must go green on every push. No schema,
+bundled-data, application-ID, versionCode, or build-output changes.
 
 COMPLETE: Phase 0 — minified R8 prerelease CI.
-IN PROGRESS: Phase 1 — calculator correctness and readability bundle.
+IN PROGRESS: Phase 1 — calculator correctness and readability bundle (uncommitted
+work in the working tree; not part of the qbank fix commit).
 PENDING: imported MDCalc formulas execute the wrong catalog field — recorded in
 `PENDING-CALCULATOR-FORMULA-FIX.md`, intentionally not implemented yet.
-PRIORITY NOW: finish Phase 1 before starting any later phase. No schema change
-in Phase 1. Phase 2 is MingMing resource-pack support; its read-only discovery
-slice is landed and unit-tested on the Phase 1 branch, while any content import
-still waits for the maintainer to record the issue and data-policy approval.
-After Phase 1, the remaining order is Phase 2 → Phase 3 → Phase 4 → Phase 5 →
-Phase 6.
+PRIORITY NOW: the qbank UX fixes below, delivered on `features`. They are
+independent of Phase 1 and Phase 2 and may land first.
+Phase 2 is MingMing resource-pack support; its read-only discovery
+slice is landed and unit-tested, while any content import still waits for the
+maintainer to record the issue and data-policy approval.
+After the priority fixes the working order is Phase 2 → Phase 3 → Phase 4 →
+Phase 5 → Phase 6 → Phase 7 → Phase 8 → Phase 9 → Phase 10.
+
+This branch delivers to `HikaruIchijyo/MedOsAndroid:features`; that push needs
+maintainer confirmation, and CI must be green on it.
 
 Rules for every phase:
 
@@ -29,6 +33,35 @@ Rules for every phase:
   without fresh observed command output.
 - Keep signing files, passwords, credentials, licensed data, and build outputs
   out of Git and review material.
+
+## Current priority — qbank study UX fixes (this branch)
+
+These three defects are fixed first on `features`; they change no saved data
+format and no schema.
+
+- **FIX 1 — Hints stay hidden until asked for.** Submitted question and
+  explanation text no longer shows pink term highlights by default. A
+  `Show hints` / `Hide hints` button sits below the question card and above the
+  answer options; toggling it reloads the current question with annotated
+  references while the loaded answers and the explanation stay in place.
+  Switching question resets hints to hidden.
+- **FIX 2 — Embedded content stops jumping.** Question, explanation, answer, and
+  reader WebViews accept a reported height only from the document that is
+  currently loading, and only let the view grow after that document's first
+  report. Stale reports from the previous document and oscillating reflow no
+  longer collapse the view, which removes the random up/down `dancing` of the
+  screen. Text-zoom changes and new documents start a fresh measurement, so a
+  shorter page can still shrink.
+- **FIX 3 — Review shows only answered questions.** A completed block lists,
+  numbers, pages, and resumes across only the questions that were answered.
+  Unanswered questions are not reachable from the navigator, Previous/Next, or
+  the header count, so their answers cannot be revealed. A block that ended
+  without answers shows an explicit empty-review message.
+- **Verify:** JVM `StudySessionTest` review-filtering cases and
+  `EmbeddedHeightTrackerTest`, then the full JVM suite and Android-test
+  compilation in CI. No device, release, signature, or install claim.
+- **Deferred:** Rescoring edited answers, changing saved session encoding, and
+  deleting historical review records.
 
 ## Phase 0 — COMPLETE — Minified R8 prerelease CI
 
@@ -109,6 +142,8 @@ branch, add no MingMing content import and no schema change here.
 ## Phase 3 — QBank review page + incorrect pool/resume
 
 - **BIG:** Q-Bank review surface derived from existing saved answers/progress.
+  Question filtering for review is already delivered by the current priority
+  fixes; this phase builds the review page around it.
 - **FIX 1:** Keep study filters across navigation.
 - **FIX 2:** Incorrect-only/marked/timer controls using existing `StudySession`
   fields.
@@ -139,13 +174,77 @@ branch, add no MingMing content import and no schema change here.
 ## Phase 6 — Runtime themes, existing-key backup, units display
 
 - **BIG:** Runtime theme palette switching using existing `Theme.kt` tokens and
-  `LocalDarkTheme`; no new persisted theme key.
+  `LocalDarkTheme`; no new persisted theme key (Phase 8 adds only a boolean
+  AMOLED display preference).
 - **FIX 1:** JSON backup/restore limited strictly to existing `SessionStore`
   records and existing flag/usage keys.
 - **FIX 2:** Calculator unit display from existing catalog metadata.
 - **Verify:** JVM `ThemePaletteTest` and `CalculatorCatalogRepositoryTest`, the
   full JVM suite, and Android-test compilation.
 - **Deferred:** AI walkthroughs, score prediction, new datasets or schemas.
+
+## Phase 7 — Qbank study UI overhaul
+
+- **BIG:** One coherent study surface for the existing qbank data: a calmer
+  question card, consistent answer states (idle, selected, submitted, correct,
+  incorrect), a compact sticky header with progress and timer, clearer hint and
+  explanation blocks, and a navigator that reads at a glance on a phone.
+- **FIX 1:** Keep the current pane layout rules (`qbankPaneLayout`) and all
+  existing test tags and content descriptions so adaptive and accessibility
+  behavior does not regress.
+- **FIX 2:** Keep hint, review filtering, navigation, and saved progress
+  behavior exactly as delivered by the priority fixes; only presentation
+  changes.
+- **Verify:** JVM layout/reducer tests plus Android-test compilation in CI; any
+  new Compose behavior goes in `app/src/androidTest/`.
+- **Deferred:** New question schemas, new filters, cloud sync, and any change to
+  saved session encoding.
+
+## Phase 8 — AMOLED display mode
+
+- **BIG:** An opt-in AMOLED appearance that maps the existing theme tokens
+  (`appBg`, `appSurface`, `appSurfaceVariant`, and text tokens) to true black
+  while leaving contrast, accent colors, and readability intact.
+- **FIX 1:** Add a single boolean display preference in the existing settings
+  storage and pass it through `LocalDarkTheme`/theme selection; no new schema,
+  no duplicate theme keys.
+- **FIX 2:** Make embedded WebViews and qbank reader surfaces use the same
+  background tokens so no gray boxes remain around black content.
+- **Verify:** JVM palette mapping tests for light, dark, and AMOLED, the full
+  JVM suite, and Android-test compilation; visual checks are described in the PR
+  rather than claimed as automated screenshots.
+- **Deferred:** Per-screen custom palettes, automatic sunset switching, and
+  bundled theme packs.
+
+## Phase 9 — Categorized Settings screen
+
+- **BIG:** A dedicated Settings screen opened from the More sheet, grouped by
+  category (Study/Qbank, Reader, Display, Storage & content packs, Data &
+  backup, About). It replaces the loose settings entries currently stacked in
+  the More sheet.
+- **FIX 1:** Move the existing settings entries out of the More sheet into the
+  new screen; keep the More sheet for navigation and shortcuts only.
+- **FIX 2:** Reuse existing preference keys and dialogs (storage, content
+  passwords, backup) so no setting is duplicated or silently reset.
+- **Verify:** JVM navigation/state tests where the logic is pure, full JVM
+  suite, and Android-test compilation; the screen's Compose behavior belongs in
+  `app/src/androidTest/`.
+- **Deferred:** Search inside Settings, per-category reset buttons, and remote
+  settings sync.
+
+## Phase 10 — In-app log screen
+
+- **BIG:** A read-only log screen, in the spirit of MedOsApp's, showing recent
+  app activity and errors from existing sources: sync results, content-pack
+  problems, save failures, and calculator/evaluator errors.
+- **FIX 1:** Add a small bounded in-memory log sink (no new database tables,
+  no unbounded file growth) and route the existing error paths through it.
+- **FIX 2:** Provide copy and clear actions, with no secrets, passwords,
+  content-pack payloads, or patient data written to the log.
+- **Verify:** JVM log-ring/redaction tests, the full JVM suite, and
+  Android-test compilation.
+- **Deferred:** Log upload, crash reporting services, and historical log
+  persistence beyond the bounded buffer.
 
 Explicitly deferred beyond these phases: AI walkthroughs, exam score prediction,
 new bundled datasets, persisted favorites/recents, all 193 imported calculators,

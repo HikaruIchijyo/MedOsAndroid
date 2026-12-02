@@ -168,6 +168,44 @@ class ReaderHeightProbeRetryScheduler(
     }
 }
 
+/**
+ * Accepts embedded-content heights for the current document only. The first report after a new
+ * document (or a deliberate relayout such as a text-zoom change) sets the height, so moving to a
+ * shorter question can shrink. Later reports may only grow, which stops reflow, late media, and
+ * resize observers from collapsing the view and snapping back in a loop.
+ */
+class EmbeddedHeightTracker(private val tolerancePx: Int = 1) {
+    private var documentToken: String? = null
+    private var acceptedHeightPx: Int? = null
+
+    init {
+        require(tolerancePx >= 0) { "tolerancePx must not be negative" }
+    }
+
+    /** Starts a fresh measurement window; the next report for [token] may shrink or grow. */
+    fun beginDocument(token: String) {
+        documentToken = token
+        acceptedHeightPx = null
+    }
+
+    fun reset() {
+        documentToken = null
+        acceptedHeightPx = null
+    }
+
+    /** Returns true when the caller should apply [heightPx]. */
+    fun accept(heightPx: Int, token: String): Boolean {
+        if (heightPx <= 0) return false
+        if (documentToken != token) return false
+        val previous = acceptedHeightPx
+        if (previous == null || heightPx > previous + tolerancePx) {
+            acceptedHeightPx = heightPx
+            return true
+        }
+        return false
+    }
+}
+
 /** Bounds layout probes while still requiring two equal media-free heights normally. */
 class ReaderHeightSettlementPolicy(
     private val startedAtMs: Long,
@@ -434,6 +472,9 @@ fun MedOSWebView(
         systemFontScale = density.fontScale,
     )
     var measuredHeight by remember { mutableStateOf(minAutoHeight) }
+    val embeddedHeightTracker = remember {
+        EmbeddedHeightTracker(tolerancePx = with(density) { 2.dp.roundToPx() }.coerceAtLeast(1))
+    }
     val preparedArticle = remember(htmlContent) { ArticleHtmlProcessor().prepare(htmlContent) }
     val wrappedHtml = remember(preparedArticle.html, accentColor, sourceClass, isDark, autoHeight, localUtdCalculator) {
         wrapHtml(preparedArticle.html, accentColor, sourceClass, isDark, embedInScrollParent = autoHeight, localUtdCalculator = localUtdCalculator)
@@ -528,10 +569,6 @@ fun MedOSWebView(
         }
     }
 
-    LaunchedEffect(contentKey, autoHeight) {
-        if (autoHeight) measuredHeight = minAutoHeight
-    }
-
     LaunchedEffect(requestedOutlineTarget, contentKey, loadedContentKey) {
         requestedOutlineTarget?.let(outlineQueue::request)
         if (loadedContentKey == contentKey) {
@@ -566,6 +603,7 @@ fun MedOSWebView(
             val disposedView = webViewRef
             heightProbeRetryScheduler.cancel { runnable -> disposedView?.removeCallbacks(runnable) }
             heightSettlementPolicies.clear()
+            embeddedHeightTracker.reset()
             positionRestoreQueue.clear()
             expectedLoad = null
             loadedDocumentToken = null
@@ -646,11 +684,18 @@ fun MedOSWebView(
                         },
                         onContentHeightChanged = { px, documentToken ->
                             if (autoHeight) {
-                                // The intrinsic body box already includes its padding.
-                                val next = with(density) { px.toDp() }
-                                    .coerceIn(minAutoHeight, maxAutoHeight)
-                                if (abs(next.value - measuredHeight.value) > 2f) {
-                                    measuredHeight = next
+                                // Only the current document may resize the view, and it may only
+                                // grow after its first report; otherwise late or stale reports from
+                                // the previous document make the list jump.
+                                if (currentExpectedLoad?.token == documentToken &&
+                                    embeddedHeightTracker.accept(px, documentToken)
+                                ) {
+                                    // The intrinsic body box already includes its padding.
+                                    val next = with(density) { px.toDp() }
+                                        .coerceIn(minAutoHeight, maxAutoHeight)
+                                    if (abs(next.value - measuredHeight.value) > 2f) {
+                                        measuredHeight = next
+                                    }
                                 }
                             } else {
                                 (webViewRef as? FullPageWebView)?.let { view ->
@@ -790,7 +835,17 @@ fun MedOSWebView(
             webView.webChromeClient = if (localUtdCalculator) calculatorChromeClient else null
             if (webView.settings.textZoom != textZoom) {
                 webView.settings.textZoom = textZoom
-                webView.post { (webView as? FullPageWebView)?.reportPosition() }
+                if (autoHeight) {
+                    // A deliberate relayout may shrink the content, so start a fresh window
+                    // and report after the reflow settles instead of immediately.
+                    (webView.tag as? WebDocumentLoad)?.token?.let(embeddedHeightTracker::beginDocument)
+                    webView.postDelayed(
+                        { webView.evaluateJavascript("window.__medosReportHeight && window.__medosReportHeight();", null) },
+                        120L,
+                    )
+                } else {
+                    webView.post { (webView as? FullPageWebView)?.reportPosition() }
+                }
             }
             val activeLoad = webView.tag as? WebDocumentLoad
             if (activeLoad?.contentKey != contentKey) {
@@ -799,6 +854,7 @@ fun MedOSWebView(
                 expectedLoad = nextLoad
                 loadedDocumentToken = null
                 loadedContentKey = null
+                embeddedHeightTracker.beginDocument(nextLoad.token)
                 chromeScrollState.set(ReaderChromeScrollState())
                 currentOnChromeVisibilityChanged(true)
                 (webView as? FullPageWebView)?.suspendPositionTracking()

@@ -51,6 +51,41 @@ class StudySessionTest {
         assertEquals(done, done.resume(99_000))
     }
 
+    @Test fun review_shows_only_questions_the_user_answered() {
+        val review = block().submit(0, StudyAnswer(1, 2, "now")).submit(2, StudyAnswer(0, 0, "now")).finish("done", 11_000)
+        assertEquals(listOf(0, 2), review.visibleIndices())
+        assertEquals(1, review.visibleNumber(0))
+        assertEquals(2, review.visibleNumber(2))
+        assertEquals(0, review.previousVisibleIndex(2))
+        assertEquals(2, review.nextVisibleIndex(0))
+        assertNull(review.previousVisibleIndex(0))
+        assertNull(review.nextVisibleIndex(2))
+    }
+
+    @Test fun unanswered_review_index_lands_on_the_next_answered_question() {
+        val review = block().submit(0, StudyAnswer(1, 2, "now")).submit(2, StudyAnswer(0, 0, "now")).finish("done", 11_000)
+        assertEquals(2, review.visibleIndex(1))
+        assertEquals(2, review.visibleNumber(1))
+        assertEquals(0, review.previousVisibleIndex(1))
+        assertEquals(2, review.visibleNumber(99))
+    }
+
+    @Test fun review_without_answers_has_nothing_to_show() {
+        val review = block().finish("done", 11_000)
+        assertTrue(review.visibleIndices().isEmpty())
+        assertEquals(0, review.visibleNumber(0))
+        assertNull(review.previousVisibleIndex(0))
+        assertNull(review.nextVisibleIndex(0))
+    }
+
+    @Test fun unfinished_block_still_shows_every_question() {
+        val active = block().submit(0, StudyAnswer(1, 2, "now"))
+        assertEquals(listOf(0, 1, 2), active.visibleIndices())
+        assertEquals(2, active.visibleNumber(1))
+        assertEquals(2, active.nextVisibleIndex(1))
+        assertEquals(0, active.previousVisibleIndex(1))
+    }
+
     @Test fun all_custom_counts_are_honest_and_filters_are_bank_qualified() {
         assertEquals(701, requestedStudyCount("", true, 701))
         assertEquals(120, requestedStudyCount("120", false, 701))
