@@ -1,6 +1,7 @@
 package com.example.myapplication.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -176,6 +177,22 @@ class MdCalcFormulaEngineTest {
                 (0..128).associate { "input$it" to it.toDouble() },
             )
         }
+    }
+
+    @Test
+    fun static_parse_and_text_growth_rejections_expose_distinct_detail_messages() {
+        val parse = rejectionOf { MdCalcFormulaEngine.evaluate("var x = ;", emptyMap()) }
+        val growth = rejectionOf {
+            MdCalcFormulaEngine.evaluate("var m = 'a'; m = m + m + 'b';", emptyMap())
+        }
+
+        assertEquals(FormulaFailureReason.STATIC_VALIDATION, parse.reason)
+        assertEquals(FormulaFailureReason.UNSUPPORTED_OPERATION, growth.reason)
+        val parseMessage = parse.message.orEmpty()
+        val growthMessage = growth.message.orEmpty()
+        assertTrue(parseMessage.isNotBlank())
+        assertTrue(growthMessage.isNotBlank())
+        assertNotEquals(parseMessage, growthMessage)
     }
 
     @Test(timeout = 10_000)
@@ -755,6 +772,15 @@ class MdCalcFormulaEngineTest {
         } catch (_: FormulaRejected) {
             // Expected rejection from the offline evaluator.
         }
+    }
+
+    private fun rejectionOf(block: () -> Unit): FormulaRejected {
+        try {
+            block()
+        } catch (error: FormulaRejected) {
+            return error
+        }
+        throw AssertionError("Expected FormulaRejected")
     }
 
     private fun assertFormulaRejectedWith(expectedMessage: String, block: () -> Unit) {

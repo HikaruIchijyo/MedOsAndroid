@@ -645,7 +645,6 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
     val outputs = execution.outputs.takeIf { execution.inputSnapshot == currentInputSnapshot }.orEmpty()
     val visibleError = execution.error
         ?.takeIf { execution.inputSnapshot == currentInputSnapshot }
-        ?.let { ImportedCalculationMessages.failure(execution.reason, it) }
     val categoryColor = getCategoryColor(entry.category)
 
     if (entry.executionStatus != CalculatorExecutionStatus.VALIDATED) {
@@ -785,7 +784,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                             execution = execution.completeRuntimeFailure(
                                 started.generation,
                                 snapshot,
-                                ImportedCalculationMessages.failure(error.reason),
+                                ImportedCalculationMessages.failure(error.reason, detail = error.message),
                                 error.reason,
                             )
                         } catch (cancelled: CancellationException) {

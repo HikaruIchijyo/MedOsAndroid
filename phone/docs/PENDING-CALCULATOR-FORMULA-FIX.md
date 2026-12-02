@@ -109,23 +109,32 @@ then passes the validator is a separate question:
 - The catalog formulas commonly use `parseFloat`, `calc_output.push`,
   `toFixed`, `Math.*`, and mixed string output (`value: severity`,
   `value_text: ''`). The engine supports a deliberate subset.
-- The validator's failure detail is collapsed to a generic message before it
-  reaches the UI (`FormulaFailureReason.UNSUPPORTED_OPERATION`), so a genuine
-  unsupported construct is indistinguishable from a wrong input.
+- The validator's rejection detail now reaches the UI for unsupported/static
+  failures: `ImportedCalculationMessages.failure` appends the engine's message as
+  one sanitised line (whitespace collapsed, control characters stripped, capped at
+  160 characters) after the existing headline, and falls back to the headline when
+  the detail is blank or repeats it. Every other reason stays headline-only, and
+  the detail argument is only ever the engine's `FormulaRejected.message` — never
+  inputs, the snapshot, the formula source, or catalog text.
 
-So: land the field-selection fix first, then re-measure. Only if real formulas
-still fail should a second, narrow change relax specific validator rules or keep
-the concrete rejection reason in the error (message text only, still mapped to the
-existing enum). Do not widen the engine "just in case".
+The field-selection fix and the bounded rejection-detail fix are both delivered on
+`features`. A rejected formula now names what failed — for example a parse failure
+versus self-referential text growth — without exposing Rhino internals. The
+engine's hardening, instruction budget, and wall clock are unchanged; unsupported
+constructs are still rejected rather than executed.
 
-## Verification when it is un-parked
+## Verification
 
-- New parser regression test plus `MdCalcFormulaEngineTest`, focused JVM tests.
-- Full JVM suite and Android-test compilation (`check`, `:app:compileDebugAndroidTestSources`).
-- Manual sanity on one radio-based score and one `AIRQ`-style formula on a device
-  build — reported as observed or not claimed at all; CI is the only automated proof.
-- One commit on `dev`, Checker review, maintainer confirmation, then
-  `--force-with-lease` to `HikaruIchijyo/MedOsAndroid:dev` and a green CI run.
+```sh
+./gradlew :app:testDebugUnitTest --rerun-tasks --no-daemon
+./gradlew :app:compileDebugAndroidTestKotlin --no-daemon
+```
+
+Covered classes: `MdCalcFormulaEngineTest` (field selection, parser regression,
+rejection-detail messages), `ImportedCalculationStateTest` (reason-specific
+failure text, single-line sanitised detail, cap, headline fallback),
+`CalculatorRegistryValidationTest`, `CalculatorCatalogRepositoryTest`, and
+`RhinoCalculatorSmokeTest`.
 
 ## Explicitly out of scope here
 

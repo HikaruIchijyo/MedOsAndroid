@@ -2,6 +2,7 @@ package com.example.myapplication.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,6 +84,9 @@ class ImportedCalculationStateTest {
 
     @Test
     fun failure_text_is_reason_specific_and_never_exposes_raw_runtime_detail() {
+        val unsupportedHeadline =
+            "This formula uses unsupported local operations. Reference details are shown below."
+
         assertEquals(
             "Enter a finite number for every local input.",
             ImportedCalculationMessages.failure(
@@ -91,7 +95,7 @@ class ImportedCalculationStateTest {
             ),
         )
         assertEquals(
-            "This formula uses unsupported local operations. Reference details are shown below.",
+            unsupportedHeadline,
             ImportedCalculationMessages.failure(FormulaFailureReason.STATIC_VALIDATION, "raw detail"),
         )
         assertEquals(
@@ -99,9 +103,113 @@ class ImportedCalculationStateTest {
             ImportedCalculationMessages.failure(FormulaFailureReason.EXECUTION_BUDGET, "out of bound"),
         )
 
+        val unsupported = ImportedCalculationMessages.failure(
+            FormulaFailureReason.UNSUPPORTED_OPERATION,
+            detail = "Formula requests unsupported self-referential text growth.",
+        )
+        val static = ImportedCalculationMessages.failure(
+            FormulaFailureReason.STATIC_VALIDATION,
+            detail = "Formula could not be parsed for local evaluation.",
+        )
+
+        assertNotEquals(unsupported, static)
+        assertTrue(unsupported.startsWith(unsupportedHeadline))
+        assertTrue(static.startsWith(unsupportedHeadline))
+        assertTrue(unsupported.endsWith("unsupported self-referential text growth."))
+        assertTrue(static.endsWith("could not be parsed for local evaluation."))
+
         val runtime = ImportedCalculationMessages.failure(FormulaFailureReason.RUNTIME, "raw runtime detail")
 
         assertFalse(runtime.contains("raw runtime detail"))
         assertFalse(runtime.contains("bounded local budget"))
+    }
+
+    @Test
+    fun failure_detail_is_single_line_sanitised_and_capped() {
+        val headline =
+            "This formula uses unsupported local operations. Reference details are shown below."
+
+        val messy = ImportedCalculationMessages.failure(
+            FormulaFailureReason.STATIC_VALIDATION,
+            detail = "Formula\tcould\r\nnot\u0007  be\nparsed",
+        )
+        assertTrue(messy.startsWith(headline))
+        assertTrue(messy.endsWith("Formula could not be parsed"))
+        assertFalse(messy.contains("\n"))
+        assertFalse(messy.contains("\r"))
+        assertFalse(messy.contains("\t"))
+        assertFalse(messy.any { it.isISOControl() })
+
+        val capped = ImportedCalculationMessages.failure(
+            FormulaFailureReason.UNSUPPORTED_OPERATION,
+            detail = "x".repeat(400),
+        )
+        val appended = capped.removePrefix(headline).trim()
+        assertTrue(appended.isNotEmpty())
+        assertTrue(appended.length <= 160)
+    }
+
+    @Test
+    fun blank_or_duplicated_failure_detail_falls_back_to_the_headline() {
+        val headline =
+            "This formula uses unsupported local operations. Reference details are shown below."
+
+        assertEquals(
+            headline,
+            ImportedCalculationMessages.failure(FormulaFailureReason.STATIC_VALIDATION, detail = "   "),
+        )
+        assertEquals(
+            headline,
+            ImportedCalculationMessages.failure(FormulaFailureReason.STATIC_VALIDATION, detail = "\n\t"),
+        )
+        assertEquals(
+            headline,
+            ImportedCalculationMessages.failure(FormulaFailureReason.STATIC_VALIDATION, detail = headline),
+        )
+        assertEquals(
+            headline,
+            ImportedCalculationMessages.failure(FormulaFailureReason.STATIC_VALIDATION, detail = null),
+        )
+    }
+
+    @Test
+    fun failure_detail_never_leaks_for_headline_only_reasons() {
+        // INVALID_INPUT keeps its documented fallback: the detail argument is ignored there,
+        // and the second positional argument is the caller's own input message.
+        assertFalse(
+            ImportedCalculationMessages.failure(FormulaFailureReason.INVALID_INPUT, detail = "raw detail")
+                .contains("raw detail"),
+        )
+
+        val headlineOnlyReasons = listOf(
+            FormulaFailureReason.BLOCKED_ACCESS,
+            FormulaFailureReason.EXECUTION_BUDGET,
+            FormulaFailureReason.RUNTIME,
+        )
+
+        headlineOnlyReasons.forEach { reason ->
+            assertFalse(
+                ImportedCalculationMessages.failure(reason, detail = "raw detail")
+                    .contains("raw detail"),
+            )
+            assertFalse(
+                ImportedCalculationMessages.failure(reason, "raw detail")
+                    .contains("raw detail"),
+            )
+        }
+    }
+
+    @Test
+    fun failure_without_reason_keeps_its_documented_fallback() {
+        // A null reason is not one of the headline-only engine reasons: it returns the caller's
+        // fallback (the UI's own input prompt), and still ignores the detail argument.
+        assertFalse(
+            ImportedCalculationMessages.failure(null, detail = "raw detail")
+                .contains("raw detail"),
+        )
+        assertEquals(
+            "Enter a finite number for every local input.",
+            ImportedCalculationMessages.failure(null, "Enter a finite number for every local input."),
+        )
     }
 }

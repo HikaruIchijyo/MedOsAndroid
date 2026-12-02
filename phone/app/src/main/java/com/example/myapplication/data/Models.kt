@@ -237,19 +237,56 @@ enum class FormulaFailureReason {
 }
 
 object ImportedCalculationMessages {
-    fun failure(reason: FormulaFailureReason?, fallback: String? = null): String = when (reason) {
+    private const val MAX_FAILURE_DETAIL_CHARS = 160
+
+    fun failure(
+        reason: FormulaFailureReason?,
+        fallback: String? = null,
+        detail: String? = null,
+    ): String = when (reason) {
         FormulaFailureReason.INVALID_INPUT ->
             fallback?.takeIf { it.isNotBlank() } ?: "Enter a finite number for every local input."
         FormulaFailureReason.BLOCKED_ACCESS ->
             "This formula uses blocked local operations. Reference details are shown below."
         FormulaFailureReason.UNSUPPORTED_OPERATION, FormulaFailureReason.STATIC_VALIDATION ->
-            "This formula uses unsupported local operations. Reference details are shown below."
+            withVisibleDetail(
+                "This formula uses unsupported local operations. Reference details are shown below.",
+                detail,
+            )
         FormulaFailureReason.EXECUTION_BUDGET ->
             "This local formula exceeded its fixed time budget. Reference details are shown below."
         FormulaFailureReason.RUNTIME ->
             "This local formula could not be evaluated. Reference details are shown below."
         null -> fallback?.takeIf { it.isNotBlank() }
             ?: "This local formula could not be evaluated. Reference details are shown below."
+    }
+
+    /**
+     * Appends an engine rejection detail only when it adds visible information: one line,
+     * no control characters, bounded length, and never a copy of the headline itself.
+     */
+    private fun withVisibleDetail(headline: String, detail: String?): String {
+        val cleaned = detail
+            ?.map { character ->
+                if (character == '\n' || character == '\r' || character == '\t' ||
+                    Character.isISOControl(character)
+                ) {
+                    ' '
+                } else {
+                    character
+                }
+            }
+            ?.joinToString("")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals(headline, ignoreCase = true) }
+            ?: return headline
+        val capped = if (cleaned.length > MAX_FAILURE_DETAIL_CHARS) {
+            cleaned.take(MAX_FAILURE_DETAIL_CHARS - 1).trimEnd() + "…"
+        } else {
+            cleaned
+        }
+        return "$headline $capped"
     }
 
     fun inputNeeded(): String = "Enter values, then calculate locally."

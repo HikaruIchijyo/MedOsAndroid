@@ -7,11 +7,9 @@ push to `HikaruIchijyo/MedOsAndroid`. CI must go green on every push. No schema,
 bundled-data, application-ID, versionCode, or build-output changes.
 
 COMPLETE: Phase 0 — minified R8 prerelease CI.
-IN PROGRESS: Phase 1 — calculator correctness and readability bundle; the parser
-and engine fix is landed on `features` (see `PENDING-CALCULATOR-FORMULA-FIX.md`
-for what it does and does not guarantee).
-PENDING: imported MDCalc formulas execute the wrong catalog field — recorded in
-`PENDING-CALCULATOR-FORMULA-FIX.md`, intentionally not implemented yet.
+COMPLETE: Phase 1 — calculator correctness and readability bundle, including the
+parser/engine field fix and the bounded rejection-detail fix (see
+`PENDING-CALCULATOR-FORMULA-FIX.md`).
 PRIORITY NOW: the qbank UX fixes below, delivered on `features`. They are
 independent of Phase 1 and Phase 2 and may land first.
 Phase 2 is MingMing resource-pack support; its read-only discovery
@@ -94,22 +92,28 @@ format and no schema.
   user reported an install; Buddy and CI observed no installation and make no
   installation claim.
 
-## Phase 1 — IN PROGRESS / PRIORITY NOW — Calculator correctness and readability bundle
+## Phase 1 — COMPLETE — Calculator correctness and readability bundle
 
-Phase 1 is immediate next. Do not start Phase 3, Phase 4, Phase 5, or Phase 6
-before it lands. Beyond the read-only pack-discovery slice already landed on this
-branch, add no MingMing content import and no schema change here.
+Phase 1 is complete on `features`. The parser and engine execute the catalog's
+executable field, and rejected formulas now explain themselves; both are recorded
+in `PENDING-CALCULATOR-FORMULA-FIX.md`.
 
 - **BIG:** NEWS2 conditional SpO₂ scale visibility/validation and readable
   calculator text for native and imported detail surfaces.
 - **FIX 1:** Wells PE half-point score formatting.
 - **FIX 2:** Anion-gap albumin optional; visible-field errors stay visible with
   field labels instead of being filtered out of the error card.
-- **Verify:** `CalculatorTextTest`, focused JVM evaluator/registry tests, then
-  the full JVM suite and Android-test compilation.
+- **FIX 3:** Imported-formula rejections append the engine's message as one
+  sanitised line (whitespace collapsed, control characters stripped, capped at
+  160 characters) after the unsupported/static headline, so a parse rejection and
+  a text-growth rejection read differently; blank or duplicate detail falls back
+  to the headline, and every other reason stays headline-only.
+- **Evidence:** `CalculatorTextTest`, `MdCalcFormulaEngineTest`,
+  `ImportedCalculationStateTest`, `CalculatorRegistryValidationTest`,
+  `CalculatorCatalogRepositoryTest`, and `RhinoCalculatorSmokeTest`; the full JVM
+  suite and Android-test compilation run in CI.
 - **Deferred:** New score datasets and schema changes; MingMing content import
-  remains Phase 2. Imported MDCalc formulas run the wrong catalog field — see
-  `PENDING-CALCULATOR-FORMULA-FIX.md` (recorded, not implemented).
+  remains Phase 2.
 
 ## Phase 2 — GATED (discovery slice landed) — MingMing resource packs
 
