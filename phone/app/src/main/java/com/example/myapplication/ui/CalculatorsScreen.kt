@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -642,6 +643,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
     val currentInputSnapshot = currentInputs()
     var execution by remember(definition.sourceId) { mutableStateOf(ImportedCalculationState.initial(currentInputSnapshot)) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val outputs = execution.outputs.takeIf { execution.inputSnapshot == currentInputSnapshot }.orEmpty()
     val visibleError = execution.error
         ?.takeIf { execution.inputSnapshot == currentInputSnapshot }
@@ -679,13 +681,6 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
         Text("VALIDATED LOCAL FORMULA", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         Text(readable(entry.description) ?: "", color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
         Text(stateLabel, color = stateColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        if (execution.loading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = categoryColor,
-                trackColor = categoryColor.copy(alpha = 0.15f),
-            )
-        }
         definition.fields.forEach { field ->
             val fieldLabel = readable(field.label).orEmpty().ifBlank { field.id }
             if (field.options.isNotEmpty()) {
@@ -753,6 +748,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
         }
         Button(
             onClick = {
+                focusManager.clearFocus()
                 val snapshot = currentInputs()
                 val numbers = definition.fields.associate { field ->
                     field.id to snapshot.getValue(field.id).trim().toDoubleOrNull()
