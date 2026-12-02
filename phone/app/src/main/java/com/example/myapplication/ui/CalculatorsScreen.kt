@@ -382,32 +382,39 @@ fun CalculatorsScreen(
             CalculatorUnavailableDetail(unavailableCatalogId!!)
         } else if (selectedCalc == null && selectedCatalogEntry == null) {
             // Search Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search native, Lexi, and MDCalc calculators...", color = appTextSecondary) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = appTextSecondary) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, null, tint = appTextSecondary)
-                        }
-                    }
-                },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MedTeal,
-                    unfocusedBorderColor = appBorder,
-                    focusedContainerColor = appSurface,
-                    unfocusedContainerColor = appSurface,
-                    focusedTextColor = appOnSurface,
-                    unfocusedTextColor = appOnSurface
-                ),
-                singleLine = true
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search native, Lexi, and MDCalc calculators...", color = appTextSecondary) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = appTextSecondary) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, null, tint = appTextSecondary)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MedTeal,
+                        unfocusedBorderColor = appBorder,
+                        focusedContainerColor = appSurface,
+                        unfocusedContainerColor = appSurface,
+                        focusedTextColor = appOnSurface,
+                        unfocusedTextColor = appOnSurface
+                    ),
+                    singleLine = true
+                )
+            }
 
             // Categories LazyRow
             LazyRow(
