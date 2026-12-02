@@ -339,7 +339,14 @@ object QbankRepository {
         row: Int, body: String, prepared: String, fallbackPlain: String?, annotateReferences: Boolean, declaredMedia: String? = null): String {
         val preferred = if (db.hasColumn(table, prepared)) db.contentCell(table, prepared, "id", row.toString()) else null
         val encrypted = if (preferred.isNullOrBlank()) db.contentCell(table, body, "id", row.toString()) else null
-        return renderUWorldHtml(context, bank, qid, preferred, encrypted, fallbackPlain, annotateReferences, declaredMedia)
+        val isAnswerText = table == "Answers" && body == "answerText"
+        fun stripMarker(value: String?): String? =
+            if (isAnswerText) value?.let { stripImportedAnswerMarker(it) } else value
+        return renderUWorldHtml(
+            context, bank, qid,
+            stripMarker(preferred), stripMarker(encrypted), stripMarker(fallbackPlain),
+            annotateReferences, declaredMedia
+        )
     }
 
     private fun extractExhibitFragment(html: String, exhibitId: String): String? {
@@ -492,14 +499,14 @@ object QbankRepository {
     private fun lookupReferenceTerms(context: Context, candidates: Set<String>): List<String> {
         if (candidates.isEmpty()) return emptyList()
         val found = linkedSetOf<String>()
-        fun queryTerms(db: SQLiteDatabase?, table: String, column: String) {
-            if (db == null || found.size >= 80) return
-            candidates.chunked(350).forEach { chunk ->
+        fun queryTerms(db: SQLiteDatabase?, table: String, keyColumn: String, keys: Collection<String>) {
+            if (db == null || keys.isEmpty() || found.size >= 80) return
+            keys.chunked(350).forEach { chunk ->
                 if (found.size >= 80) return@forEach
                 val placeholders = chunk.joinToString(",") { "?" }
                 runCatching {
                     db.rawQuery(
-                        "SELECT $column FROM $table WHERE lower($column) IN ($placeholders) LIMIT 80",
+                        "SELECT term FROM $table WHERE $keyColumn IN ($placeholders) LIMIT 80",
                         chunk.toTypedArray()
                     ).use { cursor ->
                         while (cursor.moveToNext() && found.size < 80) {
@@ -509,8 +516,15 @@ object QbankRepository {
                 }
             }
         }
-        queryTerms(DatabaseManager.getReferenceLookupDb(context), "lookup", "term")
-        queryTerms(DatabaseManager.getGlossaryDb(context), "glossary", "term")
+        // `lookup.term_key` is the table's primary key, so this is index seeks instead of the
+        // full scan `lower(term)` forced over ~100k rows (about 0.19 s per chunk on a desktop,
+        // seconds on a phone — that scan was the pause before the explanation appeared).
+        queryTerms(
+            DatabaseManager.getReferenceLookupDb(context), "lookup", "term_key",
+            candidates.map(::referenceTermKey).filter { it.isNotEmpty() }.distinct()
+        )
+        // `glossary` has idx_glossary_term_lower, so lower(term) is already an index lookup there.
+        queryTerms(DatabaseManager.getGlossaryDb(context), "glossary", "lower(term)", candidates)
         return found.toList()
     }
 
@@ -546,3 +560,14 @@ object QbankRepository {
         return out.toString()
     }
 }
+
+/**
+ * The form `reference_lookup` stores as `term_key` (its primary key): lowercase, every run of
+ * non-alphanumerics folded to one space, trimmed. `candidateReferenceTerms` only emits lowercase
+ * ASCII text (its words may contain `'`, `-` and `+`, which fold to spaces here), and the stored
+ * key differs from this normalization for exactly the terms that contain non-ASCII characters —
+ * none of which a candidate can equal. So keyed lookups return what the old `lower(term)` scan
+ * returned, without scanning the ~100k-row table.
+ */
+internal fun referenceTermKey(term: String): String =
+    term.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), " ").trim()

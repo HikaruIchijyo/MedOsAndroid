@@ -41,7 +41,7 @@ object UWorldCrypto {
      * tab is a word break in prose and never appears in base64, so any whitespace inside the value
      * (other than `\r`/`\n` line wrapping) proves it is text.
      */
-    private fun couldBeLegacyCiphertext(value: String): Boolean {
+    internal fun couldBeLegacyCiphertext(value: String): Boolean {
         if (value.any { it == ' ' || it == '\t' }) return false
         val compact = value.filterNot { it in "\r\n" }
         if (compact.isEmpty() || compact.length % 4 != 0) return false
