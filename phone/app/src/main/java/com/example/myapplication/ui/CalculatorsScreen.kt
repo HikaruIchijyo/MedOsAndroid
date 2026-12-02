@@ -391,7 +391,18 @@ fun CalculatorsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search native, Lexi, and MDCalc calculators...", color = appTextSecondary) },
+                    // Keep the field one compact line tall: a long hint wraps in portrait and
+                    // makes the whole search row taller than the calculator list needs.
+                    placeholder = {
+                        Text(
+                            "Search calculators",
+                            color = appTextSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = appTextSecondary) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
