@@ -54,6 +54,7 @@ import com.example.myapplication.ui.GlossaryBottomSheet
 import com.example.myapplication.ui.resolveFirstAidBookPath
 import com.example.myapplication.ui.theme.*
 import java.io.File
+import java.util.Locale
 
 @Composable
 internal fun AccountTheme(content: @Composable (Boolean, () -> Unit) -> Unit) {
@@ -73,11 +74,18 @@ class MainActivity : ComponentActivity() {
     // Text a user selected in another app (or our own reader) via the system
     // "Search MedOS" text-selection action; consumed once to open global search.
     private val pendingSearch = androidx.compose.runtime.mutableStateOf<String?>(null)
+    // A .zip opened in a file manager or shared from another app; consumed once.
+    private val pendingImport = androidx.compose.runtime.mutableStateOf<String?>(null)
+    // Survives recreation so an already-confirmed share is not offered a second time.
+    private val consumedImportUris = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        consumedImportUris.clear()
+        savedInstanceState?.getStringArrayList(KEY_CONSUMED_IMPORTS)?.let { consumedImportUris += it }
         pendingSearch.value = extractIncomingSearch(intent)
+        pendingImport.value = extractIncomingImport(intent)
         setContent {
             com.example.myapplication.ui.CompanionAccountHost {
               val context = LocalContext.current
@@ -96,13 +104,20 @@ class MainActivity : ComponentActivity() {
                     }
                 } else if (databasesExist == false) {
                     val dataDir = DatabaseManager.getDataDir(context).absolutePath
-                    SetupGuideScreen(dataDirPath = dataDir, onRetry = { dbCheckTrigger++ })
+                    SetupGuideScreen(
+                        dataDirPath = dataDir,
+                        onRetry = { dbCheckTrigger++ },
+                        pendingImportUri = pendingImport.value,
+                        onConsumePendingImport = ::consumePendingImport,
+                    )
                 } else {
                     MedOSAppMain(
                         isDarkTheme     = isDarkTheme,
                         onToggleTheme   = toggleTheme,
                         pendingSearch          = pendingSearch.value,
-                        onConsumePendingSearch = { pendingSearch.value = null }
+                        onConsumePendingSearch = { pendingSearch.value = null },
+                        pendingImportUri       = pendingImport.value,
+                        onConsumePendingImport = ::consumePendingImport,
                     )
                 }
               }
@@ -114,6 +129,19 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractIncomingSearch(intent)?.let { pendingSearch.value = it }
+        // A fresh share is a new request even if it points at the same previously consumed URI.
+        val fresh = incomingImportUri(intent)?.toString()?.let { raw ->
+            IncomingImportRequest.resolve(intent.action, raw, intent.type)
+        }
+        if (fresh != null) {
+            consumedImportUris.remove(fresh)
+            extractIncomingImport(intent, consumedUris = emptySet())?.let { pendingImport.value = it }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(KEY_CONSUMED_IMPORTS, ArrayList(consumedImportUris))
     }
 
     // Selected text or medos://search?q=... enters one guarded navigation path.
@@ -130,10 +158,61 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun incomingImportUri(intent: Intent?): Uri? = when (intent?.action) {
+        // ACTION_SEND carries a single stream in EXTRA_STREAM; ACTION_VIEW puts it in data.
+        Intent.ACTION_SEND -> @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+        else -> intent?.data
+    }
+
+    // External .zip intents keep read access only while the grant is persisted. A file:// URI or
+    // a provider that does not allow persistence still works for this session; failure is benign.
+    private fun extractIncomingImport(
+        intent: Intent?,
+        consumedUris: Set<String> = consumedImportUris,
+    ): String? {
+        val incomingUri = incomingImportUri(intent)
+        val raw = IncomingImportRequest.resolve(
+            action = intent?.action,
+            data = incomingUri?.toString(),
+            streamType = intent?.type,
+            consumedUris = consumedUris,
+        ) ?: return null
+        runCatching {
+            incomingUri?.let { uri ->
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }.onFailure { Log.w(TAG, "Could not persist import permission", it) }
+        return raw
+    }
+
+    /** Marks a shown import as handled and clears the URI so recreation cannot resurface it. */
+    private fun consumePendingImport() {
+        val uri = pendingImport.value ?: return
+        consumedImportUris += uri
+        clearIncomingImportUri(intent, uri)
+        pendingImport.value = null
+    }
+
+    private fun clearIncomingImportUri(intent: Intent?, uri: String) {
+        if (intent == null || incomingImportUri(intent)?.toString() != uri) return
+        if (intent.action == Intent.ACTION_SEND) {
+            intent.removeExtra(Intent.EXTRA_STREAM)
+        } else {
+            intent.data = null
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         Log.d(TAG, "Closing all database connections.")
         DatabaseManager.closeAll()
+    }
+
+    companion object {
+        private const val KEY_CONSUMED_IMPORTS = "medos_consumed_import_uris"
     }
 
     private fun checkDatabasesExist(context: Context): Boolean {
@@ -314,6 +393,41 @@ internal object IncomingSearchRequest {
     }
 }
 
+/**
+ * Pure intake rule for external .zip imports. Kept Android-free so VIEW/SEND parsing is unit
+ * tested without a Uri; the Activity only converts the accepted string back into a Uri.
+ */
+internal object IncomingImportRequest {
+    private const val VIEW = "android.intent.action.VIEW"
+    private const val SEND = "android.intent.action.SEND"
+    private val ZIP_MIME_TYPES = setOf(
+        "application/zip",
+        "application/x-zip-compressed",
+    )
+    private val ALLOWED_SCHEMES = setOf("content", "file")
+
+    fun resolve(
+        action: String?,
+        data: String?,
+        streamType: String?,
+        consumedUris: Set<String> = emptySet(),
+    ): String? {
+        if (action != VIEW && action != SEND) return null
+        val raw = data?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val scheme = raw.lowercase(Locale.ROOT).substringBefore(':', "")
+        if (scheme !in ALLOWED_SCHEMES) return null
+        val name = raw.substringBefore('?').substringBefore('#')
+        val hasZipName = name.endsWith(".zip", ignoreCase = true)
+        val type = streamType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val accepted = when {
+            type in ZIP_MIME_TYPES -> true
+            type == "application/octet-stream" -> hasZipName
+            else -> hasZipName
+        }
+        return raw.takeIf { accepted && it !in consumedUris }
+    }
+}
+
 internal data class GuardedSearchState(
     val queuedQuery: String? = null,
     val confirmationVisible: Boolean = false,
@@ -362,7 +476,9 @@ fun MedOSAppMain(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
     pendingSearch: String? = null,
-    onConsumePendingSearch: () -> Unit = {}
+    onConsumePendingSearch: () -> Unit = {},
+    pendingImportUri: String? = null,
+    onConsumePendingImport: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var navigationState by rememberSaveable(stateSaver = MainNavigationState.Saver) {
@@ -380,6 +496,16 @@ fun MedOSAppMain(
     var qbankActive by remember { mutableStateOf(false) }
     var qbankLeaveGuard by remember { mutableStateOf<((() -> Unit) -> Unit)?>(null) }
     var showSync by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var externalImportUri by remember { mutableStateOf<Uri?>(null) }
+    var externalImportConfirmed by remember { mutableStateOf(false) }
+    var importInProgress by remember { mutableStateOf(false) }
+
+    fun closeImportDialog() {
+        showImportDialog = false
+        externalImportUri = null
+        externalImportConfirmed = false
+    }
 
     fun requestNavigation(action: () -> Unit) {
         val guard = qbankLeaveGuard
@@ -439,6 +565,15 @@ fun MedOSAppMain(
             transition.openQuery?.let(::openSearch)
             onConsumePendingSearch()
         }
+    }
+
+    // An external .zip opens a confirmation dialog; it never hijacks the current screen.
+    LaunchedEffect(pendingImportUri) {
+        val raw = pendingImportUri ?: return@LaunchedEffect
+        externalImportUri = runCatching { Uri.parse(raw) }.getOrNull()
+        externalImportConfirmed = false
+        onConsumePendingImport()
+        showImportDialog = true
     }
 
     LaunchedEffect(aclsCodeRunning) {
@@ -960,6 +1095,18 @@ fun MedOSAppMain(
                     showMoreSheet = false
                     onTabSelected(Screen.Storage)
                 }
+                MoreSheetItem(
+                    title    = "Import data (.zip)",
+                    subtitle = "Install a MedOS bundle or MingMing pack from this phone",
+                    icon     = Icons.Default.UploadFile,
+                    color    = MedTeal,
+                    isDark   = isDarkTheme
+                ) {
+                    showMoreSheet = false
+                    externalImportUri = null
+                    externalImportConfirmed = false
+                    showImportDialog = true
+                }
                 Spacer(modifier = Modifier.height(18.dp))
             }
         }
@@ -967,6 +1114,54 @@ fun MedOSAppMain(
 
     if (showContentPasswords) com.example.myapplication.ui.ContentPasswordsDialog { showContentPasswords = false }
     if (showSync) com.example.myapplication.ui.SyncDialog(onDismiss = { showSync = false })
+
+    if (showImportDialog) {
+        val awaitingExternalImport = externalImportUri != null && !externalImportConfirmed
+        AlertDialog(
+            onDismissRequest = { if (!importInProgress) closeImportDialog() },
+            title = { Text("Import data (.zip)") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        if (awaitingExternalImport) {
+                            "Import “${externalImportUri?.lastPathSegment ?: "this zip"}” from the app that shared it? " +
+                                "Only the folders carried by the zip are replaced."
+                        } else {
+                            "Choose a MedOS data bundle or MingMing pack zip from this phone. " +
+                                "Only the folders carried by the zip are replaced."
+                        },
+                        color = textSec,
+                        fontSize = 14.sp
+                    )
+                    if (!awaitingExternalImport) {
+                        ImportDataControls(
+                            initialUri = externalImportUri.takeIf { externalImportConfirmed },
+                            onImported = { closeImportDialog() },
+                            onImportingChanged = { importInProgress = it },
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                if (awaitingExternalImport) {
+                    TextButton(onClick = { closeImportDialog() }) { Text("Cancel") }
+                }
+            },
+            confirmButton = {
+                if (awaitingExternalImport) {
+                    TextButton(onClick = { externalImportConfirmed = true }) { Text("Import") }
+                } else {
+                    TextButton(
+                        enabled = !importInProgress,
+                        onClick = { closeImportDialog() },
+                    ) { Text("Close") }
+                }
+            },
+        )
+    }
 
     if (guardedSearchState.confirmationVisible) {
         AlertDialog(
@@ -1032,24 +1227,121 @@ private fun MoreSheetItem(
     }
 }
 
+/** Shared setup/dialog import control. Owns only import state, not navigation. */
 @Composable
-fun SetupGuideScreen(dataDirPath: String, onRetry: () -> Unit) {
+internal fun ImportDataControls(
+    onImported: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialUri: Uri? = null,
+    onImportingChanged: (Boolean) -> Unit = {},
+    buttonLabel: String = "Choose .zip file",
+    showTip: Boolean = false,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val imported by rememberUpdatedState(onImported)
+    val importingChanged by rememberUpdatedState(onImportingChanged)
     var importing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<DataImporter.Progress?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
-    var showConnection by remember { mutableStateOf(false) }
+
+    fun startImport(uri: Uri) {
+        if (importing) return
+        importError = null
+        importing = true
+        importingChanged(true)
+        progress = null
+        scope.launch {
+            val result = DataImporter.importZip(context, uri) { p -> progress = p }
+            importing = false
+            importingChanged(false)
+            result.onSuccess { imported() }
+                .onFailure { importError = it.message ?: "Import failed." }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importError = null; importing = true; progress = null
-            scope.launch {
-                val r = DataImporter.importZip(context, uri) { p -> progress = p }
-                importing = false
-                r.onSuccess { onRetry() }.onFailure { importError = it.message ?: "Import failed." }
+        if (uri != null) startImport(uri)
+    }
+
+    LaunchedEffect(initialUri) {
+        initialUri?.let(::startImport)
+    }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (importing) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                color = MedTeal,
+            )
+            Text(
+                "Importing data…",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+            )
+            Text(
+                "${progress?.files ?: 0} files · ${"%,.0f".format((progress?.bytes ?: 0L) / 1048576.0)} MB",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
+            Text(
+                "This takes a few minutes — keep MedOS open.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+        } else {
+            Button(
+                onClick = {
+                    picker.launch(
+                        arrayOf(
+                            "application/zip",
+                            "application/x-zip-compressed",
+                            "application/octet-stream",
+                            "*/*",
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MedTeal),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.UploadFile, null, tint = Color.Black)
+                Spacer(Modifier.width(8.dp))
+                Text(buttonLabel, color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+            if (showTip) {
+                Text(
+                    "Tip: connect by USB, choose “File transfer”, and drag the zip into the phone's Download folder first.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            importError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center)
             }
         }
+    }
+}
+
+@Composable
+fun SetupGuideScreen(
+    dataDirPath: String,
+    onRetry: () -> Unit,
+    pendingImportUri: String? = null,
+    onConsumePendingImport: () -> Unit = {},
+) {
+    var initialImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingExternalImportUri by remember { mutableStateOf<Uri?>(null) }
+    var showConnection by remember { mutableStateOf(false) }
+
+    // A .zip shared into the app while setup is showing needs the same explicit confirmation
+    // as the main screen. Keep the parsed Uri locally so consuming the Activity intent cannot
+    // cancel it, and pass it to ImportDataControls only after the user confirms.
+    LaunchedEffect(pendingImportUri) {
+        val raw = pendingImportUri ?: return@LaunchedEffect
+        pendingExternalImportUri = runCatching { Uri.parse(raw) }.getOrNull()
+        onConsumePendingImport()
     }
 
     Box(
@@ -1063,58 +1355,62 @@ fun SetupGuideScreen(dataDirPath: String, onRetry: () -> Unit) {
         ) {
             Text("MedOS Offline Setup", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MedTeal)
 
-            if (importing) {
-                val mb = (progress?.bytes ?: 0L) / 1048576.0
-                CircularProgressIndicator(color = MedTeal)
-                Text("Importing data…", color = OnDarkSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("${progress?.files ?: 0} files · ${"%,.0f".format(mb)} MB", color = TextSecondary, fontSize = 13.sp)
-                Text(
-                    "This takes a few minutes — keep MedOS open.",
-                    color = TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center
-                )
-            } else {
-                Text(
-                    "No clinical data yet. Import the MedOS data bundle (medos-phone-data.zip) you copied to this phone.",
-                    fontSize = 14.sp, color = OnDarkSurface, textAlign = TextAlign.Center
-                )
-                com.example.myapplication.ui.ContentPasswordAction()
-                OutlinedButton(onClick = { showConnection = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Connect to desktop")
-                }
-                Button(
-                    onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                    colors = ButtonDefaults.buttonColors(containerColor = MedTeal),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.UploadFile, null, tint = Color.Black)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Import data (.zip)", color = Color.Black, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "Tip: connect by USB, choose “File transfer”, and drag medos-phone-data.zip into the phone's Download folder first.",
-                    fontSize = 12.sp, color = TextSecondary, textAlign = TextAlign.Center
-                )
-                importError?.let {
-                    Text(it, color = MedRed, fontSize = 13.sp, textAlign = TextAlign.Center)
-                }
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                    shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Advanced (PC / adb):", fontWeight = FontWeight.Bold, color = MedPurple, fontSize = 12.sp)
-                        Text(dataDirPath, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = OnDarkBg)
-                        Text("or run  phone/tools/pack_phone.ps1 -Mode adb", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = TextSecondary)
-                    }
-                }
-                Button(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant)
-                ) {
-                    Text("Retry / I've already loaded data", color = OnDarkSurface)
+            Text(
+                "No clinical data yet. Import a MedOS data bundle or MingMing pack zip " +
+                    "that you copied to this phone.",
+                fontSize = 14.sp, color = OnDarkSurface, textAlign = TextAlign.Center
+            )
+            com.example.myapplication.ui.ContentPasswordAction()
+            OutlinedButton(onClick = { showConnection = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Connect to desktop")
+            }
+            ImportDataControls(
+                modifier = Modifier.fillMaxWidth(),
+                initialUri = initialImportUri,
+                onImported = onRetry,
+                buttonLabel = "Import data (.zip)",
+                showTip = true,
+            )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Advanced (PC / adb):", fontWeight = FontWeight.Bold, color = MedPurple, fontSize = 12.sp)
+                    Text(dataDirPath, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = OnDarkBg)
+                    Text("or run  phone/tools/pack_phone.ps1 -Mode adb", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = TextSecondary)
                 }
             }
+            Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant)
+            ) {
+                Text("Retry / I've already loaded data", color = OnDarkSurface)
+            }
         }
+    }
+    if (pendingExternalImportUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingExternalImportUri = null },
+            title = { Text("Import data (.zip)") },
+            text = {
+                Text(
+                    "Import “${pendingExternalImportUri?.lastPathSegment ?: "this zip"}” from the app that shared it? " +
+                        "Only the folders carried by the zip are replaced.",
+                    color = OnDarkSurface,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    initialImportUri = pendingExternalImportUri
+                    pendingExternalImportUri = null
+                }) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExternalImportUri = null }) { Text("Cancel") }
+            },
+        )
     }
     if (showConnection) com.example.myapplication.ui.SyncDialog(onDismiss = { showConnection = false })
 }

@@ -21,11 +21,11 @@ internal object InstalledContentDiscovery {
     private fun hasContentAtRoot(root: File): Boolean {
         if (referencePaths.any { nonemptyFile(File(root, it)) }) return true
         if (databaseIn(File(root, "uworld-library"))) return true
-        // Inspect the bank folder and its immediate files, never thousands of media assets.
-        for (bankRoot in listOf(File(root, "qbank"), File(root, "uworld"))) {
-            if (databaseIn(bankRoot)) return true
-            if (bankRoot.listFiles()?.any { it.isDirectory && databaseIn(it) } == true) return true
-        }
+        // Loose legacy files directly under qbank/ (e.g. qbank/uworld.db) plus manifest-aware packs.
+        if (databaseIn(File(root, "qbank"))) return true
+        if (MingMingPacks.discoverQbankPacks(listOf(root)).isNotEmpty()) return true
+        if (databaseIn(File(root, "uworld"))) return true
+        if (File(root, "uworld").listFiles()?.any { it.isDirectory && databaseIn(it) } == true) return true
         for (relative in listOf("library/books", "books", "library")) {
             val directory = File(root, relative)
             if (directory.isDirectory && directory.walkTopDown().maxDepth(4).take(4_096)

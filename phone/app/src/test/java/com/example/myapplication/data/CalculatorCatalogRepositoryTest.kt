@@ -6,6 +6,21 @@ import org.junit.Test
 
 class CalculatorCatalogRepositoryTest {
     @Test
+    fun catalog_description_is_readable_and_falls_back_when_blank() {
+        assertEquals(
+            "First line\nSecond line",
+            CalculatorCatalogRepository.readableDescription(
+                "<p>First <b>line</b></p><p>Second&nbsp;line</p>",
+                "Fallback",
+            ),
+        )
+        assertEquals(
+            "Fallback",
+            CalculatorCatalogRepository.readableDescription("  ", "Fallback"),
+        )
+    }
+
+    @Test
     fun metadata_only_mdcalc_entry_is_reference() {
         assertEquals(
             CalculatorExecutionStatus.REFERENCE,

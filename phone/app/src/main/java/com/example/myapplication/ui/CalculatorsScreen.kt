@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,7 +43,12 @@ import com.example.myapplication.data.CalculatorCatalogIds
 import com.example.myapplication.data.CalculatorCatalogRepository
 import com.example.myapplication.data.CalculatorExecutionStatus
 import com.example.myapplication.data.CalculatorRegistry
+import com.example.myapplication.data.CalculatorText
 import com.example.myapplication.data.ClinicalToolEvaluator
+import com.example.myapplication.data.FieldError
+import com.example.myapplication.data.FormulaFailureReason
+import com.example.myapplication.data.FormulaRejected
+import com.example.myapplication.data.ImportedCalculationMessages
 import com.example.myapplication.data.ImportedCalculatorDefinition
 import com.example.myapplication.data.ImportedCalculationState
 import com.example.myapplication.data.ImportedCalculatorOutput
@@ -49,6 +57,8 @@ import com.example.myapplication.data.ToolEvaluation
 import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
@@ -129,6 +139,49 @@ internal fun resultBandColor(raw: String?): Color? = when (raw?.trim()?.lowercas
     else -> null
 }
 
+private fun readable(value: String?): String? = CalculatorText.toReadableText(value)
+
+/** Output names can carry a source row id (`10495_AIRQ_result`); show words, not the id. */
+internal fun calculatorOutputName(raw: String?): String? =
+    readable(raw)
+        ?.replace(Regex("""^\d+[_\s-]+"""), "")
+        ?.replace('_', ' ')
+        ?.replace(Regex("""\s+"""), " ")
+        ?.trim()
+        ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        ?.takeIf { it.isNotBlank() }
+
+private fun readableLines(values: Iterable<String?>): List<String> =
+    values.mapNotNull { readable(it) }.filter { it.isNotBlank() }
+
+private fun readableBulletLines(values: Iterable<String?>): List<String> =
+    readableLines(values).flatMap { text ->
+        text.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { line -> "• $line" }
+            .toList()
+    }
+
+fun calculatorSearchText(calculator: Calculator): String {
+    val parts = mutableListOf<String>()
+    readable(calculator.name)?.let(parts::add)
+    readable(calculator.category)?.let(parts::add)
+    readable(calculator.description)?.let(parts::add)
+    readable(calculator.explanation)?.let(parts::add)
+    calculator.references.forEach { reference -> readable(reference)?.let(parts::add) }
+    return parts.filter { it.isNotBlank() }.joinToString(" ")
+}
+
+fun invalidFieldErrorLines(errors: List<FieldError>, fields: List<CalcField>): List<String> =
+    errors.map { error ->
+        val label = readable(fields.firstOrNull { it.id == error.fieldId }?.label)
+            .orEmpty()
+            .ifBlank { error.fieldId }
+        val message = readable(error.message) ?: error.message
+        "$label: $message"
+    }
+
 fun isFieldVisible(calcId: String, fieldId: String, inputs: Map<String, Double>): Boolean {
     return when (calcId) {
         "egfr" -> {
@@ -145,6 +198,14 @@ fun isFieldVisible(calcId: String, fieldId: String, inputs: Map<String, Double>)
             when (fieldId) {
                 "pao2" -> fio2 == 0.0
                 "aa_grad" -> fio2 == 1.0
+                else -> true
+            }
+        }
+        "news2" -> {
+            val scale2 = (inputs["failure"] ?: 0.0) == 1.0
+            when (fieldId) {
+                "spo2" -> !scale2
+                "spo2_scale2" -> scale2
                 else -> true
             }
         }
@@ -216,7 +277,9 @@ fun CalculatorsScreen(
     }
     var selectedCalc by remember { mutableStateOf<Calculator?>(null) }
     var selectedCatalogEntry by remember { mutableStateOf<CalculatorCatalogEntry?>(null) }
-    var catalogEntries by remember { mutableStateOf<List<CalculatorCatalogEntry>>(emptyList()) }
+    // Seed from the warmed catalog so an imported list is on screen on the first frame; the
+    // load below only rebuilds it when installed content changed.
+    var catalogEntries by remember { mutableStateOf(CalculatorCatalogRepository.peekCached()) }
     var catalogLoaded by remember { mutableStateOf(false) }
     var unavailableCatalogId by remember { mutableStateOf<String?>(null) }
 
@@ -267,9 +330,8 @@ fun CalculatorsScreen(
 
     val filteredCalculators = remember(searchQuery, selectedCategory) {
         CalculatorRegistry.allCalculators.filter { calc ->
-            val matchesSearch = calc.name.contains(searchQuery, ignoreCase = true) ||
-                    calc.description.contains(searchQuery, ignoreCase = true) ||
-                    calc.category.contains(searchQuery, ignoreCase = true)
+            val matchesSearch = searchQuery.isBlank() ||
+                calculatorSearchText(calc).contains(searchQuery, ignoreCase = true)
             val matchesCategory = selectedCategory == "All" || calc.category == selectedCategory
             matchesSearch && matchesCategory
         }
@@ -277,7 +339,13 @@ fun CalculatorsScreen(
 
     val filteredCatalogEntries = remember(searchQuery, selectedCategory, catalogEntries) {
         catalogEntries.filter { calc ->
-            val haystack = "${calc.title} ${calc.description} ${calc.category} ${calc.source} ${calc.searchText}"
+            val haystack = listOfNotNull(
+                readable(calc.title),
+                readable(calc.description),
+                readable(calc.category),
+                readable(calc.source),
+                readable(calc.searchText),
+            ).joinToString(" ")
             val matchesSearch = searchQuery.isBlank() || haystack.contains(searchQuery, ignoreCase = true)
             val matchesCategory = selectedCategory == "All" || calc.category == selectedCategory
             matchesSearch && matchesCategory
@@ -304,9 +372,9 @@ fun CalculatorsScreen(
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             title = {
                 if (selectedCalc != null) {
-                    Text(selectedCalc!!.name, fontWeight = FontWeight.Bold, color = appOnSurface)
+                    Text(readable(selectedCalc!!.name) ?: "", fontWeight = FontWeight.Bold, color = appOnSurface)
                 } else if (selectedCatalogEntry != null) {
-                    Text(selectedCatalogEntry!!.title, fontWeight = FontWeight.Bold, color = appOnSurface)
+                    Text(readable(selectedCatalogEntry!!.title) ?: "", fontWeight = FontWeight.Bold, color = appOnSurface)
                 } else if (unavailableCatalogId != null) {
                     Text("Calculator unavailable", fontWeight = FontWeight.Bold, color = appOnSurface)
                 } else {
@@ -327,32 +395,50 @@ fun CalculatorsScreen(
             CalculatorUnavailableDetail(unavailableCatalogId!!)
         } else if (selectedCalc == null && selectedCatalogEntry == null) {
             // Search Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search native, Lexi, and MDCalc calculators...", color = appTextSecondary) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = appTextSecondary) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, null, tint = appTextSecondary)
-                        }
-                    }
-                },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MedTeal,
-                    unfocusedBorderColor = appBorder,
-                    focusedContainerColor = appSurface,
-                    unfocusedContainerColor = appSurface,
-                    focusedTextColor = appOnSurface,
-                    unfocusedTextColor = appOnSurface
-                ),
-                singleLine = true
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    // Keep the field one compact line tall: a long hint wraps in portrait and
+                    // makes the whole search row taller than the calculator list needs.
+                    placeholder = {
+                        Text(
+                            "Search calculators",
+                            color = appTextSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = appTextSecondary) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, null, tint = appTextSecondary)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MedTeal,
+                        unfocusedBorderColor = appBorder,
+                        focusedContainerColor = appSurface,
+                        unfocusedContainerColor = appSurface,
+                        focusedTextColor = appOnSurface,
+                        unfocusedTextColor = appOnSurface
+                    ),
+                    singleLine = true
+                )
+            }
 
             // Categories LazyRow
             LazyRow(
@@ -499,7 +585,7 @@ fun CalculatorCard(calc: Calculator, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    calc.description,
+                    readable(calc.description) ?: "",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = appTextSecondary,
@@ -547,7 +633,7 @@ fun CalculatorCatalogCard(entry: CalculatorCatalogEntry, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    entry.title,
+                    readable(entry.title) ?: "",
                     fontSize = 15.sp,
                     lineHeight = 19.sp,
                     fontWeight = FontWeight.Bold,
@@ -555,7 +641,7 @@ fun CalculatorCatalogCard(entry: CalculatorCatalogEntry, onClick: () -> Unit) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(entry.description, fontSize = 12.sp, lineHeight = 16.sp, color = appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(readable(entry.description) ?: "", fontSize = 12.sp, lineHeight = 16.sp, color = appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -577,29 +663,46 @@ fun CalculatorUnavailableDetail(requestedId: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
     val definition = entry.importedDefinition ?: return
     val inputValues = remember(definition.sourceId) { mutableStateMapOf<String, String>() }
-    val currentInputSnapshot = definition.fields.associate { it.id to inputValues[it.id].orEmpty() }
+    fun currentInputs(): Map<String, String> =
+        definition.fields.associate { field -> field.id to inputValues[field.id].orEmpty() }
+
+    val currentInputSnapshot = currentInputs()
     var execution by remember(definition.sourceId) { mutableStateOf(ImportedCalculationState.initial(currentInputSnapshot)) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val outputs = execution.outputs.takeIf { execution.inputSnapshot == currentInputSnapshot }.orEmpty()
-    val referenceError = execution.error.takeIf { execution.inputSnapshot == currentInputSnapshot }
-    val effectiveStatus = if (entry.executionStatus == CalculatorExecutionStatus.VALIDATED) execution.status else entry.executionStatus
+    val visibleError = execution.error
+        ?.takeIf { execution.inputSnapshot == currentInputSnapshot }
     val categoryColor = getCategoryColor(entry.category)
 
-    if (effectiveStatus != CalculatorExecutionStatus.VALIDATED) {
+    if (entry.executionStatus != CalculatorExecutionStatus.VALIDATED) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("LOCAL REFERENCE", color = MedOrange, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            referenceError?.let { Text(it, color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
-            Text(entry.description, color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            Text(readable(entry.description) ?: "", color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
             ImportedReferenceContent(definition, categoryColor)
         }
         return
+    }
+
+    val stateLabel = when {
+        execution.loading -> "Calculating locally…"
+        outputs.isNotEmpty() -> "Local results ready"
+        visibleError != null -> "Local result unavailable"
+        else -> ImportedCalculationMessages.inputNeeded()
+    }
+    val stateColor = when {
+        execution.loading -> appTextSecondary
+        outputs.isNotEmpty() -> categoryColor
+        visibleError != null -> MedOrange
+        else -> appTextSecondary
     }
 
     Column(
@@ -607,33 +710,67 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("VALIDATED LOCAL FORMULA", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-        Text(entry.description, color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(readable(entry.description) ?: "", color = appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(stateLabel, color = stateColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         definition.fields.forEach { field ->
+            val fieldLabel = readable(field.label).orEmpty().ifBlank { field.id }
             if (field.options.isNotEmpty()) {
-                Text(field.label.ifBlank { field.id }, color = appOnSurface, fontSize = 14.sp)
-                field.options.forEach { option ->
-                    FilterChip(
-                        selected = inputValues[field.id] == option.value,
-                        onClick = {
-                            inputValues[field.id] = option.value
-                            execution = execution.inputsChanged(
-                                definition.fields.associate { it.id to inputValues[it.id].orEmpty() }
-                            )
-                        },
-                        label = { Text(option.label.ifBlank { option.value }) },
-                    )
+                val options = field.options.map { option ->
+                    option.copy(label = readable(option.label).orEmpty().ifBlank { option.value })
+                }
+                var expanded by remember(field.id) { mutableStateOf(false) }
+                val selectedOption = options.firstOrNull { it.value == inputValues[field.id] }
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(fieldLabel, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    ExposedDropdownMenuBox(
+                        expanded = expanded,
+                        onExpandedChange = { expanded = !expanded },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedTextField(
+                            readOnly = true,
+                            value = selectedOption?.label ?: "Select an option",
+                            onValueChange = {},
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MedTeal,
+                                unfocusedBorderColor = appBorder,
+                                focusedContainerColor = appSurface,
+                                unfocusedContainerColor = appSurface,
+                                focusedTextColor = appOnSurface,
+                                unfocusedTextColor = appOnSurface,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false },
+                        ) {
+                            options.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    onClick = {
+                                        inputValues[field.id] = option.value
+                                        execution = execution.inputsChanged(currentInputs())
+                                        expanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 OutlinedTextField(
                     value = inputValues[field.id].orEmpty(),
                     onValueChange = { value ->
                         inputValues[field.id] = value
-                        execution = execution.inputsChanged(
-                            definition.fields.associate { it.id to inputValues[it.id].orEmpty() }
-                        )
+                        execution = execution.inputsChanged(currentInputs())
                     },
-                    label = { Text(field.label.ifBlank { field.id }) },
-                    supportingText = field.unit?.let { unit -> { Text(unit) } },
+                    label = { Text(fieldLabel) },
+                    supportingText = CalculatorText.displayUnit(field.unit, field.label)?.let { unit -> { Text(unit) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -642,9 +779,8 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
         }
         Button(
             onClick = {
-                val snapshot = definition.fields.associate { field ->
-                    field.id to inputValues[field.id].orEmpty()
-                }
+                focusManager.clearFocus()
+                val snapshot = currentInputs()
                 val numbers = definition.fields.associate { field ->
                     field.id to snapshot.getValue(field.id).trim().toDoubleOrNull()
                 }
@@ -657,69 +793,143 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                     execution = started
                     scope.launch {
                         try {
-                            val result = withTimeout(750L) {
+                            val result = withTimeout(8_000L) {
                                 withContext(Dispatchers.Default) {
-                                    MdCalcFormulaEngine.evaluate(definition.formula.orEmpty(), safeInputs)
+                                    MdCalcFormulaEngine.evaluate(definition.equationLogicText.orEmpty(), safeInputs)
                                 }
                             }
                             execution = execution.completeSuccess(started.generation, snapshot, result)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Throwable) {
+                        } catch (timeout: TimeoutCancellationException) {
+                            val reason = FormulaFailureReason.EXECUTION_BUDGET
                             execution = execution.completeRuntimeFailure(
                                 started.generation,
                                 snapshot,
-                                "This local formula could not be safely evaluated within its bounded local budget. Reference details are shown instead.",
+                                ImportedCalculationMessages.failure(reason),
+                                reason,
+                            )
+                        } catch (error: FormulaRejected) {
+                            execution = execution.completeRuntimeFailure(
+                                started.generation,
+                                snapshot,
+                                ImportedCalculationMessages.failure(error.reason, detail = error.message),
+                                error.reason,
+                            )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            val reason = FormulaFailureReason.RUNTIME
+                            execution = execution.completeRuntimeFailure(
+                                started.generation,
+                                snapshot,
+                                ImportedCalculationMessages.failure(reason),
+                                reason,
                             )
                         }
                     }
                 }
             },
             enabled = !execution.loading,
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (execution.loading) "Calculating locally…" else "Calculate locally") }
 
-        if (outputs.isNotEmpty()) {
-            Text("Local results", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            outputs.forEach { output ->
-                Card(colors = CardDefaults.cardColors(containerColor = appSurface), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(output.name, color = appTextSecondary, fontSize = 12.sp)
-                        Text(listOfNotNull(output.value, output.valueText).joinToString(" "), color = appOnSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        output.message?.takeIf { it.isNotBlank() }?.let { Text(it, color = appTextSecondary, fontSize = 13.sp) }
-                    }
-                }
-            }
-        }
-        referenceError?.let {
+        visibleError?.let {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MedOrange.copy(alpha = 0.12f)),
                 border = BorderStroke(1.dp, MedOrange.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(it, color = appOnSurface, modifier = Modifier.padding(14.dp)) }
         }
-        ImportedReferenceContent(definition, categoryColor)
+        if (outputs.isNotEmpty()) {
+            // Imported formulas often emit one real answer plus parallel copies of it under
+            // internal names (`10495_AIRQ_result`). Show the first as the answer to use, and
+            // keep the rest as supporting detail instead of three equal, ambiguous results.
+            val answer = outputs.first()
+            val supporting = outputs.drop(1)
+            Text("Answer", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = appSurface),
+                border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    calculatorOutputName(answer.name)?.let {
+                        Text(it, color = appTextSecondary, fontSize = 13.sp)
+                    }
+                    Text(
+                        listOfNotNull(readable(answer.value), readable(answer.valueText))
+                            .distinct()
+                            .joinToString(" "),
+                        color = appOnSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                    )
+                    readable(answer.message)?.let {
+                        Text(it, color = appOnSurface, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
+                }
+            }
+            if (supporting.isNotEmpty()) {
+                Text("Other results", color = appTextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = appSurface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        supporting.forEachIndexed { index, output ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    color = appBorder.copy(alpha = 0.5f),
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                calculatorOutputName(output.name)?.let {
+                                    Text(it, color = appTextSecondary, fontSize = 12.sp)
+                                }
+                                Text(
+                                    listOfNotNull(readable(output.value), readable(output.valueText))
+                                        .distinct()
+                                        .joinToString(" "),
+                                    color = appOnSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                )
+                                readable(output.message)?.let { Text(it, color = appTextSecondary, fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun ImportedReferenceContent(definition: ImportedCalculatorDefinition, categoryColor: Color) {
-    definition.equationLogicText?.takeIf { it.isNotBlank() }?.let {
+    definition.formula?.takeIf { it.isNotBlank() }?.let {
         Text("Local equation notes", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Text(it, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    definition.details.whenToUseText?.takeIf { it.isNotBlank() }?.let {
+    readable(definition.details.whenToUseText)?.let {
         Text("When to use", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Text(it, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    definition.details.notesText?.takeIf { it.isNotBlank() }?.let { Text(it, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp) }
-    definition.details.rawText?.takeIf { it.isNotBlank() }?.let {
+    readable(definition.details.notesText)?.let { Text(it, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp) }
+    readable(definition.details.rawText)?.let {
         Text("Local details", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Text(it, color = appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
     if (definition.references.isNotEmpty()) {
         Text("References", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        definition.references.forEach { reference -> Text("• ${reference.text}", color = appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp) }
+        definition.references.forEach { reference ->
+            readable(reference.text)?.let { Text("• $it", color = appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp) }
+        }
     }
 }
 
@@ -740,8 +950,8 @@ fun CalculatorCatalogDetail(entry: CalculatorCatalogEntry) {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(entry.source.uppercase(), color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                Text(entry.category, color = appTextSecondary, fontSize = 13.sp)
-                Text(entry.description, color = appOnSurface, fontSize = 14.sp, lineHeight = 20.sp)
+                Text(readable(entry.category) ?: "", color = appTextSecondary, fontSize = 13.sp)
+                Text(readable(entry.description) ?: "", color = appOnSurface, fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
         Card(
@@ -765,7 +975,7 @@ fun CalculatorCatalogDetail(entry: CalculatorCatalogEntry) {
         if (entry.references.isNotEmpty()) {
             Text("References", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             entry.references.forEach { ref ->
-                Text("• $ref", color = appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                readable(ref)?.let { Text("• $it", color = appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp) }
             }
         }
         entry.importedDefinition?.let { ImportedReferenceContent(it, categoryColor) }
@@ -849,7 +1059,7 @@ fun CalculatorDetail(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    calculator.description,
+                    readable(calculator.description) ?: "",
                     fontSize = 14.sp,
                     color = appOnSurface
                 )
@@ -862,21 +1072,26 @@ fun CalculatorDetail(
         // Render visible fields
         visibleFields.forEach { field ->
             val fieldError = (evaluation as? ToolEvaluation.Invalid)?.errors?.firstOrNull { it.fieldId == field.id }
+            val fieldLabel = readable(field.label).orEmpty().ifBlank { field.id }
+            val labelSuffix = if (field.required) " *" else " (optional)"
+            val helpText = readable(field.helpText)
+            val errorMessage = fieldError?.message?.let { readable(it) ?: it }
             if (field.type == "select") {
-                val options = field.options ?: emptyList()
+                val options = (field.options ?: emptyList()).map { option ->
+                    option.copy(label = readable(option.label).orEmpty().ifBlank { option.value.toString() })
+                }
                 SelectField(
-                    label = field.label + if (field.required) " *" else " (optional)",
+                    label = fieldLabel + labelSuffix,
                     options = options,
                     selectedValue = (answers[field.id] as? CalcAnswer.Choice)?.value,
                     onValueChange = { option -> answers[field.id] = CalcAnswer.Choice(option.value, option.label) },
                     isError = fieldError != null,
-                    errorMessage = fieldError?.message,
-                    helpText = field.helpText,
+                    errorMessage = errorMessage,
+                    helpText = helpText,
                 )
             } else {
                 val value = numberInputs[field.id] ?: ""
-                val metadataLabel = field.label + if (field.required) " *" else " (optional)"
-                val label = if (field.unit != null) "$metadataLabel (${field.unit})" else metadataLabel
+                val label = "$fieldLabel$labelSuffix${readable(field.unit)?.let { " ($it)" }.orEmpty()}"
                 OutlinedTextField(
                     value = value,
                     onValueChange = { text ->
@@ -885,7 +1100,7 @@ fun CalculatorDetail(
                     },
                     label = { Text(label) },
                     isError = fieldError != null,
-                    supportingText = (fieldError?.message ?: field.helpText)?.let { text -> { Text(text) } },
+                    supportingText = (errorMessage ?: helpText)?.let { text -> { Text(text) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("calculator-input-${field.id}"),
                     singleLine = true,
@@ -943,8 +1158,8 @@ fun CalculatorDetail(
                 Card(colors = CardDefaults.cardColors(containerColor = MedRed.copy(alpha = 0.12f)), shape = RoundedCornerShape(16.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Correct invalid inputs", color = MedRed, fontWeight = FontWeight.Bold)
-                        evaluation.errors.filterNot { it.fieldId in visibleFieldIds }.forEach { error ->
-                            Text(error.message, color = appOnSurface, fontSize = 13.sp)
+                        invalidFieldErrorLines(evaluation.errors, calculator.fields).forEach { line ->
+                            Text(line, color = appOnSurface, fontSize = 13.sp)
                         }
                     }
                 }
@@ -955,43 +1170,53 @@ fun CalculatorDetail(
                 Text("Result", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
                 Card(
                     colors = CardDefaults.cardColors(containerColor = resultColor.copy(alpha = 0.12f)),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                     border = ButtonDefaults.outlinedButtonBorder.copy(brush = androidx.compose.ui.graphics.SolidColor(resultColor.copy(alpha = 0.4f)))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        result.unit?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = resultColor) }
-                        Text(result.displayValue, fontSize = 38.sp, fontWeight = FontWeight.Black, color = resultColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        result.band?.let { Text(it.label, color = appOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                        readable(result.unit)?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = resultColor) }
+                        Text(readable(result.displayValue) ?: "", fontSize = 38.sp, fontWeight = FontWeight.Black, color = resultColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        readable(result.band?.label)?.let { Text(it, color = appOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                     }
                 }
-                result.interpretation?.takeIf { it.isNotBlank() }?.let { interpretation ->
+                readable(result.interpretation)?.let { interpretation ->
                     Text("Interpretation", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
                     Text(interpretation, color = appOnSurface, fontSize = 14.sp)
                 }
-                if (!calculator.explanation.isNullOrBlank()) {
+                readable(calculator.explanation)?.let { explanation ->
                     Text("About this calculator", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
-                    Text(calculator.explanation!!, color = appOnSurface, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(explanation, color = appOnSurface, fontSize = 14.sp, lineHeight = 20.sp)
                 }
-                if (result.implications.isNotEmpty()) {
+                val implications = readableBulletLines(result.implications)
+                if (implications.isNotEmpty()) {
                     Text("Clinical implications", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
-                    result.implications.forEach { Text("• $it", color = appOnSurface, fontSize = 13.sp) }
+                    implications.forEach { Text(it, color = appOnSurface, fontSize = 13.sp) }
                 }
-                if (result.suggestedActions.isNotEmpty()) {
+                val suggestedActions = readableBulletLines(result.suggestedActions)
+                if (suggestedActions.isNotEmpty()) {
                     Text("Next considerations", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
-                    result.suggestedActions.forEach { Text("• $it", color = appOnSurface, fontSize = 13.sp, lineHeight = 18.sp) }
+                    suggestedActions.forEach { Text(it, color = appOnSurface, fontSize = 13.sp, lineHeight = 18.sp) }
                 }
-                if (result.breakdown.isNotEmpty()) {
+                val breakdown = readableLines(result.breakdown.map { component ->
+                    val label = readable(component.label).orEmpty().ifBlank { "" }
+                    val value = readable(component.value).orEmpty()
+                    val unit = readable(component.unit)?.let { " $it" }.orEmpty()
+                    "$label: $value$unit"
+                })
+                if (breakdown.isNotEmpty()) {
                     Text("How this result was calculated", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
-                    result.breakdown.forEach { component -> Text("${component.label}: ${component.value}${component.unit?.let { " $it" }.orEmpty()}", color = appOnSurface, fontSize = 13.sp, lineHeight = 18.sp) }
+                    breakdown.forEach { Text(it, color = appOnSurface, fontSize = 13.sp, lineHeight = 18.sp) }
                 }
-                if (result.limitations.isNotEmpty()) {
+                val limitations = readableBulletLines(result.limitations)
+                if (limitations.isNotEmpty()) {
                     Text("Limitations", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
-                    result.limitations.forEach { Text("• $it", color = appOnSurface, fontSize = 13.sp) }
+                    limitations.forEach { Text(it, color = appOnSurface, fontSize = 13.sp) }
                 }
-                if (result.references.isNotEmpty()) {
+                val references = readableBulletLines(result.references.map { it.text })
+                if (references.isNotEmpty()) {
                     Text("References", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = categoryColor)
-                    result.references.forEach { reference -> Text("• ${reference.text}", color = appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp) }
+                    references.forEach { Text(it, color = appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp) }
                 }
             }
         }

@@ -501,7 +501,7 @@ internal class AndroidLocalArtifactGateway(
                 kind = "calculator",
             )
         }
-        val imported = CalculatorSearchCatalogCache.load(context).asSequence().map { entry ->
+        val imported = CalculatorCatalogRepository.load(context).asSequence().map { entry ->
             LocalArtifactRow(
                 source = SearchSource.CALC,
                 id = entry.id,
@@ -592,49 +592,15 @@ internal class AndroidLocalArtifactGateway(
         private const val MAX_BOOK_DEPTH = 4
 
         fun invalidateCaches() {
-            CalculatorSearchCatalogCache.clear()
+            CalculatorCatalogRepository.clearCache()
         }
 
         fun calculatorArtifactAvailable(context: Context, rawId: String): Boolean {
             val id = CalculatorCatalogIds.normalize(rawId)
             return CalculatorRegistry.calculatorForId(id) != null ||
-                CalculatorSearchCatalogCache.load(context).any { entry ->
+                CalculatorCatalogRepository.load(context).any { entry ->
                     CalculatorCatalogIds.normalize(entry.id) == id
                 }
-        }
-    }
-}
-
-private object CalculatorSearchCatalogCache {
-    private var signature: String? = null
-    private var entries: List<CalculatorCatalogEntry> = emptyList()
-
-    @Synchronized
-    fun load(context: Context): List<CalculatorCatalogEntry> {
-        val current = signature(context)
-        if (signature == current) return entries
-        return CalculatorCatalogRepository.load(context).also { loaded ->
-            signature = current
-            entries = loaded.toList()
-        }
-    }
-
-    @Synchronized
-    fun clear() {
-        signature = null
-        entries = emptyList()
-    }
-
-    private fun signature(context: Context): String {
-        val files = buildList {
-            DatabaseManager.getMdCalcCatalogFile(context)?.let(::add)
-            DatabaseManager.dataDirectories(context).forEach { root ->
-                listOf(File(root, "lexi/calc/calc.sqlite"), File(root, "Lexi/calc/calc.sqlite"))
-                    .filterTo(this, File::isFile)
-            }
-        }
-        return files.sortedBy(File::getAbsolutePath).joinToString("|") { file ->
-            "${file.absolutePath}:${file.length()}:${file.lastModified()}"
         }
     }
 }

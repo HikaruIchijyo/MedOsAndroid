@@ -9,9 +9,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -78,6 +82,72 @@ class DataImporterRefreshTest {
         assertEquals(listOf("Bravo score"), backend.query(calcRequest("bravo")).map { it.result.title })
     }
 
+    @Test
+    fun mingMing_pack_import_replaces_only_its_own_folder() = runBlocking {
+        val installed = File(root, "data/local-databases/ming-test/old.sqlite")
+        createMarkerDatabase(installed, "old")
+        val unrelated = File(root, "data/local-databases/keep-me/keep.sqlite")
+        createMarkerDatabase(unrelated, "keep")
+
+        val database = File(root, "pack.sqlite").apply { createMarkerDatabase(this, "fresh") }
+        val manifest = File(root, "manifest.json").apply {
+            writeText(
+                """{"manifestVersion":"1","resourceId":"ming-test","displayName":"Synthetic pack","type":"qbank","adapter":"qbank","primaryDb":"pack.sqlite"}"""
+            )
+        }
+        val zip = File(root, "ming-pack.zip")
+        createZip(
+            zip,
+            mapOf(
+                "local-databases/ming-test/manifest.json" to manifest,
+                "local-databases/ming-test/pack.sqlite" to database,
+            ),
+        )
+
+        assertTrue(DataImporter.importZip(context, Uri.fromFile(zip)) {}.isSuccess)
+        assertFalse(installed.exists())
+        assertEquals("fresh", marker(DatabaseManager.getQbankFile(context, "ming-test")!!))
+        assertEquals("keep", marker(DatabaseManager.getQbankFile(context, "keep-me")!!))
+    }
+
+    @Test
+    fun cancellation_before_commit_leaves_installed_database_and_no_staging() = runBlocking {
+        val installed = File(root, "data/search/global_search.sqlite")
+        createMarkerDatabase(installed, "old")
+
+        val stagedFirst = File(root, "staged-first.txt").apply { writeText("first") }
+        val stagedLast = File(root, "staged-last.txt").apply { writeText("last") }
+        val replacement = File(root, "replacement.sqlite").apply { createMarkerDatabase(this, "new") }
+        val zip = File(root, "cancel-import.zip")
+        createZip(
+            zip,
+            linkedMapOf(
+                "data/search/staged-first.txt" to stagedFirst,
+                "data/search/global_search.sqlite" to replacement,
+                "data/search/staged-last.txt" to stagedLast,
+            ),
+        )
+
+        val activityJob = coroutineContext[Job]!!
+        val imported = runCatching {
+            DataImporter.importZip(context, Uri.fromFile(zip)) { progress ->
+                if (progress.files == 1) activityJob.cancel()
+            }
+        }
+        // A cancelled dispatcher may surface the cancellation from withContext or inside Result.
+        val failure = imported.exceptionOrNull() ?: imported.getOrNull()?.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertTrue(installed.exists())
+        SQLiteDatabase.openDatabase(
+            installed.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY,
+        ).use { assertEquals("old", marker(it)) }
+        assertFalse(File(root, "data/search/staged-first.txt").exists())
+        assertFalse(File(root, "data/search/staged-last.txt").exists())
+        assertTrue(root.listFiles()?.none { it.name.startsWith(".medos-import-") } ?: true)
+    }
+
     private fun calcRequest(query: String): BackendSearchRequest {
         val tokens = SearchRanking.tokens(query)
         return BackendSearchRequest(
@@ -102,6 +172,9 @@ class DataImporterRefreshTest {
             check(cursor.moveToFirst())
             cursor.getString(0)
         }
+
+    private fun marker(file: File): String =
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { marker(it) }
 
     private fun createZip(zip: File, entries: Map<String, File>) {
         ZipOutputStream(zip.outputStream()).use { out ->

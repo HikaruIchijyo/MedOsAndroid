@@ -62,5 +62,6 @@ class ReaderArticleLayoutTest {
         assertTrue(script.contains("loading', 'lazy"))
         assertTrue(script.contains("decoding', 'async"))
         assertTrue(script.contains("medos-scrollable"))
+        assertTrue(script.contains("__medosReportHeight"))
     }
 }
