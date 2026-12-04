@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -843,6 +844,7 @@ fun MedosCardRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    iconTint: Color = MedTeal,
     onClick: (() -> Unit)? = null,
     testTag: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
@@ -858,7 +860,7 @@ fun MedosCardRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MedTeal,
+                    tint = iconTint,
                     modifier = Modifier.size(22.dp),
                 )
             }

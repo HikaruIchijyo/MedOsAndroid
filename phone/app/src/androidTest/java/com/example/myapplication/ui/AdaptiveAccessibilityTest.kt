@@ -173,7 +173,7 @@ class AdaptiveAccessibilityTest {
             MyApplicationTheme(darkTheme = true) {
                 CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
                     Box(Modifier.width(320.dp).height(480.dp)) {
-                        MedOSAppMain(isDarkTheme = true, themeMode = com.example.myapplication.data.ThemeMode.Dark, onThemeModeChange = {})
+                        MedOSAppMain(themeMode = com.example.myapplication.data.ThemeMode.Dark, onThemeModeChange = {})
                     }
                 }
             }

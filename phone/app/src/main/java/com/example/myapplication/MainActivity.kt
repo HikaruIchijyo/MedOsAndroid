@@ -48,6 +48,8 @@ import com.example.myapplication.ui.BottomNavItem
 import com.example.myapplication.ui.isPrimaryDestination
 import com.example.myapplication.ui.FloatingNavBar
 import com.example.myapplication.ui.Screen
+import com.example.myapplication.ui.MedosIcon
+import com.example.myapplication.ui.medosIcon
 import com.example.myapplication.ui.navIcon
 import com.example.myapplication.ui.HomeScreen
 import com.example.myapplication.ui.ClinicalScreen
@@ -98,7 +100,6 @@ class MainActivity : ComponentActivity() {
             com.example.myapplication.ui.CompanionAccountHost {
               val context = LocalContext.current
               AccountTheme { themeMode, onThemeModeChange ->
-                val isDarkTheme = themeMode != ThemeMode.Light
                 var dbCheckTrigger by remember { mutableStateOf(0) }
                 val databasesExist by produceState<Boolean?>(initialValue = null, dbCheckTrigger) {
                     value = withContext(Dispatchers.IO) { checkDatabasesExist(context) }
@@ -121,7 +122,6 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     MedOSAppMain(
-                        isDarkTheme        = isDarkTheme,
                         themeMode          = themeMode,
                         onThemeModeChange  = onThemeModeChange,
                         pendingSearch          = pendingSearch.value,
@@ -490,7 +490,6 @@ internal object GuardedSearchNavigation {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedOSAppMain(
-    isDarkTheme: Boolean,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     pendingSearch: String? = null,
@@ -1010,7 +1009,7 @@ fun MedOSAppMain(
             ) {
                 Text(
                     "More",
-                    color      = if (isDarkTheme) OnDarkBg else OnLightBg,
+                    color      = appOnSurface,
                     fontSize   = 20.sp,
                     fontWeight = FontWeight.Black,
                     modifier   = Modifier.padding(bottom = 6.dp)
@@ -1019,9 +1018,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title = "Settings",
                     subtitle = "Appearance, navigation, reading & device",
-                    icon = Icons.Default.Settings,
+                    icon = MedosIcon.Settings,
                     color = primaryAccent,
-                    isDark = isDarkTheme,
                     tag = "more-settings",
                 ) {
                     showMoreSheet = false
@@ -1030,9 +1028,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title = "Calculators",
                     subtitle = "Clinical calculators and reference tools",
-                    icon = Icons.Default.Calculate,
+                    icon = MedosIcon.Calculator,
                     color = primaryAccent,
-                    isDark = isDarkTheme,
                 ) {
                     showMoreSheet = false
                     onTabSelected(Screen.Calculators)
@@ -1040,9 +1037,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title    = "Emergency · ACLS",
                     subtitle = "Walkable resuscitation algorithms + live code mode",
-                    icon     = Icons.Default.Emergency,
+                    icon     = MedosIcon.Emergency,
                     color    = MedRed,
-                    isDark   = isDarkTheme
                 ) {
                     showMoreSheet = false
                     onTabSelected(Screen.Emergency)
@@ -1050,9 +1046,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title    = "Library",
                     subtitle = "Books, First Aid & downloads",
-                    icon     = Icons.Default.LibraryBooks,
+                    icon     = MedosIcon.Library,
                     color    = MedCyan,
-                    isDark   = isDarkTheme
                 ) {
                     showMoreSheet = false
                     onTabSelected(Screen.Library)
@@ -1060,9 +1055,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title    = "Modules",
                     subtitle = "Installed packs, offload, download books",
-                    icon     = Icons.Default.Widgets,
+                    icon     = MedosIcon.Modules,
                     color    = MedTeal,
-                    isDark   = isDarkTheme,
                     tag      = "more-modules",
                 ) {
                     showMoreSheet = false
@@ -1071,9 +1065,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title    = "Logs",
                     subtitle = "Recent app logs for troubleshooting",
-                    icon     = Icons.Default.BugReport,
+                    icon     = MedosIcon.Logs,
                     color    = MedTeal,
-                    isDark   = isDarkTheme,
                     tag      = "more-logs",
                 ) {
                     showMoreSheet = false
@@ -1082,9 +1075,8 @@ fun MedOSAppMain(
                 MoreSheetItem(
                     title    = "Import data (.zip)",
                     subtitle = "Install a MedOS bundle or MingMing pack from this phone",
-                    icon     = Icons.Default.UploadFile,
+                    icon     = MedosIcon.Upload,
                     color    = MedTeal,
-                    isDark   = isDarkTheme
                 ) {
                     showMoreSheet = false
                     externalImportUri = null
@@ -1179,39 +1171,27 @@ fun MedOSAppMain(
 private fun MoreSheetItem(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: MedosIcon,
     color: Color,
-    isDark: Boolean,
     tag: String? = null,
     onClick: () -> Unit
 ) {
-    val surfaceVar = if (isDark) DarkSurfaceVariant else LightSurfaceVariant
-    val textPri    = if (isDark) OnDarkSurface     else OnLightSurface
-    val textSec    = if (isDark) TextSecondary     else TextSecondaryLight
-
-    Card(
+    val iconStyle = AppSettings.iconStyle
+    MedosCardRow(
+        title = title,
+        subtitle = subtitle,
+        icon = medosIcon(icon, iconStyle),
+        iconTint = color,
         onClick = onClick,
-        colors  = CardDefaults.cardColors(containerColor = surfaceVar),
-        shape   = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
-    ) {
-        Row(
-            modifier          = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(color = color.copy(alpha = 0.16f), shape = RoundedCornerShape(12.dp)) {
-                Icon(icon, null, tint = color, modifier = Modifier.padding(10.dp).size(24.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title,    color = textPri, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(subtitle, color = textSec, fontSize = 12.sp)
-            }
-            Icon(Icons.Default.ChevronRight, null, tint = textSec)
-        }
-    }
+        testTag = tag,
+        trailing = {
+            Icon(
+                imageVector = medosIcon(MedosIcon.ChevronRight, iconStyle),
+                contentDescription = null,
+                tint = appTextSecondary,
+            )
+        },
+    )
 }
 
 /** Shared setup/dialog import control. Owns only import state, not navigation. */

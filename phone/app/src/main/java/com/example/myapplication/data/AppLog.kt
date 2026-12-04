@@ -26,6 +26,25 @@ object AppLog {
                 W -> android.util.Log.WARN
                 E -> android.util.Log.ERROR
             }
+
+        fun toLogLevel(): LogLevel = when (this) {
+            V, D -> LogLevel.DEBUG
+            I -> LogLevel.INFO
+            W -> LogLevel.WARN
+            E -> LogLevel.ERROR
+        }
+    }
+
+    /** The four levels the Logs screen filters by; [Level] keeps the on-disk names. */
+    enum class LogLevel(val label: String) {
+        DEBUG("DEBUG"), INFO("INFO"), WARN("WARN"), ERROR("ERROR");
+
+        internal fun toLevel(): Level = when (this) {
+            DEBUG -> Level.D
+            INFO -> Level.I
+            WARN -> Level.W
+            ERROR -> Level.E
+        }
     }
 
     data class Entry(
@@ -34,6 +53,19 @@ object AppLog {
         val tag: String,
         val message: String,
         val throwable: String?,
+    )
+
+    /**
+     * A read-only view of the ring for the Logs screen.
+     *
+     * [sourceRootCounts] and [packCount] are filled by the screen from the current content
+     * inventory; the log itself never scans storage.
+     */
+    data class LogSnapshot(
+        val entries: List<Entry>,
+        val levelCounts: Map<LogLevel, Int>,
+        val sourceRootCounts: Map<String, Int> = emptyMap(),
+        val packCount: Int = 0,
     )
 
     const val MAX_ENTRIES = 500
@@ -54,8 +86,21 @@ object AppLog {
     fun w(tag: String, message: String, error: Throwable? = null) = write(Level.W, tag, message, error)
     fun e(tag: String, message: String, error: Throwable? = null) = write(Level.E, tag, message, error)
 
+    /** Explicit-level entry point for new call sites; [LogLevel] has no silent default. */
+    fun log(level: LogLevel, tag: String, message: String, error: Throwable? = null) =
+        write(level.toLevel(), tag, message, error)
+
     /** A copy of the buffer, newest first. */
     fun snapshot(): List<Entry> = synchronized(lock) { buffer.toList().asReversed() }
+
+    /** [snapshot] plus per-level counters for the Logs summary and filter chips. */
+    fun snapshotWithCounts(): LogSnapshot {
+        val entries = snapshot()
+        val counts = LogLevel.values().associateWith { level ->
+            entries.count { it.level.toLogLevel() == level }
+        }
+        return LogSnapshot(entries = entries, levelCounts = counts)
+    }
 
     fun clear() {
         synchronized(lock) { buffer.clear() }
