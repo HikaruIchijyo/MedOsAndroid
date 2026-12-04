@@ -3,7 +3,7 @@ package com.example.myapplication.data
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max

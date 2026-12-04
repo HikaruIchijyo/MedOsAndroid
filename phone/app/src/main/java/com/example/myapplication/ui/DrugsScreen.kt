@@ -2,7 +2,7 @@ package com.example.myapplication.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

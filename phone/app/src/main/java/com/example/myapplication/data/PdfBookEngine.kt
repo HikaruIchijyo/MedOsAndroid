@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.ParcelFileDescriptor
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import android.util.LruCache
 import io.legere.pdfiumandroid.PdfDocument
 import io.legere.pdfiumandroid.PdfiumCore

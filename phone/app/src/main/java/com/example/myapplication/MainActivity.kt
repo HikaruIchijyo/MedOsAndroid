@@ -821,6 +821,10 @@ fun MedOSAppMain(
                         onBack               = { navigationState = navigationState.navigateBack() },
                         modifier             = Modifier.fillMaxSize()
                     )
+                    Screen.Logs -> com.example.myapplication.ui.LogsScreen(
+                        onBack   = { navigationState = navigationState.navigateBack() },
+                        modifier = Modifier.fillMaxSize()
+                    )
                     Screen.More -> HomeScreen(
                         onNavigateToItem = navigateToSearchResult,
                         onNavigateToTab  = onTabSelected,
@@ -1060,6 +1064,17 @@ fun MedOSAppMain(
                 ) {
                     showMoreSheet = false
                     onTabSelected(Screen.Storage)
+                }
+                MoreSheetItem(
+                    title    = "Logs",
+                    subtitle = "Recent app logs for troubleshooting",
+                    icon     = Icons.Default.BugReport,
+                    color    = MedTeal,
+                    isDark   = isDarkTheme,
+                    tag      = "more-logs",
+                ) {
+                    showMoreSheet = false
+                    onTabSelected(Screen.Logs)
                 }
                 MoreSheetItem(
                     title    = "Import data (.zip)",

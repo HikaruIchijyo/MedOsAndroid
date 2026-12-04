@@ -2,7 +2,7 @@ package com.example.myapplication.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.DatagramPacket

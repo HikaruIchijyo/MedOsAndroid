@@ -5,7 +5,7 @@ import com.example.myapplication.crypto.ContentFailure
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import com.example.myapplication.crypto.UWorldCrypto
 import java.util.Locale
 

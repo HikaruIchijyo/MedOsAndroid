@@ -3,7 +3,7 @@ package com.example.myapplication.ui
 import com.example.myapplication.contentCredentials
 import com.example.myapplication.crypto.ContentFailure
 import androidx.compose.runtime.collectAsState
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

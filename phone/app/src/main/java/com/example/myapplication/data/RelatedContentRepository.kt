@@ -1,7 +1,7 @@
 package com.example.myapplication.data
 
 import android.content.Context
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 
 /**
  * Cross-source "Related content" via shared UMLS CUIs — the visible payoff of the

@@ -2,7 +2,7 @@ package com.example.myapplication.data
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive

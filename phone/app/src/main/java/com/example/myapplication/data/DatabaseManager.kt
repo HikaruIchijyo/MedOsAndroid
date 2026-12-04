@@ -3,7 +3,7 @@ package com.example.myapplication.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import com.example.myapplication.crypto.UWorldCrypto
 import java.io.File
 
