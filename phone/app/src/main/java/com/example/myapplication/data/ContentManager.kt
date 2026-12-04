@@ -2,7 +2,7 @@ package com.example.myapplication.data
 
 import android.content.Context
 import android.os.StatFs
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -45,10 +45,12 @@ object ContentManager {
     private const val HTTP_TIMEOUT = 8000
 
     data class Group(
-        val key: String,        // data-relative path, e.g. "qbank/step1" or "amboss"
+        val key: String,        // display key, e.g. "qbank/step1"
         val label: String,
-        val kind: String,       // qbank | module | books
+        val kind: String,       // qbank | qbank-pack | library-pack | pack | module | books
         val sizeBytes: Long,
+        val relativePath: String = key,   // path under rootPath
+        val rootPath: String? = null,     // absolute data root; null = default root
     )
 
     data class RemoteBook(val path: String, val title: String, val folder: String, val sizeBytes: Long)
@@ -72,8 +74,17 @@ object ContentManager {
         "amboss-step1" -> "AMBOSS Step 1"; "amboss-step2" -> "AMBOSS Step 2"; "amboss-step3" -> "AMBOSS Step 3"
         "amboss-abim-2025" -> "AMBOSS Internal Medicine (ABIM) 2025"
         "uworld-abim-2026-march" -> "UWorld Internal Medicine (ABIM) 2026"
-        else -> "QBank: $key"
+        else -> humanisedKey(key)
     }
+
+    /** "mingming-cardio-2026" -> "Mingming Cardio 2026", for packs without a manifest label. */
+    internal fun humanisedKey(key: String): String = key
+        .replace('-', ' ')
+        .replace('_', ' ')
+        .split(' ')
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+        .ifBlank { key }
 
     private fun dataDir(context: Context): File = DatabaseManager.getDataDir(context)
 
@@ -83,20 +94,90 @@ object ContentManager {
         else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /** Everything currently installed on this device, with sizes. */
-    fun inventory(context: Context): List<Group> {
-        val root = dataDir(context)
+    fun inventory(context: Context): List<Group> = inventory(DatabaseManager.dataDirectories(context))
+
+    /**
+     * The same inventory against explicit data roots, so the scan is host-testable.
+     *
+     * A pack is listed once, using the same discovery rules as playback: `qbank/` wins over a
+     * same-key `local-databases/` folder, and a folder without a usable database is invisible.
+     */
+    internal fun inventory(roots: List<File>): List<Group> {
         val out = mutableListOf<Group>()
-        // Qbanks: one folder each under data/qbank/<key>.
-        File(root, "qbank").listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { sub ->
-            out.add(Group("qbank/${sub.name}", bankLabel(sub.name.lowercase()), "qbank", folderSize(sub)))
+        val claimed = mutableSetOf<String>()
+
+        // QBanks and legacy folders, from every root.
+        for (pack in MingMingPacks.discoverQbankPacks(roots)) {
+            val parent = pack.directory.parentFile ?: continue
+            val root = parent.parentFile ?: continue
+            claimed += pack.key
+            out.add(
+                Group(
+                    key = "${parent.name}/${pack.directory.name}",
+                    label = pack.displayName ?: bankLabel(pack.key),
+                    kind = if (pack.legacy) "qbank" else "qbank-pack",
+                    sizeBytes = folderSize(pack.directory),
+                    relativePath = "${parent.name}/${pack.directory.name}",
+                    rootPath = root.absolutePath,
+                ),
+            )
         }
-        // Library (books) as one group.
-        val books = File(root, "library").takeIf { it.exists() } ?: File(root, "books")
-        if (books.exists()) out.add(Group(books.relativeToOrSelf(root).path.replace('\\', '/'), "Library (books)", "books", folderSize(books)))
-        // Known modules.
-        for ((rel, label) in MODULES) {
-            val f = File(root, rel)
-            if (f.exists()) out.add(Group(rel, label, "module", folderSize(f)))
+
+        // Non-qbank MingMing packs live in local-databases/ and are "modules" too.
+        for (root in roots) {
+            val parent = File(root, "local-databases")
+            parent.listFiles()
+                ?.filter { it.isDirectory }
+                ?.sortedBy { it.name.lowercase() }
+                ?.forEach { directory ->
+                    val pack = MingMingPacks.scan(directory) ?: return@forEach
+                    if (pack.isQbank || !claimed.add(pack.key)) return@forEach
+                    out.add(
+                        Group(
+                            key = "local-databases/${directory.name}",
+                            label = pack.displayName ?: pack.key,
+                            kind = if (pack.manifest?.type == MingMingManifest.TYPE_LIBRARY) "library-pack" else "pack",
+                            sizeBytes = folderSize(directory),
+                            relativePath = "local-databases/${directory.name}",
+                            rootPath = root.absolutePath,
+                        ),
+                    )
+                }
+        }
+
+        // Library (books) and known modules: first root that has them wins.
+        for (root in roots) {
+            if (out.none { it.kind == "books" }) {
+                val books = File(root, "library").takeIf { it.exists() } ?: File(root, "books")
+                if (books.exists()) {
+                    out.add(
+                        Group(
+                            key = books.relativeToOrSelf(root).path.replace('\\', '/'),
+                            label = "Library (books)",
+                            kind = "books",
+                            sizeBytes = folderSize(books),
+                            relativePath = books.relativeToOrSelf(root).path.replace('\\', '/'),
+                            rootPath = root.absolutePath,
+                        ),
+                    )
+                }
+            }
+            for ((rel, label) in MODULES) {
+                if (out.any { it.relativePath == rel && it.kind == "module" }) continue
+                val dir = File(root, rel)
+                if (dir.exists()) {
+                    out.add(
+                        Group(
+                            key = rel,
+                            label = label,
+                            kind = "module",
+                            sizeBytes = folderSize(dir),
+                            relativePath = rel,
+                            rootPath = root.absolutePath,
+                        ),
+                    )
+                }
+            }
         }
         return out.sortedByDescending { it.sizeBytes }
     }
@@ -108,16 +189,26 @@ object ContentManager {
 
     fun usedBytes(context: Context): Long = inventory(context).sumOf { it.sizeBytes }
 
-    /** Offload a group. Returns true if the folder is gone afterward. */
-    fun delete(context: Context, relPath: String): Boolean {
-        val root = dataDir(context).canonicalFile
-        val target = File(root, relPath).canonicalFile
-        if (target == root || !target.path.startsWith(root.path)) {
-            Log.w(TAG, "refusing delete outside data dir: $relPath"); return false
+    /** Offload a group from its own data root. Returns true if the folder is gone afterward. */
+    fun delete(context: Context, group: Group): Boolean {
+        val root = group.rootPath?.let(::File) ?: dataDir(context)
+        return delete(root, group.relativePath)
+    }
+
+    /** Offload a path under the default data root. */
+    fun delete(context: Context, relPath: String): Boolean =
+        delete(context, Group(relPath, relPath, "module", 0L, relativePath = relPath))
+
+    /** Root-scoped delete, so tests can exercise the guard without an Android Context. */
+    internal fun delete(root: File, relativePath: String): Boolean {
+        val canonicalRoot = root.canonicalFile
+        val target = File(canonicalRoot, relativePath).canonicalFile
+        if (target == canonicalRoot || !target.path.startsWith(canonicalRoot.path + File.separator)) {
+            Log.w(TAG, "refusing delete outside data dir: $relativePath"); return false
         }
         DatabaseManager.invalidateArtifactState()
         val deleted = try { (!target.exists()) || target.deleteRecursively() } catch (e: Exception) {
-            Log.e(TAG, "delete failed: $relPath", e); false
+            Log.e(TAG, "delete failed: $relativePath", e); false
         }
         DatabaseManager.invalidateArtifactState()
         return deleted

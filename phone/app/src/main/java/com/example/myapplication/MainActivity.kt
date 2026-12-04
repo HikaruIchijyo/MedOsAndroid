@@ -46,8 +46,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.myapplication.ui.BottomNavItem
 import com.example.myapplication.ui.isPrimaryDestination
-import com.example.myapplication.ui.Screen
 import com.example.myapplication.ui.FloatingNavBar
+import com.example.myapplication.ui.Screen
 import com.example.myapplication.ui.navIcon
 import com.example.myapplication.ui.HomeScreen
 import com.example.myapplication.ui.ClinicalScreen
@@ -790,6 +790,8 @@ fun MedOSAppMain(
                         modifier        = Modifier.fillMaxSize()
                     )
                     Screen.Storage -> com.example.myapplication.ui.StorageScreen(
+                        onBack = { navigationState = navigationState.navigateBack() },
+                        onOpenLogs = { navigateTo(Screen.Logs) },
                         modifier = Modifier.fillMaxSize()
                     )
                     Screen.UworldLibrary -> com.example.myapplication.ui.UworldLibraryScreen(
@@ -1056,11 +1058,12 @@ fun MedOSAppMain(
                     onTabSelected(Screen.Library)
                 }
                 MoreSheetItem(
-                    title    = "Manage Storage",
-                    subtitle = "Offload content, download books from desktop",
-                    icon     = Icons.Default.Storage,
+                    title    = "Modules",
+                    subtitle = "Installed packs, offload, download books",
+                    icon     = Icons.Default.Widgets,
                     color    = MedTeal,
-                    isDark   = isDarkTheme
+                    isDark   = isDarkTheme,
+                    tag      = "more-modules",
                 ) {
                     showMoreSheet = false
                     onTabSelected(Screen.Storage)

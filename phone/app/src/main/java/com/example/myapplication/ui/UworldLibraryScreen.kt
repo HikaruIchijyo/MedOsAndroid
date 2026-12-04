@@ -440,7 +440,7 @@ fun UworldLibraryScreen(
                     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("UWorld Library not installed on this device", color = appTextSecondary)
-                            Text("Use More → Manage Storage to download it from your desktop.", color = appTextSecondary, fontSize = 12.sp)
+                            Text("Use More → Modules to download it from your desktop.", color = appTextSecondary, fontSize = 12.sp)
                             if (currentParentId != 0) {
                                 Button(onClick = { breadcrumbs = emptyList(); currentParentId = 0 },
                                     colors = ButtonDefaults.buttonColors(containerColor = MedCyan)) {

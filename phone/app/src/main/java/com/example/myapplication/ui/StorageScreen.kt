@@ -3,6 +3,7 @@ package com.example.myapplication.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,11 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -22,14 +24,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,31 +39,35 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.ContentManager
 import com.example.myapplication.data.SyncManager
 import com.example.myapplication.ui.theme.appBg
+import com.example.myapplication.ui.theme.appOnBg
+import com.example.myapplication.ui.theme.appOnSurface
 import com.example.myapplication.ui.theme.appSurface
 import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appTextSecondary
 import com.example.myapplication.ui.theme.MedCyan
 import com.example.myapplication.ui.theme.MedGreen
 import com.example.myapplication.ui.theme.MedOrange
 import com.example.myapplication.ui.theme.MedRed
 import com.example.myapplication.ui.theme.MedTeal
-import com.example.myapplication.ui.theme.appOnBg
-import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Everything installed on the device, across every data root, plus desktop book downloads. */
 @Composable
-fun StorageScreen(modifier: Modifier = Modifier) {
+fun StorageScreen(
+    onBack: () -> Unit,
+    onOpenLogs: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -105,21 +108,27 @@ fun StorageScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    val qbankPacks = inventory.filter { it.kind.startsWith("qbank") }
+    val otherContent = inventory.filterNot { it.kind.startsWith("qbank") }
+
     Column(modifier.fillMaxSize().background(appBg)) {
-        TopAppBar(
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            title = { Text("Manage Storage", color = MedTeal, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+        MedosScreenHeader(
+            title = "Modules",
+            subtitle = "Installed packs and content",
+            onBack = onBack,
             actions = {
-                IconButton(onClick = { refresh() }) {
+                IconButton(
+                    onClick = { refresh() },
+                    modifier = Modifier.testTag("modules-refresh"),
+                ) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = MedTeal)
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface),
         )
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize().testTag("modules-list"),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -140,33 +149,23 @@ fun StorageScreen(modifier: Modifier = Modifier) {
                 }
             }
 
-            item {
-                Text("On this device", color = appOnBg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
             if (inventory.isEmpty()) {
                 item { Text("No managed content found.", color = appTextSecondary, fontSize = 13.sp) }
             }
-            items(inventory) { g ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = appSurface),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(g.label, color = appOnSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(
-                                "${ContentManager.humanSize(g.sizeBytes)} · ${g.kind}",
-                                color = appTextSecondary, fontSize = 11.sp,
-                            )
-                        }
-                        IconButton(onClick = { confirmDelete = g }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Offload ${g.label}", tint = MedRed)
-                        }
-                    }
+
+            if (qbankPacks.isNotEmpty()) {
+                item { SectionHeader("QBank packs") }
+                items(qbankPacks, key = { "qbank-" + it.rootPath + "/" + it.relativePath }) { group ->
+                    ModuleRow(group = group, onOffload = { confirmDelete = group })
+                }
+            }
+
+            item { SectionHeader("Other content") }
+            if (otherContent.isEmpty()) {
+                item { Text("Books, references and other packs appear here.", color = appTextSecondary, fontSize = 12.sp) }
+            } else {
+                items(otherContent, key = { "other-" + it.rootPath + "/" + it.relativePath }) { group ->
+                    ModuleRow(group = group, onOffload = { confirmDelete = group })
                 }
             }
 
@@ -226,6 +225,29 @@ fun StorageScreen(modifier: Modifier = Modifier) {
                     }
                 }
             }
+
+            item {
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    onClick = onOpenLogs,
+                    colors = CardDefaults.cardColors(containerColor = appSurface),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("modules-open-logs"),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.BugReport, contentDescription = null, tint = MedTeal, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.size(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("View logs", color = appOnSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Recent app logs for troubleshooting", color = appTextSecondary, fontSize = 11.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = appTextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
         }
     }
 
@@ -236,11 +258,11 @@ fun StorageScreen(modifier: Modifier = Modifier) {
             title = { Text("Offload ${g.label}?", color = appOnBg) },
             text = {
                 Text(
-                    "This removes ${ContentManager.humanSize(g.sizeBytes)} from this device. " +
-                        if (g.kind == "books")
-                            "You can download it again from your desktop on the same Wi-Fi."
-                        else
-                            "This cannot be re-downloaded over Wi-Fi — restoring it means importing the full data bundle again.",
+                    "This removes ${ContentManager.humanSize(g.sizeBytes)} from this device. " + when (g.kind) {
+                        "books" -> "You can download it again from your desktop on the same Wi-Fi."
+                        "qbank-pack" -> "This pack was imported from a device file; re-import it to restore it."
+                        else -> "This cannot be re-downloaded over Wi-Fi — restoring it means importing the full data bundle again."
+                    },
                     color = appTextSecondary,
                 )
             },
@@ -249,7 +271,7 @@ fun StorageScreen(modifier: Modifier = Modifier) {
                     val target = g
                     confirmDelete = null
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { ContentManager.delete(context, target.key) }
+                        val ok = withContext(Dispatchers.IO) { ContentManager.delete(context, target) }
                         if (ok) refresh()
                     }
                 }) { Text("Offload", color = MedRed, fontWeight = FontWeight.Bold) }
@@ -259,4 +281,50 @@ fun StorageScreen(modifier: Modifier = Modifier) {
             },
         )
     }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(text, color = appOnBg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+}
+
+@Composable
+private fun ModuleRow(group: ContentManager.Group, onOffload: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = appSurface),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().testTag("modules-row-${group.key}"),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(group.label, color = appOnSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(
+                    "${ContentManager.humanSize(group.sizeBytes)} · ${kindLabel(group.kind)}",
+                    color = appTextSecondary, fontSize = 11.sp,
+                )
+                if (group.key != group.label) {
+                    Text(group.key, color = appTextSecondary, fontSize = 11.sp)
+                }
+            }
+            IconButton(
+                onClick = onOffload,
+                modifier = Modifier.testTag("modules-offload-${group.key}"),
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = "Offload ${group.label}", tint = MedRed)
+            }
+        }
+    }
+}
+
+private fun kindLabel(kind: String): String = when (kind) {
+    "qbank" -> "QBank"
+    "qbank-pack" -> "QBank pack"
+    "library-pack" -> "Library pack"
+    "pack" -> "Pack"
+    "books" -> "Books"
+    "module" -> "Module"
+    else -> kind
 }
