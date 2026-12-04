@@ -35,8 +35,7 @@ import kotlinx.coroutines.withContext
 fun HomeScreen(
     onNavigateToItem: (SearchSource, String) -> Unit,
     onNavigateToTab: (Screen) -> Unit,
-    onToggleTheme: () -> Unit,
-    isDarkTheme: Boolean,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSearch: () -> Unit = { onNavigateToTab(Screen.Search) },
     onOpenSync: () -> Unit = {},
@@ -70,9 +69,8 @@ fun HomeScreen(
                             Text("Your study, in one place.", style = MaterialTheme.typography.bodyMedium, color = appTextSecondary)
                         }
                         IconButton(onClick = onOpenSync) { Icon(Icons.Outlined.Devices, "Connect to laptop", tint = appTextSecondary) }
-                        IconButton(onClick = onToggleTheme) {
-                            Icon(if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                                if (isDarkTheme) "Switch to light mode" else "Switch to dark mode", tint = appTextSecondary)
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Outlined.Settings, "Settings", tint = appTextSecondary)
                         }
                     }
                 }

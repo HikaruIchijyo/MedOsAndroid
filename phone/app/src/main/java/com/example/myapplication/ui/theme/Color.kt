@@ -40,15 +40,59 @@ val OnLightSurface      = Color(0xFF253831)
 val TextSecondaryLight  = Color(0xFF5A6D64)
 val BorderColorLight    = Color(0xFFCDDAD2)
 
+// ── AMOLED palette ───────────────────────────────────────────────────────────
+val AmoledBg             = Color(0xFF000000)
+val AmoledSurface        = Color(0xFF0A0B0B)
+val AmoledSurfaceVariant = Color(0xFF101213)
+val AmoledElevated       = Color(0xFF161819)
+val AmoledSurfaceHigh    = Color(0xFF1E2122)
+
 // ── Theme-aware accessors ─────────────────────────────────────────────────────
-// Resolve light vs dark at usage time from LocalDarkTheme (provided by
-// MyApplicationTheme), so a single token works in both modes app-wide. Screens
+// Resolve light/dark/AMOLED at usage time from LocalDarkTheme + LocalAmoledTheme
+// (provided by MyApplicationTheme), so a single token works everywhere. Screens
 // use these (appBg, appSurface, …) instead of the hardcoded Dark* constants.
-val appBg: Color            @Composable get() = if (LocalDarkTheme.current) DarkBg            else LightBg
-val appSurface: Color       @Composable get() = if (LocalDarkTheme.current) DarkSurface       else LightSurface
-val appSurfaceVariant: Color @Composable get() = if (LocalDarkTheme.current) DarkSurfaceVariant else LightSurfaceVariant
-val appElevated: Color      @Composable get() = if (LocalDarkTheme.current) DarkElevated      else LightElevated
-val appOnBg: Color          @Composable get() = if (LocalDarkTheme.current) OnDarkBg          else OnLightBg
-val appOnSurface: Color     @Composable get() = if (LocalDarkTheme.current) OnDarkSurface     else OnLightSurface
-val appTextSecondary: Color @Composable get() = if (LocalDarkTheme.current) TextSecondary     else TextSecondaryLight
-val appBorder: Color        @Composable get() = if (LocalDarkTheme.current) BorderColor        else BorderColorLight
+val appBg: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledBg
+    LocalDarkTheme.current -> DarkBg
+    else -> LightBg
+}
+val appSurface: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledSurface
+    LocalDarkTheme.current -> DarkSurface
+    else -> LightSurface
+}
+val appSurfaceVariant: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledSurfaceVariant
+    LocalDarkTheme.current -> DarkSurfaceVariant
+    else -> LightSurfaceVariant
+}
+val appElevated: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledElevated
+    LocalDarkTheme.current -> DarkElevated
+    else -> LightElevated
+}
+val appSurfaceHigh: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledSurfaceHigh
+    LocalDarkTheme.current -> DarkElevated
+    else -> LightElevated
+}
+val appOnBg: Color @Composable get() = when {
+    LocalAmoledTheme.current -> OnDarkBg
+    LocalDarkTheme.current -> OnDarkBg
+    else -> OnLightBg
+}
+val appOnSurface: Color @Composable get() = when {
+    LocalAmoledTheme.current -> OnDarkSurface
+    LocalDarkTheme.current -> OnDarkSurface
+    else -> OnLightSurface
+}
+val appTextSecondary: Color @Composable get() = when {
+    LocalAmoledTheme.current -> TextSecondary
+    LocalDarkTheme.current -> TextSecondary
+    else -> TextSecondaryLight
+}
+val appBorder: Color @Composable get() = when {
+    LocalAmoledTheme.current -> BorderColor
+    LocalDarkTheme.current -> BorderColor
+    else -> BorderColorLight
+}

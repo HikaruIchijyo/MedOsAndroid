@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.example.myapplication.data.ThemeMode
 
 // ── Dark scheme ──────────────────────────────────────────────────────────────
 private val MedOSDarkScheme = darkColorScheme(
@@ -39,7 +40,17 @@ private val MedOSDarkScheme = darkColorScheme(
     error                = MedRed,
     onError              = Color.White,
     outline              = BorderColor,
-    outlineVariant       = BorderColor.copy(alpha = 0.5f)
+    outlineVariant       = BorderColor.copy(alpha = 0.5f),
+    surfaceContainerLowest  = Color(0xFF0C1211),
+    surfaceContainerLow     = Color(0xFF182321),
+    surfaceContainer        = Color(0xFF1D2926),
+    surfaceContainerHigh    = Color(0xFF23332F),
+    surfaceContainerHighest = Color(0xFF2A3C36),
+    surfaceDim              = Color(0xFF0B1211),
+    surfaceBright           = Color(0xFF2A3C36),
+    inverseSurface          = OnDarkBg,
+    inverseOnSurface        = DarkBg,
+    scrim                   = Color.Black,
 )
 
 // ── Light scheme ─────────────────────────────────────────────────────────────
@@ -63,18 +74,52 @@ private val MedOSLightScheme = lightColorScheme(
     error                = Color(0xFFDC2626),
     onError              = Color.White,
     outline              = BorderColorLight,
-    outlineVariant       = BorderColorLight.copy(alpha = 0.5f)
+    outlineVariant       = BorderColorLight.copy(alpha = 0.5f),
+    surfaceContainerLowest  = Color.White,
+    surfaceContainerLow     = Color(0xFFF2F5F1),
+    surfaceContainer        = Color(0xFFEDF2EE),
+    surfaceContainerHigh    = Color(0xFFE7EEE9),
+    surfaceContainerHighest = Color(0xFFE1E9E4),
+    surfaceDim              = Color(0xFFDCE4DF),
+    surfaceBright           = Color.White,
+    inverseSurface          = OnLightBg,
+    inverseOnSurface        = Color.White,
+    scrim                   = Color.Black,
 )
 
-// ── Composition local for theme state ────────────────────────────────────────
+// ── AMOLED scheme ────────────────────────────────────────────────────────────
+private val MedOSAmoledScheme = MedOSDarkScheme.copy(
+    background              = Color.Black,
+    surface                 = AmoledSurface,
+    surfaceVariant          = AmoledSurfaceVariant,
+    surfaceContainerLowest  = Color.Black,
+    surfaceContainerLow     = AmoledSurface,
+    surfaceContainer        = AmoledSurfaceVariant,
+    surfaceContainerHigh    = AmoledElevated,
+    surfaceContainerHighest = AmoledSurfaceHigh,
+    surfaceDim              = Color.Black,
+    surfaceBright           = AmoledSurfaceHigh,
+    inverseSurface          = OnDarkBg,
+    inverseOnSurface        = AmoledSurface,
+    scrim                   = Color.Black,
+)
+
+// ── Composition locals for theme state ───────────────────────────────────────
 val LocalDarkTheme = compositionLocalOf { true }
+val LocalAmoledTheme = compositionLocalOf { false }
 
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.Dark,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) MedOSDarkScheme else MedOSLightScheme
+    val dark = themeMode != ThemeMode.Light
+    val amoled = themeMode == ThemeMode.Amoled
+    val colorScheme = when (themeMode) {
+        ThemeMode.Light -> MedOSLightScheme
+        ThemeMode.Dark -> MedOSDarkScheme
+        ThemeMode.Amoled -> MedOSAmoledScheme
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         val activity = remember(view) { view.context.themeActivity() }
@@ -82,14 +127,17 @@ fun MyApplicationTheme(
             activity?.window?.let { window ->
                 // The in-app theme may differ from Android's system theme.
                 WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = !darkTheme
-                    isAppearanceLightNavigationBars = !darkTheme
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
                 }
             }
         }
     }
 
-    CompositionLocalProvider(LocalDarkTheme provides darkTheme) {
+    CompositionLocalProvider(
+        LocalDarkTheme provides dark,
+        LocalAmoledTheme provides amoled,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography   = Typography,
@@ -97,6 +145,16 @@ fun MyApplicationTheme(
         )
     }
 }
+
+/** Compatibility overload for existing callers that pass a boolean. */
+@Composable
+fun MyApplicationTheme(
+    darkTheme: Boolean,
+    content: @Composable () -> Unit
+) = MyApplicationTheme(
+    themeMode = if (darkTheme) ThemeMode.Dark else ThemeMode.Light,
+    content = content,
+)
 
 private tailrec fun Context.themeActivity(): Activity? = when (this) {
     is Activity -> this

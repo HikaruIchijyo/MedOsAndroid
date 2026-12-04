@@ -35,9 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.DatabaseManager
 import com.example.myapplication.data.DataImporter
 import com.example.myapplication.data.SearchSource
+import com.example.myapplication.data.ThemeMode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,15 +59,13 @@ import java.io.File
 import java.util.Locale
 
 @Composable
-internal fun AccountTheme(content: @Composable (Boolean, () -> Unit) -> Unit) {
+internal fun AccountTheme(
+    content: @Composable (themeMode: ThemeMode, onThemeModeChange: (ThemeMode) -> Unit) -> Unit,
+) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("medos_prefs", Context.MODE_PRIVATE) }
-    var dark by remember(context) { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
-    MyApplicationTheme(darkTheme = dark) {
-        content(dark) {
-            dark = !dark
-            prefs.edit().putBoolean("dark_theme", dark).apply()
-        }
+    val mode = AppSettings.themeMode
+    MyApplicationTheme(themeMode = mode) {
+        content(mode) { newMode -> AppSettings.setThemeMode(context, newMode) }
     }
 }
 
@@ -86,10 +86,12 @@ class MainActivity : ComponentActivity() {
         savedInstanceState?.getStringArrayList(KEY_CONSUMED_IMPORTS)?.let { consumedImportUris += it }
         pendingSearch.value = extractIncomingSearch(intent)
         pendingImport.value = extractIncomingImport(intent)
+        AppSettings.init(applicationContext)
         setContent {
             com.example.myapplication.ui.CompanionAccountHost {
               val context = LocalContext.current
-              AccountTheme { isDarkTheme, toggleTheme ->
+              AccountTheme { themeMode, onThemeModeChange ->
+                val isDarkTheme = themeMode != ThemeMode.Light
                 var dbCheckTrigger by remember { mutableStateOf(0) }
                 val databasesExist by produceState<Boolean?>(initialValue = null, dbCheckTrigger) {
                     value = withContext(Dispatchers.IO) { checkDatabasesExist(context) }
@@ -112,8 +114,9 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     MedOSAppMain(
-                        isDarkTheme     = isDarkTheme,
-                        onToggleTheme   = toggleTheme,
+                        isDarkTheme        = isDarkTheme,
+                        themeMode          = themeMode,
+                        onThemeModeChange  = onThemeModeChange,
                         pendingSearch          = pendingSearch.value,
                         onConsumePendingSearch = { pendingSearch.value = null },
                         pendingImportUri       = pendingImport.value,
@@ -474,7 +477,8 @@ internal object GuardedSearchNavigation {
 @Composable
 fun MedOSAppMain(
     isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     pendingSearch: String? = null,
     onConsumePendingSearch: () -> Unit = {},
     pendingImportUri: String? = null,
@@ -582,11 +586,11 @@ fun MedOSAppMain(
         transition.openQuery?.let(::openSearch)
     }
 
-    // Theme-aware colours
-    val navBg     = if (isDarkTheme) DarkSurface       else LightSurface
-    val navBorder = if (isDarkTheme) BorderColor        else BorderColorLight
-    val textSec   = if (isDarkTheme) TextSecondary      else TextSecondaryLight
-    val bg        = if (isDarkTheme) DarkBg             else LightBg
+    // Theme-aware colours (tokens so AMOLED gets true black here too)
+    val navBg     = appSurface
+    val navBorder = appBorder
+    val textSec   = appTextSecondary
+    val bg        = appBg
 
     // ── URL handler (links inside WebViews) ───────────────────────────────────
     val handleLinkClicked: (String) -> Unit = { url ->
@@ -709,8 +713,7 @@ fun MedOSAppMain(
                     Screen.Home -> HomeScreen(
                         onNavigateToItem = navigateToSearchResult,
                         onNavigateToTab  = onTabSelected,
-                        onToggleTheme    = onToggleTheme,
-                        isDarkTheme      = isDarkTheme,
+                        onOpenSettings   = {},
                         onOpenSearch     = { openSearch("") },
                         onOpenSync       = { showSync = true },
                         modifier         = Modifier.fillMaxSize()
@@ -799,8 +802,7 @@ fun MedOSAppMain(
                     Screen.More -> HomeScreen(
                         onNavigateToItem = navigateToSearchResult,
                         onNavigateToTab  = onTabSelected,
-                        onToggleTheme    = onToggleTheme,
-                        isDarkTheme      = isDarkTheme,
+                        onOpenSettings   = {},
                         modifier         = Modifier.fillMaxSize()
                     )
                 }
@@ -959,44 +961,6 @@ fun MedOSAppMain(
                     fontWeight = FontWeight.Black,
                     modifier   = Modifier.padding(bottom = 6.dp)
                 )
-
-                // Theme toggle shortcut at top of More sheet
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isDarkTheme) DarkSurfaceVariant else LightSurfaceVariant
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier          = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            null,
-                            tint = if (isDarkTheme) MedOrange else MedPurple
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
-                                color      = if (isDarkTheme) OnDarkSurface else OnLightSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize   = 15.sp
-                            )
-                            Text("Tap to toggle app theme", color = textSec, fontSize = 12.sp)
-                        }
-                        Switch(
-                            checked         = !isDarkTheme,
-                            onCheckedChange = { onToggleTheme() },
-                            colors          = SwitchDefaults.colors(
-                                checkedThumbColor  = MedPurple,
-                                checkedTrackColor  = MedPurple.copy(alpha = 0.35f)
-                            )
-                        )
-                    }
-                }
 
                 // Reader text size — applies to every article reader (UTD, AMBOSS, QBank…)
                 Card(
