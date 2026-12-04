@@ -7,7 +7,6 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -32,9 +32,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.myapplication.contentCredentials
 import com.example.myapplication.crypto.*
 import com.example.myapplication.data.ContentCredentials
-import com.example.myapplication.ui.theme.appBg
-import com.example.myapplication.ui.theme.appBorder
-import com.example.myapplication.ui.theme.appElevated
+import com.example.myapplication.ui.theme.appCardBorder
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appOnSurface
 import com.example.myapplication.ui.theme.appTextSecondary
 import kotlinx.coroutines.Dispatchers
@@ -132,140 +131,162 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
         }
     }
 
+    val inputTextColor = appOnSurface
+    val inputHintColor = appTextSecondary
+
     Dialog(onDismissRequest = { if (!saving) { if (field != null || reset) cancelEdit() else close() } },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(shape = MaterialTheme.shapes.large) {
             Column(
                 Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
                     .testTag("content-passwords-dialog"),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Content passwords", style = MaterialTheme.typography.headlineSmall)
-                Text("Shared on this Android installation. The reader checks the password when you reopen an item.")
+                MedosCard {
+                    Text("Content passwords", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Shared on this Android installation. The reader checks the password when you reopen an item.",
+                        color = appTextSecondary
+                    )
+                }
                 val selected = field
                 when {
                     !loaded -> CircularProgressIndicator()
                     reset -> {
-                        Column(
-                            Modifier.fillMaxWidth().testTag("content-password-editor"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("Reset content settings on this device", style = MaterialTheme.typography.titleLarge)
-                            Text("Reset all content settings on this device?")
-                            Button(
-                                enabled = !saving,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-reset"),
-                                onClick = { submit(null) }
-                            ) { Text("Confirm reset") }
-                            TextButton(
-                                enabled = !saving,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-cancel"),
-                                onClick = ::cancelEdit
-                            ) { Text("Cancel") }
+                        MedosCard(testTag = "content-password-editor") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Reset content settings on this device", style = MaterialTheme.typography.titleLarge)
+                                Text("Reset all content settings on this device?")
+                                Button(
+                                    enabled = !saving,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-reset"),
+                                    onClick = { submit(null) }
+                                ) { Text("Confirm reset") }
+                                TextButton(
+                                    enabled = !saving,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-cancel"),
+                                    onClick = ::cancelEdit
+                                ) { Text("Cancel") }
+                            }
                         }
                     }
                     selected != null -> {
-                        Column(
-                            Modifier.fillMaxWidth().testTag("content-password-editor"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(selected.title, style = MaterialTheme.typography.titleLarge)
-                            if (remove) {
-                                Text("Remove this password? Removing a legacy override lets the shared password apply.")
-                            } else {
-                                Text(
-                                    if (selected in status.fields) "Replace the configured password?"
-                                    else "Choose a password for this item.",
-                                    color = appTextSecondary
-                                )
-                                AndroidView(
-                                    factory = { ContentPasswordInput(it).also { v -> input = v } },
-                                    onRelease = { it.text.clear(); input = null },
-                                    modifier = Modifier.fillMaxWidth().testTag("content-password-input")
-                                )
-                            }
-                            Button(
-                                enabled = !saving,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-save"),
-                                onClick = {
-                                    val bytes = try {
-                                        if (!remove) input?.takeBytes() ?: return@Button else null
-                                    } catch (_: Exception) {
-                                        error = "Enter a nonempty password of up to 4096 UTF-8 bytes."
-                                        return@Button
-                                    }
-                                    submit(bytes)
+                        MedosCard(testTag = "content-password-editor") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(selected.title, style = MaterialTheme.typography.titleLarge)
+                                if (remove) {
+                                    Text("Remove this password? Removing a legacy override lets the shared password apply.")
+                                } else {
+                                    Text(
+                                        if (selected in status.fields) "Replace the configured password?"
+                                        else "Choose a password for this item.",
+                                        color = appTextSecondary
+                                    )
+                                    AndroidView(
+                                        factory = { context ->
+                                            ContentPasswordInput(context).also { v ->
+                                                v.setTextColor(inputTextColor.toArgb())
+                                                v.setHintTextColor(inputHintColor.toArgb())
+                                                input = v
+                                            }
+                                        },
+                                        update = { v ->
+                                            v.setTextColor(inputTextColor.toArgb())
+                                            v.setHintTextColor(inputHintColor.toArgb())
+                                        },
+                                        onRelease = { it.text.clear(); input = null },
+                                        modifier = Modifier.fillMaxWidth().testTag("content-password-input")
+                                    )
                                 }
-                            ) {
-                                Text(
-                                    when {
-                                        remove -> "Confirm removal"
-                                        selected in status.fields -> "Confirm replacement"
-                                        else -> "Save password"
+                                Button(
+                                    enabled = !saving,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-save"),
+                                    onClick = {
+                                        val bytes = try {
+                                            if (!remove) input?.takeBytes() ?: return@Button else null
+                                        } catch (_: Exception) {
+                                            error = "Enter a nonempty password of up to 4096 UTF-8 bytes."
+                                            return@Button
+                                        }
+                                        submit(bytes)
                                     }
-                                )
-                            }
-                            if (!remove && selected in status.fields) {
+                                ) {
+                                    Text(
+                                        when {
+                                            remove -> "Confirm removal"
+                                            selected in status.fields -> "Confirm replacement"
+                                            else -> "Save password"
+                                        }
+                                    )
+                                }
+                                if (!remove && selected in status.fields) {
+                                    TextButton(
+                                        enabled = !saving,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-remove"),
+                                        onClick = { input?.text?.clear(); remove = true }
+                                    ) { Text("Remove") }
+                                }
                                 TextButton(
                                     enabled = !saving,
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-remove"),
-                                    onClick = { input?.text?.clear(); remove = true }
-                                ) { Text("Remove") }
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-cancel"),
+                                    onClick = ::cancelEdit
+                                ) { Text("Cancel") }
                             }
-                            TextButton(
-                                enabled = !saving,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-cancel"),
-                                onClick = ::cancelEdit
-                            ) { Text("Cancel") }
                         }
                     }
                     status.issue != null -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(ContentFailure(status.issue!!).message.orEmpty())
-                            if (status.issue == ContentCode.RESET) {
-                                Button(
-                                    onClick = { snapshot = status.revision; reset = true },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-reset")
-                                ) { Text("Reset content settings on this device") }
+                        MedosCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(ContentFailure(status.issue!!).message.orEmpty())
+                                if (status.issue == ContentCode.RESET) {
+                                    Button(
+                                        onClick = { snapshot = status.revision; reset = true },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-reset")
+                                    ) { Text("Reset content settings on this device") }
+                                }
+                                TextButton(
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    onClick = { scope.launch { withContext(Dispatchers.IO) { store.refresh() } } }
+                                ) { Text("Retry") }
                             }
-                            TextButton(
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                onClick = { scope.launch { withContext(Dispatchers.IO) { store.refresh() } } }
-                            ) { Text("Retry") }
                         }
                     }
                     else -> {
-                        TextButton(
-                            onClick = { helpExpanded = !helpExpanded },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-help")
-                        ) {
-                            Text("How it works")
-                            Icon(
-                                if (helpExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = null
-                            )
+                        MedosCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = { helpExpanded = !helpExpanded },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-help")
+                                ) {
+                                    Text("How it works")
+                                    Icon(
+                                        if (helpExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = null
+                                    )
+                                }
+                                if (helpExpanded) {
+                                    Text(
+                                        "The library and QBank use their own legacy password first, then the shared password if their field is missing. Version 2 and UpToDate each use their own field.",
+                                        color = appTextSecondary
+                                    )
+                                }
+                            }
                         }
-                        if (helpExpanded) {
-                            Text("The library and QBank use their own legacy password first, then the shared password if their field is missing. Version 2 and UpToDate each use their own field.")
-                        }
-                        ContentField.entries.forEachIndexed { index, item ->
+                        ContentField.entries.forEach { item ->
                             val present = item in status.fields
                             val slug = item.name.lowercase()
-                            if (index > 0) HorizontalDivider(color = appBorder.copy(alpha = 0.5f))
-                            Surface(
-                                color = androidx.compose.ui.graphics.Color.Transparent,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("content-password-row-$slug")
-                                    .clickable(enabled = !saving) {
-                                        snapshot = status.revision
-                                        field = item
-                                        remove = false
-                                        error = null
-                                    }
+                            MedosCard(
+                                testTag = "content-password-row-$slug",
+                                onClick = if (saving) null else ({
+                                    snapshot = status.revision
+                                    field = item
+                                    remove = false
+                                    error = null
+                                })
                             ) {
                                 Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp),
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -279,8 +300,8 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
                                     }
                                     Surface(
                                         shape = MaterialTheme.shapes.small,
-                                        color = if (present) appElevated else appBg,
-                                        border = BorderStroke(1.dp, if (present) appBorder.copy(alpha = 0.5f) else appBorder),
+                                        color = appCardInset,
+                                        border = BorderStroke(1.dp, appCardBorder),
                                         modifier = Modifier.testTag("content-password-state-$slug")
                                     ) {
                                         Text(
