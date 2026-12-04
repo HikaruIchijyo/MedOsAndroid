@@ -34,6 +34,24 @@ private val qbankHtmlTag = Regex("""(?i)<(?:[a-z!/][^>]*)>""")
 /** A named or numeric character reference, which means the value is already escaped. */
 private val qbankHtmlEntity = Regex("""&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);""")
 
+/**
+ * True when the rendered explanation carries something worth a card: visible text,
+ * media/exhibit/table HTML, or a medos-content link. Tag-only or blank HTML is false.
+ */
+internal fun qbankHasExplanation(raw: String): Boolean {
+    val html = qbankHtml(raw)
+    if (html.isBlank()) return false
+    val text = html
+        .replace(Regex("""(?is)<(script|style)[^>]*>.*?</\1>"""), " ")
+        .replace(Regex("""(?s)<[^>]+>"""), " ")
+        .replace(Regex("""&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"""), " ")
+        .replace('\u00A0', ' ')
+        .trim()
+    if (text.isNotEmpty()) return true
+    return Regex("""(?is)<(img|video|audio|iframe|table|figure|svg)\b""").containsMatchIn(html) ||
+        html.contains("medos-content://")
+}
+
 private fun escapeHtml(value: String): String {
     return value
         .replace("&", "&amp;")

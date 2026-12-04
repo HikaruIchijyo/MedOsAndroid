@@ -7,20 +7,33 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ForcedSize
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import com.example.myapplication.data.DatabaseManager
 import com.example.myapplication.data.SessionStore
 import com.example.myapplication.ui.theme.MyApplicationTheme
@@ -31,12 +44,17 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Isolated fixture: deep-link recreation must preserve the same session and draft. */
+/**
+ * Isolated fixture: the Q-Bank home lists families, family banks open to detail, and the
+ * detail/start/quiz flows react predictably. Deep-link recreation must preserve the same session
+ * and draft.
+ */
 class QbankScreenStateTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var context: Context
     private lateinit var root: File
     private lateinit var prefs: SharedPreferences
+
     @Before fun fixture() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val suffix = "qbank-state-${java.lang.System.nanoTime()}"
@@ -47,16 +65,225 @@ class QbankScreenStateTest {
             override fun getFilesDir(): File = File(root, "internal").apply { mkdirs() }
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs
         }
-        val file = File(root, "data/qbank/fixture/fixture.db").apply { parentFile!!.mkdirs() }
-        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL("CREATE TABLE Questions(id INTEGER PRIMARY KEY, question TEXT, explanation TEXT, corrAns INTEGER, subId TEXT, sysId TEXT, title TEXT, questionType INTEGER, mediaName TEXT, otherMedias TEXT, parentQId INTEGER)")
-            db.execSQL("INSERT INTO Questions VALUES(1,'<p>Fixture question</p>','<p>Fixture explanation</p>',2,'1','2','Fixture',1,NULL,NULL,0)")
-            db.execSQL("CREATE TABLE Answers(id INTEGER PRIMARY KEY,qId INTEGER,answerId INTEGER,answerText TEXT,correctPercentage INTEGER)")
-            db.execSQL("INSERT INTO Answers VALUES(1,1,1,'<p>Alpha</p>',20),(2,1,2,'<p>Beta</p>',80)")
+        createBank("fixture", 12) { id ->
+            val subject = if (id == 12) "9" else "1"
+            if (id == 1) {
+                "INSERT INTO Questions VALUES(1,'<p>Fixture question</p>','<p>Fixture explanation</p>',2,'1','2','Fixture',1,NULL,NULL,0)"
+            } else {
+                "INSERT INTO Questions VALUES($id,'<p>Fixture question $id</p>','<p>Fixture explanation $id</p>',0,'$subject','2','Fixture $id',1,NULL,NULL,0)"
+            }
         }
+        createBank("fixture-extra", 3)
+        createBank("widebank", 25)
         DatabaseManager.invalidateArtifactState()
     }
+
     @After fun cleanup() { DatabaseManager.invalidateArtifactState(); prefs.edit().clear().commit(); root.deleteRecursively() }
+
+    /**
+     * Creates one installed bank with [questions] questions. Question 1 keeps the two answer
+     * choices the deep-link tests click; every question belongs to Cardiology/Cardiovascular
+     * except the last in "fixture", which is Neurology.
+     */
+    private fun createBank(id: String, questions: Int, insertRow: ((Int) -> String)? = null) {
+        val file = File(root, "data/qbank/$id/$id.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE Questions(id INTEGER PRIMARY KEY, question TEXT, explanation TEXT, corrAns INTEGER, subId TEXT, sysId TEXT, title TEXT, questionType INTEGER, mediaName TEXT, otherMedias TEXT, parentQId INTEGER)")
+            for (questionId in 1..questions) {
+                val sql = insertRow?.invoke(questionId)
+                    ?: "INSERT INTO Questions VALUES($questionId,'<p>Question $questionId</p>','<p>Explanation $questionId</p>',0,'1','2','Question $questionId',1,NULL,NULL,0)"
+                db.execSQL(sql)
+            }
+            db.execSQL("CREATE TABLE Answers(id INTEGER PRIMARY KEY,qId INTEGER,answerId INTEGER,answerText TEXT,correctPercentage INTEGER)")
+            db.execSQL("INSERT INTO Answers VALUES(1,1,1,'<p>Alpha</p>',20),(2,1,2,'<p>Beta</p>',80)")
+            db.execSQL("CREATE TABLE Subjects(id INTEGER PRIMARY KEY,name TEXT,count INTEGER)")
+            db.execSQL("INSERT INTO Subjects VALUES(1,'Cardiology',$questions),(9,'Neurology',1)")
+            db.execSQL("CREATE TABLE Systems(id INTEGER PRIMARY KEY,name TEXT,count INTEGER)")
+            db.execSQL("INSERT INTO Systems VALUES(2,'Cardiovascular',$questions)")
+        }
+    }
+
+    /** Leaves exactly one installed bank so the auto-open rule can fire. */
+    private fun keepOnlyFixtureBank() {
+        File(root, "data/qbank/fixture-extra").deleteRecursively()
+        File(root, "data/qbank/widebank").deleteRecursively()
+        DatabaseManager.invalidateArtifactState()
+    }
+
+    private fun setHome() {
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen(null) } }
+        }
+    }
+
+    private fun awaitHome() = compose.waitUntil(10_000) {
+        compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun openFixtureFamily() {
+        awaitHome()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-family-fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("qbank-family-fixture").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun openFixtureBank() {
+        openFixtureFamily()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-bank-row-fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("qbank-bank-row-fixture").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("12 of 12 matching questions").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+    }
+
+    /** Opens the fixture's detail from its inline row on the home family card. */
+    private fun openFixtureFamilyBank() {
+        awaitHome()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-family-bank-fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("qbank-family-bank-fixture").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("12 of 12 matching questions").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+    }
+
+    private fun scrollDetailToEnd() {
+        val list = compose.onNode(hasScrollToIndexAction())
+        repeat(3) {
+            list.performTouchInput {
+                swipeUp(startY = top + height * 0.7f, endY = top + height * 0.1f)
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun waitForText(text: String) = compose.waitUntil(10_000) {
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test(timeout = 60_000) fun home_shows_family_then_banks_then_detail() {
+        setHome()
+        awaitHome()
+        compose.onNodeWithTag("qbank-home").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-fixture").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-bank-row-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-bank-row-fixture").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-detail-back").assertIsDisplayed()
+    }
+
+    @Test(timeout = 60_000) fun home_shows_inline_bank_rows_for_a_multi_bank_family() {
+        setHome()
+        awaitHome()
+        compose.onNodeWithTag("qbank-family-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-bank-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-bank-fixture-extra").assertIsDisplayed()
+        // The inline rows replace the separate list screen for this card.
+        compose.onNodeWithTag("qbank-family").assertDoesNotExist()
+    }
+
+    @Test(timeout = 60_000) fun inline_bank_row_opens_detail_and_back_returns_to_family() {
+        setHome()
+        openFixtureFamilyBank()
+        compose.onNodeWithTag("qbank-detail-back").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test(timeout = 60_000) fun unavailable_bank_row_does_not_open_detail() {
+        val file = File(root, "data/qbank/emptybank/emptybank.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE Questions(id INTEGER PRIMARY KEY, question TEXT, explanation TEXT, corrAns INTEGER, subId TEXT, sysId TEXT, title TEXT, questionType INTEGER, mediaName TEXT, otherMedias TEXT, parentQId INTEGER)")
+        }
+        DatabaseManager.invalidateArtifactState()
+        setHome()
+        awaitHome()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-family-emptybank").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The whole family is unavailable, so its inline row carries the reason.
+        compose.onNodeWithTag("qbank-family-bank-emptybank").assertIsDisplayed()
+        compose.onNodeWithText("Not installed — import the pack in Storage").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-bank-emptybank").assertHasNoClickAction()
+        compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
+    }
+
+    @Test(timeout = 60_000) fun detail_filter_and_topic_toggle_update_the_matching_line() {
+        setHome()
+        openFixtureBank()
+        compose.onNodeWithText("12 of 12 matching questions").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Incorrect"))
+        compose.onNodeWithText("Incorrect").performClick()
+        waitForText("0 of 12 matching questions")
+        val emptyPrompt = "Nothing is marked incorrect yet. Try Unanswered or All."
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(emptyPrompt))
+        compose.onNodeWithText(emptyPrompt).assertIsDisplayed()
+        compose.onNodeWithText("Start block").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Unanswered"))
+        compose.onNodeWithText("Unanswered").performClick()
+        waitForText("Start 12 questions")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Neurology"))
+        compose.onNodeWithText("Neurology").performClick()
+        waitForText("1 of 12 matching questions")
+        compose.onNodeWithText("1 of 2 selected").assertIsDisplayed()
+        compose.onNodeWithText("Start 1 questions").assertIsDisplayed()
+    }
+
+    @Test(timeout = 60_000) fun detail_stepper_clamps_and_updates_the_start_label() {
+        setHome()
+        openFixtureBank()
+        compose.onNodeWithTag("qbank-start-card").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-count").assertTextEquals("12")
+        compose.onNodeWithTag("qbank-count-dec").performClick()
+        compose.onNodeWithTag("qbank-count").assertTextEquals("2")
+        waitForText("Start 2 questions")
+        compose.onNodeWithTag("qbank-count-dec").performClick()
+        compose.onNodeWithTag("qbank-count").assertTextEquals("1")
+        waitForText("Start 1 questions")
+        compose.onNodeWithTag("qbank-count-dec").assertIsNotEnabled()
+        compose.onNodeWithTag("qbank-count-inc").performClick()
+        compose.onNodeWithTag("qbank-count").assertTextEquals("11")
+        compose.onNodeWithTag("qbank-count-inc").performClick()
+        compose.onNodeWithTag("qbank-count").assertTextEquals("12")
+        waitForText("Start 12 questions")
+        compose.onNodeWithTag("qbank-count-inc").assertIsNotEnabled()
+    }
+
+    @Test(timeout = 60_000) fun back_from_detail_returns_to_family_then_home() {
+        setHome()
+        openFixtureBank()
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test(timeout = 60_000) fun rotation_keeps_the_open_bank_detail() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen(null) } }
+        }
+        awaitHome()
+        openFixtureFamily()
+        compose.onNodeWithTag("qbank-bank-row-fixture").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("12 of 12 matching questions").fetchSemanticsNodes().isNotEmpty() }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-home").assertDoesNotExist()
+        compose.onNodeWithText("Fixture").assertIsDisplayed()
+    }
 
     @Test(timeout = 30_000) fun rotation_of_deep_link_keeps_session_and_selected_choice() {
         val restoration = StateRestorationTester(compose)
@@ -102,13 +329,67 @@ class QbankScreenStateTest {
         compose.runOnIdle { assertEquals(blockId, SessionStore.activeStudy(context)!!.id) }
     }
 
-    @Test(timeout = 30_000) fun hints_toggle_is_available_before_submitting() {
+    @Test(timeout = 30_000) fun hint_toggle_is_available_before_submitting() {
         compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        compose.onNodeWithText("Show hints").assertIsDisplayed()
-        compose.onNodeWithText("Show hints").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Hide hints").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Hide hints").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-hint-toggle").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Show hint").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-hint-toggle").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Hide hint").assertIsDisplayed()
+    }
+    // ── Dots, action bar, start reason and auto-open ─────────────────────────
+
+    @Test(timeout = 60_000) fun quiz_dots_show_the_position_label_above_twenty_questions() {
+        setHome()
+        awaitHome()
+        compose.onNodeWithTag("qbank-family-widebank").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("qbank-start"))
+        compose.onNodeWithText("Start 25 questions").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-start").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Question 1 of 25").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-question-dots").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-dot-position").assertTextEquals("1/25")
+    }
+
+    @Test(timeout = 60_000) fun quiz_actions_explain_why_submit_is_disabled() {
+        compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-quiz-actions").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-action-reason").assertTextEquals("Select an answer first")
+        compose.onNodeWithText("Submit").assertIsNotEnabled()
+        compose.onNodeWithText("Alpha").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Submit").assertIsDisplayed()
+    }
+
+    @Test(timeout = 60_000) fun start_card_shows_the_reason_when_nothing_matches() {
+        setHome()
+        openFixtureBank()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Incorrect"))
+        compose.onNodeWithText("Incorrect").performClick()
+        waitForText("0 of 12 matching questions")
+        compose.onNodeWithTag("qbank-start-card").assertIsDisplayed()
+        compose.onNodeWithText("No questions match this selection").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-start").assertIsNotEnabled()
+    }
+
+    @Test(timeout = 60_000) fun single_bank_catalog_back_returns_home_in_one_press() {
+        keepOnlyFixtureBank()
+        setHome()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-home").assertDoesNotExist()
+
+        // The family holds a single bank, so back goes home instead of a one-item card
+        // and the one-time auto-open must not fire again.
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
+        compose.onNodeWithTag("qbank-family").assertDoesNotExist()
+        compose.waitForIdle()
+        compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
     }
 }

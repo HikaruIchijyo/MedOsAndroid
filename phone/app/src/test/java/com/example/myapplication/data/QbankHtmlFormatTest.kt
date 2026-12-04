@@ -2,6 +2,7 @@ package com.example.myapplication.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QbankHtmlFormatTest {
@@ -53,5 +54,31 @@ class QbankHtmlFormatTest {
     @Test fun blank_values_become_empty() {
         assertEquals("", qbankHtml(""))
         assertEquals("", qbankHtml("   "))
+    }
+
+    @Test fun blank_explanation_has_no_card() {
+        assertFalse(qbankHasExplanation(""))
+        assertFalse(qbankHasExplanation("   "))
+    }
+
+    @Test fun whitespace_and_empty_tags_have_no_card() {
+        assertFalse(qbankHasExplanation("<p></p>"))
+        assertFalse(qbankHasExplanation("<br>"))
+        assertFalse(qbankHasExplanation("<style>body{color:#000}</style>"))
+        assertFalse(qbankHasExplanation("<p>&nbsp;</p>"))
+    }
+
+    @Test fun text_explanation_has_a_card() {
+        assertTrue(qbankHasExplanation("Because of X"))
+        assertTrue(qbankHasExplanation("<p>Because of X</p>"))
+    }
+
+    @Test fun media_or_table_explanation_has_a_card() {
+        assertTrue(qbankHasExplanation("<p><img src='x'></p>"))
+        assertTrue(qbankHasExplanation("<table><tr><td>x</td></tr></table>"))
+    }
+
+    @Test fun settings_link_explanation_has_a_card() {
+        assertTrue(qbankHasExplanation("<p>See medos-content://settings</p>"))
     }
 }
