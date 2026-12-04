@@ -4,18 +4,15 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.RecentsStore
 import com.example.myapplication.data.SearchSource
 import com.example.myapplication.data.SessionStore
@@ -41,6 +39,7 @@ fun HomeScreen(
     onOpenSync: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val iconStyle = AppSettings.iconStyle
     var recents by remember { mutableStateOf(emptyList<RecentsStore.Recent>()) }
     var activeBlock by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var entered by remember { mutableStateOf(false) }
@@ -60,53 +59,60 @@ fun HomeScreen(
             val expanded = maxWidth >= 760.dp
             LazyColumn(Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = if (expanded) 32.dp else 22.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("MedOS", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
-                                color = appOnBg, modifier = Modifier.semantics { heading() })
-                            Text("Your study, in one place.", style = MaterialTheme.typography.bodyMedium, color = appTextSecondary)
-                        }
-                        IconButton(onClick = onOpenSync) { Icon(Icons.Outlined.Devices, "Connect to laptop", tint = appTextSecondary) }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Outlined.Settings, "Settings", tint = appTextSecondary)
+                    MedosCard(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("MedOS", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+                                    color = appOnSurface, modifier = Modifier.semantics { heading() })
+                                Text("Your study, in one place.", style = MaterialTheme.typography.bodyMedium, color = appTextSecondary)
+                            }
+                            IconButton(onClick = onOpenSync) {
+                                Icon(medosIcon(MedosIcon.Monitor, iconStyle), "Connect to laptop", tint = appTextSecondary)
+                            }
+                            IconButton(onClick = onOpenSettings) {
+                                Icon(medosIcon(MedosIcon.Settings, iconStyle), "Settings", tint = appTextSecondary)
+                            }
                         }
                     }
                 }
                 item {
-                    Surface(onClick = onOpenSearch, shape = RoundedCornerShape(18.dp), color = appSurfaceVariant) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 19.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.primary)
+                    MedosCard(onClick = onOpenSearch) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(medosIcon(MedosIcon.Search, iconStyle), null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(12.dp))
                             Text("Search your medical library", Modifier.weight(1f), color = appTextSecondary, style = MaterialTheme.typography.bodyLarge)
-                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = appTextSecondary, modifier = Modifier.size(18.dp))
+                            Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
                 item {
-                    if (expanded) Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        StudyHomeCard(activeBlock, { onNavigateToTab(Screen.Qbank) }, Modifier.weight(1.05f))
-                        RecentReading(recents, onNavigateToItem, Modifier.weight(1f))
-                    } else StudyHomeCard(activeBlock, { onNavigateToTab(Screen.Qbank) })
+                    if (expanded) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        StudyHomeCard(activeBlock, iconStyle, { onNavigateToTab(Screen.Qbank) }, Modifier.weight(1.05f))
+                        RecentReading(recents, iconStyle, onNavigateToItem, Modifier.weight(1f))
+                    } else StudyHomeCard(activeBlock, iconStyle, { onNavigateToTab(Screen.Qbank) })
                 }
-                if (!expanded) item { RecentReading(recents, onNavigateToItem) }
+                if (!expanded) item { RecentReading(recents, iconStyle, onNavigateToItem) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionTitle("Explore your library")
-                        HomeLink("Clinical reference", "UpToDate, AMBOSS, UWorld and drugs", Icons.Outlined.MenuBook) { onNavigateToTab(Screen.Clinical) }
-                        HorizontalDivider(color = appBorder.copy(alpha = .5f))
-                        HomeLink("Books & First Aid", "Your reading, saved in one place", Icons.Outlined.LibraryBooks) { onNavigateToTab(Screen.Library) }
+                        MedosCardRow("Clinical reference", subtitle = "UpToDate, AMBOSS, UWorld and drugs",
+                            icon = medosIcon(MedosIcon.Clinical, iconStyle), onClick = { onNavigateToTab(Screen.Clinical) },
+                            trailing = { Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(18.dp)) })
+                        MedosCardRow("Books & First Aid", subtitle = "Your reading, saved in one place",
+                            icon = medosIcon(MedosIcon.Library, iconStyle), onClick = { onNavigateToTab(Screen.Library) },
+                            trailing = { Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(18.dp)) })
                     }
                 }
                 item {
                     HomeSectionTitle("Tools when you need them")
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HomeTool("Calculators", Icons.Outlined.Calculate, Modifier.weight(1f)) { onNavigateToTab(Screen.Calculators) }
-                        HomeTool("Drugs", Icons.Outlined.Medication, Modifier.weight(1f)) { onNavigateToItem(SearchSource.DRUGS, "") }
-                        HomeTool("ACLS", Icons.Outlined.Emergency, Modifier.weight(1f)) { onNavigateToTab(Screen.Emergency) }
-                        HomeTool("Storage", Icons.Outlined.FolderOpen, Modifier.weight(1f)) { onNavigateToTab(Screen.Storage) }
+                        HomeTool("Calculators", medosIcon(MedosIcon.Calculator, iconStyle), Modifier.weight(1f)) { onNavigateToTab(Screen.Calculators) }
+                        HomeTool("Drugs", medosIcon(MedosIcon.Drug, iconStyle), Modifier.weight(1f)) { onNavigateToItem(SearchSource.DRUGS, "") }
+                        HomeTool("ACLS", medosIcon(MedosIcon.Emergency, iconStyle), Modifier.weight(1f)) { onNavigateToTab(Screen.Emergency) }
+                        HomeTool("Storage", medosIcon(MedosIcon.Modules, iconStyle), Modifier.weight(1f)) { onNavigateToTab(Screen.Storage) }
                     }
                 }
                 item { Text("Your content stays on this device. Connect to your laptop to sync study progress.",
@@ -117,11 +123,16 @@ fun HomeScreen(
 }
 
 @Composable
-private fun StudyHomeCard(active: Pair<Int, Int>?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(26.dp)) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+private fun StudyHomeCard(active: Pair<Int, Int>?, iconStyle: com.example.myapplication.data.IconStyle, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, appCardBorder),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.School, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                Icon(medosIcon(MedosIcon.Qbank, iconStyle), null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
                 Text("YOUR PRACTICE", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Text(if (active == null) "Ready for your\nnext question?" else "Pick up where\nyou left off.",
@@ -132,20 +143,33 @@ private fun StudyHomeCard(active: Pair<Int, Int>?, onOpen: () -> Unit, modifier:
             Button(onClick = onOpen, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
                 Text(if (active == null) "Open Qbank" else "Continue practice")
                 Spacer(Modifier.width(16.dp))
-                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, modifier = Modifier.size(18.dp))
+                Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), null, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
 
 @Composable
-private fun RecentReading(recents: List<RecentsStore.Recent>, onOpen: (SearchSource, String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun RecentReading(
+    recents: List<RecentsStore.Recent>,
+    iconStyle: com.example.myapplication.data.IconStyle,
+    onOpen: (SearchSource, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HomeSectionTitle("Continue reading")
-        if (recents.isEmpty()) Text("Articles and books you open will appear here.", color = appTextSecondary, style = MaterialTheme.typography.bodyMedium)
-        else recents.take(3).forEachIndexed { index, recent ->
-            HomeLink(recent.title, recent.source.displayName(), Icons.Outlined.History) { onOpen(recent.source, recent.id) }
-            if (index < minOf(2, recents.lastIndex)) HorizontalDivider(color = appBorder.copy(alpha = .5f))
+        if (recents.isEmpty()) {
+            MedosCard {
+                Text("Articles and books you open will appear here.", color = appTextSecondary, style = MaterialTheme.typography.bodyMedium)
+            }
+        } else recents.take(3).forEach { recent ->
+            MedosCardRow(
+                title = recent.title,
+                subtitle = recent.source.displayName(),
+                icon = medosIcon(MedosIcon.History, iconStyle),
+                onClick = { onOpen(recent.source, recent.id) },
+                trailing = { Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(18.dp)) },
+            )
         }
     }
 }
@@ -157,27 +181,20 @@ private fun HomeSectionTitle(title: String) {
 }
 
 @Composable
-private fun HomeLink(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = appBg, shape = RoundedCornerShape(10.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = appOnBg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = appTextSecondary)
-            }
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = appTextSecondary, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun HomeTool(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier, color = appSurface, shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(horizontal = 3.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun HomeTool(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    MedosCard(modifier = modifier, onClick = onClick) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Text(label, color = appOnSurface, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+            Text(label, color = appOnSurface, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -19,17 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,15 +30,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,10 +56,9 @@ import com.example.myapplication.ui.theme.LightBg
 import com.example.myapplication.ui.theme.LightSurface
 import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
-import com.example.myapplication.ui.theme.appOnBg
+import com.example.myapplication.ui.theme.appCardBorder
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
 import com.example.myapplication.ui.theme.appTextSecondary
 
 /**
@@ -105,87 +95,84 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // ── Appearance ────────────────────────────────────────────────────
             item { SettingsSectionLabel("Appearance") }
             item {
-                SettingsCard(Modifier.testTag("settings-section-appearance")) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Theme",
-                            color = appOnSurface,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ThemeTile(
-                                mode = ThemeMode.Light,
-                                name = "Light",
-                                subtitle = "Bright surfaces",
-                                selected = themeMode == ThemeMode.Light,
-                                tag = "settings-theme-light",
-                                modifier = Modifier.weight(1f),
-                                onClick = { onThemeModeChange(ThemeMode.Light) }
+                MedosCard(Modifier.testTag("settings-section-appearance")) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Theme",
+                                color = appOnSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                            ThemeTile(
-                                mode = ThemeMode.Dark,
-                                name = "Dark",
-                                subtitle = "Low-light clinical",
-                                selected = themeMode == ThemeMode.Dark,
-                                tag = "settings-theme-dark",
-                                modifier = Modifier.weight(1f),
-                                onClick = { onThemeModeChange(ThemeMode.Dark) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ThemeTile(
+                                    mode = ThemeMode.Light,
+                                    name = "Light",
+                                    subtitle = "Bright surfaces",
+                                    selected = themeMode == ThemeMode.Light,
+                                    tag = "settings-theme-light",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onThemeModeChange(ThemeMode.Light) }
+                                )
+                                ThemeTile(
+                                    mode = ThemeMode.Dark,
+                                    name = "Dark",
+                                    subtitle = "Low-light clinical",
+                                    selected = themeMode == ThemeMode.Dark,
+                                    tag = "settings-theme-dark",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onThemeModeChange(ThemeMode.Dark) }
+                                )
+                                ThemeTile(
+                                    mode = ThemeMode.Amoled,
+                                    name = "AMOLED",
+                                    subtitle = "True black",
+                                    selected = themeMode == ThemeMode.Amoled,
+                                    tag = "settings-theme-amoled",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onThemeModeChange(ThemeMode.Amoled) }
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Icons",
+                                color = appOnSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                            ThemeTile(
-                                mode = ThemeMode.Amoled,
-                                name = "AMOLED",
-                                subtitle = "True black",
-                                selected = themeMode == ThemeMode.Amoled,
-                                tag = "settings-theme-amoled",
-                                modifier = Modifier.weight(1f),
-                                onClick = { onThemeModeChange(ThemeMode.Amoled) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                IconStyleOption(
+                                    label = "Material",
+                                    style = IconStyle.Material,
+                                    selected = iconStyle == IconStyle.Material,
+                                    tag = "settings-icons-material",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { AppSettings.setIconStyle(context, IconStyle.Material) }
+                                )
+                                IconStyleOption(
+                                    label = "Lucide",
+                                    style = IconStyle.Lucide,
+                                    selected = iconStyle == IconStyle.Lucide,
+                                    tag = "settings-icons-lucide",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { AppSettings.setIconStyle(context, IconStyle.Lucide) }
+                                )
+                            }
+                            NavPreview(iconStyle = iconStyle)
+                            Text(
+                                text = "Navigation preview",
+                                color = appTextSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
                             )
                         }
-                    }
-                    HorizontalDivider(color = appBorder.copy(alpha = 0.5f))
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Icons",
-                            color = appOnSurface,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            IconStyleOption(
-                                label = "Material",
-                                style = IconStyle.Material,
-                                selected = iconStyle == IconStyle.Material,
-                                tag = "settings-icons-material",
-                                modifier = Modifier.weight(1f),
-                                onClick = { AppSettings.setIconStyle(context, IconStyle.Material) }
-                            )
-                            IconStyleOption(
-                                label = "Lucide",
-                                style = IconStyle.Lucide,
-                                selected = iconStyle == IconStyle.Lucide,
-                                tag = "settings-icons-lucide",
-                                modifier = Modifier.weight(1f),
-                                onClick = { AppSettings.setIconStyle(context, IconStyle.Lucide) }
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        NavPreview(iconStyle = iconStyle)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Navigation preview",
-                            color = appTextSecondary,
-                            fontSize = 12.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
@@ -193,12 +180,12 @@ fun SettingsScreen(
             // ── Reading ───────────────────────────────────────────────────────
             item { SettingsSectionLabel("Reading") }
             item {
-                SettingsCard(Modifier.testTag("settings-section-reading")) {
+                MedosCard(Modifier.testTag("settings-section-reading")) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.FormatSize, null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(medosIcon(MedosIcon.Type, iconStyle), null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -254,23 +241,24 @@ fun SettingsScreen(
             // ── Navigation ────────────────────────────────────────────────────
             item { SettingsSectionLabel("Navigation") }
             item {
-                SettingsCard(Modifier.testTag("settings-section-navigation")) {
-                    SettingsSwitchRow(
-                        title = "Floating navigation",
-                        subtitle = "A floating pill at the bottom of the screen",
-                        checked = floatingNav,
-                        tag = "settings-floating-nav",
-                        onCheckedChange = { AppSettings.setFloatingNav(context, it) }
-                    )
-                    if (floatingNav) {
-                        HorizontalDivider(color = appBorder.copy(alpha = 0.5f))
+                MedosCard(Modifier.testTag("settings-section-navigation")) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SettingsSwitchRow(
-                            title = "Floating bottom controls",
-                            subtitle = "Lift Q-Bank start and answer controls above the page",
-                            checked = AppSettings.floatingControls,
-                            tag = "settings-floating-controls",
-                            onCheckedChange = { AppSettings.setFloatingControls(context, it) }
+                            title = "Floating navigation",
+                            subtitle = "A floating pill at the bottom of the screen",
+                            checked = floatingNav,
+                            tag = "settings-floating-nav",
+                            onCheckedChange = { AppSettings.setFloatingNav(context, it) }
                         )
+                        if (floatingNav) {
+                            SettingsSwitchRow(
+                                title = "Floating bottom controls",
+                                subtitle = "Lift Q-Bank start and answer controls above the page",
+                                checked = AppSettings.floatingControls,
+                                tag = "settings-floating-controls",
+                                onCheckedChange = { AppSettings.setFloatingControls(context, it) }
+                            )
+                        }
                     }
                 }
             }
@@ -278,33 +266,32 @@ fun SettingsScreen(
             // ── Content & device ──────────────────────────────────────────────
             item { SettingsSectionLabel("Content & device") }
             item {
-                SettingsCard(Modifier.testTag("settings-section-content-device")) {
-                    SettingsActionRow(
-                        title = "Content passwords",
-                        subtitle = "Manage passwords for encrypted items",
-                        tag = "settings-content-passwords",
-                        icon = Icons.Filled.Lock,
-                        onClick = onOpenContentPasswords
-                    )
-                    HorizontalDivider(color = appBorder.copy(alpha = 0.5f))
-                    SettingsActionRow(
-                        title = "Laptop connection",
-                        subtitle = "Pair your phone and check the desktop connection",
-                        tag = "settings-laptop-connection",
-                        icon = Icons.Filled.Devices,
-                        onClick = onOpenLaptopConnection
-                    )
+                MedosCard(Modifier.testTag("settings-section-content-device")) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingsActionRow(
+                            title = "Content passwords",
+                            subtitle = "Manage passwords for encrypted items",
+                            tag = "settings-content-passwords",
+                            icon = medosIcon(MedosIcon.Lock, iconStyle),
+                            onClick = onOpenContentPasswords
+                        )
+                        SettingsActionRow(
+                            title = "Laptop connection",
+                            subtitle = "Pair your phone and check the desktop connection",
+                            tag = "settings-laptop-connection",
+                            icon = medosIcon(MedosIcon.Monitor, iconStyle),
+                            onClick = onOpenLaptopConnection
+                        )
+                    }
                 }
             }
 
             // ── About ─────────────────────────────────────────────────────────
             item { SettingsSectionLabel("About") }
             item {
-                SettingsCard(Modifier.testTag("settings-section-about")) {
+                MedosCard(Modifier.testTag("settings-section-about")) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -336,18 +323,6 @@ private fun SettingsSectionLabel(text: String) {
         letterSpacing = 0.6.sp,
         modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp)
     )
-}
-
-@Composable
-private fun SettingsCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = appSurface,
-        border = BorderStroke(1.dp, appBorder.copy(alpha = 0.55f))
-    ) {
-        Column(content = { content() })
-    }
 }
 
 @Composable
@@ -425,7 +400,7 @@ private fun ThemeTile(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Check,
+                        imageVector = medosIcon(MedosIcon.Check, IconStyle.Material),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(11.dp)
@@ -463,7 +438,7 @@ private fun IconStyleOption(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent.copy(alpha = 0.12f) else appSurfaceVariant)
+            .background(if (selected) accent.copy(alpha = 0.12f) else appCardInset)
             .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = if (selected) accent else appBorder,
@@ -502,9 +477,9 @@ private fun NavPreview(iconStyle: IconStyle) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings-icon-preview"),
-        shape = RoundedCornerShape(24.dp),
-        color = appSurfaceVariant,
-        border = BorderStroke(1.dp, appBorder.copy(alpha = 0.55f))
+        shape = RoundedCornerShape(18.dp),
+        color = appCardInset,
+        border = BorderStroke(1.dp, appCardBorder)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -567,8 +542,7 @@ private fun SettingsSwitchRow(
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )
-            .testTag(tag)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .testTag(tag),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -601,7 +575,7 @@ private fun SettingsActionRow(
     title: String,
     subtitle: String,
     tag: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
 ) {
     Row(
@@ -609,8 +583,7 @@ private fun SettingsActionRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
-            .testTag(tag)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .testTag(tag),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -629,7 +602,7 @@ private fun SettingsActionRow(
             )
         }
         Icon(
-            imageVector = Icons.Default.KeyboardArrowRight,
+            imageVector = medosIcon(MedosIcon.ChevronRight, AppSettings.iconStyle),
             contentDescription = null,
             tint = appTextSecondary
         )
