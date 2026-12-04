@@ -96,3 +96,22 @@ val appBorder: Color @Composable get() = when {
     LocalDarkTheme.current -> BorderColor
     else -> BorderColorLight
 }
+
+// ── Shared card system ────────────────────────────────────────────────────────
+// One fill/border pair for every card surface in the app, including the More
+// sheet, headers, list rows and nested subject/bank rows.
+val appCard: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledSurfaceVariant
+    LocalDarkTheme.current -> DarkSurface
+    else -> LightSurface
+}
+val appCardInset: Color @Composable get() = when {
+    LocalAmoledTheme.current -> AmoledElevated
+    LocalDarkTheme.current -> DarkElevated
+    else -> LightElevated
+}
+val appCardBorder: Color @Composable get() = when {
+    LocalAmoledTheme.current -> BorderColor.copy(alpha = 0.55f)
+    LocalDarkTheme.current -> BorderColor.copy(alpha = 0.55f)
+    else -> BorderColorLight.copy(alpha = 0.55f)
+}

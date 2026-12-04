@@ -3,6 +3,7 @@ package com.example.myapplication.ui
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -784,6 +786,115 @@ fun ReaderImageDialog(
     }
 }
 
+/**
+ * Shared card surface for screen chrome and discrete app surfaces.
+ *
+ * Content is a [ColumnScope] with 16 dp inner padding, an 18 dp radius and a
+ * 1 dp border. Long free prose (article bodies, question stems, explanations)
+ * stays outside this component so reading width is never reduced.
+ */
+@Composable
+fun MedosCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    testTag: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val tagged = if (testTag != null) modifier.testTag(testTag) else modifier
+    val shape = RoundedCornerShape(18.dp)
+    val colors = CardDefaults.cardColors(
+        containerColor = appCard,
+        contentColor = appOnSurface,
+    )
+    val border = BorderStroke(1.dp, appCardBorder)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+
+    if (onClick != null) {
+        Card(
+            onClick = onClick,
+            modifier = tagged.fillMaxWidth(),
+            shape = shape,
+            colors = colors,
+            elevation = elevation,
+            border = border,
+        ) {
+            Column(modifier = Modifier.padding(16.dp), content = content)
+        }
+    } else {
+        Card(
+            modifier = tagged.fillMaxWidth(),
+            shape = shape,
+            colors = colors,
+            elevation = elevation,
+            border = border,
+        ) {
+            Column(modifier = Modifier.padding(16.dp), content = content)
+        }
+    }
+}
+
+/**
+ * Standard icon / title / subtitle / trailing row used by Home links, More
+ * items, content-password rows and Modules/Logs rows.
+ */
+@Composable
+fun MedosCardRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+    testTag: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    MedosCard(modifier = modifier, onClick = onClick, testTag = testTag) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MedTeal,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = appOnSurface,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = appTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (trailing != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
+            }
+        }
+        if (content != null) {
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+    }
+}
+
 @Composable
 fun MedosScreenHeader(
     title: String,
@@ -792,14 +903,9 @@ fun MedosScreenHeader(
     onBack: (() -> Unit)? = null,
     backTestTag: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    asCard: Boolean = true,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = appBg,
-        contentColor = appOnBg,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
+    val headerRow: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -843,6 +949,33 @@ fun MedosScreenHeader(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+    }
+
+    if (asCard) {
+        Card(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = appCard,
+                contentColor = appOnSurface,
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = BorderStroke(1.dp, appCardBorder),
+        ) {
+            headerRow()
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            color = appBg,
+            contentColor = appOnBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+        ) {
+            headerRow()
         }
     }
 }
