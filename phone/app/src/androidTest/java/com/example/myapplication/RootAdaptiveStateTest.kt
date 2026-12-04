@@ -87,7 +87,7 @@ class RootAdaptiveStateTest {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(windowSize)) {
                     CompositionLocalProvider(LocalContext provides fixtureContext) {
                         MyApplicationTheme(darkTheme = true) {
-                            MedOSAppMain(isDarkTheme = true, onToggleTheme = {})
+                            MedOSAppMain(isDarkTheme = true, themeMode = com.example.myapplication.data.ThemeMode.Dark, onThemeModeChange = {})
                         }
                     }
                 }
@@ -143,7 +143,8 @@ class RootAdaptiveStateTest {
                         MyApplicationTheme(darkTheme = true) {
                             MedOSAppMain(
                                 isDarkTheme = true,
-                                onToggleTheme = {},
+                                themeMode = com.example.myapplication.data.ThemeMode.Dark,
+                                onThemeModeChange = {},
                                 pendingSearch = incomingSearch,
                                 onConsumePendingSearch = { incomingSearch = null },
                             )

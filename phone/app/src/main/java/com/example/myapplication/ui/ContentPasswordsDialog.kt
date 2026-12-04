@@ -6,13 +6,21 @@ import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -24,6 +32,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.myapplication.contentCredentials
 import com.example.myapplication.crypto.*
 import com.example.myapplication.data.ContentCredentials
+import com.example.myapplication.ui.theme.appBg
+import com.example.myapplication.ui.theme.appBorder
+import com.example.myapplication.ui.theme.appElevated
+import com.example.myapplication.ui.theme.appOnSurface
+import com.example.myapplication.ui.theme.appTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,65 +114,214 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
         remove = false
         error = null
     }
+    var helpExpanded by rememberSaveable { mutableStateOf(false) }
+
+    fun submit(bytes: ByteArray?) {
+        val expected = snapshot
+        val item = field
+        val confirmed: () -> Unit = if (reset) ({ store.reset(expected) })
+            else item?.let { f -> ({ store.change(f, bytes, expected) }) }
+                ?: run { bytes?.fill(0); return }
+        saving = true
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(io + kotlinx.coroutines.NonCancellable) { confirmed() }
+                cancelEdit()
+            } catch (e: ContentFailure) { cancelEdit(); error = e.message }
+            finally { bytes?.fill(0); saving = false }
+        }
+    }
+
     Dialog(onDismissRequest = { if (!saving) { if (field != null || reset) cancelEdit() else close() } },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(shape = MaterialTheme.shapes.large) {
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
+                    .testTag("content-passwords-dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text("Content passwords", style = MaterialTheme.typography.headlineSmall)
-                Text("Shared on this Android installation. Enter the password for your pack after upgrading. The reader checks it when you reopen an item.")
+                Text("Shared on this Android installation. The reader checks the password when you reopen an item.")
                 val selected = field
                 when {
                     !loaded -> CircularProgressIndicator()
-                    selected != null || reset -> {
-                        Text(if (reset) "Reset all content settings on this device?" else selected!!.title)
-                        if (remove) Text("Remove this password? Removing a legacy override lets the shared password apply.")
-                        else if (!reset) {
-                            if (selected in status.fields) Text("Replace the configured password?")
-                            AndroidView(factory = { ContentPasswordInput(it).also { v -> input = v } },
-                                onRelease = { it.text.clear(); input = null }, modifier = Modifier.fillMaxWidth())
+                    reset -> {
+                        Column(
+                            Modifier.fillMaxWidth().testTag("content-password-editor"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Reset content settings on this device", style = MaterialTheme.typography.titleLarge)
+                            Text("Reset all content settings on this device?")
+                            Button(
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-reset"),
+                                onClick = { submit(null) }
+                            ) { Text("Confirm reset") }
+                            TextButton(
+                                enabled = !saving,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-cancel"),
+                                onClick = ::cancelEdit
+                            ) { Text("Cancel") }
                         }
-                        Button(enabled = !saving, onClick = {
-                            val bytes = try { if (!reset && !remove) input?.takeBytes() ?: return@Button else null }
-                            catch (_: Exception) { error = "Enter a nonempty password of up to 4096 UTF-8 bytes."; return@Button }
-                            val expected = snapshot
-                            val confirmed: () -> Unit = if (reset) ({ store.reset(expected) })
-                                else selected?.let { item -> ({ store.change(item, bytes, expected) }) }
-                                    ?: run { bytes?.fill(0); return@Button }
-                            saving = true
-                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                try {
-                                    withContext(io + kotlinx.coroutines.NonCancellable) { confirmed() }
-                                    cancelEdit()
-                                } catch (e: ContentFailure) { cancelEdit(); error = e.message }
-                                finally { bytes?.fill(0); saving = false }
+                    }
+                    selected != null -> {
+                        Column(
+                            Modifier.fillMaxWidth().testTag("content-password-editor"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(selected.title, style = MaterialTheme.typography.titleLarge)
+                            if (remove) {
+                                Text("Remove this password? Removing a legacy override lets the shared password apply.")
+                            } else {
+                                Text(
+                                    if (selected in status.fields) "Replace the configured password?"
+                                    else "Choose a password for this item.",
+                                    color = appTextSecondary
+                                )
+                                AndroidView(
+                                    factory = { ContentPasswordInput(it).also { v -> input = v } },
+                                    onRelease = { it.text.clear(); input = null },
+                                    modifier = Modifier.fillMaxWidth().testTag("content-password-input")
+                                )
                             }
-                        }) { Text(if (reset) "Confirm reset" else if (remove) "Confirm removal" else if (selected in status.fields) "Confirm replacement" else "Save password") }
-                        TextButton(enabled = !saving, onClick = ::cancelEdit) { Text("Cancel") }
+                            Button(
+                                enabled = !saving,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-save"),
+                                onClick = {
+                                    val bytes = try {
+                                        if (!remove) input?.takeBytes() ?: return@Button else null
+                                    } catch (_: Exception) {
+                                        error = "Enter a nonempty password of up to 4096 UTF-8 bytes."
+                                        return@Button
+                                    }
+                                    submit(bytes)
+                                }
+                            ) {
+                                Text(
+                                    when {
+                                        remove -> "Confirm removal"
+                                        selected in status.fields -> "Confirm replacement"
+                                        else -> "Save password"
+                                    }
+                                )
+                            }
+                            if (!remove && selected in status.fields) {
+                                TextButton(
+                                    enabled = !saving,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-remove"),
+                                    onClick = { input?.text?.clear(); remove = true }
+                                ) { Text("Remove") }
+                            }
+                            TextButton(
+                                enabled = !saving,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-cancel"),
+                                onClick = ::cancelEdit
+                            ) { Text("Cancel") }
+                        }
                     }
                     status.issue != null -> {
-                        Text(ContentFailure(status.issue!!).message.orEmpty())
-                        if (status.issue == ContentCode.RESET) Button(onClick = { snapshot = status.revision; reset = true }) { Text("Reset content settings on this device") }
-                        TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { store.refresh() } } }) { Text("Retry") }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(ContentFailure(status.issue!!).message.orEmpty())
+                            if (status.issue == ContentCode.RESET) {
+                                Button(
+                                    onClick = { snapshot = status.revision; reset = true },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("content-password-reset")
+                                ) { Text("Reset content settings on this device") }
+                            }
+                            TextButton(
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                onClick = { scope.launch { withContext(Dispatchers.IO) { store.refresh() } } }
+                            ) { Text("Retry") }
+                        }
                     }
                     else -> {
-                        Text("The library and QBank use their own legacy password first, then the shared password if their field is missing. Version 2 and UpToDate each use their own field.")
-                        ContentField.entries.forEach { item ->
+                        TextButton(
+                            onClick = { helpExpanded = !helpExpanded },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-help")
+                        ) {
+                            Text("How it works")
+                            Icon(
+                                if (helpExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = null
+                            )
+                        }
+                        if (helpExpanded) {
+                            Text("The library and QBank use their own legacy password first, then the shared password if their field is missing. Version 2 and UpToDate each use their own field.")
+                        }
+                        ContentField.entries.forEachIndexed { index, item ->
                             val present = item in status.fields
-                            Text(item.title, style = MaterialTheme.typography.titleMedium)
-                            Text(if (present) "Configured" else "Missing")
-                            Row {
-                                TextButton(onClick = { snapshot = status.revision; field = item; error = null }) { Text(if (present) "Replace" else "Add") }
-                                if (present) TextButton(onClick = { snapshot = status.revision; remove = true; field = item; error = null }) { Text("Remove") }
+                            val slug = item.name.lowercase()
+                            if (index > 0) HorizontalDivider(color = appBorder.copy(alpha = 0.5f))
+                            Surface(
+                                color = androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("content-password-row-$slug")
+                                    .clickable(enabled = !saving) {
+                                        snapshot = status.revision
+                                        field = item
+                                        remove = false
+                                        error = null
+                                    }
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            contentFieldHint(item),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = appTextSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = if (present) appElevated else appBg,
+                                        border = BorderStroke(1.dp, if (present) appBorder.copy(alpha = 0.5f) else appBorder),
+                                        modifier = Modifier.testTag("content-password-state-$slug")
+                                    ) {
+                                        Text(
+                                            if (present) "Set" else "Not set",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (present) appOnSurface else appTextSecondary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    TextButton(
+                                        enabled = !saving,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-action-$slug"),
+                                        onClick = {
+                                            snapshot = status.revision
+                                            field = item
+                                            remove = false
+                                            error = null
+                                        }
+                                    ) { Text(if (present) "Replace" else "Set password") }
+                                }
                             }
                         }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (field == null && !reset) TextButton(onClick = { close() }) { Text("Done") }
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("content-password-error"))
+                }
+                if (field == null && !reset && loaded) {
+                    TextButton(
+                        onClick = { close() },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-done")
+                    ) { Text("Done") }
+                }
             }
         }
     }
+}
+
+private fun contentFieldHint(field: ContentField): String {
+    val uses = ContentNeed.entries.filter { it.select(setOf(field)) == field }
+    return if (uses.isEmpty()) "" else "Used by " + uses.joinToString(", ") { it.title }
 }
 
 internal val LocalQbankLease = staticCompositionLocalOf<com.example.myapplication.data.QbankMediaLease?> { null }

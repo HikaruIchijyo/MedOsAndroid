@@ -15,11 +15,24 @@ enum class Screen {
     // Sub-screens (not in bottom nav directly)
     FirstAid,
     Library,
-    Storage,        // manage on-device content: offload / download from desktop
+    Storage,        // installed packs: offload / download from desktop (shown as Modules)
     UworldLibrary,  // UWorld reference library reader
     Diseases,       // Clinic Consult disease reference + algorithm images
     Emergency,      // Emergency/ACLS: walkable resuscitation algorithms + live code mode
+    Settings,       // appearance, navigation, reading, content & device settings
+    Logs,           // in-app log viewer (read-only, secondary)
 }
+
+/** The five destinations that own the primary navigation. */
+internal val PRIMARY_SCREENS: Set<Screen> = setOf(
+    Screen.Home,
+    Screen.Search,
+    Screen.Qbank,
+    Screen.Clinical,
+    Screen.More,
+)
+
+internal fun isPrimaryDestination(screen: Screen): Boolean = screen in PRIMARY_SCREENS
 
 sealed class BottomNavItem(
     val screen: Screen,

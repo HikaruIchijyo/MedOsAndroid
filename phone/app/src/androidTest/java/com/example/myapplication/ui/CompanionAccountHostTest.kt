@@ -68,8 +68,16 @@ class CompanionAccountHostTest {
                 key(launch, namespace) {
                     val scoped = remember { com.example.myapplication.data.CompanionAccounts.context(fixture, namespace) }
                     CompositionLocalProvider(LocalContext provides scoped) {
-                        com.example.myapplication.AccountTheme { dark, toggle ->
-                            androidx.compose.material3.Button(onClick = toggle) { Text(if (dark) "dark" else "light") }
+                        com.example.myapplication.AccountTheme { themeMode, onThemeModeChange ->
+                            val dark = themeMode != com.example.myapplication.data.ThemeMode.Light
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    onThemeModeChange(
+                                        if (dark) com.example.myapplication.data.ThemeMode.Light
+                                        else com.example.myapplication.data.ThemeMode.Dark
+                                    )
+                                }
+                            ) { Text(if (dark) "dark" else "light") }
                         }
                     }
                 }

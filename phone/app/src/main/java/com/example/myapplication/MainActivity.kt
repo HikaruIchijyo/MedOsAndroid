@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
+import com.example.myapplication.data.AppLog as Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.myapplication.ui.BottomNavItem
+import com.example.myapplication.ui.isPrimaryDestination
 import com.example.myapplication.ui.Screen
 import com.example.myapplication.ui.navIcon
 import com.example.myapplication.ui.HomeScreen
@@ -64,6 +66,9 @@ internal fun AccountTheme(
     content: @Composable (themeMode: ThemeMode, onThemeModeChange: (ThemeMode) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
+    // Account-scoped contexts hold their own preferences: re-read them when the
+    // account changes so each account opens with its own saved appearance.
+    LaunchedEffect(context) { AppSettings.init(context) }
     val mode = AppSettings.themeMode
     MyApplicationTheme(themeMode = mode) {
         content(mode) { newMode -> AppSettings.setThemeMode(context, newMode) }
@@ -224,11 +229,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal fun shouldShowPrimaryNavigation(readerImmersive: Boolean, aclsCodeRunning: Boolean, qbankActive: Boolean = false): Boolean =
-    !readerImmersive && !aclsCodeRunning && !qbankActive
+internal fun shouldShowPrimaryNavigation(
+    readerImmersive: Boolean,
+    aclsCodeRunning: Boolean,
+    qbankActive: Boolean = false,
+    currentScreen: Screen? = null,
+): Boolean =
+    !readerImmersive && !aclsCodeRunning && !qbankActive &&
+        (currentScreen == null || isPrimaryDestination(currentScreen))
 
 internal data class MainNavigationState(
-    val currentScreen: Screen = Screen.Home,
+    val currentScreen: Screen = Screen.Qbank,
     val screenHistory: List<Screen> = emptyList(),
 ) {
     fun navigateTo(screen: Screen): MainNavigationState = if (screen == currentScreen) {
@@ -247,7 +258,7 @@ internal data class MainNavigationState(
 
     companion object {
         fun restore(names: List<String>): MainNavigationState {
-            val current = names.firstOrNull()?.let(::screenFromName) ?: Screen.Home
+            val current = names.firstOrNull()?.let(::screenFromName) ?: Screen.Qbank
             val history = names.drop(1).mapNotNull(::screenFromName)
             return MainNavigationState(current, history)
         }
@@ -370,16 +381,17 @@ private val MORE_DESTINATIONS = setOf(
     Screen.Calculators,
     Screen.UworldLibrary,
     Screen.Diseases,
+    Screen.Settings,
+    Screen.Logs,
 )
 
 internal fun isMainNavigationItemSelected(
     item: BottomNavItem,
     currentScreen: Screen,
     compact: Boolean,
-): Boolean = if (item.screen == Screen.More) {
-    currentScreen in MORE_DESTINATIONS
-} else {
-    currentScreen == item.screen
+): Boolean = when (item.screen) {
+    Screen.More -> currentScreen in MORE_DESTINATIONS
+    else -> currentScreen == item.screen
 }
 
 internal object IncomingSearchRequest {
@@ -714,7 +726,7 @@ fun MedOSAppMain(
                     Screen.Home -> HomeScreen(
                         onNavigateToItem = navigateToSearchResult,
                         onNavigateToTab  = onTabSelected,
-                        onOpenSettings   = {},
+                        onOpenSettings   = { onTabSelected(Screen.Settings) },
                         onOpenSearch     = { openSearch("") },
                         onOpenSync       = { showSync = true },
                         modifier         = Modifier.fillMaxSize()
@@ -800,10 +812,18 @@ fun MedOSAppMain(
                         onRunningStateChange = { aclsCodeRunning = it },
                         modifier = Modifier.fillMaxSize()
                     )
+                    Screen.Settings -> com.example.myapplication.ui.SettingsScreen(
+                        themeMode            = themeMode,
+                        onThemeModeChange    = onThemeModeChange,
+                        onOpenContentPasswords = { showContentPasswords = true },
+                        onOpenLaptopConnection = { showSync = true },
+                        onBack               = { navigationState = navigationState.navigateBack() },
+                        modifier             = Modifier.fillMaxSize()
+                    )
                     Screen.More -> HomeScreen(
                         onNavigateToItem = navigateToSearchResult,
                         onNavigateToTab  = onTabSelected,
-                        onOpenSettings   = {},
+                        onOpenSettings   = { onTabSelected(Screen.Settings) },
                         modifier         = Modifier.fillMaxSize()
                     )
                 }
@@ -852,46 +872,55 @@ fun MedOSAppMain(
         val wide = maxWidth >= 600.dp
         val expanded = maxWidth >= 840.dp
         val navItems = mainNavigationItems(wide)
-        val showPrimaryNavigation = shouldShowPrimaryNavigation(readerImmersive, aclsCodeRunning, qbankActive)
+        val showPrimaryNavigation = shouldShowPrimaryNavigation(
+            readerImmersive = readerImmersive,
+            aclsCodeRunning = aclsCodeRunning,
+            qbankActive = qbankActive,
+            currentScreen = currentScreen,
+        )
         // Keep the content in the same Scaffold subcomposition and Row across
         // breakpoints. Moving it between a Row and Scaffold loses reader state.
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
-                if (!wide && showPrimaryNavigation) NavigationBar(
-                    containerColor = navBg,
-                    tonalElevation = 0.dp,
-                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                ) {
-                    navItems.forEach { item ->
-                        val selected = isMainNavigationItemSelected(
-                            item = item,
-                            currentScreen = currentScreen,
-                            compact = true,
-                        )
-                        val accent = accentFor(item.screen)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { onNavClick(item) },
-                            modifier = Modifier.semantics { contentDescription = item.title },
-                            icon = {
-                                Icon(
-                                    imageVector = navIcon(item, AppSettings.iconStyle, selected),
-                                    contentDescription = null,
-                                    tint = if (selected) accent else textSec
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = item.title,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) accent else textSec
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(indicatorColor = accent.copy(alpha = 0.15f))
-                        )
+                when {
+                    wide -> Unit
+                    !showPrimaryNavigation -> Unit
+                    else -> NavigationBar(
+                        containerColor = navBg,
+                        tonalElevation = 0.dp,
+                        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    ) {
+                        navItems.forEach { item ->
+                            val selected = isMainNavigationItemSelected(
+                                item = item,
+                                currentScreen = currentScreen,
+                                compact = true,
+                            )
+                            val accent = accentFor(item.screen)
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { onNavClick(item) },
+                                modifier = Modifier.semantics { contentDescription = item.title },
+                                icon = {
+                                    Icon(
+                                        imageVector = navIcon(item, AppSettings.iconStyle, selected),
+                                        contentDescription = null,
+                                        tint = if (selected) accent else textSec
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = item.title,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) accent else textSec
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(indicatorColor = accent.copy(alpha = 0.15f))
+                            )
+                        }
                     }
                 }
             }
@@ -963,55 +992,17 @@ fun MedOSAppMain(
                     modifier   = Modifier.padding(bottom = 6.dp)
                 )
 
-                // Reader text size — applies to every article reader (UTD, AMBOSS, QBank…)
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isDarkTheme) DarkSurfaceVariant else LightSurfaceVariant
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                MoreSheetItem(
+                    title = "Settings",
+                    subtitle = "Appearance, navigation, reading & device",
+                    icon = Icons.Default.Settings,
+                    color = primaryAccent,
+                    isDark = isDarkTheme,
+                    tag = "more-settings",
                 ) {
-                    val readerZoom = com.example.myapplication.data.ReaderPrefs.textZoom
-                    Row(
-                        modifier          = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.FormatSize, null, tint = MedCyan)
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Reader text size",
-                                color      = if (isDarkTheme) OnDarkSurface else OnLightSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize   = 15.sp
-                            )
-                            Text("Applies to all articles & explanations", color = textSec, fontSize = 12.sp)
-                        }
-                        IconButton(
-                            enabled = readerZoom > com.example.myapplication.data.ReaderPrefs.MIN_ZOOM,
-                            onClick = {
-                                com.example.myapplication.data.ReaderPrefs.setTextZoom(
-                                    context, readerZoom - com.example.myapplication.data.ReaderPrefs.STEP
-                                )
-                            }
-                        ) { Text("A−", color = MedCyan, fontWeight = FontWeight.Black, fontSize = 15.sp) }
-                        Text(
-                            "$readerZoom%",
-                            color = if (isDarkTheme) OnDarkSurface else OnLightSurface,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(
-                            enabled = readerZoom < com.example.myapplication.data.ReaderPrefs.MAX_ZOOM,
-                            onClick = {
-                                com.example.myapplication.data.ReaderPrefs.setTextZoom(
-                                    context, readerZoom + com.example.myapplication.data.ReaderPrefs.STEP
-                                )
-                            }
-                        ) { Text("A+", color = MedCyan, fontWeight = FontWeight.Black, fontSize = 17.sp) }
-                    }
+                    showMoreSheet = false
+                    onTabSelected(Screen.Settings)
                 }
-
                 MoreSheetItem(
                     title = "Calculators",
                     subtitle = "Clinical calculators and reference tools",
@@ -1021,14 +1012,6 @@ fun MedOSAppMain(
                 ) {
                     showMoreSheet = false
                     onTabSelected(Screen.Calculators)
-                }
-                MoreSheetItem("Content passwords", "Manage passwords for encrypted items on this device", Icons.Default.Lock, primaryAccent, isDarkTheme) {
-                    showMoreSheet = false
-                    showContentPasswords = true
-                }
-                MoreSheetItem("Laptop connection", "Pair your phone and check the desktop connection", Icons.Default.Devices, primaryAccent, isDarkTheme) {
-                    showMoreSheet = false
-                    showSync = true
                 }
                 MoreSheetItem(
                     title    = "Emergency · ACLS",
@@ -1163,6 +1146,7 @@ private fun MoreSheetItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     color: Color,
     isDark: Boolean,
+    tag: String? = null,
     onClick: () -> Unit
 ) {
     val surfaceVar = if (isDark) DarkSurfaceVariant else LightSurfaceVariant
@@ -1173,7 +1157,9 @@ private fun MoreSheetItem(
         onClick = onClick,
         colors  = CardDefaults.cardColors(containerColor = surfaceVar),
         shape   = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
     ) {
         Row(
             modifier          = Modifier.padding(16.dp),

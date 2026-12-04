@@ -1,0 +1,104 @@
+package com.example.myapplication.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.myapplication.data.AppSettings
+import com.example.myapplication.data.IconStyle
+import com.example.myapplication.data.ThemeMode
+import com.example.myapplication.ui.theme.MyApplicationTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SettingsScreenStateTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun show(
+        themeMode: ThemeMode = ThemeMode.Dark,
+        onThemeModeChange: (ThemeMode) -> Unit = {},
+        onOpenContentPasswords: () -> Unit = {},
+        onOpenLaptopConnection: () -> Unit = {},
+        onBack: () -> Unit = {},
+    ) {
+        compose.setContent {
+            MyApplicationTheme(darkTheme = true) {
+                SettingsScreen(
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange,
+                    onOpenContentPasswords = onOpenContentPasswords,
+                    onOpenLaptopConnection = onOpenLaptopConnection,
+                    onBack = onBack,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun appearance_shows_exactly_three_themes() {
+        show()
+        compose.onNodeWithTag("settings-theme-light").assertIsDisplayed()
+        compose.onNodeWithTag("settings-theme-dark").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("settings-theme-amoled").assertIsDisplayed()
+        compose.onNodeWithTag("settings-theme-system").assertDoesNotExist()
+    }
+
+    @Test
+    fun icon_style_shows_exactly_two_options() {
+        val context = compose.activity
+        AppSettings.setIconStyle(context, IconStyle.Material)
+        show()
+        compose.onNodeWithTag("settings-icons-material").assertIsDisplayed().assertIsSelected()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-icons-lucide"))
+        compose.onNodeWithTag("settings-icons-lucide").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(IconStyle.Lucide, AppSettings.iconStyle)
+        compose.onNodeWithTag("settings-icon-preview").assertIsDisplayed()
+        compose.onNodeWithTag("settings-icons-lucide").assertIsSelected()
+        AppSettings.setIconStyle(context, IconStyle.Material)
+    }
+
+    @Test
+    fun selecting_amoled_calls_back_with_amoled() {
+        var selected: ThemeMode? = null
+        show(onThemeModeChange = { selected = it })
+        compose.onNodeWithTag("settings-theme-amoled").performClick()
+        compose.waitForIdle()
+        assertEquals(ThemeMode.Amoled, selected)
+    }
+
+    @Test
+    fun content_and_device_rows_invoke_callbacks() {
+        var passwords = 0
+        var laptop = 0
+        show(
+            onOpenContentPasswords = { passwords++ },
+            onOpenLaptopConnection = { laptop++ },
+        )
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-content-passwords"))
+        compose.onNodeWithTag("settings-content-passwords")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-laptop-connection"))
+        compose.onNodeWithTag("settings-laptop-connection")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(1, passwords)
+        assertEquals(1, laptop)
+    }
+}

@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import com.example.myapplication.ui.BottomNavItem
 import com.example.myapplication.ui.Screen
+import com.example.myapplication.ui.isPrimaryDestination
 import com.example.myapplication.data.SearchSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,52 @@ class MainNavigationStateTest {
     }
 
     @Test
+    fun default_destination_is_qbank() {
+        assertEquals(Screen.Qbank, MainNavigationState().currentScreen)
+        assertEquals(Screen.Qbank, MainNavigationState.restore(emptyList()).currentScreen)
+    }
+
+    @Test
+    fun secondary_destinations_hide_primary_navigation() {
+        assertTrue(shouldShowPrimaryNavigation(false, false, currentScreen = Screen.Home))
+        assertTrue(shouldShowPrimaryNavigation(false, false, currentScreen = Screen.Qbank))
+        assertFalse(shouldShowPrimaryNavigation(false, false, currentScreen = Screen.Settings))
+        assertFalse(shouldShowPrimaryNavigation(false, false, currentScreen = Screen.Storage))
+        assertFalse(shouldShowPrimaryNavigation(false, false, currentScreen = Screen.Calculators))
+    }
+
+    @Test
+    fun only_the_five_primaries_are_primary_destinations() {
+        assertEquals(5, Screen.entries.count(::isPrimaryDestination))
+        assertFalse(isPrimaryDestination(Screen.Settings))
+        assertFalse(isPrimaryDestination(Screen.Logs))
+    }
+
+    @Test
+    fun logs_is_a_secondary_destination() {
+        assertFalse(isPrimaryDestination(Screen.Logs))
+        assertFalse(shouldShowPrimaryNavigation(false, false, currentScreen = Screen.Logs))
+        assertTrue(
+            isMainNavigationItemSelected(
+                item = BottomNavItem.More,
+                currentScreen = Screen.Logs,
+                compact = true,
+            ),
+        )
+    }
+
+    @Test
+    fun logs_restores_from_a_saved_name() {
+        assertEquals(Screen.Logs, MainNavigationState.restore(listOf(Screen.Logs.name)).currentScreen)
+    }
+
+    @Test
+    fun storage_name_still_restores() {
+        assertEquals(Screen.Storage, MainNavigationState.restore(listOf("Storage")).currentScreen)
+        assertEquals(Screen.Logs, MainNavigationState.restore(listOf("Logs", "Storage")).currentScreen)
+    }
+
+    @Test
     fun navigation_state_round_trip_restores_the_reader_to_search_back_path() {
         val reader = MainNavigationState()
             .navigateTo(Screen.Search)
@@ -30,7 +77,7 @@ class MainNavigationStateTest {
         val restoredTargets = MainReaderTargets.restore(targets.savedValues())
 
         assertEquals(Screen.Clinical, restored.currentScreen)
-        assertEquals(listOf(Screen.Home, Screen.Search), restored.screenHistory)
+        assertEquals(listOf(Screen.Qbank, Screen.Search), restored.screenHistory)
         assertEquals("amboss-42", restoredTargets.ambossDocId)
         assertEquals(Screen.Search, restored.navigateBack().currentScreen)
     }
@@ -41,7 +88,7 @@ class MainNavigationStateTest {
             listOf("FutureDestination", Screen.Search.name, "RemovedReader", Screen.Home.name),
         )
 
-        assertEquals(Screen.Home, restored.currentScreen)
+        assertEquals(Screen.Qbank, restored.currentScreen)
         assertEquals(listOf(Screen.Search, Screen.Home), restored.screenHistory)
     }
 
