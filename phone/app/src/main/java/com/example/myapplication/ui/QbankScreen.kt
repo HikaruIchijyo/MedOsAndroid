@@ -80,6 +80,7 @@ fun QbankScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val floatingControls = effectiveFloatingControls(AppSettings.floatingNav, AppSettings.floatingControls)
     var study by remember { mutableStateOf<StudySession?>(null) }
     val lease = rememberContentLease(context, study?.let { it.id to it.currentIndex })
     val readContext = remember(context, lease) { MediaReadContext(context, lease) }
@@ -498,7 +499,7 @@ fun QbankScreen(
                             timed = timed,
                             onTimedChange = { timed = it },
                             start = qbankStartState(requested, eligible, busy),
-                            floatingControls = false,
+                            floatingControls = floatingControls,
                             emptyPrompt = if (!counting && eligible == 0) {
                                 qbankEmptyPrompt(filter, subjectIds.isNotEmpty() || systemIds.isNotEmpty())
                             } else null,
@@ -671,7 +672,7 @@ fun QbankScreen(
                                                 else checkpoint(current.finish(nowIso(), nowMillis()))
                                             },
                                             revealFeedback = feedback, readOnly = current.isCompleted,
-                                            floatingActions = false,
+                                            floatingActions = floatingControls,
                                             modifier = Modifier.weight(1f))
                                     }
                                 } else Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

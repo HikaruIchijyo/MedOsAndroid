@@ -88,6 +88,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val iconStyle = AppSettings.iconStyle
+    val floatingNav = AppSettings.floatingNav
     val readerZoom = ReaderPrefs.textZoom
 
     Column(
@@ -246,6 +247,30 @@ fun SettingsScreen(
                                 fontSize = 17.sp
                             )
                         }
+                    }
+                }
+            }
+
+            // ── Navigation ────────────────────────────────────────────────────
+            item { SettingsSectionLabel("Navigation") }
+            item {
+                SettingsCard(Modifier.testTag("settings-section-navigation")) {
+                    SettingsSwitchRow(
+                        title = "Floating navigation",
+                        subtitle = "A floating pill at the bottom of the screen",
+                        checked = floatingNav,
+                        tag = "settings-floating-nav",
+                        onCheckedChange = { AppSettings.setFloatingNav(context, it) }
+                    )
+                    if (floatingNav) {
+                        HorizontalDivider(color = appBorder.copy(alpha = 0.5f))
+                        SettingsSwitchRow(
+                            title = "Floating bottom controls",
+                            subtitle = "Lift Q-Bank start and answer controls above the page",
+                            checked = AppSettings.floatingControls,
+                            tag = "settings-floating-controls",
+                            onCheckedChange = { AppSettings.setFloatingControls(context, it) }
+                        )
                     }
                 }
             }

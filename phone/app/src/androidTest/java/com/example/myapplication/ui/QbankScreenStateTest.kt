@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.DatabaseManager
 import com.example.myapplication.data.SessionStore
 import com.example.myapplication.ui.theme.MyApplicationTheme
@@ -340,7 +341,7 @@ class QbankScreenStateTest {
         }
         compose.onNodeWithContentDescription("Hide hint").assertIsDisplayed()
     }
-    // ── Dots, action bar, start reason and auto-open ─────────────────────────
+    // ── Dots, action bar, start reason, floating controls and auto-open ──────
 
     @Test(timeout = 60_000) fun quiz_dots_show_the_position_label_above_twenty_questions() {
         setHome()
@@ -364,6 +365,26 @@ class QbankScreenStateTest {
         compose.onNodeWithText("Alpha").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Submit").assertIsDisplayed()
+    }
+
+    @Test(timeout = 60_000) fun floating_quiz_actions_follow_the_appearance_setting() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        AppSettings.setFloatingNav(base, true)
+        AppSettings.setFloatingControls(base, true)
+        try {
+            compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("qbank-quiz-actions-floating").assertIsDisplayed()
+            compose.onNodeWithTag("qbank-quiz-actions").assertIsDisplayed()
+
+            AppSettings.setFloatingNav(base, false)
+            compose.waitForIdle()
+            compose.onNodeWithTag("qbank-quiz-actions").assertIsDisplayed()
+            compose.onNodeWithTag("qbank-quiz-actions-floating").assertDoesNotExist()
+        } finally {
+            AppSettings.setFloatingNav(base, true)
+            AppSettings.setFloatingControls(base, true)
+        }
     }
 
     @Test(timeout = 60_000) fun start_card_shows_the_reason_when_nothing_matches() {

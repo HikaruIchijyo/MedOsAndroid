@@ -10,7 +10,7 @@ enum class ThemeMode { Light, Dark, Amoled }
 enum class IconStyle { Material, Lucide }
 
 /**
- * App-wide appearance preferences, backed by `medos_prefs`.
+ * App-wide appearance and navigation preferences, backed by `medos_prefs`.
  *
  * Follows the [ReaderPrefs] pattern: a single object with Compose state so the
  * whole tree recomposes as soon as a setter runs.
@@ -20,10 +20,14 @@ object AppSettings {
 
     const val KEY_THEME_MODE = "theme_mode"               // String: light|dark|amoled
     const val KEY_ICON_STYLE = "icon_style"               // String: material|lucide
+    const val KEY_FLOATING_NAV = "floating_nav"           // Boolean
+    const val KEY_FLOATING_CONTROLS = "floating_controls" // Boolean
     private const val LEGACY_KEY_DARK = "dark_theme"      // Boolean, read once
 
     var themeMode by mutableStateOf(ThemeMode.Dark); private set
     var iconStyle by mutableStateOf(IconStyle.Material); private set
+    var floatingNav by mutableStateOf(true); private set
+    var floatingControls by mutableStateOf(true); private set
 
     /** Reads the stored preferences and migrates the legacy boolean exactly once. */
     fun init(context: Context) {
@@ -40,6 +44,8 @@ object AppSettings {
         }
         themeMode = mode
         iconStyle = iconStyleFromStored(prefs.getString(KEY_ICON_STYLE, null))
+        floatingNav = prefs.getBoolean(KEY_FLOATING_NAV, true)
+        floatingControls = prefs.getBoolean(KEY_FLOATING_CONTROLS, true)
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
@@ -50,6 +56,16 @@ object AppSettings {
     fun setIconStyle(context: Context, style: IconStyle) {
         iconStyle = style
         prefs(context).edit().putString(KEY_ICON_STYLE, style.name.lowercase()).apply()
+    }
+
+    fun setFloatingNav(context: Context, enabled: Boolean) {
+        floatingNav = enabled
+        prefs(context).edit().putBoolean(KEY_FLOATING_NAV, enabled).apply()
+    }
+
+    fun setFloatingControls(context: Context, enabled: Boolean) {
+        floatingControls = enabled
+        prefs(context).edit().putBoolean(KEY_FLOATING_CONTROLS, enabled).apply()
     }
 
     private fun prefs(context: Context) =
@@ -87,3 +103,7 @@ internal fun iconStyleFromStored(raw: String?): IconStyle =
         "lucide" -> IconStyle.Lucide
         else -> IconStyle.Material
     }
+
+/** Floating bottom controls are only meaningful while floating navigation is on. */
+internal fun effectiveFloatingControls(floatingNav: Boolean, floatingControls: Boolean): Boolean =
+    floatingNav && floatingControls

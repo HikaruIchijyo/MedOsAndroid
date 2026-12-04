@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import com.example.myapplication.ui.BottomNavItem
 import com.example.myapplication.ui.isPrimaryDestination
 import com.example.myapplication.ui.Screen
+import com.example.myapplication.ui.FloatingNavBar
 import com.example.myapplication.ui.navIcon
 import com.example.myapplication.ui.HomeScreen
 import com.example.myapplication.ui.ClinicalScreen
@@ -878,6 +879,8 @@ fun MedOSAppMain(
             qbankActive = qbankActive,
             currentScreen = currentScreen,
         )
+        val floatingNavOn = AppSettings.floatingNav
+        val useFloatingNav = !wide && showPrimaryNavigation && floatingNavOn
         // Keep the content in the same Scaffold subcomposition and Row across
         // breakpoints. Moving it between a Row and Scaffold loses reader state.
         Scaffold(
@@ -887,6 +890,12 @@ fun MedOSAppMain(
                 when {
                     wide -> Unit
                     !showPrimaryNavigation -> Unit
+                    floatingNavOn -> Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .height(84.dp) // reserves content space under the overlay pill
+                    )
                     else -> NavigationBar(
                         containerColor = navBg,
                         tonalElevation = 0.dp,
@@ -966,6 +975,15 @@ fun MedOSAppMain(
                 }
                 appBody(Modifier.weight(1f).fillMaxHeight(), expanded)
             }
+        }
+        if (useFloatingNav) {
+            FloatingNavBar(
+                items = navItems,
+                selected = { isMainNavigationItemSelected(it, currentScreen, compact = true) },
+                iconStyle = AppSettings.iconStyle,
+                onSelect = { onNavClick(it) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 

@@ -1,7 +1,9 @@
 package com.example.myapplication.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppSettingsTest {
@@ -68,11 +70,22 @@ class AppSettingsTest {
         assertEquals(IconStyle.Material, iconStyleFromStored("material"))
     }
 
+    // ── Floating controls ────────────────────────────────────────────────────
+
+    @Test
+    fun floating_controls_require_floating_nav() {
+        assertFalse(effectiveFloatingControls(floatingNav = false, floatingControls = true))
+        assertTrue(effectiveFloatingControls(floatingNav = true, floatingControls = true))
+        assertFalse(effectiveFloatingControls(floatingNav = true, floatingControls = false))
+    }
+
     // ── Stored keys are a contract with previous installs ────────────────────
 
     @Test
     fun pref_key_names_are_stable() {
         assertEquals("theme_mode", AppSettings.KEY_THEME_MODE)
         assertEquals("icon_style", AppSettings.KEY_ICON_STYLE)
+        assertEquals("floating_nav", AppSettings.KEY_FLOATING_NAV)
+        assertEquals("floating_controls", AppSettings.KEY_FLOATING_CONTROLS)
     }
 }

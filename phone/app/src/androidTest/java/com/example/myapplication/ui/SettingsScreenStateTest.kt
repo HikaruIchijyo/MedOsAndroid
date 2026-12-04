@@ -80,6 +80,39 @@ class SettingsScreenStateTest {
     }
 
     @Test
+    fun floating_controls_row_hidden_when_floating_nav_off() {
+        val context = compose.activity
+        AppSettings.setFloatingNav(context, false)
+        try {
+            show()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-floating-nav"))
+            compose.onNodeWithTag("settings-floating-nav").assertIsDisplayed()
+            compose.onNodeWithTag("settings-floating-controls").assertDoesNotExist()
+        } finally {
+            AppSettings.setFloatingNav(context, true)
+        }
+    }
+
+    @Test
+    fun floating_controls_row_visible_when_nav_on() {
+        val context = compose.activity
+        AppSettings.init(context)
+        AppSettings.setFloatingNav(context, true)
+        try {
+            show()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-floating-nav"))
+            compose.onNodeWithTag("settings-floating-nav").assertHeightIsAtLeast(48.dp)
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-floating-controls"))
+            compose.onNodeWithTag("settings-floating-controls")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+            assertTrue(AppSettings.floatingControls)
+        } finally {
+            AppSettings.setFloatingNav(context, true)
+        }
+    }
+
+    @Test
     fun content_and_device_rows_invoke_callbacks() {
         var passwords = 0
         var laptop = 0
