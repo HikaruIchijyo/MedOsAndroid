@@ -97,6 +97,8 @@ dependencies {
     implementation(libs.pdfium.android)
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material:material-icons-extended")
+    // Real Lucide vector set for the alternate primary-navigation icon style.
+    implementation("com.composables:icons-lucide-android:1.1.0")
     implementation("org.mozilla:rhino:1.9.1")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

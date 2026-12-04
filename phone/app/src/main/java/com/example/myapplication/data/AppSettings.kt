@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 
 enum class ThemeMode { Light, Dark, Amoled }
 
+enum class IconStyle { Material, Lucide }
+
 /**
  * App-wide appearance preferences, backed by `medos_prefs`.
  *
@@ -17,9 +19,11 @@ object AppSettings {
     private const val PREFS = "medos_prefs"
 
     const val KEY_THEME_MODE = "theme_mode"               // String: light|dark|amoled
+    const val KEY_ICON_STYLE = "icon_style"               // String: material|lucide
     private const val LEGACY_KEY_DARK = "dark_theme"      // Boolean, read once
 
     var themeMode by mutableStateOf(ThemeMode.Dark); private set
+    var iconStyle by mutableStateOf(IconStyle.Material); private set
 
     /** Reads the stored preferences and migrates the legacy boolean exactly once. */
     fun init(context: Context) {
@@ -35,11 +39,17 @@ object AppSettings {
             prefs.edit().putString(KEY_THEME_MODE, mode.storedValue()).apply()
         }
         themeMode = mode
+        iconStyle = iconStyleFromStored(prefs.getString(KEY_ICON_STYLE, null))
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
         themeMode = mode
         prefs(context).edit().putString(KEY_THEME_MODE, mode.storedValue()).apply()
+    }
+
+    fun setIconStyle(context: Context, style: IconStyle) {
+        iconStyle = style
+        prefs(context).edit().putString(KEY_ICON_STYLE, style.name.lowercase()).apply()
     }
 
     private fun prefs(context: Context) =
@@ -69,4 +79,11 @@ internal fun migratedThemeMode(
     ?: when {
         hasLegacyKey -> if (legacyDark) ThemeMode.Dark else ThemeMode.Light
         else -> ThemeMode.Dark
+    }
+
+/** Parses a stored icon style; unknown or missing values fall back to Material. */
+internal fun iconStyleFromStored(raw: String?): IconStyle =
+    when (raw?.trim()?.lowercase()) {
+        "lucide" -> IconStyle.Lucide
+        else -> IconStyle.Material
     }

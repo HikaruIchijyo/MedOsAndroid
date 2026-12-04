@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.myapplication.ui.BottomNavItem
 import com.example.myapplication.ui.Screen
+import com.example.myapplication.ui.navIcon
 import com.example.myapplication.ui.HomeScreen
 import com.example.myapplication.ui.ClinicalScreen
 import com.example.myapplication.ui.QbankScreen
@@ -876,7 +877,7 @@ fun MedOSAppMain(
                             modifier = Modifier.semantics { contentDescription = item.title },
                             icon = {
                                 Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.icon,
+                                    imageVector = navIcon(item, AppSettings.iconStyle, selected),
                                     contentDescription = null,
                                     tint = if (selected) accent else textSec
                                 )
@@ -917,7 +918,7 @@ fun MedOSAppMain(
                             onClick = { onNavClick(item) },
                             icon = {
                                 Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.icon,
+                                    imageVector = navIcon(item, AppSettings.iconStyle, selected),
                                     contentDescription = item.title,
                                     tint = if (selected) accent else textSec
                                 )

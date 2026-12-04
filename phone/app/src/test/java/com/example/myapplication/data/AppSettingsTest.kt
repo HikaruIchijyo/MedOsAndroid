@@ -53,10 +53,26 @@ class AppSettingsTest {
         assertNull(themeModeFromStored("system"))
     }
 
+    // ── Icon style ───────────────────────────────────────────────────────────
+
+    @Test
+    fun icon_style_parses_lucide_case_insensitively() {
+        assertEquals(IconStyle.Lucide, iconStyleFromStored("lucide"))
+        assertEquals(IconStyle.Lucide, iconStyleFromStored("  LuCiDe "))
+    }
+
+    @Test
+    fun unknown_icon_style_defaults_to_material() {
+        assertEquals(IconStyle.Material, iconStyleFromStored(null))
+        assertEquals(IconStyle.Material, iconStyleFromStored("outline"))
+        assertEquals(IconStyle.Material, iconStyleFromStored("material"))
+    }
+
     // ── Stored keys are a contract with previous installs ────────────────────
 
     @Test
     fun pref_key_names_are_stable() {
         assertEquals("theme_mode", AppSettings.KEY_THEME_MODE)
+        assertEquals("icon_style", AppSettings.KEY_ICON_STYLE)
     }
 }
