@@ -22,12 +22,14 @@ object AppSettings {
     const val KEY_ICON_STYLE = "icon_style"               // String: material|lucide
     const val KEY_FLOATING_NAV = "floating_nav"           // Boolean
     const val KEY_FLOATING_CONTROLS = "floating_controls" // Boolean
+    const val KEY_QBANK_AUTO_SAVE_LEAVE = "qbank_auto_save_leave" // Boolean, default ON
     private const val LEGACY_KEY_DARK = "dark_theme"      // Boolean, read once
 
     var themeMode by mutableStateOf(ThemeMode.Dark); private set
     var iconStyle by mutableStateOf(IconStyle.Material); private set
     var floatingNav by mutableStateOf(true); private set
     var floatingControls by mutableStateOf(true); private set
+    var qbankAutoSaveOnLeave by mutableStateOf(true); private set
 
     /** Reads the stored preferences and migrates the legacy boolean exactly once. */
     fun init(context: Context) {
@@ -46,6 +48,7 @@ object AppSettings {
         iconStyle = iconStyleFromStored(prefs.getString(KEY_ICON_STYLE, null))
         floatingNav = prefs.getBoolean(KEY_FLOATING_NAV, true)
         floatingControls = prefs.getBoolean(KEY_FLOATING_CONTROLS, true)
+        qbankAutoSaveOnLeave = prefs.getBoolean(KEY_QBANK_AUTO_SAVE_LEAVE, true)
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
@@ -66,6 +69,11 @@ object AppSettings {
     fun setFloatingControls(context: Context, enabled: Boolean) {
         floatingControls = enabled
         prefs(context).edit().putBoolean(KEY_FLOATING_CONTROLS, enabled).apply()
+    }
+
+    fun setQbankAutoSaveOnLeave(context: Context, enabled: Boolean) {
+        qbankAutoSaveOnLeave = enabled
+        prefs(context).edit().putBoolean(KEY_QBANK_AUTO_SAVE_LEAVE, enabled).apply()
     }
 
     private fun prefs(context: Context) =

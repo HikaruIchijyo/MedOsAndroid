@@ -174,8 +174,17 @@ fun QbankScreen(
 
     fun requestLeave(action: () -> Unit) {
         val active = study
-        if (active != null && !active.isCompleted) pendingLeave = action
-        else { study = null; visibleSessionId = null; action() }
+        if (active == null || active.isCompleted) {
+            study = null
+            visibleSessionId = null
+            action()
+            return
+        }
+        if (AppSettings.qbankAutoSaveOnLeave) {
+            checkpoint(active.pause(nowMillis()).copy(updatedAt = nowIso()), leave = true) { action() }
+        } else {
+            pendingLeave = action
+        }
     }
 
     val currentRequestLeave by rememberUpdatedState<(()->Unit)->Unit> { action -> requestLeave(action) }
@@ -544,7 +553,7 @@ fun QbankScreen(
                 if (current.isCompleted && visibleIndices.isNotEmpty()) {
                     val result = qbankResultState(visibleIndices.size, current.answers.size, current.correctCount)
                     Surface(
-                        color = appSurface,
+                        color = appCard,
                         border = BorderStroke(1.dp, appBorder.copy(alpha = 0.6f)),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, end = 16.dp)
@@ -583,7 +592,16 @@ fun QbankScreen(
                                 TextButton(onClick = { if (panes.canPin) referencePinned = !referencePinned else showReferences = true }) {
                                     Text(if (panes.referencesVisible) "Hide references" else "References")
                                 }
-                                if (!current.isCompleted) TextButton(onClick = { pendingLeave = {} }, enabled = !saving) { Text("End / save") }
+                                if (!current.isCompleted) TextButton(
+                                    onClick = {
+                                        if (AppSettings.qbankAutoSaveOnLeave) {
+                                            checkpoint(current.pause(nowMillis()).copy(updatedAt = nowIso()), leave = true) {}
+                                        } else {
+                                            pendingLeave = {}
+                                        }
+                                    },
+                                    enabled = !saving
+                                ) { Text(if (AppSettings.qbankAutoSaveOnLeave) "Save & exit" else "End / save") }
                             }
                             if (current.isCompleted && visibleIndices.isEmpty()) {
                                 Column(
@@ -1007,7 +1025,7 @@ private fun QbankRecentBlock(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = appSurface,
+        color = appCard,
         border = BorderStroke(1.dp, appBorder.copy(alpha = 0.7f)),
         modifier = modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
     ) {
@@ -1041,7 +1059,7 @@ private fun QbankRecentBlock(
 private fun QbankEmptyState(text: String) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = appSurface,
+        color = appCard,
         border = BorderStroke(1.dp, appBorder.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1193,7 +1211,7 @@ private fun QbankBankDetail(
 private fun QbankStatsCard(stats: QbankStats, accent: Color) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = appSurface,
+        color = appCard,
         border = BorderStroke(1.dp, appBorder),
         modifier = Modifier.fillMaxWidth().testTag("qbank-stats")
             .semantics { contentDescription = "${stats.used} of ${stats.questions} questions used" },
@@ -1343,7 +1361,7 @@ private fun QbankStartCard(
     ) {
         Surface(
             shape = RoundedCornerShape(if (floating) 24.dp else 16.dp),
-            color = appSurface,
+            color = appCard,
             tonalElevation = 2.dp,
             shadowElevation = if (floating) 10.dp else 0.dp,
             border = if (floating) BorderStroke(1.dp, appBorder.copy(alpha = 0.8f)) else null,
@@ -1408,7 +1426,7 @@ private fun QbankModePill(
     val accent = MaterialTheme.colorScheme.primary
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = appSurfaceVariant,
+        color = appCardInset,
         modifier = modifier.height(48.dp),
     ) {
         Row(Modifier.fillMaxSize().selectableGroup()) {
@@ -1443,7 +1461,7 @@ private fun QbankInlineStepper(
     val iconStyle = AppSettings.iconStyle
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = appSurfaceVariant,
+        color = appCardInset,
         modifier = modifier,
     ) {
         Row(
@@ -1477,10 +1495,44 @@ private fun QbankInlineStepper(
 
 @Composable
 internal fun StudyLeaveDialog(saving: Boolean, onContinue: () -> Unit, onSave: () -> Unit, onEnd: () -> Unit) {
-    AlertDialog(onDismissRequest = { if (!saving) onContinue() }, title = { Text("Leave this block?") },
-        text = { Text("Save and leave keeps your answers and pauses the timer. End block finishes it, including unanswered questions.") },
-        confirmButton = { TextButton(onClick = onSave, enabled = !saving) { Text("Save and leave") } },
-        dismissButton = { Row { TextButton(onClick = onContinue, enabled = !saving) { Text("Continue") }; TextButton(onClick = onEnd, enabled = !saving) { Text("End block") } } })
+    val context = LocalContext.current
+    var autoSave by remember { mutableStateOf(AppSettings.qbankAutoSaveOnLeave) }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onContinue() },
+        title = { Text("Leave this block?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Save & leave keeps your answers and pauses the timer. " +
+                        "End block finishes it, including unanswered questions."
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Auto-save on exit/end block", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Default on. Change anytime in Settings > Practice.", color = appTextSecondary, fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = autoSave,
+                        onCheckedChange = {
+                            autoSave = it
+                            AppSettings.setQbankAutoSaveOnLeave(context, it)
+                        },
+                        enabled = !saving,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onSave, enabled = !saving) { Text("Save & leave") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onContinue, enabled = !saving) { Text("Continue") }
+                TextButton(onClick = onEnd, enabled = !saving) { Text("End block") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -1525,7 +1577,7 @@ private fun QbankQuestionDots(number: Int, total: Int, modifier: Modifier = Modi
                     when {
                         position == number - 1 -> MaterialTheme.colorScheme.primary
                         position < number - 1 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                        else -> appSurfaceVariant
+                        else -> appCardInset
                     }
                 )
             )
@@ -1634,7 +1686,7 @@ fun LabValuesDialog(onDismiss: () -> Unit) {
                                     }
                                 }
                             }
-                            HorizontalDivider(color = appSurfaceVariant, thickness = 0.5.dp)
+                            HorizontalDivider(color = appBorder, thickness = 0.5.dp)
                         }
                     }
                 }
@@ -1645,7 +1697,7 @@ fun LabValuesDialog(onDismiss: () -> Unit) {
                 Text("Close", color = MaterialTheme.colorScheme.primary)
             }
         },
-        containerColor = appSurface
+        containerColor = appCard
     )
 }
 
@@ -1739,7 +1791,7 @@ fun ActiveQuizView(
 
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = appSurface),
+                    colors = CardDefaults.cardColors(containerColor = appCard),
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, appBorder.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth().testTag("qbank-question-card")
@@ -1774,7 +1826,7 @@ fun ActiveQuizView(
                         ),
                     shape = RoundedCornerShape(14.dp),
                     color = if (showHints) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                    else appSurface,
+                    else appCard,
                     border = BorderStroke(1.dp, hintBorder),
                 ) {
                     Row(
@@ -1812,13 +1864,13 @@ fun ActiveQuizView(
                         answerState.highlightCorrect -> MedGreen
                         answerState.highlightWrong -> MedRed
                         answerState.selected -> MaterialTheme.colorScheme.primary
-                        else -> appSurfaceVariant
+                        else -> appCardInset
                     }
                     val emphasised = answerState.selected || answerState.highlightCorrect
                     Surface(
                         onClick = { onAnswerSelected(ans.answerId) },
                         enabled = !readOnly && !isSubmitting && !revealFeedback,
-                        color = if (emphasised) color.copy(alpha = 0.12f) else appSurface,
+                        color = if (emphasised) color.copy(alpha = 0.12f) else appCardInset,
                         border = BorderStroke(1.dp, color.copy(alpha = if (emphasised) 0.9f else 0.35f)),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
@@ -1919,7 +1971,7 @@ fun ActiveQuizView(
                 }
                 if (hasExplanation) item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = appSurface),
+                        colors = CardDefaults.cardColors(containerColor = appCard),
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, appBorder.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth().testTag("qbank-explanation-card")
@@ -1984,7 +2036,7 @@ private fun QbankQuizActionBar(
     }
     Box(outer) {
         Surface(
-            color = appSurface,
+            color = appCard,
             tonalElevation = if (floating) 2.dp else 4.dp,
             shadowElevation = if (floating) 10.dp else 12.dp,
             shape = RoundedCornerShape(if (floating) 24.dp else 0.dp),

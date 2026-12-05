@@ -21,7 +21,7 @@ class StudyLeaveDialogTest {
         compose.setContent { MyApplicationTheme { StudyLeaveDialog(false, { continued++ }, { saved++ }, { ended++ }) } }
         compose.onNodeWithText("Continue").performClick()
         compose.runOnIdle { assertEquals(1, continued); assertEquals(0, saved); assertEquals(0, ended) }
-        compose.onNodeWithText("Save and leave").performClick()
+        compose.onNodeWithText("Save & leave").performClick()
         compose.runOnIdle { assertEquals(1, saved); assertEquals(0, ended) }
         compose.onNodeWithText("End block").performClick()
         compose.runOnIdle { assertEquals(1, ended) }
