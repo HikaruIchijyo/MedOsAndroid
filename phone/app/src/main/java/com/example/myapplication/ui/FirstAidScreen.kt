@@ -204,26 +204,28 @@ fun FirstAidScreen(
     BackHandler(enabled = selectedHit != null) { selectedHit = null }
 
     Column(modifier.fillMaxSize().background(appBg)) {
-        TopAppBar(
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            title = { Text("First Aid", color = MedPink, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
-            navigationIcon = {
-                if (onBack != null) {
-                    IconButton(onClick = onBack) {
-                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedPink)
+        MedosTopBarCard(testTag = "first-aid-header") {
+            TopAppBar(
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                title = { Text("First Aid", color = MedPink, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedPink)
+                        }
                     }
-                }
-            },
-            actions = {
-                RelatedContentButton(
-                    source = "firstaid",
-                    docId = selectedHit?.headingId,
-                    accent = MedPink,
-                    onOpen = onLinkClicked,
-                )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard),
-        )
+                },
+                actions = {
+                    RelatedContentButton(
+                        source = "firstaid",
+                        docId = selectedHit?.headingId,
+                        accent = MedPink,
+                        onOpen = onLinkClicked,
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard),
+            )
+        }
 
         Column(
             Modifier.fillMaxSize().padding(16.dp),

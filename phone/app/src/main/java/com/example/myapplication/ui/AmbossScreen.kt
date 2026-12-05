@@ -293,26 +293,28 @@ fun AmbossScreen(
             .fillMaxSize()
             .background(appBg)
     ) {
-        if (activeDocument == null) TopAppBar(
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            title = {
-                Text(
-                    text = if (activeDocId != null) activeDocTitle else "AMBOSS",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MedTeal
-                )
-            },
-            navigationIcon = {
-                if (readerState !is ReaderLoadState.Idle || currentParentId != 0) {
-                    IconButton(onClick = { goBackInAmboss() }) {
-                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedTeal)
+        if (activeDocument == null) MedosTopBarCard(testTag = "amboss-header") {
+            TopAppBar(
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                title = {
+                    Text(
+                        text = if (activeDocId != null) activeDocTitle else "AMBOSS",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MedTeal
+                    )
+                },
+                navigationIcon = {
+                    if (readerState !is ReaderLoadState.Idle || currentParentId != 0) {
+                        IconButton(onClick = { goBackInAmboss() }) {
+                            Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedTeal)
+                        }
                     }
-                }
-            },
-            actions = {},
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
-        )
+                },
+                actions = {},
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
+            )
+        }
 
         if (readerState is ReaderLoadState.Loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -424,18 +424,20 @@ fun LibraryScreen(
             .background(appBg)
     ) {
         if (selectedFile == null) {
-            TopAppBar(
-                windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-                title = {
-                    Text(
-                        text = "Library",
-                        color = MedCyan,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
-            )
+            MedosTopBarCard(testTag = "library-header") {
+                TopAppBar(
+                    windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                    title = {
+                        Text(
+                            text = "Library",
+                            color = MedCyan,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
+                )
+            }
             LibraryList(
                 files = pdfFiles,
                 libraryDir = libraryDir,

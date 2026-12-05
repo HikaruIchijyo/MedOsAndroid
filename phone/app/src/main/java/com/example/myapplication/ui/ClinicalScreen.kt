@@ -64,26 +64,28 @@ fun ClinicalScreen(
                 Triple(ClinicalTab.UWORLD_LIB, "UWorld", "clinical-tab-uworld"),
                 Triple(ClinicalTab.DRUGS, "Drugs", "clinical-tab-drugs"),
             )
-            TabRow(
-                selectedTabIndex = tabs.indexOfFirst { it.first == selectedTab },
-                containerColor = appBg,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = { HorizontalDivider(color = appBorder.copy(alpha = .5f)) },
-            ) {
-                tabs.forEach { (tab, label, tag) ->
-                    Tab(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag(tag).semantics {
-                            stateDescription = if (selectedTab == tab) "$label selected" else "$label not selected"
-                        },
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = appTextSecondary,
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp))
+            MedosTopBarCard(testTag = "clinical-source-tabs") {
+                TabRow(
+                    selectedTabIndex = tabs.indexOfFirst { it.first == selectedTab },
+                    containerColor = appCard,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    divider = {},
+                ) {
+                    tabs.forEach { (tab, label, tag) ->
+                        Tab(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag(tag).semantics {
+                                stateDescription = if (selectedTab == tab) "$label selected" else "$label not selected"
+                            },
+                            selectedContentColor = MaterialTheme.colorScheme.primary,
+                            unselectedContentColor = appTextSecondary,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp))
+                        }
                     }
                 }
             }

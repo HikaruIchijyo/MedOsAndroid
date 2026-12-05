@@ -892,6 +892,27 @@ fun MedosCardRow(
     }
 }
 
+/** Wraps a top app bar or custom header row in the standard MedOS card chrome. */
+@Composable
+fun MedosTopBarCard(
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = appCard, contentColor = appOnSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, appCardBorder),
+    ) {
+        content()
+    }
+}
+
 @Composable
 fun MedosScreenHeader(
     title: String,

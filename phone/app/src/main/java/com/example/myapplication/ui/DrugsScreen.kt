@@ -193,30 +193,32 @@ fun DrugsScreen(
             .fillMaxSize()
             .background(appBg)
     ) {
-        if (activeDocument == null) TopAppBar(
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            title = {
-                Text(
-                    text = "Drug reference",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MedPurple
-                )
-            },
-            navigationIcon = {
-                if (readerState !is ReaderLoadState.Idle) {
-                    IconButton(onClick = {
-                        loadJob?.cancel()
-                        activeToken?.let(readerCoordinator::cancel)
-                        activeToken = null
-                        readerState = ReaderLoadState.Idle
-                    }) {
-                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedPurple)
+        if (activeDocument == null) MedosTopBarCard(testTag = "drug-reference-header") {
+            TopAppBar(
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                title = {
+                    Text(
+                        text = "Drug reference",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MedPurple
+                    )
+                },
+                navigationIcon = {
+                    if (readerState !is ReaderLoadState.Idle) {
+                        IconButton(onClick = {
+                            loadJob?.cancel()
+                            activeToken?.let(readerCoordinator::cancel)
+                            activeToken = null
+                            readerState = ReaderLoadState.Idle
+                        }) {
+                            Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedPurple)
+                        }
                     }
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
-        )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
+            )
+        }
 
         when (val state = readerState) {
             ReaderLoadState.Idle -> SearchDrugsView(

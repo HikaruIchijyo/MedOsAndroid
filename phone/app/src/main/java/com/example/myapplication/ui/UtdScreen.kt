@@ -518,49 +518,51 @@ fun UtdScreen(
             .background(appBg)
     ) {
         // Toolbar
-        if (activeDocument == null) TopAppBar(
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            title = {
-                Text(
-                    text = when {
-                        activeTopicId != null -> activeTopicTitle
-                        currentParentId != 0 -> breadcrumbs.lastOrNull()?.second ?: "UpToDate"
-                        else -> "UpToDate"
-                    },
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MedGreen
-                )
-            },
-            navigationIcon = {
-                if (readerState !is ReaderLoadState.Idle || (hasToc && currentParentId != 0)) {
-                    IconButton(onClick = {
-                        if (readerState is ReaderLoadState.Loading) {
-                            readerState = cancelUtdReaderLoad(readerCoordinator, activeLoadToken)
-                            activeLoadToken = null
-                        } else if (activeTopicId != null) {
-                            if (topicBackStack.isNotEmpty()) {
-                                val prev = topicBackStack.last()
-                                topicBackStack = topicBackStack.dropLast(1)
-                                scope.launch { loadTopic(prev, pushBack = false) }
-                            } else readerState = ReaderLoadState.Idle
-                        } else if (breadcrumbs.isNotEmpty()) {
-                            val prev = breadcrumbs.last()
-                            breadcrumbs = breadcrumbs.dropLast(1)
-                            currentParentId = prev.first
-                        } else {
-                            currentParentId = 0
+        if (activeDocument == null) MedosTopBarCard(testTag = "utd-header") {
+            TopAppBar(
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                title = {
+                    Text(
+                        text = when {
+                            activeTopicId != null -> activeTopicTitle
+                            currentParentId != 0 -> breadcrumbs.lastOrNull()?.second ?: "UpToDate"
+                            else -> "UpToDate"
+                        },
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MedGreen
+                    )
+                },
+                navigationIcon = {
+                    if (readerState !is ReaderLoadState.Idle || (hasToc && currentParentId != 0)) {
+                        IconButton(onClick = {
+                            if (readerState is ReaderLoadState.Loading) {
+                                readerState = cancelUtdReaderLoad(readerCoordinator, activeLoadToken)
+                                activeLoadToken = null
+                            } else if (activeTopicId != null) {
+                                if (topicBackStack.isNotEmpty()) {
+                                    val prev = topicBackStack.last()
+                                    topicBackStack = topicBackStack.dropLast(1)
+                                    scope.launch { loadTopic(prev, pushBack = false) }
+                                } else readerState = ReaderLoadState.Idle
+                            } else if (breadcrumbs.isNotEmpty()) {
+                                val prev = breadcrumbs.last()
+                                breadcrumbs = breadcrumbs.dropLast(1)
+                                currentParentId = prev.first
+                            } else {
+                                currentParentId = 0
+                            }
+                        }) {
+                            Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedGreen)
                         }
-                    }) {
-                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedGreen)
                     }
-                }
-            },
-            actions = {},
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = appCard
+                },
+                actions = {},
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = appCard
+                )
             )
-        )
+        }
 
         if (readerState is ReaderLoadState.Loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

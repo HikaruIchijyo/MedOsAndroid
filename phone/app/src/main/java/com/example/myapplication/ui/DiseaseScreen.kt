@@ -61,16 +61,18 @@ fun DiseaseScreen(
     DisposableEffect(Unit) { onDispose { currentOnReaderActiveChange(false) } }
 
     Column(modifier = modifier.fillMaxSize().background(appBg)) {
-        if (page == null) TopAppBar(
-            windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedRed)
-                }
-            },
-            title = { Text(headerTitle, fontWeight = FontWeight.Bold, color = MedRed, maxLines = 1) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
-        )
+        if (page == null) MedosTopBarCard(testTag = "disease-header") {
+            TopAppBar(
+                windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedRed)
+                    }
+                },
+                title = { Text(headerTitle, fontWeight = FontWeight.Bold, color = MedRed, maxLines = 1) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
+            )
+        }
 
         when {
             target == null -> CenterMessage("Open a disease or clinical image from Search.")

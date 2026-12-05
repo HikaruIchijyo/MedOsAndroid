@@ -1,11 +1,13 @@
 package com.example.myapplication.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +42,7 @@ import com.example.myapplication.ui.theme.MedPurple
 import com.example.myapplication.ui.theme.MedTeal
 import com.example.myapplication.ui.theme.appOnSurface
 import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardBorder
 import com.example.myapplication.ui.theme.appCardInset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -86,7 +89,18 @@ fun ReaderChrome(
     var relatedOpen by remember(title, relatedId) { mutableStateOf(false) }
     var toolsOpen by remember(title) { mutableStateOf(false) }
     var bookmarked by remember(bookmarkKey) { mutableStateOf(bookmarkKey?.let { ReaderPrefs.isBookmarked(context, it) } == true) }
-    Surface(color = appCard, modifier = modifier.testTag("drug-reader-chrome")) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("drug-reader-chrome"),
+        color = appCard,
+        contentColor = appOnSurface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, appCardBorder),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
         Column {
             // Current-section updates never change this rail's height. Removing
             // this row used to resize the native WebView halfway through an upward drag.

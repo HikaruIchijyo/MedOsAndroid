@@ -367,28 +367,30 @@ fun CalculatorsScreen(
     BackHandler(enabled = detailOpen) { closeCalculatorDetail() }
 
     Column(modifier = modifier.fillMaxSize().background(appBg)) {
-        TopAppBar(
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
-            title = {
-                if (selectedCalc != null) {
-                    Text(readable(selectedCalc!!.name) ?: "", fontWeight = FontWeight.Bold, color = appOnSurface)
-                } else if (selectedCatalogEntry != null) {
-                    Text(readable(selectedCatalogEntry!!.title) ?: "", fontWeight = FontWeight.Bold, color = appOnSurface)
-                } else if (unavailableCatalogId != null) {
-                    Text("Calculator unavailable", fontWeight = FontWeight.Bold, color = appOnSurface)
-                } else {
-                    Text("Clinical Calculators", fontWeight = FontWeight.Bold, color = appOnSurface)
-                }
-            },
-            navigationIcon = {
-                if (detailOpen) {
-                    IconButton(onClick = ::closeCalculatorDetail) {
-                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), "Back", tint = appOnSurface)
+        MedosTopBarCard(testTag = "calculators-header") {
+            TopAppBar(
+                windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                title = {
+                    if (selectedCalc != null) {
+                        Text(readable(selectedCalc!!.name) ?: "", fontWeight = FontWeight.Bold, color = appOnSurface)
+                    } else if (selectedCatalogEntry != null) {
+                        Text(readable(selectedCatalogEntry!!.title) ?: "", fontWeight = FontWeight.Bold, color = appOnSurface)
+                    } else if (unavailableCatalogId != null) {
+                        Text("Calculator unavailable", fontWeight = FontWeight.Bold, color = appOnSurface)
+                    } else {
+                        Text("Clinical Calculators", fontWeight = FontWeight.Bold, color = appOnSurface)
                     }
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
-        )
+                },
+                navigationIcon = {
+                    if (detailOpen) {
+                        IconButton(onClick = ::closeCalculatorDetail) {
+                            Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), "Back", tint = appOnSurface)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
+            )
+        }
 
         if (unavailableCatalogId != null) {
             CalculatorUnavailableDetail(unavailableCatalogId!!)
