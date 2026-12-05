@@ -121,28 +121,7 @@ class QbankScreenStateTest {
         compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty()
     }
 
-    private fun openFixtureFamily() {
-        awaitHome()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("qbank-family-fixture").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("qbank-family-fixture").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
-    }
-
     private fun openFixtureBank() {
-        openFixtureFamily()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("qbank-bank-row-fixture").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("qbank-bank-row-fixture").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("12 of 12 matching questions").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
-    }
-
-    /** Opens the fixture's detail from its inline row on the home family card. */
-    private fun openFixtureFamilyBank() {
         awaitHome()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("qbank-family-bank-fixture").fetchSemanticsNodes().isNotEmpty()
@@ -167,38 +146,61 @@ class QbankScreenStateTest {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
-    @Test(timeout = 60_000) fun home_shows_family_then_banks_then_detail() {
+    @Test(timeout = 60_000) fun home_shows_family_then_inline_banks_then_detail() {
         setHome()
         awaitHome()
         compose.onNodeWithTag("qbank-home").assertIsDisplayed()
-        compose.onNodeWithTag("qbank-family-fixture").assertIsDisplayed()
-        compose.onNodeWithTag("qbank-family-fixture").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("qbank-bank-row-fixture").assertIsDisplayed()
-        compose.onNodeWithTag("qbank-bank-row-fixture").performClick()
+        compose.onNodeWithTag("qbank-family-toggle-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-bank-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-bank-fixture").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Fixture").assertIsDisplayed()
         compose.onNodeWithTag("qbank-detail-back").assertIsDisplayed()
     }
 
-    @Test(timeout = 60_000) fun home_shows_inline_bank_rows_for_a_multi_bank_family() {
+    @Test(timeout = 60_000) fun family_card_expands_and_collapses_its_banks_inline() {
         setHome()
         awaitHome()
-        compose.onNodeWithTag("qbank-family-fixture").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family-toggle-fixture").assertIsDisplayed()
+        // Families start expanded, so both members are on the home card already.
         compose.onNodeWithTag("qbank-family-bank-fixture").assertIsDisplayed()
         compose.onNodeWithTag("qbank-family-bank-fixture-extra").assertIsDisplayed()
-        // The inline rows replace the separate list screen for this card.
+
+        compose.onNodeWithTag("qbank-family-toggle-fixture").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-family-bank-fixture").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("qbank-family-bank-fixture-extra").assertDoesNotExist()
+
+        compose.onNodeWithTag("qbank-family-toggle-fixture").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-family-bank-fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("qbank-family-bank-fixture-extra").assertIsDisplayed()
+        // Banks are listed inside the one family card, never on a second page.
         compose.onNodeWithTag("qbank-family").assertDoesNotExist()
     }
 
-    @Test(timeout = 60_000) fun inline_bank_row_opens_detail_and_back_returns_to_family() {
+    @Test(timeout = 60_000) fun one_bank_family_opens_the_bank_without_a_family_screen() {
         setHome()
-        openFixtureFamilyBank()
+        awaitHome()
+        compose.onNodeWithTag("qbank-family-widebank").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-detail-back").assertIsDisplayed()
+        compose.onNodeWithTag("qbank-family").assertDoesNotExist()
+        compose.onNodeWithTag("qbank-family-widebank").assertDoesNotExist()
+    }
+
+    @Test(timeout = 60_000) fun bank_detail_back_returns_home_with_the_family_still_expanded() {
+        setHome()
+        openFixtureBank()
         compose.onNodeWithTag("qbank-detail-back").assertIsDisplayed()
         Espresso.pressBack()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
-        Espresso.pressBack()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
+        compose.onNodeWithTag("qbank-family").assertDoesNotExist()
+        // The inline rows survive the trip into the bank and back.
+        compose.onNodeWithTag("qbank-family-bank-fixture").assertIsDisplayed()
     }
 
     @Test(timeout = 60_000) fun unavailable_bank_row_does_not_open_detail() {
@@ -210,9 +212,9 @@ class QbankScreenStateTest {
         setHome()
         awaitHome()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("qbank-family-emptybank").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("qbank-family-toggle-emptybank").fetchSemanticsNodes().isNotEmpty()
         }
-        // The whole family is unavailable, so its inline row carries the reason.
+        // The lone bank is unavailable, so the family card lists it inline with the reason.
         compose.onNodeWithTag("qbank-family-bank-emptybank").assertIsDisplayed()
         compose.onNodeWithText("Not installed — import the pack in Storage").assertIsDisplayed()
         compose.onNodeWithTag("qbank-family-bank-emptybank").assertHasNoClickAction()
@@ -260,24 +262,16 @@ class QbankScreenStateTest {
         compose.onNodeWithTag("qbank-count-inc").assertIsNotEnabled()
     }
 
-    @Test(timeout = 60_000) fun back_from_detail_returns_to_family_then_home() {
-        setHome()
-        openFixtureBank()
-        Espresso.pressBack()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-family").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
-        Espresso.pressBack()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
-    }
-
     @Test(timeout = 60_000) fun rotation_keeps_the_open_bank_detail() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen(null) } }
         }
         awaitHome()
-        openFixtureFamily()
-        compose.onNodeWithTag("qbank-bank-row-fixture").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("qbank-family-bank-fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("qbank-family-bank-fixture").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-bank-detail").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("12 of 12 matching questions").fetchSemanticsNodes().isNotEmpty() }
         restoration.emulateSavedInstanceStateRestore()

@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -105,16 +108,19 @@ fun QbankScreen(
             restore = { it.toSet() },
         )
     ) { mutableStateOf(emptySet()) }
-    var routeFamilyId by rememberSaveable { mutableStateOf<String?>(null) }
     var routeBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var autoOpenDone by rememberSaveable { mutableStateOf(false) }
+    // Families start expanded; only the ones the user collapsed live here, so a trip into a
+    // bank and back keeps the same cards open. Hoisted above the route branch on purpose.
+    var collapsedFamilyIds by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        )
+    ) { mutableStateOf(emptySet()) }
 
-    // A one-bank family has no useful bank list: back returns home instead of a one-item card.
+    // Every bank is opened from the single QBank home; back only has to drop the route.
     fun closeBankRoute() {
-        val family = routeFamilyId?.let { id -> groupQbankFamilies(banks).firstOrNull { it.id == id } }
-        if (family == null || qbankBackTarget(family.banks.size) == QbankBackTarget.Home) {
-            routeFamilyId = null
-        }
         routeBankId = null
     }
 
@@ -257,7 +263,7 @@ fun QbankScreen(
     // Auto-open the only installed bank once per screen; never over a restorable route,
     // a pending deep link, saved history or a running session.
     val hasPendingDeepLink = !initialQuestionId.isNullOrBlank() && consumedDeepLinkId != initialQuestionId
-    val autoOpenBank = if (initialized && routeBankId == null && routeFamilyId == null) {
+    val autoOpenBank = if (initialized && routeBankId == null) {
         qbankAutoOpenBankId(
             banks = banks,
             hasActiveSession = study != null,
@@ -268,7 +274,6 @@ fun QbankScreen(
     } else null
     LaunchedEffect(autoOpenBank) {
         if (autoOpenBank != null) {
-            routeFamilyId = qbankFamilyIds(banks)[autoOpenBank] ?: qbankFamilyId(autoOpenBank)
             routeBankId = autoOpenBank
             selectedBank = autoOpenBank
             autoOpenDone = true
@@ -355,7 +360,7 @@ fun QbankScreen(
         }
     }
 
-    BackHandler(enabled = active || routeBankId != null || routeFamilyId != null) {
+    BackHandler(enabled = active || routeBankId != null) {
         when {
             standaloneExhibit != null -> standaloneExhibit = null
             showLabs -> showLabs = false
@@ -363,7 +368,6 @@ fun QbankScreen(
             showReferences -> showReferences = false
             current != null -> requestLeave {}
             routeBankId != null -> closeBankRoute()
-            routeFamilyId != null -> routeFamilyId = null
         }
     }
     pendingLeave?.let { action ->
@@ -398,8 +402,7 @@ fun QbankScreen(
         Column(Modifier.fillMaxSize()) {
             if (current == null) {
                 val families = groupQbankFamilies(banks)
-                val selectedFamily = families.firstOrNull { it.id == routeFamilyId }
-                if (routeFamilyId == null) {
+                if (routeBankId == null) {
                     MedosScreenHeader(
                         title = "QBank",
                         subtitle = qbankHomeSubtitle(banks),
@@ -429,46 +432,21 @@ fun QbankScreen(
                             onQueryChange = { homeQuery = it },
                             historyExpanded = homeHistoryExpanded,
                             onHistoryExpandedChange = { homeHistoryExpanded = it },
-                            onOpenFamily = { id ->
-                                val member = families.firstOrNull { it.id == id }
-                                routeFamilyId = id
-                                // A one-bank family skips its pointless list, but only when the
-                                // bank is installed: otherwise the list carries the reason.
-                                routeBankId = member?.banks?.singleOrNull()?.takeIf { it.available }?.id
-                                routeBankId?.let { selectedBank = it }
-                                autoOpenDone = true
+                            collapsedFamilyIds = collapsedFamilyIds,
+                            onToggleFamily = { id ->
+                                collapsedFamilyIds = if (id in collapsedFamilyIds) {
+                                    collapsedFamilyIds - id
+                                } else {
+                                    collapsedFamilyIds + id
+                                }
                             },
                             onOpenBank = { id ->
-                                routeFamilyId = families.firstOrNull { f -> f.banks.any { it.id == id } }?.id
                                 selectedBank = id
                                 routeBankId = id
                                 autoOpenDone = true
                             },
                             onResume = onResumeRecord,
                             saving = saving,
-                        )
-                    }
-                } else if (routeBankId == null) {
-                    val familyReady = selectedFamily != null
-                    LaunchedEffect(loading, families, routeFamilyId) {
-                        if (!loading && routeFamilyId != null && families.isNotEmpty()) {
-                            val exists = families.any { it.id == routeFamilyId }
-                            if (!exists) {
-                                routeFamilyId = null
-                                routeBankId = null
-                            }
-                        }
-                    }
-                    if (loading || (routeFamilyId != null && !familyReady)) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    } else if (familyReady) {
-                        QbankFamilyBanksScreen(
-                            family = selectedFamily,
-                            progress = progress,
-                            progressBank = progressBank,
-                            message = error ?: syncMessage,
-                            onBack = { routeFamilyId = null },
-                            onOpenBank = { id -> selectedBank = id; routeBankId = id; autoOpenDone = true },
                         )
                     }
                 } else {
@@ -482,7 +460,8 @@ fun QbankScreen(
                         val busy = counting || saving || eligibleSelection != selection
                         QbankBankDetail(
                             bank = detailBank,
-                            familyLabel = selectedFamily?.label ?: qbankFamilyLabel(qbankFamilyId(detailBank.id), listOf(detailBank)),
+                            familyLabel = families.firstOrNull { f -> f.banks.any { it.id == detailBank.id } }?.label
+                                ?: qbankFamilyLabel(qbankFamilyId(detailBank.id), listOf(detailBank)),
                             subjects = subjects,
                             systems = systems,
                             subjectIds = subjectIds,
@@ -738,7 +717,8 @@ private fun QbankFamilyHome(
     onQueryChange: (String) -> Unit,
     historyExpanded: Boolean,
     onHistoryExpandedChange: (Boolean) -> Unit,
-    onOpenFamily: (String) -> Unit,
+    collapsedFamilyIds: Set<String>,
+    onToggleFamily: (String) -> Unit,
     onOpenBank: (String) -> Unit,
     onResume: (StudySession) -> Unit,
     saving: Boolean,
@@ -803,7 +783,8 @@ private fun QbankFamilyHome(
                         family = family,
                         progress = progress,
                         progressBank = progressBank,
-                        onOpenFamily = { onOpenFamily(family.id) },
+                        expanded = family.id !in collapsedFamilyIds,
+                        onToggle = { onToggleFamily(family.id) },
                         onOpenBank = onOpenBank,
                     )
                 }
@@ -842,20 +823,28 @@ private fun QbankFamilyCard(
     family: QbankFamilyGroup,
     progress: StudyProgress,
     progressBank: String,
-    onOpenFamily: () -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     onOpenBank: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = qbankFamilyAccent(family.id)
     val single = family.banks.singleOrNull()
-    val description =
-        "${family.label}, ${qbankBankCountLabel(family.availableCount)}, ${qbankQuestionCountLabel(family.questionCount)}"
-    // A lone installed bank opens from the header, so its child row would repeat it.
-    val showChildren = family.banks.size > 1 || family.banks.none { it.available }
+    // A lone installed bank has nothing to list: its header opens the bank itself.
+    val toggleable = single == null || !single.available
+    val showChildren = toggleable && expanded
+    val description = buildString {
+        append(family.label)
+        append(", ")
+        append(qbankBankCountLabel(family.availableCount))
+        append(", ")
+        append(qbankQuestionCountLabel(family.questionCount))
+        if (toggleable) append(if (expanded) ", banks shown" else ", banks hidden")
+    }
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = appSurface,
-        border = BorderStroke(1.dp, appBorder.copy(alpha = 0.7f)),
+        color = appCard,
+        border = BorderStroke(1.dp, appCardBorder),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column {
@@ -863,12 +852,8 @@ private fun QbankFamilyCard(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)
-                    .testTag("qbank-family-${family.id}")
-                    .clickable {
-                        if (single != null) {
-                            if (single.available) onOpenBank(single.id)
-                        } else onOpenFamily()
-                    }
+                    .testTag(if (toggleable) "qbank-family-toggle-${family.id}" else "qbank-family-${family.id}")
+                    .clickable { if (single?.available == true) onOpenBank(single.id) else onToggle() }
                     .semantics(mergeDescendants = true) { contentDescription = description }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -894,23 +879,37 @@ private fun QbankFamilyCard(
                         color = appTextSecondary,
                     )
                 }
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = appTextSecondary)
-            }
-            if (showChildren) {
-                HorizontalDivider(color = appBorder.copy(alpha = 0.4f))
-                family.banks.forEach { bank ->
-                    QbankBankChildRow(
-                        bank = bank,
-                        label = qbankChildLabel(bank.label, family.label),
-                        row = qbankBankRowState(
-                            bank,
-                            if (progressBank == bank.id) progress else StudyProgress(),
-                            progressBank,
-                        ),
-                        accent = accent,
-                        onClick = { if (bank.available) onOpenBank(bank.id) },
-                        modifier = Modifier.testTag("qbank-family-bank-${bank.id}"),
+                if (toggleable) {
+                    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "family-chevron")
+                    Icon(
+                        Icons.Default.ExpandMore,
+                        contentDescription = qbankFamilyToggleLabel(expanded),
+                        tint = appTextSecondary,
+                        modifier = Modifier.rotate(rotation),
                     )
+                } else {
+                    Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = appTextSecondary)
+                }
+            }
+            AnimatedVisibility(visible = showChildren) {
+                Column(
+                    Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    family.banks.forEach { bank ->
+                        QbankBankChildRow(
+                            bank = bank,
+                            label = qbankChildLabel(bank.label, family.label),
+                            row = qbankBankRowState(
+                                bank,
+                                if (progressBank == bank.id) progress else StudyProgress(),
+                                progressBank,
+                            ),
+                            accent = accent,
+                            onClick = { if (bank.available) onOpenBank(bank.id) },
+                            modifier = Modifier.testTag("qbank-family-bank-${bank.id}"),
+                        )
+                    }
                 }
             }
         }
@@ -934,10 +933,12 @@ private fun QbankBankChildRow(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(appCardInset)
+            .heightIn(min = 52.dp)
             .then(if (row.enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -964,115 +965,6 @@ private fun QbankBankChildRow(
         if (row.enabled) {
             Spacer(Modifier.width(8.dp))
             Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = appTextSecondary)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QbankFamilyBanksScreen(
-    family: QbankFamilyGroup,
-    progress: StudyProgress,
-    progressBank: String,
-    message: String?,
-    onBack: () -> Unit,
-    onOpenBank: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val accent = qbankFamilyAccent(family.id)
-    Column(modifier.fillMaxSize().testTag("qbank-family")) {
-        MedosScreenHeader(
-            title = family.label,
-            subtitle = "Choose a bank",
-            onBack = onBack,
-            backTestTag = "qbank-family-back",
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            message?.let {
-                item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-            items(family.banks, key = { it.id }) { bank ->
-                QbankBankRow(
-                    bank = bank,
-                    row = qbankBankRowState(bank, progress, progressBank),
-                    accent = accent,
-                    badge = qbankFamilyBadge(bank.label),
-                    onClick = { onOpenBank(bank.id) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QbankBankRow(
-    bank: QbankBankInfo,
-    row: QbankBankRowState,
-    accent: Color,
-    badge: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val description = buildString {
-        append(row.title)
-        append(", ")
-        append(if (row.enabled) row.countLabel else row.subtitle)
-        row.progressLabel?.let { append(", "); append(it) }
-    }
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = appSurface,
-        border = BorderStroke(1.dp, appBorder.copy(alpha = 0.7f)),
-        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp)
-            .testTag("qbank-bank-row-${bank.id}")
-            .then(if (row.enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = description },
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(badge, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    row.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (row.enabled) {
-                    Text(row.countLabel, style = MaterialTheme.typography.bodySmall, color = appTextSecondary)
-                } else {
-                    Text(
-                        row.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appTextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (row.showProgress) {
-                    LinearProgressIndicator(
-                        progress = { row.usedFraction },
-                        color = accent,
-                        trackColor = appSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    )
-                    row.progressLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = appTextSecondary) }
-                }
-            }
-            if (row.enabled) {
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = appTextSecondary)
-            }
         }
     }
 }

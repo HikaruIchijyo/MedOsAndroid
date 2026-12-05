@@ -88,15 +88,9 @@ internal fun qbankChildLabel(label: String, familyLabel: String): String {
 internal fun qbankSingleBankId(banks: List<QbankBankInfo>): String? =
     banks.singleOrNull()?.id
 
-/** Where back goes from a bank detail that was reached through a family. */
-internal enum class QbankBackTarget { Home, Family }
-
-/**
- * Back from a one-bank family returns to the QBank home; a multi-bank family keeps its
- * bank list, so back never lands on a one-item card.
- */
-internal fun qbankBackTarget(familyBankCount: Int): QbankBackTarget =
-    if (familyBankCount <= 1) QbankBackTarget.Home else QbankBackTarget.Family
+/** Toggle label for a family card that expands its banks inline. */
+internal fun qbankFamilyToggleLabel(expanded: Boolean): String =
+    if (expanded) "Hide banks" else "Show banks"
 
 /**
  * Auto-open only when the whole catalog has exactly one available bank and nothing else

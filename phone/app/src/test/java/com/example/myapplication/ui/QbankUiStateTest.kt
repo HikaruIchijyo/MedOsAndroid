@@ -392,25 +392,19 @@ class QbankUiStateTest {
         assertNull(qbankAutoOpenBankId(banks, false, false, false, alreadyAutoOpened = true))
     }
 
+    // ── Inline family expansion ──────────────────────────────────────────────
+
     @Test
-    fun single_bank_family_opens_detail_directly() {
+    fun one_bank_family_opens_directly_without_a_list() {
         assertEquals("amboss-step1", qbankSingleBankId(listOf(bank("amboss-step1"))))
         assertNull(qbankSingleBankId(listOf(bank("amboss-step1"), bank("amboss-step2"))))
         assertNull(qbankSingleBankId(emptyList()))
     }
 
-    // ── Back from a one-bank family ──────────────────────────────────────────
-
     @Test
-    fun one_bank_family_back_clears_the_family_route() {
-        assertEquals(QbankBackTarget.Home, qbankBackTarget(0))
-        assertEquals(QbankBackTarget.Home, qbankBackTarget(1))
-    }
-
-    @Test
-    fun multi_bank_family_back_keeps_the_family_route() {
-        assertEquals(QbankBackTarget.Family, qbankBackTarget(2))
-        assertEquals(QbankBackTarget.Family, qbankBackTarget(4))
+    fun family_toggle_label_follows_the_expanded_state() {
+        assertEquals("Show banks", qbankFamilyToggleLabel(expanded = false))
+        assertEquals("Hide banks", qbankFamilyToggleLabel(expanded = true))
     }
 
     // ── Dot window ───────────────────────────────────────────────────────────
