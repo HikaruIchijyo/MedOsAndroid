@@ -134,20 +134,26 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
     val inputHintColor = appTextSecondary
 
     Dialog(onDismissRequest = { if (!saving) { if (field != null || reset) cancelEdit() else close() } },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        Surface(shape = MaterialTheme.shapes.large) {
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth(0.96f)
+        ) {
             Column(
-                Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(20.dp)
+                Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)
                     .testTag("content-passwords-dialog"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MedosCard {
-                    Text("Content passwords", style = MaterialTheme.typography.headlineSmall)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Shared on this Android installation. The reader checks the password when you reopen an item.",
-                        color = appTextSecondary
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Content passwords", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "Shared on this Android installation. Password is checked when you reopen an item.",
+                            color = appTextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
                 val selected = field
                 when {
@@ -259,6 +265,7 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("content-password-help")
                                 ) {
                                     Text("How it works")
+                                    Spacer(Modifier.width(6.dp))
                                     Icon(
                                         medosIcon(if (helpExpanded) MedosIcon.Collapse else MedosIcon.Expand, iconStyle),
                                         contentDescription = null
@@ -266,8 +273,9 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
                                 }
                                 if (helpExpanded) {
                                     Text(
-                                        "The library and QBank use their own legacy password first, then the shared password if their field is missing. Version 2 and UpToDate each use their own field.",
-                                        color = appTextSecondary
+                                        "Library/QBank use their own legacy password first, then the shared password. Version 2 and UpToDate use their own fields.",
+                                        color = appTextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
                             }
