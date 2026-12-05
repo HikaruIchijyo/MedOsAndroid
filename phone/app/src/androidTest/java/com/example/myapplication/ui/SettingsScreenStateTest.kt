@@ -122,6 +122,25 @@ class SettingsScreenStateTest {
     }
 
     @Test
+    fun system_back_returns_to_the_category_list_before_leaving_settings() {
+        var backs = 0
+        show(onBack = { backs++ })
+        openCategory("settings-category-appearance")
+        compose.onNodeWithTag("settings-section-appearance").assertIsDisplayed()
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("settings-section-appearance").assertDoesNotExist()
+        compose.onNodeWithTag("settings-category-appearance").assertIsDisplayed()
+        assertEquals("a category back must not leave Settings", 0, backs)
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, backs)
+    }
+
+    @Test
     fun content_and_device_rows_invoke_callbacks() {
         var passwords = 0
         var laptop = 0
@@ -129,7 +148,7 @@ class SettingsScreenStateTest {
             onOpenContentPasswords = { passwords++ },
             onOpenLaptopConnection = { laptop++ },
         )
-        openCategory("settings-category-contentdevice")
+        openCategory("settings-category-content-device")
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-content-passwords"))
         compose.onNodeWithTag("settings-content-passwords")
             .assertIsDisplayed()

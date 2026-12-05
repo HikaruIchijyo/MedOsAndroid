@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,6 +94,9 @@ fun SettingsScreen(
 ) {
     var category by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     val iconStyle = AppSettings.iconStyle
+
+    // System back and the predictive-back swipe unwind a category before leaving Settings.
+    BackHandler { if (category != null) category = null else onBack() }
 
     Column(
         modifier = modifier.fillMaxSize().background(appBg)
