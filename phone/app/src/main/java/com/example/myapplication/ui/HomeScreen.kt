@@ -187,14 +187,21 @@ private fun HomeTool(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    MedosCard(modifier = modifier, onClick = onClick) {
+    MedosCard(modifier = modifier.heightIn(min = 84.dp), onClick = onClick) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Text(label, color = appOnSurface, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                label,
+                color = appOnSurface,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }
