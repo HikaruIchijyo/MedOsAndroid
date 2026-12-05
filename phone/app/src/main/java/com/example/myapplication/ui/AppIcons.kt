@@ -78,7 +78,7 @@ import com.composables.icons.lucide.UserRound
 import com.composables.icons.lucide.X
 
 /** Semantic app icon keys. Every app-chrome icon resolves through [medosIcon]. */
-internal enum class MedosIcon {
+enum class MedosIcon {
     Home,
     Search,
     Qbank,
