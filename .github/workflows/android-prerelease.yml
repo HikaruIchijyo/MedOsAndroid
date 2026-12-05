@@ -2,7 +2,7 @@ name: Android prerelease (minified)
 
 on:
   push:
-    branches: [features, qbank-ui-overhaul]
+    branches: [features, android, ui, official]
   workflow_dispatch:
 
 permissions:
@@ -185,10 +185,10 @@ jobs:
   publish:
     name: Publish prerelease (create or edit only)
     needs: android
-    # Publish from the main features branch and from the qbank overhaul branch,
-    # so the UI revamp can be tried from a prerelease. Every other branch builds
-    # and runs the checks only, so a pull request is verified without shipping.
-    if: github.ref == 'refs/heads/features' || github.ref == 'refs/heads/qbank-ui-overhaul'
+    # Publish from the maintained branches so each can be tried from a prerelease.
+    # Every other branch builds and runs the checks only, so a pull request is
+    # verified without shipping.
+    if: github.ref == 'refs/heads/features' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/ui' || github.ref == 'refs/heads/official'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
