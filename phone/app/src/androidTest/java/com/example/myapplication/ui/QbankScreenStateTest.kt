@@ -41,6 +41,8 @@ import com.example.myapplication.ui.theme.MyApplicationTheme
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -406,5 +408,65 @@ class QbankScreenStateTest {
         compose.onNodeWithTag("qbank-family").assertDoesNotExist()
         compose.waitForIdle()
         compose.onNodeWithTag("qbank-bank-detail").assertDoesNotExist()
+    }
+
+    // ── Leaving an active block ──────────────────────────────────────────────
+
+    @Test(timeout = 60_000) fun system_back_in_an_active_block_always_prompts_before_leaving() {
+        // Swiping back must surface the leave prompt even when auto-save is enabled.
+        AppSettings.setQbankAutoSaveOnLeave(context, true)
+        compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+
+        Espresso.pressBack()
+        waitForText("Leave this block?")
+        compose.onNodeWithText("Continue").assertIsDisplayed()
+        compose.onNodeWithText("Save & leave").assertIsDisplayed()
+        compose.onNodeWithText("End block").assertIsDisplayed()
+
+        // Continue keeps the block open and active.
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Leave this block?").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Alpha").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(SessionStore.activeStudy(context) != null) }
+    }
+
+    @Test(timeout = 60_000) fun closing_a_block_with_auto_save_on_leaves_without_a_prompt() {
+        AppSettings.setQbankAutoSaveOnLeave(context, true)
+        compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Close block").performClick()
+        // Auto-save pauses and leaves straight away; the prompt never appears.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Leave this block?").assertDoesNotExist()
+        compose.runOnIdle {
+            assertNull(SessionStore.activeStudy(context))
+            val records = SessionStore.loadAll(context)
+            assertTrue(records.isNotEmpty())
+            assertTrue(records.any { it.optString("completedAt").isBlank() })
+        }
+    }
+
+    @Test(timeout = 60_000) fun end_block_from_the_leave_prompt_finishes_and_exits_the_block() {
+        compose.setContent { CompositionLocalProvider(LocalContext provides context) { MyApplicationTheme { QbankScreen("fixture:1") } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+
+        Espresso.pressBack()
+        waitForText("Leave this block?")
+        compose.onNodeWithText("End block").performClick()
+
+        // Ending finishes the session rather than abandoning it, then returns home.
+        compose.waitUntil(10_000) { SessionStore.activeStudy(context) == null }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("qbank-home").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Leave this block?").assertDoesNotExist()
+        compose.runOnIdle {
+            val records = SessionStore.loadAll(context)
+            assertTrue(records.isNotEmpty())
+            assertTrue(records.any { it.optString("completedAt").isNotBlank() })
+        }
     }
 }

@@ -172,7 +172,7 @@ fun QbankScreen(
         }
     }
 
-    fun requestLeave(action: () -> Unit) {
+    fun requestLeave(action: () -> Unit, prompt: Boolean = false) {
         val active = study
         if (active == null || active.isCompleted) {
             study = null
@@ -180,7 +180,7 @@ fun QbankScreen(
             action()
             return
         }
-        if (AppSettings.qbankAutoSaveOnLeave) {
+        if (!prompt && AppSettings.qbankAutoSaveOnLeave) {
             checkpoint(active.pause(nowMillis()).copy(updatedAt = nowIso()), leave = true) { action() }
         } else {
             pendingLeave = action
@@ -370,7 +370,7 @@ fun QbankScreen(
             showLabs -> showLabs = false
             showNavigator -> showNavigator = false
             showReferences -> showReferences = false
-            current != null -> requestLeave {}
+            current != null -> requestLeave({}, prompt = true)
             routeBankId != null -> closeBankRoute()
         }
     }
