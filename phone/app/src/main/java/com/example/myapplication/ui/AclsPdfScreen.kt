@@ -68,20 +68,21 @@ fun AclsPdfScreen(file: File, title: String, onBack: () -> Unit, modifier: Modif
     }
 
     Column(modifier = modifier.fillMaxSize().background(appBg)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(48.dp).testTag("acls-pdf-back"),
+        MedosTopBarCard {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), "Back", tint = appTextSecondary)
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp).testTag("acls-pdf-back"),
+                ) {
+                    Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), "Back", tint = appTextSecondary)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = appOnBg, maxLines = 2, modifier = Modifier.weight(1f))
             }
-            Spacer(Modifier.width(10.dp))
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = appOnBg, maxLines = 2, modifier = Modifier.weight(1f))
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(appBorder))
         Box(modifier = Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
             val d = doc
             when {

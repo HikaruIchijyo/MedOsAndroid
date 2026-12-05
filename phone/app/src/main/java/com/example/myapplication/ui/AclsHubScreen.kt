@@ -86,18 +86,20 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("Emergency · ACLS", fontSize = 27.sp, fontWeight = FontWeight.Black, color = appOnBg)
+        MedosCard {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("Emergency · ACLS", fontSize = 27.sp, fontWeight = FontWeight.Black, color = appOnBg)
+                }
+                Spacer(Modifier.height(3.dp))
+                MonoLabel("AHA Guidelines 2025", Color(0xFF0EA5E9))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Walkable resuscitation algorithms with live cycle timers, dose logging, and voice reminders. " +
+                        "Reference aid for trained providers — not a substitute for clinical judgment.",
+                    fontSize = 13.sp, color = appTextSecondary, lineHeight = 19.sp,
+                )
             }
-            Spacer(Modifier.height(3.dp))
-            MonoLabel("AHA Guidelines 2025", Color(0xFF0EA5E9))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Walkable resuscitation algorithms with live cycle timers, dose logging, and voice reminders. " +
-                    "Reference aid for trained providers — not a substitute for clinical judgment.",
-                fontSize = 13.sp, color = appTextSecondary, lineHeight = 19.sp,
-            )
         }
 
         activeSession?.let { active ->

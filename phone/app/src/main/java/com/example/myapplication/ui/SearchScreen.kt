@@ -306,12 +306,7 @@ private fun SourceScopeRow(state: SearchUiState) {
 
 @Composable
 private fun SearchHeader(installedSourceCount: Int) {
-    Surface(
-        color = appCard,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(SearchTestTags.Header),
-    ) {
+    MedosTopBarCard(testTag = SearchTestTags.Header) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
