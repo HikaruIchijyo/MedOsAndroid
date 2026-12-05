@@ -172,7 +172,7 @@ fun QbankScreen(
         }
     }
 
-    fun requestLeave(action: () -> Unit, prompt: Boolean = false) {
+    fun requestLeave(prompt: Boolean = false, action: () -> Unit) {
         val active = study
         if (active == null || active.isCompleted) {
             study = null
@@ -187,7 +187,7 @@ fun QbankScreen(
         }
     }
 
-    val currentRequestLeave by rememberUpdatedState<(()->Unit)->Unit> { action -> requestLeave(action) }
+    val currentRequestLeave by rememberUpdatedState<(()->Unit)->Unit> { action -> requestLeave(action = action) }
     val active = study != null || standaloneExhibit != null
     LaunchedEffect(active) { onActiveChange(active) }
     DisposableEffect(study?.id, study?.isCompleted) {
@@ -370,7 +370,7 @@ fun QbankScreen(
             showLabs -> showLabs = false
             showNavigator -> showNavigator = false
             showReferences -> showReferences = false
-            current != null -> requestLeave({}, prompt = true)
+            current != null -> requestLeave(prompt = true) {}
             routeBankId != null -> closeBankRoute()
         }
     }

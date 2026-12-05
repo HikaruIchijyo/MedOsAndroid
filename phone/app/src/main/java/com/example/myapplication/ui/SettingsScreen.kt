@@ -66,6 +66,7 @@ import com.example.myapplication.ui.theme.LightSurface
 import com.example.myapplication.ui.theme.MedRed
 import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
+import com.example.myapplication.ui.theme.appCard
 import com.example.myapplication.ui.theme.appCardBorder
 import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appOnSurface
