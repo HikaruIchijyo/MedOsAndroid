@@ -1,7 +1,10 @@
 package com.example.myapplication.ui
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,7 +34,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -187,12 +192,12 @@ fun StorageScreen(
             ModuleSource.values().forEach { source ->
                 val groups = sections[source].orEmpty()
                 if (groups.isEmpty()) return@forEach
-
                 item(key = "section-${source.name}") {
-                    SectionCard(source = source, groups = groups)
-                }
-                items(groups, key = { "${source.name}-" + it.rootPath + "/" + it.relativePath }) { group ->
-                    ModuleRow(group = group, onOffload = { confirmDelete = group })
+                    ModuleSourceSection(
+                        source = source,
+                        groups = groups,
+                        onOffload = { confirmDelete = it },
+                    )
                 }
             }
 
@@ -311,16 +316,29 @@ fun StorageScreen(
 }
 
 @Composable
-private fun SectionCard(source: ModuleSource, groups: List<ContentManager.Group>) {
+private fun ModuleSourceSection(
+    source: ModuleSource,
+    groups: List<ContentManager.Group>,
+    onOffload: (ContentManager.Group) -> Unit,
+) {
+    var expanded by rememberSaveable(source.name) { mutableStateOf(true) }
+    val iconStyle = AppSettings.iconStyle
     val icon = when (source) {
         ModuleSource.Bundled -> MedosIcon.Database
         ModuleSource.External -> MedosIcon.HardDrive
         ModuleSource.Imported -> MedosIcon.Upload
     }
-    MedosCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "modules-${source.name}")
+    MedosCard(testTag = "modules-section-${source.name.lowercase()}") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(
-                imageVector = medosIcon(icon, AppSettings.iconStyle),
+                imageVector = medosIcon(icon, iconStyle),
                 contentDescription = null,
                 tint = MedTeal,
                 modifier = Modifier.size(22.dp),
@@ -329,10 +347,28 @@ private fun SectionCard(source: ModuleSource, groups: List<ContentManager.Group>
             Column(Modifier.weight(1f)) {
                 Text(source.label, color = appOnSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(
-                    "${groups.size} pack${if (groups.size == 1) "" else "s"} · " +
+                    "${groups.size} module${if (groups.size == 1) "" else "s"} loaded · " +
                         ContentManager.humanSize(groups.sumOf { it.sizeBytes }),
-                    color = appTextSecondary, fontSize = 12.sp,
+                    color = appTextSecondary,
+                    fontSize = 12.sp,
                 )
+            }
+            Icon(
+                imageVector = medosIcon(MedosIcon.Expand, iconStyle),
+                contentDescription = if (expanded) "Collapse ${source.label}" else "Expand ${source.label}",
+                tint = appTextSecondary,
+                modifier = Modifier.rotate(rotation),
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                groups.forEach { group ->
+                    ModuleRow(group = group, onOffload = { onOffload(group) })
+                }
             }
         }
     }
@@ -340,6 +376,7 @@ private fun SectionCard(source: ModuleSource, groups: List<ContentManager.Group>
 
 @Composable
 private fun ModuleRow(group: ContentManager.Group, onOffload: () -> Unit) {
+    val iconStyle = AppSettings.iconStyle
     val icon = when {
         group.kind.startsWith("qbank") -> MedosIcon.Qbank
         group.kind == "books" -> MedosIcon.Library
@@ -355,25 +392,39 @@ private fun ModuleRow(group: ContentManager.Group, onOffload: () -> Unit) {
             append(group.key)
         }
     }
-    MedosCardRow(
-        title = group.label,
-        subtitle = subtitle,
-        icon = medosIcon(icon, AppSettings.iconStyle),
-        testTag = "modules-row-${group.key}",
-        trailing = {
+    Surface(
+        color = appCardInset,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().testTag("modules-row-${group.key}"),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = medosIcon(icon, iconStyle),
+                contentDescription = null,
+                tint = MedTeal,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(group.label, color = appOnSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(subtitle, color = appTextSecondary, fontSize = 12.sp)
+            }
             StatusChip("Installed", MedGreen)
             IconButton(
                 onClick = onOffload,
                 modifier = Modifier.testTag("modules-offload-${group.key}"),
             ) {
                 Icon(
-                    imageVector = medosIcon(MedosIcon.Trash, AppSettings.iconStyle),
+                    imageVector = medosIcon(MedosIcon.Trash, iconStyle),
                     contentDescription = "Offload ${group.label}",
                     tint = MedRed,
                 )
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
