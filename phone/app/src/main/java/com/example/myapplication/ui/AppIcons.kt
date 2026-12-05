@@ -41,7 +41,7 @@ import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Library
 import com.composables.icons.lucide.Lightbulb
-import com.composables.icons.lucide.List as LucideList
+import com.composables.icons.lucide.List
 import com.composables.icons.lucide.ListFilter
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LogOut
@@ -279,7 +279,7 @@ internal fun lucideIcon(icon: MedosIcon): ImageVector? = when (icon) {
     MedosIcon.FolderSearch -> Lucide.FolderSearch
     MedosIcon.Hint -> Lucide.Lightbulb
     MedosIcon.Mark -> Lucide.Bookmark
-    MedosIcon.List -> LucideList
+    MedosIcon.List -> Lucide.List
     MedosIcon.Play -> Lucide.Play
     MedosIcon.Pause -> Lucide.Pause
     MedosIcon.Timer -> Lucide.Timer

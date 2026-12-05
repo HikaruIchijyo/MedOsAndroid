@@ -46,6 +46,7 @@ import com.example.myapplication.ui.BottomNavItem
 import com.example.myapplication.ui.isPrimaryDestination
 import com.example.myapplication.ui.FloatingNavBar
 import com.example.myapplication.ui.Screen
+import com.example.myapplication.ui.MedosCardRow
 import com.example.myapplication.ui.MedosIcon
 import com.example.myapplication.ui.medosIcon
 import com.example.myapplication.ui.navIcon
