@@ -87,5 +87,6 @@ class AppSettingsTest {
         assertEquals("icon_style", AppSettings.KEY_ICON_STYLE)
         assertEquals("floating_nav", AppSettings.KEY_FLOATING_NAV)
         assertEquals("floating_controls", AppSettings.KEY_FLOATING_CONTROLS)
+        assertEquals("qbank_auto_save_leave", AppSettings.KEY_QBANK_AUTO_SAVE_LEAVE)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +72,15 @@ import com.example.myapplication.ui.theme.appTextSecondary
  * Theme is hoisted (the caller owns the persisted value); the remaining
  * preferences live in [AppSettings] and update the tree immediately.
  */
+private enum class SettingsCategory(val title: String, val subtitle: String, val icon: MedosIcon, val tag: String) {
+    Appearance("Appearance", "Theme and icon style", MedosIcon.Palette, "settings-category-appearance"),
+    Reading("Reading", "Text size and reader comfort", MedosIcon.BookOpen, "settings-category-reading"),
+    Navigation("Navigation", "Floating controls and movement", MedosIcon.LayoutGrid, "settings-category-navigation"),
+    Practice("Practice", "QBank behavior and block actions", MedosIcon.Qbank, "settings-category-practice"),
+    ContentDevice("Content & device", "Passwords and laptop connection", MedosIcon.Shield, "settings-category-content-device"),
+    About("About", "Version and build details", MedosIcon.Info, "settings-category-about"),
+}
+
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
@@ -76,236 +90,83 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    var category by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     val iconStyle = AppSettings.iconStyle
-    val floatingNav = AppSettings.floatingNav
-    val readerZoom = ReaderPrefs.textZoom
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(appBg)
+        modifier = modifier.fillMaxSize().background(appBg)
     ) {
         MedosScreenHeader(
-            title = "Settings",
-            subtitle = "Appearance, reading, navigation & device",
-            onBack = onBack,
+            title = category?.title ?: "Settings",
+            subtitle = category?.subtitle ?: "Choose a category",
+            onBack = { if (category != null) category = null else onBack() },
         )
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // ── Appearance ────────────────────────────────────────────────────
-            item { SettingsSectionLabel("Appearance") }
-            item {
-                MedosCard(Modifier.testTag("settings-section-appearance")) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = "Theme",
-                                color = appOnSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ThemeTile(
-                                    mode = ThemeMode.Light,
-                                    name = "Light",
-                                    subtitle = "Bright surfaces",
-                                    selected = themeMode == ThemeMode.Light,
-                                    tag = "settings-theme-light",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onThemeModeChange(ThemeMode.Light) }
-                                )
-                                ThemeTile(
-                                    mode = ThemeMode.Dark,
-                                    name = "Dark",
-                                    subtitle = "Low-light clinical",
-                                    selected = themeMode == ThemeMode.Dark,
-                                    tag = "settings-theme-dark",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onThemeModeChange(ThemeMode.Dark) }
-                                )
-                                ThemeTile(
-                                    mode = ThemeMode.Amoled,
-                                    name = "AMOLED",
-                                    subtitle = "True black",
-                                    selected = themeMode == ThemeMode.Amoled,
-                                    tag = "settings-theme-amoled",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onThemeModeChange(ThemeMode.Amoled) }
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = "Icons",
-                                color = appOnSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                IconStyleOption(
-                                    label = "Material",
-                                    style = IconStyle.Material,
-                                    selected = iconStyle == IconStyle.Material,
-                                    tag = "settings-icons-material",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { AppSettings.setIconStyle(context, IconStyle.Material) }
-                                )
-                                IconStyleOption(
-                                    label = "Lucide",
-                                    style = IconStyle.Lucide,
-                                    selected = iconStyle == IconStyle.Lucide,
-                                    tag = "settings-icons-lucide",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { AppSettings.setIconStyle(context, IconStyle.Lucide) }
-                                )
-                            }
-                            NavPreview(iconStyle = iconStyle)
-                            Text(
-                                text = "Navigation preview",
-                                color = appTextSecondary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            }
+        when (category) {
+            null -> SettingsCategoryList(iconStyle = iconStyle, onOpen = { category = it })
+            SettingsCategory.Appearance -> AppearanceSettings(themeMode, onThemeModeChange, iconStyle)
+            SettingsCategory.Reading -> ReadingSettings(iconStyle)
+            SettingsCategory.Navigation -> NavigationSettings()
+            SettingsCategory.Practice -> PracticeSettings()
+            SettingsCategory.ContentDevice -> ContentDeviceSettings(iconStyle, onOpenContentPasswords, onOpenLaptopConnection)
+            SettingsCategory.About -> AboutSettings()
+        }
+    }
+}
 
-            // ── Reading ───────────────────────────────────────────────────────
-            item { SettingsSectionLabel("Reading") }
-            item {
-                MedosCard(Modifier.testTag("settings-section-reading")) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(medosIcon(MedosIcon.Type, iconStyle), null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Reader text size",
-                                color = appOnSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Applies to all articles & explanations",
-                                color = appTextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                        IconButton(
-                            enabled = readerZoom > ReaderPrefs.MIN_ZOOM,
-                            onClick = {
-                                ReaderPrefs.setTextZoom(context, readerZoom - ReaderPrefs.STEP)
-                            },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Text(
-                                text = "A−",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 15.sp
-                            )
-                        }
-                        Text(
-                            text = "$readerZoom%",
-                            color = appOnSurface,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(
-                            enabled = readerZoom < ReaderPrefs.MAX_ZOOM,
-                            onClick = {
-                                ReaderPrefs.setTextZoom(context, readerZoom + ReaderPrefs.STEP)
-                            },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Text(
-                                text = "A+",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 17.sp
-                            )
-                        }
-                    }
-                }
+@Composable
+private fun SettingsCategoryList(iconStyle: IconStyle, onOpen: (SettingsCategory) -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            MedosCard {
+                Text("MedOS settings", color = appOnSurface, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Open a category to change its options.", color = appTextSecondary, fontSize = 13.sp)
             }
+        }
+        items(SettingsCategory.values().size) { index ->
+            val category = SettingsCategory.values()[index]
+            MedosCardRow(
+                title = category.title,
+                subtitle = category.subtitle,
+                icon = medosIcon(category.icon, iconStyle),
+                onClick = { onOpen(category) },
+                testTag = category.tag,
+                trailing = {
+                    Icon(imageVector = medosIcon(MedosIcon.ChevronRight, iconStyle), contentDescription = null, tint = appTextSecondary)
+                },
+            )
+        }
+    }
+}
 
-            // ── Navigation ────────────────────────────────────────────────────
-            item { SettingsSectionLabel("Navigation") }
-            item {
-                MedosCard(Modifier.testTag("settings-section-navigation")) {
+@Composable
+private fun AppearanceSettings(themeMode: ThemeMode, onThemeModeChange: (ThemeMode) -> Unit, iconStyle: IconStyle) {
+    val context = LocalContext.current
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            MedosCard(Modifier.testTag("settings-section-appearance")) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsSwitchRow(
-                            title = "Floating navigation",
-                            subtitle = "A floating pill at the bottom of the screen",
-                            checked = floatingNav,
-                            tag = "settings-floating-nav",
-                            onCheckedChange = { AppSettings.setFloatingNav(context, it) }
-                        )
-                        if (floatingNav) {
-                            SettingsSwitchRow(
-                                title = "Floating bottom controls",
-                                subtitle = "Lift Q-Bank start and answer controls above the page",
-                                checked = AppSettings.floatingControls,
-                                tag = "settings-floating-controls",
-                                onCheckedChange = { AppSettings.setFloatingControls(context, it) }
-                            )
+                        Text(text = "Theme", color = appOnSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ThemeTile(mode = ThemeMode.Light, name = "Light", subtitle = "Bright surfaces", selected = themeMode == ThemeMode.Light, tag = "settings-theme-light", modifier = Modifier.weight(1f), onClick = { onThemeModeChange(ThemeMode.Light) })
+                            ThemeTile(mode = ThemeMode.Dark, name = "Dark", subtitle = "Low-light clinical", selected = themeMode == ThemeMode.Dark, tag = "settings-theme-dark", modifier = Modifier.weight(1f), onClick = { onThemeModeChange(ThemeMode.Dark) })
+                            ThemeTile(mode = ThemeMode.Amoled, name = "AMOLED", subtitle = "True black", selected = themeMode == ThemeMode.Amoled, tag = "settings-theme-amoled", modifier = Modifier.weight(1f), onClick = { onThemeModeChange(ThemeMode.Amoled) })
                         }
                     }
-                }
-            }
-
-            // ── Content & device ──────────────────────────────────────────────
-            item { SettingsSectionLabel("Content & device") }
-            item {
-                MedosCard(Modifier.testTag("settings-section-content-device")) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsActionRow(
-                            title = "Content passwords",
-                            subtitle = "Manage passwords for encrypted items",
-                            tag = "settings-content-passwords",
-                            icon = medosIcon(MedosIcon.Lock, iconStyle),
-                            onClick = onOpenContentPasswords
-                        )
-                        SettingsActionRow(
-                            title = "Laptop connection",
-                            subtitle = "Pair your phone and check the desktop connection",
-                            tag = "settings-laptop-connection",
-                            icon = medosIcon(MedosIcon.Monitor, iconStyle),
-                            onClick = onOpenLaptopConnection
-                        )
-                    }
-                }
-            }
-
-            // ── About ─────────────────────────────────────────────────────────
-            item { SettingsSectionLabel("About") }
-            item {
-                MedosCard(Modifier.testTag("settings-section-about")) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "MedOS",
-                            color = appOnSurface,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "Version ${BuildConfig.VERSION_NAME}",
-                            color = appTextSecondary,
-                            fontSize = 13.sp
-                        )
+                        Text(text = "Icons", color = appOnSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            IconStyleOption(label = "Material", style = IconStyle.Material, selected = iconStyle == IconStyle.Material, tag = "settings-icons-material", modifier = Modifier.weight(1f), onClick = { AppSettings.setIconStyle(context, IconStyle.Material) })
+                            IconStyleOption(label = "Lucide", style = IconStyle.Lucide, selected = iconStyle == IconStyle.Lucide, tag = "settings-icons-lucide", modifier = Modifier.weight(1f), onClick = { AppSettings.setIconStyle(context, IconStyle.Lucide) })
+                        }
+                        NavPreview(iconStyle = iconStyle)
+                        Text(text = "Navigation preview", color = appTextSecondary, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -314,15 +175,95 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
-    Text(
-        text = text,
-        color = appTextSecondary,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.6.sp,
-        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp)
-    )
+private fun ReadingSettings(iconStyle: IconStyle) {
+    val context = LocalContext.current
+    val readerZoom = ReaderPrefs.textZoom
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            MedosCard(Modifier.testTag("settings-section-reading")) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(medosIcon(MedosIcon.Type, iconStyle), null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Reader text size", color = appOnSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Applies to all articles & explanations", color = appTextSecondary, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = { ReaderPrefs.setZoom(context, readerZoom - 10) }, modifier = Modifier.size(48.dp).testTag("settings-reader-zoom-out")) {
+                        Icon(medosIcon(MedosIcon.Minus, iconStyle), "Decrease text size", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(text = "$readerZoom%", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(52.dp), textAlign = TextAlign.Center)
+                    IconButton(onClick = { ReaderPrefs.setZoom(context, readerZoom + 10) }, modifier = Modifier.size(48.dp).testTag("settings-reader-zoom-in")) {
+                        Icon(medosIcon(MedosIcon.Plus, iconStyle), "Increase text size", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationSettings() {
+    val context = LocalContext.current
+    val floatingNav = AppSettings.floatingNav
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            MedosCard(Modifier.testTag("settings-section-navigation")) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SettingsSwitchRow(title = "Floating navigation", subtitle = "Pill bar that hovers above content (requires restart)", checked = floatingNav, tag = "settings-floating-nav", onCheckedChange = { AppSettings.setFloatingNav(context, it) })
+                    SettingsSwitchRow(title = "Floating bottom controls", subtitle = if (floatingNav) "Shows floating Prev / Next and related bottom controls" else "Turn on Floating navigation to use floating bottom controls", checked = effectiveFloatingControls(floatingNav, AppSettings.floatingControls), tag = "settings-floating-controls", onCheckedChange = { if (floatingNav) AppSettings.setFloatingControls(context, it) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PracticeSettings() {
+    val context = LocalContext.current
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            MedosCard(Modifier.testTag("settings-section-practice")) {
+                SettingsSwitchRow(
+                    title = "Auto-save on end or exit",
+                    subtitle = "Save block progress automatically when you end a block or swipe back",
+                    checked = AppSettings.qbankAutoSaveOnLeave,
+                    tag = "settings-qbank-auto-save-leave",
+                    onCheckedChange = { AppSettings.setQbankAutoSaveOnLeave(context, it) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContentDeviceSettings(iconStyle: IconStyle, onOpenContentPasswords: () -> Unit, onOpenLaptopConnection: () -> Unit) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            MedosCard(Modifier.testTag("settings-section-content-device")) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsActionRow(title = "Content passwords", subtitle = "Manage passwords for encrypted items", tag = "settings-content-passwords", icon = medosIcon(MedosIcon.Lock, iconStyle), onClick = onOpenContentPasswords)
+                    SettingsActionRow(title = "Laptop connection", subtitle = "Pair your phone and check the desktop connection", tag = "settings-laptop-connection", icon = medosIcon(MedosIcon.Monitor, iconStyle), onClick = onOpenLaptopConnection)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutSettings() {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            MedosCard(Modifier.testTag("settings-section-about")) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(text = "MedOS", color = appOnSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    SettingsAboutRow("Version", BuildConfig.VERSION_NAME)
+                    SettingsAboutRow("Build", BuildConfig.VERSION_CODE.toString())
+                    SettingsAboutRow("Channel", "GitHub Actions prerelease")
+                    Text(text = "Medical reference & study companion", color = appTextSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+    }
 }
 
 @Composable
