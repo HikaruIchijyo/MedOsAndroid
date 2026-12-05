@@ -118,9 +118,52 @@ class MainNavigationStateTest {
     }
 
     @Test
-    fun compact_primary_navigation_keeps_qbank_directly_accessible_and_calculators_in_more() {
-        val compact = mainNavigationItems(wide = false)
-        val expanded = mainNavigationItems(wide = true)
+    fun configured_navigation_can_replace_clinical_with_calculators() {
+        val items = mainNavigationItems(listOf("Home", "Search", "Qbank", "Calculators", "More"))
+
+        assertEquals(
+            listOf(
+                BottomNavItem.Home,
+                BottomNavItem.Search,
+                BottomNavItem.Qbank,
+                BottomNavItem.Calculators,
+                BottomNavItem.More,
+            ),
+            items,
+        )
+        assertTrue(
+            shouldShowPrimaryNavigation(
+                readerImmersive = false,
+                aclsCodeRunning = false,
+                currentScreen = Screen.Calculators,
+                primaryScreens = items.map { it.screen }.toSet(),
+            ),
+        )
+        assertFalse(
+            shouldShowPrimaryNavigation(
+                readerImmersive = false,
+                aclsCodeRunning = false,
+                currentScreen = Screen.Clinical,
+                primaryScreens = items.map { it.screen }.toSet(),
+            ),
+        )
+    }
+
+    @Test
+    fun configured_navigation_keeps_unknown_names_out_and_never_ends_up_empty() {
+        val cleaned = mainNavigationItems(listOf("Home", "Nope", "Home", " Logs "))
+        assertEquals(listOf(Screen.Home, Screen.Logs), cleaned.map { it.screen })
+
+        val empty = mainNavigationItems(emptyList())
+        assertEquals(
+            listOf(Screen.Home, Screen.Search, Screen.Qbank, Screen.Clinical, Screen.More),
+            empty.map { it.screen },
+        )
+    }
+
+    @Test
+    fun default_navigation_keeps_qbank_directly_accessible_and_calculators_in_more() {
+        val items = mainNavigationItems()
 
         assertEquals(
             listOf(
@@ -130,10 +173,9 @@ class MainNavigationStateTest {
                 BottomNavItem.Clinical,
                 BottomNavItem.More,
             ),
-            compact,
+            items,
         )
-        assertEquals(5, expanded.size)
-        assertTrue(BottomNavItem.Qbank in expanded)
+        assertTrue(BottomNavItem.Qbank in items)
         assertFalse(
             isMainNavigationItemSelected(
                 item = BottomNavItem.More,
@@ -150,5 +192,36 @@ class MainNavigationStateTest {
         )
         assertTrue(isMainNavigationItemSelected(BottomNavItem.More, Screen.Calculators, compact = true))
         assertTrue(isMainNavigationItemSelected(BottomNavItem.Qbank, Screen.Qbank, compact = true))
+    }
+
+    @Test
+    fun pinning_a_more_destination_selects_its_own_tab_not_more() {
+        val pinned = setOf(Screen.Home, Screen.Calculators, Screen.More)
+
+        assertTrue(
+            isMainNavigationItemSelected(
+                item = BottomNavItem.Calculators,
+                currentScreen = Screen.Calculators,
+                compact = true,
+                pinnedScreens = pinned,
+            ),
+        )
+        assertFalse(
+            isMainNavigationItemSelected(
+                item = BottomNavItem.More,
+                currentScreen = Screen.Calculators,
+                compact = true,
+                pinnedScreens = pinned,
+            ),
+        )
+        // A More destination that is still only in the sheet keeps More lit.
+        assertTrue(
+            isMainNavigationItemSelected(
+                item = BottomNavItem.More,
+                currentScreen = Screen.FirstAid,
+                compact = true,
+                pinnedScreens = pinned,
+            ),
+        )
     }
 }

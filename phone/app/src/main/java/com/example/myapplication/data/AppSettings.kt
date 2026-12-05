@@ -23,13 +23,20 @@ object AppSettings {
     const val KEY_FLOATING_NAV = "floating_nav"           // Boolean
     const val KEY_FLOATING_CONTROLS = "floating_controls" // Boolean
     const val KEY_QBANK_AUTO_SAVE_LEAVE = "qbank_auto_save_leave" // Boolean, default ON
+    const val KEY_BOTTOM_NAV = "bottom_nav"               // Comma-separated Screen names
     private const val LEGACY_KEY_DARK = "dark_theme"      // Boolean, read once
+
+    /** The five tabs a fresh install starts with. */
+    val DEFAULT_BOTTOM_NAV: List<String> = listOf("Home", "Search", "Qbank", "Clinical", "More")
 
     var themeMode by mutableStateOf(ThemeMode.Dark); private set
     var iconStyle by mutableStateOf(IconStyle.Material); private set
     var floatingNav by mutableStateOf(true); private set
     var floatingControls by mutableStateOf(true); private set
     var qbankAutoSaveOnLeave by mutableStateOf(true); private set
+
+    /** Screen names in the order they appear in the primary navigation. */
+    var bottomNavScreens by mutableStateOf(DEFAULT_BOTTOM_NAV); private set
 
     /** Reads the stored preferences and migrates the legacy boolean exactly once. */
     fun init(context: Context) {
@@ -49,6 +56,7 @@ object AppSettings {
         floatingNav = prefs.getBoolean(KEY_FLOATING_NAV, true)
         floatingControls = prefs.getBoolean(KEY_FLOATING_CONTROLS, true)
         qbankAutoSaveOnLeave = prefs.getBoolean(KEY_QBANK_AUTO_SAVE_LEAVE, true)
+        bottomNavScreens = bottomNavFromStored(prefs.getString(KEY_BOTTOM_NAV, null))
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
@@ -75,6 +83,16 @@ object AppSettings {
         qbankAutoSaveOnLeave = enabled
         prefs(context).edit().putBoolean(KEY_QBANK_AUTO_SAVE_LEAVE, enabled).apply()
     }
+
+    /** Replaces the primary navigation with [screens] (Screen names); an empty list resets it. */
+    fun setBottomNavScreens(context: Context, screens: List<String>) {
+        val cleaned = normalizeBottomNav(screens)
+        bottomNavScreens = if (cleaned.isEmpty()) DEFAULT_BOTTOM_NAV else cleaned
+        prefs(context).edit().putString(KEY_BOTTOM_NAV, bottomNavScreens.joinToString(",")).apply()
+    }
+
+    /** Puts every screen back into the fresh-install order. */
+    fun resetBottomNavScreens(context: Context) = setBottomNavScreens(context, DEFAULT_BOTTOM_NAV)
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -115,3 +133,13 @@ internal fun iconStyleFromStored(raw: String?): IconStyle =
 /** Floating bottom controls are only meaningful while floating navigation is on. */
 internal fun effectiveFloatingControls(floatingNav: Boolean, floatingControls: Boolean): Boolean =
     floatingNav && floatingControls
+
+/** Trims, drops blanks, and keeps the first occurrence of each screen name. */
+internal fun normalizeBottomNav(raw: List<String>): List<String> =
+    raw.map(String::trim).filter(String::isNotEmpty).distinct()
+
+/** Parses the stored navigation list, falling back to the shipped tabs when absent. */
+internal fun bottomNavFromStored(raw: String?): List<String> {
+    val parsed = raw?.split(',')?.let(::normalizeBottomNav).orEmpty()
+    return parsed.ifEmpty { AppSettings.DEFAULT_BOTTOM_NAV }
+}

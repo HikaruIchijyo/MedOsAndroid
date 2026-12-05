@@ -79,6 +79,30 @@ class AppSettingsTest {
         assertFalse(effectiveFloatingControls(floatingNav = true, floatingControls = false))
     }
 
+    // ── Bottom navigation ────────────────────────────────────────────────────
+
+    @Test
+    fun stored_bottom_nav_parses_cleans_and_deduplicates() {
+        assertEquals(
+            listOf("Home", "Calculators", "More"),
+            bottomNavFromStored(" Home ,Calculators,, More ,Home "),
+        )
+    }
+
+    @Test
+    fun missing_or_blank_bottom_nav_falls_back_to_the_shipped_tabs() {
+        assertEquals(AppSettings.DEFAULT_BOTTOM_NAV, bottomNavFromStored(null))
+        assertEquals(AppSettings.DEFAULT_BOTTOM_NAV, bottomNavFromStored("  ,  "))
+    }
+
+    @Test
+    fun normalize_bottom_nav_keeps_the_first_occurrence_in_order() {
+        assertEquals(
+            listOf("Qbank", "Home"),
+            normalizeBottomNav(listOf(" Qbank ", "", "Home", "Qbank")),
+        )
+    }
+
     // ── Stored keys are a contract with previous installs ────────────────────
 
     @Test
@@ -88,5 +112,6 @@ class AppSettingsTest {
         assertEquals("floating_nav", AppSettings.KEY_FLOATING_NAV)
         assertEquals("floating_controls", AppSettings.KEY_FLOATING_CONTROLS)
         assertEquals("qbank_auto_save_leave", AppSettings.KEY_QBANK_AUTO_SAVE_LEAVE)
+        assertEquals("bottom_nav", AppSettings.KEY_BOTTOM_NAV)
     }
 }

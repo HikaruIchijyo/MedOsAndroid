@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,7 @@ import com.example.myapplication.ui.theme.DarkBg
 import com.example.myapplication.ui.theme.DarkSurface
 import com.example.myapplication.ui.theme.LightBg
 import com.example.myapplication.ui.theme.LightSurface
+import com.example.myapplication.ui.theme.MedRed
 import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appCardBorder
@@ -210,6 +213,8 @@ private fun ReadingSettings(iconStyle: IconStyle) {
 private fun NavigationSettings() {
     val context = LocalContext.current
     val floatingNav = AppSettings.floatingNav
+    val tabs = AppSettings.bottomNavScreens
+    var showAddTab by rememberSaveable { mutableStateOf(false) }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             MedosCard(Modifier.testTag("settings-section-navigation")) {
@@ -219,6 +224,83 @@ private fun NavigationSettings() {
                 }
             }
         }
+        item {
+            MedosCard(Modifier.testTag("settings-nav-tabs-intro")) {
+                Text("Bottom navigation", color = appOnSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Choose the tabs you actually use. Remove one and add any module with a screen, like Calculators.",
+                    color = appTextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+        items(tabs.size) { index ->
+            val name = tabs[index]
+            val screen = Screen.entries.firstOrNull { it.name == name } ?: return@items
+            val item = bottomNavItemFor(screen)
+            MedosCardRow(
+                title = item.title,
+                subtitle = if (screen == Screen.More) "Opens the extra destinations sheet" else null,
+                icon = navIcon(item, AppSettings.iconStyle, selected = true),
+                modifier = Modifier.testTag("settings-nav-tab-$name"),
+                trailing = {
+                    TextButton(
+                        onClick = {
+                            AppSettings.setBottomNavScreens(context, tabs.filterNot { it == name })
+                        },
+                        enabled = tabs.size > 1,
+                        modifier = Modifier.testTag("settings-nav-remove-$name"),
+                    ) { Text("Remove", fontSize = 12.sp, color = if (tabs.size > 1) MedRed else appTextSecondary) }
+                },
+            )
+        }
+        item {
+            MedosCard(Modifier.testTag("settings-nav-actions")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { showAddTab = true },
+                        modifier = Modifier.weight(1f).testTag("settings-nav-add"),
+                    ) { Text("Add a tab", fontWeight = FontWeight.SemiBold) }
+                    TextButton(
+                        onClick = { AppSettings.resetBottomNavScreens(context) },
+                        modifier = Modifier.weight(1f).testTag("settings-nav-reset"),
+                    ) { Text("Reset", color = appTextSecondary) }
+                }
+            }
+        }
+    }
+
+    if (showAddTab) {
+        val available = Screen.entries.filter { screen -> tabs.none { it == screen.name } }
+        AlertDialog(
+            onDismissRequest = { showAddTab = false },
+            containerColor = appCard,
+            title = { Text("Add a tab", color = appOnSurface) },
+            text = {
+                if (available.isEmpty()) {
+                    Text("Every screen is already in the bar.", color = appTextSecondary)
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(available) { screen ->
+                            val item = bottomNavItemFor(screen)
+                            MedosCardRow(
+                                title = item.title,
+                                icon = navIcon(item, AppSettings.iconStyle, selected = true),
+                                testTag = "settings-nav-add-${screen.name}",
+                                onClick = {
+                                    AppSettings.setBottomNavScreens(context, tabs + screen.name)
+                                    showAddTab = false
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddTab = false }) { Text("Close", color = appTextSecondary) }
+            },
+        )
     }
 }
 

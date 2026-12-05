@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.myapplication.ui.BottomNavItem
+import com.example.myapplication.ui.PRIMARY_SCREENS
+import com.example.myapplication.ui.bottomNavItemFor
 import com.example.myapplication.ui.isPrimaryDestination
 import com.example.myapplication.ui.FloatingNavBar
 import com.example.myapplication.ui.Screen
@@ -234,9 +236,10 @@ internal fun shouldShowPrimaryNavigation(
     aclsCodeRunning: Boolean,
     qbankActive: Boolean = false,
     currentScreen: Screen? = null,
+    primaryScreens: Set<Screen> = PRIMARY_SCREENS,
 ): Boolean =
     !readerImmersive && !aclsCodeRunning && !qbankActive &&
-        (currentScreen == null || isPrimaryDestination(currentScreen))
+        (currentScreen == null || currentScreen in primaryScreens)
 
 internal data class MainNavigationState(
     val currentScreen: Screen = Screen.Qbank,
@@ -364,12 +367,13 @@ internal class MainReaderTargets(
     }
 }
 
-internal fun mainNavigationItems(wide: Boolean): List<BottomNavItem> = buildList {
-    add(BottomNavItem.Home)
-    add(BottomNavItem.Search)
-    add(BottomNavItem.Qbank)
-    add(BottomNavItem.Clinical)
-    add(BottomNavItem.More)
+internal fun mainNavigationItems(screenNames: List<String> = AppSettings.DEFAULT_BOTTOM_NAV): List<BottomNavItem> {
+    val items = screenNames
+        .map(String::trim)
+        .mapNotNull { name -> Screen.entries.firstOrNull { it.name == name } }
+        .distinct()
+        .map(::bottomNavItemFor)
+    return items.ifEmpty { AppSettings.DEFAULT_BOTTOM_NAV.map { bottomNavItemFor(Screen.valueOf(it)) } }
 }
 
 private val MORE_DESTINATIONS = setOf(
@@ -389,8 +393,11 @@ internal fun isMainNavigationItemSelected(
     item: BottomNavItem,
     currentScreen: Screen,
     compact: Boolean,
+    pinnedScreens: Set<Screen> = emptySet(),
 ): Boolean = when (item.screen) {
-    Screen.More -> currentScreen in MORE_DESTINATIONS
+    // More owns the destinations that only live in its sheet; a screen the user pinned
+    // as its own tab marks that tab, not More.
+    Screen.More -> currentScreen in MORE_DESTINATIONS && currentScreen !in (pinnedScreens - Screen.More)
     else -> currentScreen == item.screen
 }
 
@@ -876,12 +883,14 @@ fun MedOSAppMain(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         val expanded = maxWidth >= 840.dp
-        val navItems = mainNavigationItems(wide)
+        val navItems = mainNavigationItems(AppSettings.bottomNavScreens)
+        val primaryScreens = navItems.mapTo(mutableSetOf()) { it.screen }
         val showPrimaryNavigation = shouldShowPrimaryNavigation(
             readerImmersive = readerImmersive,
             aclsCodeRunning = aclsCodeRunning,
             qbankActive = qbankActive,
             currentScreen = currentScreen,
+            primaryScreens = primaryScreens,
         )
         val floatingNavOn = AppSettings.floatingNav
         val useFloatingNav = !wide && showPrimaryNavigation && floatingNavOn
@@ -910,6 +919,7 @@ fun MedOSAppMain(
                                 item = item,
                                 currentScreen = currentScreen,
                                 compact = true,
+                                pinnedScreens = primaryScreens,
                             )
                             val accent = accentFor(item.screen)
                             NavigationBarItem(
@@ -953,6 +963,7 @@ fun MedOSAppMain(
                             item = item,
                             currentScreen = currentScreen,
                             compact = false,
+                            pinnedScreens = primaryScreens,
                         )
                         val accent = accentFor(item.screen)
                         NavigationRailItem(
@@ -983,7 +994,9 @@ fun MedOSAppMain(
         if (useFloatingNav) {
             FloatingNavBar(
                 items = navItems,
-                selected = { isMainNavigationItemSelected(it, currentScreen, compact = true) },
+                selected = {
+                    isMainNavigationItemSelected(it, currentScreen, compact = true, pinnedScreens = primaryScreens)
+                },
                 iconStyle = AppSettings.iconStyle,
                 onSelect = { onNavClick(it) },
                 modifier = Modifier.align(Alignment.BottomCenter),
