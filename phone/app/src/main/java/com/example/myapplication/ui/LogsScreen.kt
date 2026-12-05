@@ -1,6 +1,9 @@
 package com.example.myapplication.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
@@ -37,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.AppLog
@@ -44,14 +50,15 @@ import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.ContentManager
 import com.example.myapplication.data.IconStyle
 import com.example.myapplication.data.ThemeMode
-import com.example.myapplication.ui.theme.appBg
-import com.example.myapplication.ui.theme.appCard
-import com.example.myapplication.ui.theme.appCardInset
-import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appTextSecondary
 import com.example.myapplication.ui.theme.MedOrange
 import com.example.myapplication.ui.theme.MedRed
 import com.example.myapplication.ui.theme.MedTeal
+import com.example.myapplication.ui.theme.appBg
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardBorder
+import com.example.myapplication.ui.theme.appCardInset
+import com.example.myapplication.ui.theme.appOnSurface
+import com.example.myapplication.ui.theme.appTextSecondary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,9 +71,11 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val version by AppLog.changes.collectAsState()
     val snapshot = remember(version) { AppLog.snapshotWithCounts() }
     val entries = snapshot.entries
-    var selectedLevel by remember { mutableStateOf<AppLog.LogLevel?>(null) }
+    // The noisy levels stay hidden until the reader asks for them.
+    var selectedLevels by remember { mutableStateOf(DEFAULT_LOG_LEVELS) }
     var confirmClear by remember { mutableStateOf(false) }
     var copiedCount by remember { mutableStateOf<Int?>(null) }
+    var copiedSingle by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val formatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
@@ -81,8 +90,14 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         inventory.groupingBy { moduleSource(context, it).label }.eachCount()
     }
 
-    val visibleEntries = remember(entries, selectedLevel) {
-        selectedLevel?.let { chosen -> entries.filter { it.level.toLogLevel() == chosen } } ?: entries
+    val visibleEntries = remember(entries, selectedLevels) {
+        entries.filter { it.level.toLogLevel() in selectedLevels }
+    }
+
+    fun copyCountLabel(count: Int): String = when (count) {
+        0 -> "Nothing to copy"
+        1 -> "Copied 1 entry"
+        else -> "Copied $count entries"
     }
 
     fun formatLine(entry: AppLog.Entry): String = buildString {
@@ -106,6 +121,7 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     onClick = {
                         clipboard.setText(AnnotatedString(visibleEntries.joinToString("\n", transform = ::formatLine)))
                         copiedCount = visibleEntries.size
+                        copiedSingle = false
                     },
                     enabled = visibleEntries.isNotEmpty(),
                     modifier = Modifier.testTag("logs-copy"),
@@ -163,15 +179,19 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 ) {
                     LogFilterChip(
                         label = "All ${entries.size}",
-                        selected = selectedLevel == null,
-                        onClick = { selectedLevel = null },
+                        selected = selectedLevels.size == AppLog.LogLevel.values().size,
+                        onClick = { selectedLevels = AppLog.LogLevel.values().toSet() },
                     )
                     AppLog.LogLevel.values().forEach { level ->
                         LogFilterChip(
                             label = "${level.label} ${snapshot.levelCounts[level] ?: 0}",
-                            selected = selectedLevel == level,
+                            selected = level in selectedLevels,
                             onClick = {
-                                selectedLevel = if (selectedLevel == level) null else level
+                                selectedLevels = if (level in selectedLevels) {
+                                    selectedLevels - level
+                                } else {
+                                    selectedLevels + level
+                                }
                             },
                         )
                     }
@@ -181,7 +201,7 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             copiedCount?.let { count ->
                 item(key = "logs-copied") {
                     Text(
-                        text = if (count == 0) "Nothing to copy" else "Copied $count entries",
+                        text = if (copiedSingle && count == 1) "Copied this entry" else copyCountLabel(count),
                         color = appTextSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -203,47 +223,35 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 item(key = "logs-filter-empty") {
                     MedosCard {
                         Text(
-                            text = "No ${selectedLevel?.label.orEmpty()} entries in this session.",
+                            text = if (selectedLevels.isEmpty()) {
+                                "No levels selected. Pick one above."
+                            } else {
+                                "No ${selectedLevels.sortedBy { it.ordinal }.joinToString(" + ") { it.label }} entries in this session."
+                            },
                             color = appTextSecondary,
                             fontSize = 13.sp,
                         )
                     }
                 }
             } else {
-                itemsIndexed(visibleEntries) { index, entry ->
-                    SelectionContainer {
-                        MedosCardRow(
-                            title = entry.tag,
-                            testTag = "logs-entry-$index",
-                            trailing = {
-                                Column(horizontalAlignment = Alignment.End) {
-                                    LevelChip(entry.level)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = formatter.format(Date(entry.timeMs)),
-                                        color = appTextSecondary,
-                                        fontSize = 10.sp,
-                                    )
-                                }
-                            },
-                        ) {
-                            Text(
-                                text = entry.message,
-                                color = appOnSurface,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                            )
-                            entry.throwable?.let { trace ->
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = trace,
-                                    color = appTextSecondary,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                        }
-                    }
+                itemsIndexed(visibleEntries, key = { index, entry -> "logs-${entry.timeMs}-$index" }) { index, entry ->
+                    var expanded by remember(entry.timeMs, entry.tag, entry.message) { mutableStateOf(false) }
+                    val collapsible = entry.message.length > COLLAPSE_CHARS ||
+                        entry.message.lineSequence().count() > COLLAPSE_LINES ||
+                        entry.throwable != null
+                    LogEntryCard(
+                        entry = entry,
+                        time = formatter.format(Date(entry.timeMs)),
+                        expanded = expanded,
+                        collapsible = collapsible,
+                        testTag = "logs-entry-$index",
+                        onToggle = { expanded = !expanded },
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(formatLine(entry)))
+                            copiedCount = 1
+                            copiedSingle = true
+                        },
+                    )
                 }
             }
         }
@@ -268,6 +276,93 @@ fun LogsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 TextButton(onClick = { confirmClear = false }) { Text("Cancel", color = appTextSecondary) }
             },
         )
+    }
+}
+
+private val DEFAULT_LOG_LEVELS = setOf(AppLog.LogLevel.INFO, AppLog.LogLevel.ERROR)
+private const val COLLAPSE_CHARS = 240
+private const val COLLAPSE_LINES = 4
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LogEntryCard(
+    entry: AppLog.Entry,
+    time: String,
+    expanded: Boolean,
+    collapsible: Boolean,
+    testTag: String,
+    onToggle: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val showEverything = !collapsible || expanded
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .combinedClickable(
+                onClick = { if (collapsible) onToggle() },
+                onLongClick = onCopy,
+            ),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = appCard, contentColor = appOnSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, appCardBorder),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = entry.tag,
+                    color = appOnSurface,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Column(horizontalAlignment = Alignment.End) {
+                    LevelChip(entry.level)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = time,
+                        color = appTextSecondary,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = entry.message,
+                color = appOnSurface,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                maxLines = if (showEverything) Int.MAX_VALUE else COLLAPSE_LINES,
+                overflow = if (showEverything) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
+            if (showEverything) {
+                entry.throwable?.let { trace ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = trace,
+                        color = appTextSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+            if (collapsible) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (expanded) "Show less" else "Show all",
+                    color = MedTeal,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }
 
