@@ -41,6 +41,7 @@ fun GlossaryBottomSheet(
     onConceptLinkClicked: (source: String, id: String) -> Unit
 ) {
     val context = LocalContext.current
+    val iconStyle = AppSettings.iconStyle
     var glossaryTerm by remember { mutableStateOf<GlossaryTerm?>(null) }
     var conceptLinks by remember { mutableStateOf<List<ConceptLink>>(emptyList()) }
     var umlsConcept by remember { mutableStateOf<UmlsRepository.UmlsConcept?>(null) }

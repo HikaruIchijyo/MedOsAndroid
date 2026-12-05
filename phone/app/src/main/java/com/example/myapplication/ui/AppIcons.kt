@@ -145,6 +145,7 @@ enum class MedosIcon {
     Minus,
     Plus,
     CheckCircle,
+    Circle,
     Cancel,
     ChevronLeft,
     MoreVert,
@@ -241,6 +242,7 @@ internal fun materialIcon(icon: MedosIcon, selected: Boolean): ImageVector = whe
     MedosIcon.Flag -> if (selected) Icons.Filled.Flag else Icons.Outlined.Flag
     MedosIcon.Minus -> if (selected) Icons.Filled.Remove else Icons.Outlined.Remove
     MedosIcon.Plus -> if (selected) Icons.Filled.Add else Icons.Outlined.Add
+    MedosIcon.Circle -> if (selected) Icons.Filled.RadioButtonUnchecked else Icons.Outlined.RadioButtonUnchecked
     MedosIcon.CheckCircle -> if (selected) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle
     MedosIcon.Cancel -> if (selected) Icons.Filled.Cancel else Icons.Outlined.Cancel
     MedosIcon.ChevronLeft -> if (selected) Icons.Filled.NavigateBefore else Icons.Outlined.NavigateBefore
@@ -316,6 +318,7 @@ internal fun lucideIcon(icon: MedosIcon): ImageVector? = when (icon) {
     MedosIcon.Flag -> Lucide.Flag
     MedosIcon.Minus -> Lucide.Minus
     MedosIcon.Plus -> Lucide.Plus
+    MedosIcon.Circle -> Lucide.Circle
     MedosIcon.CheckCircle -> Lucide.CircleCheck
     MedosIcon.Cancel -> Lucide.CircleX
     MedosIcon.ChevronLeft -> Lucide.ChevronLeft
