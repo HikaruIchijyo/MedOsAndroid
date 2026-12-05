@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
@@ -25,9 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,7 +94,7 @@ fun AclsHelpView(sound: AclsSound, modifier: Modifier = Modifier) {
                     .padding(vertical = 18.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Call, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                Icon(medosIcon(MedosIcon.Phone, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(12.dp))
                 Text("CALL 112", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
             }
@@ -125,7 +123,7 @@ fun AclsHelpView(sound: AclsSound, modifier: Modifier = Modifier) {
                     .padding(vertical = 18.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                Icon(medosIcon(MedosIcon.Heart, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(12.dp))
                 Text("START HANDS-ONLY CPR", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
             }

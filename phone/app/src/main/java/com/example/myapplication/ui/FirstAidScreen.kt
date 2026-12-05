@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -28,14 +29,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -94,8 +87,8 @@ import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
 import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appTextSecondary
 import java.io.Closeable
 import java.io.File
@@ -217,7 +210,7 @@ fun FirstAidScreen(
             navigationIcon = {
                 if (onBack != null) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MedPink)
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedPink)
                     }
                 }
             },
@@ -229,7 +222,7 @@ fun FirstAidScreen(
                     onOpen = onLinkClicked,
                 )
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard),
         )
 
         Column(
@@ -240,11 +233,11 @@ fun FirstAidScreen(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Search First Aid headings…", color = appTextSecondary) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MedPink) },
+                leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, tint = MedPink) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = appTextSecondary)
+                            Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Clear", tint = appTextSecondary)
                         }
                     }
                 },
@@ -254,8 +247,8 @@ fun FirstAidScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MedPink,
                     unfocusedBorderColor = appBorder,
-                    focusedContainerColor = appSurface,
-                    unfocusedContainerColor = appSurface,
+                    focusedContainerColor = appCard,
+                    unfocusedContainerColor = appCard,
                     focusedTextColor = appOnBg,
                     unfocusedTextColor = appOnBg,
                     cursorColor = MedPink,
@@ -355,7 +348,7 @@ private fun FirstAidIntegrityCard(message: String) {
 @Composable
 private fun FirstAidDiagnosticCard(message: String) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = appSurfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = appCardVariant),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -379,12 +372,12 @@ private fun FirstAidDiagnosticCard(message: String) {
 private fun FirstAidHitCard(hit: FirstAidHit, query: String, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = appSurface),
+        colors = CardDefaults.cardColors(containerColor = appCard),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag(FirstAidTestTags.result(hit.headingId)),
     ) {
         Row(Modifier.padding(15.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Default.Description, contentDescription = null, tint = MedPink, modifier = Modifier.size(22.dp))
+            Icon(medosIcon(MedosIcon.File, AppSettings.iconStyle), contentDescription = null, tint = MedPink, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
@@ -478,12 +471,12 @@ private fun FirstAidViewerDialog(
                     .statusBarsPadding(),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().background(appSurface).padding(horizontal = 8.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().background(appCard).padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(color = MedPink.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp)) {
                         Icon(
-                            Icons.Outlined.LocalHospital,
+                            medosIcon(MedosIcon.Emergency, AppSettings.iconStyle),
                             contentDescription = null,
                             tint = MedPink,
                             modifier = Modifier.padding(8.dp).size(20.dp),
@@ -495,7 +488,7 @@ private fun FirstAidViewerDialog(
                         Text("${hit.bookLabel} · page ${hit.page}", color = appTextSecondary, fontSize = 12.sp)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = appOnSurface)
+                        Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Close", tint = appOnSurface)
                     }
                 }
 
@@ -515,7 +508,7 @@ private fun FirstAidViewerDialog(
                             Box(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(appSurface)
+                                    .background(appCard)
                                     .padding(6.dp)
                                     .pointerInput(hit.headingId) {
                                         detectTransformGestures { _, pan, zoom, _ ->
@@ -564,7 +557,7 @@ private fun FirstAidViewerDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = MedPink),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null)
+                    Icon(medosIcon(MedosIcon.File, AppSettings.iconStyle), contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Open verified PDF · page ${hit.page}", fontWeight = FontWeight.Bold)
                 }

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -30,21 +31,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -108,8 +94,8 @@ import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
 import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appTextSecondary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -448,7 +434,7 @@ fun LibraryScreen(
                         fontSize = 18.sp
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
             )
             LibraryList(
                 files = pdfFiles,
@@ -552,7 +538,7 @@ fun LibraryScreen(
                 if (immersive) {
                     Surface(
                         onClick = { immersive = false },
-                        color = appSurface.copy(alpha = 0.72f),
+                        color = appCard.copy(alpha = 0.72f),
                         shape = CircleShape,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -560,7 +546,7 @@ fun LibraryScreen(
                             .size(48.dp)
                     ) {
                         Icon(
-                            Icons.Default.FullscreenExit,
+                            medosIcon(MedosIcon.Fullscreen, AppSettings.iconStyle)Exit,
                             contentDescription = "Exit fullscreen",
                             tint = MedCyan,
                             modifier = Modifier.padding(13.dp).size(22.dp)
@@ -664,7 +650,7 @@ private fun CompactField(
         decorationBox = { inner ->
             Box(
                 modifier = Modifier
-                    .background(appSurfaceVariant, RoundedCornerShape(9.dp))
+                    .background(appCardInset, RoundedCornerShape(9.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = if (textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart
             ) {
@@ -694,13 +680,13 @@ private fun ReaderBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(appSurface)
+            .background(appCard)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MedCyan)
+                Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedCyan)
             }
             CompactField(
                 value = pageInputText,
@@ -717,18 +703,18 @@ private fun ReaderBar(
             )
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onSearch, enabled = !loading, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Search, contentDescription = "Search in book", tint = if (loading) appTextSecondary else MedCyan)
+                Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = "Search in book", tint = if (loading) appTextSecondary else MedCyan)
             }
             IconButton(onClick = onFullscreen, enabled = !loading, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen", tint = if (loading) appTextSecondary else MedCyan)
+                Icon(medosIcon(MedosIcon.Fullscreen, AppSettings.iconStyle), contentDescription = "Fullscreen", tint = if (loading) appTextSecondary else MedCyan)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCopyText, enabled = !loading, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "Page text (select and copy)", tint = if (loading) appTextSecondary else MedCyan)
+                Icon(medosIcon(MedosIcon.Copy, AppSettings.iconStyle), contentDescription = "Page text (select and copy)", tint = if (loading) appTextSecondary else MedCyan)
             }
             IconButton(onClick = onIndex, enabled = indexEnabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Icon(Icons.Default.FormatListBulleted, contentDescription = "Index", tint = if (indexEnabled) MedCyan else appTextSecondary)
+                Icon(medosIcon(MedosIcon.List, AppSettings.iconStyle), contentDescription = "Index", tint = if (indexEnabled) MedCyan else appTextSecondary)
             }
         }
     }
@@ -757,12 +743,12 @@ private fun ReaderSearchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(appSurface)
+            .background(appCard)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Close, contentDescription = "Close search", tint = appTextSecondary)
+            Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Close search", tint = appTextSecondary)
         }
         CompactField(
             value = query,
@@ -796,13 +782,13 @@ private fun ReaderSearchRow(
             )
         }
         IconButton(onClick = onPrev, enabled = results.isNotEmpty(), modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous match", tint = if (results.isNotEmpty()) MedCyan else appTextSecondary)
+            Icon(medosIcon(MedosIcon.Collapse, AppSettings.iconStyle), contentDescription = "Previous match", tint = if (results.isNotEmpty()) MedCyan else appTextSecondary)
         }
         IconButton(onClick = onNext, enabled = results.isNotEmpty(), modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match", tint = if (results.isNotEmpty()) MedCyan else appTextSecondary)
+            Icon(medosIcon(MedosIcon.Expand, AppSettings.iconStyle), contentDescription = "Next match", tint = if (results.isNotEmpty()) MedCyan else appTextSecondary)
         }
         IconButton(onClick = onShowAll, enabled = results.isNotEmpty(), modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.FormatListBulleted, contentDescription = "All matches", tint = if (results.isNotEmpty()) MedCyan else appTextSecondary)
+            Icon(medosIcon(MedosIcon.List, AppSettings.iconStyle), contentDescription = "All matches", tint = if (results.isNotEmpty()) MedCyan else appTextSecondary)
         }
     }
 }
@@ -817,7 +803,7 @@ private fun LibActionCard(
 ) {
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = appSurface),
+        colors = CardDefaults.cardColors(containerColor = appCard),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier
     ) {
@@ -852,8 +838,8 @@ private fun LibraryList(
             Text("Books, First Aid and downloads", color = appTextSecondary, fontSize = 12.sp)
             Spacer(Modifier.padding(top = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LibActionCard("First Aid", "Board review index", Icons.Default.MenuBook, Modifier.weight(1f), onOpenFirstAid)
-                LibActionCard("Get books", "Download · offload", Icons.Default.Search, Modifier.weight(1f), onManageStorage)
+                LibActionCard("First Aid", "Board review index", medosIcon(MedosIcon.Menu, AppSettings.iconStyle)Book, Modifier.weight(1f), onOpenFirstAid)
+                LibActionCard("Get books", "Download · offload", medosIcon(MedosIcon.Search, AppSettings.iconStyle), Modifier.weight(1f), onManageStorage)
             }
         }
         if (files.isEmpty()) {
@@ -871,13 +857,13 @@ private fun LibraryList(
         items(files, key = { it.absolutePath }) { file ->
             Card(
                 onClick = { onOpen(file) },
-                colors = CardDefaults.cardColors(containerColor = appSurface),
+                colors = CardDefaults.cardColors(containerColor = appCard),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(color = MedCyan.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp)) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = MedCyan, modifier = Modifier.padding(10.dp).size(24.dp))
+                        Icon(medosIcon(MedosIcon.File, AppSettings.iconStyle), contentDescription = null, tint = MedCyan, modifier = Modifier.padding(10.dp).size(24.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -904,7 +890,7 @@ private fun SearchResultsSheet(
     onDismiss: () -> Unit,
     onResultClick: (Int) -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appSurface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appCard) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -920,7 +906,7 @@ private fun SearchResultsSheet(
                 itemsIndexed(results, key = { index, _ -> index }) { index, hit ->
                     Surface(
                         onClick = { onResultClick(index) },
-                        color = appSurfaceVariant.copy(alpha = 0.7f),
+                        color = appCardVariant.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -963,7 +949,7 @@ private fun PageTextSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appSurface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appCard) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -977,7 +963,7 @@ private fun PageTextSheet(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = appTextSecondary)
+                    Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Close", tint = appTextSecondary)
                 }
             }
             Text(
@@ -992,7 +978,7 @@ private fun PageTextSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = MedCyan.copy(alpha = 0.18f), contentColor = MedCyan),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(medosIcon(MedosIcon.Copy, AppSettings.iconStyle), contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Copy page", fontSize = 13.sp)
                 }
@@ -1004,7 +990,7 @@ private fun PageTextSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = MedOrange.copy(alpha = 0.18f), contentColor = MedOrange),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Search copied text", fontSize = 13.sp)
                 }
@@ -1090,7 +1076,7 @@ private fun ChapterIndexSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appSurface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appCard) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1101,14 +1087,14 @@ private fun ChapterIndexSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Book Index", color = MedCyan, fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.weight(1f))
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = appTextSecondary)
+                    Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Close", tint = appTextSecondary)
                 }
             }
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = { Text("Search chapter index", color = appTextSecondary) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MedCyan) },
+                leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, tint = MedCyan) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -1137,7 +1123,7 @@ private fun ChapterIndexSheet(
                                 onChapterClick(chapter)
                             }
                         },
-                        color = appSurfaceVariant.copy(alpha = if (chapter.depth == 0) 0.92f else 0.52f),
+                        color = appCardVariant.copy(alpha = if (chapter.depth == 0) 0.92f else 0.52f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1150,7 +1136,7 @@ private fun ChapterIndexSheet(
                             ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Book, contentDescription = null, tint = MedCyan, modifier = Modifier.size(18.dp))
+                            Icon(medosIcon(MedosIcon.Book, AppSettings.iconStyle), contentDescription = null, tint = MedCyan, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(chapter.title, color = appOnSurface, fontWeight = if (chapter.depth == 0) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1164,7 +1150,7 @@ private fun ChapterIndexSheet(
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
-                                        if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                                        if (isExpanded) medosIcon(MedosIcon.Expand, AppSettings.iconStyle) else medosIcon(MedosIcon.ChevronRight, AppSettings.iconStyle),
                                         contentDescription = if (isExpanded) "Collapse" else "Expand",
                                         tint = appTextSecondary
                                     )

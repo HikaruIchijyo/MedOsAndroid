@@ -46,9 +46,16 @@ class SettingsScreenStateTest {
         }
     }
 
+    private fun openCategory(tag: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+    }
+
     @Test
     fun appearance_shows_exactly_three_themes() {
         show()
+        openCategory("settings-category-appearance")
         compose.onNodeWithTag("settings-theme-light").assertIsDisplayed()
         compose.onNodeWithTag("settings-theme-dark").assertIsDisplayed().assertIsSelected()
         compose.onNodeWithTag("settings-theme-amoled").assertIsDisplayed()
@@ -60,6 +67,7 @@ class SettingsScreenStateTest {
         val context = compose.activity
         AppSettings.setIconStyle(context, IconStyle.Material)
         show()
+        openCategory("settings-category-appearance")
         compose.onNodeWithTag("settings-icons-material").assertIsDisplayed().assertIsSelected()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-icons-lucide"))
         compose.onNodeWithTag("settings-icons-lucide").assertIsDisplayed().performClick()
@@ -74,6 +82,7 @@ class SettingsScreenStateTest {
     fun selecting_amoled_calls_back_with_amoled() {
         var selected: ThemeMode? = null
         show(onThemeModeChange = { selected = it })
+        openCategory("settings-category-appearance")
         compose.onNodeWithTag("settings-theme-amoled").performClick()
         compose.waitForIdle()
         assertEquals(ThemeMode.Amoled, selected)
@@ -85,7 +94,7 @@ class SettingsScreenStateTest {
         AppSettings.setFloatingNav(context, false)
         try {
             show()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-floating-nav"))
+            openCategory("settings-category-navigation")
             compose.onNodeWithTag("settings-floating-nav").assertIsDisplayed()
             compose.onNodeWithTag("settings-floating-controls").assertDoesNotExist()
         } finally {
@@ -100,7 +109,7 @@ class SettingsScreenStateTest {
         AppSettings.setFloatingNav(context, true)
         try {
             show()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-floating-nav"))
+            openCategory("settings-category-navigation")
             compose.onNodeWithTag("settings-floating-nav").assertHeightIsAtLeast(48.dp)
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-floating-controls"))
             compose.onNodeWithTag("settings-floating-controls")
@@ -120,6 +129,7 @@ class SettingsScreenStateTest {
             onOpenContentPasswords = { passwords++ },
             onOpenLaptopConnection = { laptop++ },
         )
+        openCategory("settings-category-contentdevice")
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings-content-passwords"))
         compose.onNodeWithTag("settings-content-passwords")
             .assertIsDisplayed()

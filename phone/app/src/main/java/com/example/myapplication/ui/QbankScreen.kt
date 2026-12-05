@@ -1233,7 +1233,7 @@ private fun QbankStatsCard(stats: QbankStats, accent: Color) {
                 LinearProgressIndicator(
                     progress = { stats.usedFraction },
                     color = accent,
-                    trackColor = appSurfaceVariant,
+                    trackColor = appCardInset,
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                 )
                 Text("${stats.used} of ${stats.questions} used", style = MaterialTheme.typography.labelSmall, color = appTextSecondary)
@@ -1881,7 +1881,7 @@ fun ActiveQuizView(
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (emphasised) color else appSurfaceVariant,
+                                color = if (emphasised) color else appCardInset,
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -2223,7 +2223,7 @@ private fun QbankMediaDialog(url: String, onDismiss: () -> Unit) {
             )
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(appSurface, CircleShape)
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(appCard, CircleShape)
             ) {
                 Icon(medosIcon(MedosIcon.Close, iconStyle), contentDescription = "Close", tint = appOnSurface)
             }

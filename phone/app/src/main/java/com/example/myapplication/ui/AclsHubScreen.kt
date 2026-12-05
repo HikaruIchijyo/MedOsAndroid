@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,14 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -60,7 +53,7 @@ import com.example.myapplication.data.CounterKey
 import com.example.myapplication.data.Outcome
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
-import com.example.myapplication.ui.theme.appSurface
+import com.example.myapplication.ui.theme.appCard
 import com.example.myapplication.ui.theme.appTextSecondary
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -117,7 +110,7 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
                     .padding(14.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.History, "Active code", tint = Color(0xFFB45309), modifier = Modifier.size(24.dp))
+                    Icon(medosIcon(MedosIcon.History, AppSettings.iconStyle), "Active code", tint = Color(0xFFB45309), modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Active code in progress", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = appOnBg)
@@ -144,7 +137,7 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
             Box(
                 modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+            ) { Icon(medosIcon(MedosIcon.Heart, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(30.dp)) }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("CODE — Cardiac Arrest", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
@@ -154,7 +147,7 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
                     color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp,
                 )
             }
-            Icon(Icons.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(medosIcon(MedosIcon.ChevronRight, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(24.dp))
         }
 
         // Algorithm library — 2×2 grid
@@ -185,14 +178,14 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(appSurface, RoundedCornerShape(12.dp))
+                                .background(appCard, RoundedCornerShape(12.dp))
                                 .border(1.dp, appBorder, RoundedCornerShape(12.dp))
                                 .clickable { onOpenManual(file) }
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.MenuBook, null,
+                                medosIcon(MedosIcon.BookOpen, AppSettings.iconStyle), null,
                                 tint = Color(0xFFE11D48), modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.width(12.dp))
@@ -203,7 +196,7 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
                                 )
                                 Text("American Heart Association · 2025 · PDF", fontSize = 11.5.sp, color = appTextSecondary)
                             }
-                            Icon(Icons.Filled.ArrowForward, null, tint = appTextSecondary, modifier = Modifier.size(18.dp))
+                            Icon(medosIcon(MedosIcon.ChevronRight, AppSettings.iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -216,7 +209,7 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
                 MonoLabel("Past code logs", appTextSecondary)
                 Spacer(Modifier.height(9.dp))
                 Column(
-                    modifier = Modifier.fillMaxWidth().background(appSurface, RoundedCornerShape(12.dp)).border(1.dp, appBorder, RoundedCornerShape(12.dp)),
+                    modifier = Modifier.fillMaxWidth().background(appCard, RoundedCornerShape(12.dp)).border(1.dp, appBorder, RoundedCornerShape(12.dp)),
                 ) {
                     history.forEach { h -> HistoryRow(h) }
                 }
@@ -264,7 +257,7 @@ fun AclsHubScreen(onOpen: (String) -> Unit, onOpenManual: (java.io.File) -> Unit
 private fun AlgorithmCard(algo: Algorithm, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
-            .background(appSurface, RoundedCornerShape(12.dp))
+            .background(appCard, RoundedCornerShape(12.dp))
             .border(1.dp, appBorder, RoundedCornerShape(12.dp))
             .padding(top = 3.dp)
             .clickable(onClick = onClick),
@@ -329,7 +322,7 @@ private fun HistoryRow(s: CodeSession) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                if (copied) medosIcon(MedosIcon.Check, AppSettings.iconStyle) else medosIcon(MedosIcon.Copy, AppSettings.iconStyle),
                 null, tint = if (copied) Color(0xFF10B981) else appTextSecondary, modifier = Modifier.size(15.dp),
             )
         }
@@ -347,6 +340,6 @@ private fun HistoryRow(s: CodeSession) {
                 context.startActivity(Intent.createChooser(send, "Share code log"))
             },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Share, null, tint = appTextSecondary, modifier = Modifier.size(15.dp)) }
+        ) { Icon(medosIcon(MedosIcon.Upload, AppSettings.iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(15.dp)) }
     }
 }

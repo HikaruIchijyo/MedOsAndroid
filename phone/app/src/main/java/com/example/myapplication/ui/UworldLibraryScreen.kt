@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.contentCell
 import com.example.myapplication.contentCredentials
 import com.example.myapplication.crypto.ContentFailure
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -283,12 +282,12 @@ fun UworldLibraryScreen(
             navigationIcon = {
                 if (readerState !is ReaderLoadState.Idle || currentParentId != 0) {
                     IconButton(onClick = { goBackInLibrary() }) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MedCyan)
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedCyan)
                     }
                 }
             },
             actions = {},
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
         )
 
         if (readerState is ReaderLoadState.Loading) {
@@ -399,11 +398,11 @@ fun UworldLibraryScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Search UWorld Library articles...", color = appTextSecondary) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MedCyan) },
+                        leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, tint = MedCyan) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = null, tint = appTextSecondary)
+                                    Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = null, tint = appTextSecondary)
                                 }
                             }
                         },
@@ -411,7 +410,7 @@ fun UworldLibraryScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MedCyan, unfocusedBorderColor = appBorder,
-                            focusedContainerColor = appSurface, unfocusedContainerColor = appSurface
+                            focusedContainerColor = appCard, unfocusedContainerColor = appCard
                         ),
                         singleLine = true
                     )

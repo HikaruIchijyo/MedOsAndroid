@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,12 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,8 +47,8 @@ import com.example.myapplication.data.NodeKind
 import com.example.myapplication.data.Tone
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appTextSecondary
 
 /**
@@ -77,7 +72,7 @@ fun AclsWalkView(
     val node = algo.nodes[nodeId] ?: return
     var showDetail by remember(nodeId) { mutableStateOf(false) }
     var medInfo by remember(nodeId) { mutableStateOf<MedDose?>(null) }
-    val surface = appSurface
+    val surface = appCard
     val textPri = appOnBg
     val textSec = appTextSecondary
     val border = appBorder
@@ -106,7 +101,7 @@ fun AclsWalkView(
                         )
                     }
                     if (!last) {
-                        Icon(Icons.Filled.ChevronRight, null, tint = textSec, modifier = Modifier.size(13.dp))
+                        Icon(medosIcon(MedosIcon.ChevronRight, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(13.dp))
                     }
                 }
             }
@@ -130,7 +125,7 @@ fun AclsWalkView(
                         Text(node.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = textPri)
                     }
                     if (node.kind == NodeKind.LOOP) {
-                        Icon(Icons.Filled.Autorenew, null, tint = accent, modifier = Modifier.size(22.dp))
+                        Icon(medosIcon(MedosIcon.Refresh, AppSettings.iconStyle), null, tint = accent, modifier = Modifier.size(22.dp))
                     }
                 }
 
@@ -159,7 +154,7 @@ fun AclsWalkView(
                         meds.forEach { m ->
                             Row(
                                 modifier = Modifier
-                                    .background(appSurfaceVariant, RoundedCornerShape(9.dp))
+                                    .background(appCardInset, RoundedCornerShape(9.dp))
                                     .border(1.dp, border, RoundedCornerShape(9.dp)),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -180,7 +175,7 @@ fun AclsWalkView(
                                             .clickable { medInfo = if (medInfo == m) null else m }
                                             .padding(horizontal = 8.dp),
                                     ) {
-                                        Icon(Icons.Filled.Info, null, tint = textSec, modifier = Modifier.size(16.dp))
+                                        Icon(medosIcon(MedosIcon.Info, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -191,7 +186,7 @@ fun AclsWalkView(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(appSurfaceVariant, RoundedCornerShape(9.dp))
+                                .background(appCardInset, RoundedCornerShape(9.dp))
                                 .padding(11.dp),
                         ) {
                             Text(buildString { append(medInfo?.name); append(". ") }, fontWeight = FontWeight.Bold, color = textPri, fontSize = 13.sp)
@@ -209,7 +204,7 @@ fun AclsWalkView(
                             .padding(horizontal = 11.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Filled.School, null, tint = textSec, modifier = Modifier.size(15.dp))
+                        Icon(medosIcon(MedosIcon.Qbank, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(if (showDetail) "Hide detail" else "Why / how — detail", fontSize = 11.5.sp, color = textSec, fontWeight = FontWeight.Medium)
                     }
@@ -217,7 +212,7 @@ fun AclsWalkView(
                         Spacer(Modifier.height(9.dp))
                         Text(
                             detail, fontSize = 13.5.sp, color = textSec, lineHeight = 19.sp,
-                            modifier = Modifier.fillMaxWidth().background(appSurfaceVariant, RoundedCornerShape(9.dp)).padding(11.dp),
+                            modifier = Modifier.fillMaxWidth().background(appCardInset, RoundedCornerShape(9.dp)).padding(11.dp),
                         )
                     }
                 }
@@ -281,7 +276,7 @@ fun AclsWalkView(
             ) {
                 Box(modifier = Modifier.width(3.dp).height(44.dp).background(accent))
                 Row(modifier = Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Flag, null, tint = accent, modifier = Modifier.size(19.dp))
+                    Icon(medosIcon(MedosIcon.Flag, AppSettings.iconStyle), null, tint = accent, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "End of this pathway. Use the map to review, or jump back to any earlier step from the trail above.",

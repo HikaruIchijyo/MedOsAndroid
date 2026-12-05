@@ -59,7 +59,7 @@ import com.example.myapplication.ui.theme.MedTeal
 import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appSurface
+import com.example.myapplication.ui.theme.appCard
 import com.example.myapplication.ui.theme.appTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -186,8 +186,8 @@ fun SearchScreen(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MedTeal,
                 unfocusedBorderColor = appBorder,
-                focusedContainerColor = appSurface,
-                unfocusedContainerColor = appSurface,
+                focusedContainerColor = appCard,
+                unfocusedContainerColor = appCard,
                 focusedTextColor = appOnSurface,
                 unfocusedTextColor = appOnSurface,
             ),
@@ -224,7 +224,7 @@ fun SearchScreen(
                             SourceDot(suggestion.source)
                         },
                         colors = AssistChipDefaults.assistChipColors(
-                            containerColor = appSurface,
+                            containerColor = appCard,
                             labelColor = appOnSurface,
                         ),
                         modifier = Modifier.testTag(SearchTestTags.suggestion(index)),
@@ -275,7 +275,7 @@ private fun SourceScopeRow(state: SearchUiState) {
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MedTeal.copy(alpha = 0.20f),
                     selectedLabelColor = MedTeal,
-                    containerColor = appSurface,
+                    containerColor = appCard,
                     labelColor = appTextSecondary,
                 ),
             )
@@ -295,7 +295,7 @@ private fun SourceScopeRow(state: SearchUiState) {
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = source.accentColor().copy(alpha = 0.20f),
                     selectedLabelColor = source.accentColor(),
-                    containerColor = appSurface,
+                    containerColor = appCard,
                     labelColor = appTextSecondary,
                 ),
                 modifier = Modifier.testTag(SearchTestTags.source(source)),

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -22,10 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +40,7 @@ import com.example.myapplication.data.NodeKind
 import com.example.myapplication.data.Tone
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
-import com.example.myapplication.ui.theme.appSurface
+import com.example.myapplication.ui.theme.appCard
 import com.example.myapplication.ui.theme.appTextSecondary
 
 /**
@@ -100,7 +97,7 @@ fun AclsMapView(
                 }
                 if (idx < rowKeys.lastIndex) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        Icon(Icons.Filled.ArrowDownward, null, tint = appBorder, modifier = Modifier.size(15.dp).padding(vertical = 4.dp))
+                        Icon(medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = appBorder, modifier = Modifier.size(15.dp).padding(vertical = 4.dp))
                     }
                 }
             }
@@ -110,7 +107,7 @@ fun AclsMapView(
 
 @Composable
 private fun MapNodeBox(node: AlgoNode, current: Boolean, accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val surface = appSurface
+    val surface = appCard
     val textPri = appOnBg
     val textSec = appTextSecondary
     val border = appBorder
@@ -150,7 +147,7 @@ private fun MapNodeBox(node: AlgoNode, current: Boolean, accent: Color, onClick:
             )
             if (node.primaryEvent == "shock") {
                 Spacer(Modifier.width(3.dp))
-                Icon(Icons.Filled.Bolt, null, tint = Color(0xFFE11D48), modifier = Modifier.size(14.dp))
+                Icon(medosIcon(MedosIcon.Warning, AppSettings.iconStyle), null, tint = Color(0xFFE11D48), modifier = Modifier.size(14.dp))
             }
         }
 
@@ -182,7 +179,7 @@ private fun MapNodeBox(node: AlgoNode, current: Boolean, accent: Color, onClick:
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Loop, null, tint = accent, modifier = Modifier.size(11.dp))
+                Icon(medosIcon(MedosIcon.Refresh, AppSettings.iconStyle), null, tint = accent, modifier = Modifier.size(11.dp))
                 Spacer(Modifier.width(3.dp))
                 Text(g.label, fontSize = 9.5.sp, color = accent)
             }

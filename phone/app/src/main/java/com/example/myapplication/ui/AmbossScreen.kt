@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import com.example.myapplication.data.AppSettings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -307,12 +306,12 @@ fun AmbossScreen(
             navigationIcon = {
                 if (readerState !is ReaderLoadState.Idle || currentParentId != 0) {
                     IconButton(onClick = { goBackInAmboss() }) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MedTeal)
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedTeal)
                     }
                 }
             },
             actions = {},
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
         )
 
         if (readerState is ReaderLoadState.Loading) {
@@ -425,11 +424,11 @@ fun AmbossScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search AMBOSS articles...", color = appTextSecondary) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MedTeal) },
+                    leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, tint = MedTeal) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = null, tint = appTextSecondary)
+                                Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = null, tint = appTextSecondary)
                             }
                         }
                     },
@@ -437,7 +436,7 @@ fun AmbossScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MedTeal, unfocusedBorderColor = appBorder,
-                        focusedContainerColor = appSurface, unfocusedContainerColor = appSurface
+                        focusedContainerColor = appCard, unfocusedContainerColor = appCard
                     ),
                     singleLine = true
                 )
@@ -516,7 +515,7 @@ fun TOCNodeCard(node: AmbossTOCNode, onClick: () -> Unit) {
     val isArticle = node.docId != null && node.docId > 0
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = appSurface),
+        colors = CardDefaults.cardColors(containerColor = appCard),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -525,7 +524,7 @@ fun TOCNodeCard(node: AmbossTOCNode, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (isArticle) Icons.Default.Description else Icons.Default.Folder,
+                imageVector = if (isArticle) medosIcon(MedosIcon.File, AppSettings.iconStyle) else medosIcon(MedosIcon.Folder, AppSettings.iconStyle),
                 contentDescription = null,
                 tint = if (isArticle) MedTeal else appTextSecondary,
                 modifier = Modifier.size(24.dp)
@@ -539,7 +538,7 @@ fun TOCNodeCard(node: AmbossTOCNode, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             if (!isArticle) {
-                Icon(Icons.Default.ChevronRight, null, tint = appSurfaceVariant, modifier = Modifier.size(20.dp))
+                Icon(medosIcon(MedosIcon.ChevronRight, AppSettings.iconStyle), null, tint = appCardInset, modifier = Modifier.size(20.dp))
             }
         }
     }

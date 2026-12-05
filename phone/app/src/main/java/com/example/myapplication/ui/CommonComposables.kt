@@ -60,7 +60,7 @@ fun SearchResultCard(
     onClick: () -> Unit,
 ) {
     // app* tokens already resolve light/dark via LocalDarkTheme.
-    val surface = appSurface
+    val surface = appCard
     val textPri = appOnSurface
     val textSec = appTextSecondary
 
@@ -447,7 +447,7 @@ fun ReaderFindBar(
     androidx.activity.compose.BackHandler(onBack = onClose)
     val readerAccent = if (LocalDarkTheme.current) accent else MaterialTheme.colorScheme.primary
     val iconStyle = AppSettings.iconStyle
-    Surface(color = appSurface, modifier = modifier.fillMaxWidth().testTag("reader-find-bar")) {
+    Surface(color = appCard, modifier = modifier.fillMaxWidth().testTag("reader-find-bar")) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -671,7 +671,7 @@ fun ReaderImageDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(appSurface)
+                        .background(appCard)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -757,7 +757,7 @@ fun ReaderImageDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(appSurface)
+                            .background(appCard)
                             .testTag("reader-image-caption-safe")
                     ) {
                         Column(

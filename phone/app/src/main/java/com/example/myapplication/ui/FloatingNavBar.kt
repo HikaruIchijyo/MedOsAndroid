@@ -33,7 +33,7 @@ import com.example.myapplication.data.IconStyle
 import com.example.myapplication.ui.theme.LocalAmoledTheme
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appElevated
-import com.example.myapplication.ui.theme.appSurface
+import com.example.myapplication.ui.theme.appCard
 import com.example.myapplication.ui.theme.appTextSecondary
 
 /**
@@ -51,7 +51,7 @@ internal fun FloatingNavBar(
 ) {
     val amoled = LocalAmoledTheme.current
     val shape = RoundedCornerShape(28.dp)
-    val container = if (amoled) appElevated else appSurface
+    val container = if (amoled) appElevated else appCard
 
     Box(
         modifier = modifier

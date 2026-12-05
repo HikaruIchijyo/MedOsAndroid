@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,7 +76,7 @@ fun AclsPdfScreen(file: File, title: String, onBack: () -> Unit, modifier: Modif
                 onClick = onBack,
                 modifier = Modifier.size(48.dp).testTag("acls-pdf-back"),
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = appTextSecondary)
+                Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), "Back", tint = appTextSecondary)
             }
             Spacer(Modifier.width(10.dp))
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = appOnBg, maxLines = 2, modifier = Modifier.weight(1f))

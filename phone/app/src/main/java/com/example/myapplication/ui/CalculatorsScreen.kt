@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -14,8 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -68,35 +67,35 @@ import kotlin.math.pow
 
 fun getCategoryIcon(category: String): androidx.compose.ui.graphics.vector.ImageVector {
     return when (category.trim()) {
-        "Body Metrics"                 -> Icons.Default.Accessibility
-        "Renal"                        -> Icons.Default.WaterDrop
-        "Acid-Base"                    -> Icons.Default.Science
-        "Cardiology"                   -> Icons.Default.MonitorHeart
-        "Critical Care", "Critical Care / Emergency" -> Icons.Default.Emergency
-        "Hematology / Coagulation", "Haematology / Vascular" -> Icons.Default.Bloodtype
-        "Pulmonology"                  -> Icons.Default.Air
-        "Gastroenterology"             -> Icons.Default.LocalHospital
-        "Neurology"                    -> Icons.Default.Psychology
-        "Endocrinology", "Endocrine / Metabolic" -> Icons.Default.Biotech
-        "Infectious Disease"           -> Icons.Default.Coronavirus
-        "Obstetrics", "Obstetrics / Neonatology" -> Icons.Default.ChildCare
-        "Pharmacology", "Drug Dosing"  -> Icons.Default.Medication
-        "Toxicology"                   -> Icons.Default.Warning
-        "Electrolytes"                 -> Icons.Default.ElectricBolt
-        "Nutrition"                    -> Icons.Default.Restaurant
-        "Oncology"                     -> Icons.Default.Healing
-        "Rheumatology"                 -> Icons.Default.Accessibility
-        "Dermatology"                  -> Icons.Default.Face
-        "Ophthalmology"                -> Icons.Default.RemoveRedEye
-        "ENT"                          -> Icons.Default.Hearing
-        "Urology"                      -> Icons.Default.WaterDrop
-        "Psychiatry"                   -> Icons.Default.Psychology
-        "Pediatrics"                   -> Icons.Default.ChildCare
-        "Geriatrics"                   -> Icons.Default.Elderly
-        "Trauma / Surgery"             -> Icons.Default.MedicalServices
-        "Emergency Medicine"           -> Icons.Default.Emergency
-        "Orthopedics / Bone"           -> Icons.Default.MedicalServices
-        else                           -> Icons.Default.Calculate
+        "Body Metrics"                 -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
+        "Renal"                        -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
+        "Acid-Base"                    -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
+        "Cardiology"                   -> medosIcon(MedosIcon.Monitor, AppSettings.iconStyle)Heart
+        "Critical Care", "Critical Care / Emergency" -> medosIcon(MedosIcon.Emergency, AppSettings.iconStyle)
+        "Hematology / Coagulation", "Haematology / Vascular" -> medosIcon(MedosIcon.Heart, AppSettings.iconStyle)
+        "Pulmonology"                  -> medosIcon(MedosIcon.Activity, AppSettings.iconStyle)
+        "Gastroenterology"             -> medosIcon(MedosIcon.Emergency, AppSettings.iconStyle)
+        "Neurology"                    -> medosIcon(MedosIcon.Info, AppSettings.iconStyle)
+        "Endocrinology", "Endocrine / Metabolic" -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
+        "Infectious Disease"           -> medosIcon(MedosIcon.Bug, AppSettings.iconStyle)
+        "Obstetrics", "Obstetrics / Neonatology" -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
+        "Pharmacology", "Drug Dosing"  -> medosIcon(MedosIcon.Drug, AppSettings.iconStyle)
+        "Toxicology"                   -> medosIcon(MedosIcon.Warning, AppSettings.iconStyle)
+        "Electrolytes"                 -> medosIcon(MedosIcon.Warning, AppSettings.iconStyle)
+        "Nutrition"                    -> medosIcon(MedosIcon.Info, AppSettings.iconStyle)
+        "Oncology"                     -> medosIcon(MedosIcon.Heart, AppSettings.iconStyle)
+        "Rheumatology"                 -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
+        "Dermatology"                  -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
+        "Ophthalmology"                -> medosIcon(MedosIcon.Minus, AppSettings.iconStyle)RedEye
+        "ENT"                          -> medosIcon(MedosIcon.Info, AppSettings.iconStyle)
+        "Urology"                      -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
+        "Psychiatry"                   -> medosIcon(MedosIcon.Info, AppSettings.iconStyle)
+        "Pediatrics"                   -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
+        "Geriatrics"                   -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
+        "Trauma / Surgery"             -> medosIcon(MedosIcon.Clinical, AppSettings.iconStyle)
+        "Emergency Medicine"           -> medosIcon(MedosIcon.Emergency, AppSettings.iconStyle)
+        "Orthopedics / Bone"           -> medosIcon(MedosIcon.Clinical, AppSettings.iconStyle)
+        else                           -> medosIcon(MedosIcon.Calculator, AppSettings.iconStyle)
     }
 }
 
@@ -384,11 +383,11 @@ fun CalculatorsScreen(
             navigationIcon = {
                 if (detailOpen) {
                     IconButton(onClick = ::closeCalculatorDetail) {
-                        Icon(Icons.Default.ArrowBack, "Back", tint = appOnSurface)
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), "Back", tint = appOnSurface)
                     }
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
         )
 
         if (unavailableCatalogId != null) {
@@ -416,11 +415,11 @@ fun CalculatorsScreen(
                         )
                     },
                     textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = appTextSecondary) },
+                    leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), null, tint = appTextSecondary) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, null, tint = appTextSecondary)
+                                Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), null, tint = appTextSecondary)
                             }
                         }
                     },
@@ -431,8 +430,8 @@ fun CalculatorsScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MedTeal,
                         unfocusedBorderColor = appBorder,
-                        focusedContainerColor = appSurface,
-                        unfocusedContainerColor = appSurface,
+                        focusedContainerColor = appCard,
+                        unfocusedContainerColor = appCard,
                         focusedTextColor = appOnSurface,
                         unfocusedTextColor = appOnSurface
                     ),
@@ -455,7 +454,7 @@ fun CalculatorsScreen(
                         onClick = { selectedCategory = category },
                         label = { Text(category) },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = appSurface,
+                            containerColor = appCard,
                             labelColor = appOnSurface,
                             selectedContainerColor = MedTeal.copy(alpha = 0.2f),
                             selectedLabelColor = MedTeal
@@ -545,7 +544,7 @@ fun CalculatorCard(calc: Calculator, onClick: () -> Unit) {
     
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = appSurface),
+        colors = CardDefaults.cardColors(containerColor = appCard),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().testTag("calculator-card-${calc.id}")
     ) {
@@ -604,7 +603,7 @@ fun CalculatorCatalogCard(entry: CalculatorCatalogEntry, onClick: () -> Unit) {
 
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = appSurface),
+        colors = CardDefaults.cardColors(containerColor = appCard),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -735,8 +734,8 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = MedTeal,
                                 unfocusedBorderColor = appBorder,
-                                focusedContainerColor = appSurface,
-                                unfocusedContainerColor = appSurface,
+                                focusedContainerColor = appCard,
+                                unfocusedContainerColor = appCard,
                                 focusedTextColor = appOnSurface,
                                 unfocusedTextColor = appOnSurface,
                             ),
@@ -848,7 +847,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
             val supporting = outputs.drop(1)
             Text("Answer", color = categoryColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Card(
-                colors = CardDefaults.cardColors(containerColor = appSurface),
+                colors = CardDefaults.cardColors(containerColor = appCard),
                 border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.4f)),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -876,7 +875,7 @@ fun ImportedCalculatorDetail(entry: CalculatorCatalogEntry) {
             if (supporting.isNotEmpty()) {
                 Text("Other results", color = appTextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = appSurface),
+                    colors = CardDefaults.cardColors(containerColor = appCard),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -944,7 +943,7 @@ fun CalculatorCatalogDetail(entry: CalculatorCatalogEntry) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = appSurface),
+            colors = CardDefaults.cardColors(containerColor = appCard),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1046,7 +1045,7 @@ fun CalculatorDetail(
     ) {
         // Calculator Info Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = appSurface),
+            colors = CardDefaults.cardColors(containerColor = appCard),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1107,8 +1106,8 @@ fun CalculatorDetail(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = categoryColor,
                         unfocusedBorderColor = appBorder,
-                        focusedContainerColor = appSurface,
-                        unfocusedContainerColor = appSurface,
+                        focusedContainerColor = appCard,
+                        unfocusedContainerColor = appCard,
                         focusedTextColor = appOnSurface,
                         unfocusedTextColor = appOnSurface
                     ),
@@ -1135,7 +1134,7 @@ fun CalculatorDetail(
                 },
                 colors = ButtonDefaults.textButtonColors(contentColor = appTextSecondary)
             ) {
-                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                Icon(medosIcon(MedosIcon.Refresh, AppSettings.iconStyle), null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Reset Inputs")
             }
@@ -1145,7 +1144,7 @@ fun CalculatorDetail(
 
         when (evaluation) {
             is ToolEvaluation.Incomplete -> {
-                Card(colors = CardDefaults.cardColors(containerColor = appSurface), shape = RoundedCornerShape(16.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = appCard), shape = RoundedCornerShape(16.dp)) {
                     Text(
                         "Complete ${evaluation.missingFieldIds.size} required input${if (evaluation.missingFieldIds.size == 1) "" else "s"} to calculate.",
                         color = appTextSecondary,
@@ -1255,8 +1254,8 @@ fun SelectField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MedTeal,
                 unfocusedBorderColor = appBorder,
-                focusedContainerColor = appSurface,
-                unfocusedContainerColor = appSurface,
+                focusedContainerColor = appCard,
+                unfocusedContainerColor = appCard,
                 focusedTextColor = appOnSurface,
                 unfocusedTextColor = appOnSurface
             ),

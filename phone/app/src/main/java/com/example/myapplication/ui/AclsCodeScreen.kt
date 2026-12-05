@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
@@ -33,24 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.StopCircle
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -99,8 +82,8 @@ import com.example.myapplication.data.PatientMode
 import com.example.myapplication.ui.theme.appBg
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appTextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
@@ -459,7 +442,7 @@ fun AclsQuickMedicationControls(session: CodeSession, onQuickMed: (MedDose) -> U
         QUICK_MEDS.forEach { medication ->
             QuickChip(
                 "${medication.name} (${session.counters[medication.counter] ?: 0})",
-                Icons.Filled.Medication,
+                medosIcon(MedosIcon.Drug, AppSettings.iconStyle),
                 Color(0xFF10B981),
                 testTag = when (medication.name) {
                     "Amiodarone" -> "medication-amiodarone"
@@ -477,7 +460,7 @@ fun AclsPediatricWeightControl(algo: Algorithm, session: CodeSession, onEditWeig
     Box(
         modifier = Modifier
             .border(1.dp, algo.accent, RoundedCornerShape(10.dp))
-            .background(appSurface, RoundedCornerShape(10.dp))
+            .background(appCard, RoundedCornerShape(10.dp))
             .testTag("pediatric-weight-control")
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { contentDescription = "Set patient weight"; role = Role.Button }
@@ -716,7 +699,7 @@ private fun AclsHeader(algo: Algorithm, onBack: () -> Unit, trailing: @Composabl
                 .border(1.dp, appBorder, RoundedCornerShape(9.dp))
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = appTextSecondary, modifier = Modifier.size(18.dp)) }
+        ) { Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(18.dp)) }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(algo.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = appOnBg)
@@ -738,7 +721,7 @@ private fun ViewToggle(view: String, onChange: (String) -> Unit, showPoster: Boo
         add(Triple("help", "HELP", Color(0xFFE11D48)))
     }
     Row(
-        modifier = Modifier.border(1.dp, appBorder, RoundedCornerShape(999.dp)).background(appSurface, RoundedCornerShape(999.dp)),
+        modifier = Modifier.border(1.dp, appBorder, RoundedCornerShape(999.dp)).background(appCard, RoundedCornerShape(999.dp)),
     ) {
         modes.forEach { (v, label, sel) ->
             val selected = view == v
@@ -830,7 +813,7 @@ private fun AclsReferenceModeScreen(algo: Algorithm, onBack: () -> Unit, onOpenA
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Filled.Favorite, null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
+                            Icon(medosIcon(MedosIcon.Heart, AppSettings.iconStyle), null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Re-arrest? Open Cardiac Arrest", fontSize = 12.5.sp, color = appTextSecondary)
                         }
@@ -1342,7 +1325,7 @@ private fun AclsCodeModeScreen(
                     .padding(horizontal = 11.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Receipt, null, tint = appTextSecondary, modifier = Modifier.size(14.dp))
+                Icon(medosIcon(MedosIcon.File, AppSettings.iconStyle), null, tint = appTextSecondary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
                 Text("LOG (${s.events.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = appTextSecondary)
             }
@@ -1577,12 +1560,12 @@ private fun NotStartedContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(appSurface, RoundedCornerShape(12.dp))
+                    .background(appCard, RoundedCornerShape(12.dp))
                     .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.History, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(20.dp))
+                Icon(medosIcon(MedosIcon.History, AppSettings.iconStyle), null, tint = Color(0xFFF59E0B), modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("A code is still running", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = appOnBg)
@@ -1608,7 +1591,7 @@ private fun NotStartedContent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Icon(medosIcon(MedosIcon.Heart, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(30.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("START CODE", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
             }
@@ -1624,7 +1607,7 @@ private fun NotStartedContent(
                 "tap is timestamped into the code log. Walk mode guides you step by step — map mode shows the whole " +
                 "chart. Voice prompts announce rhythm checks and due medications.",
             fontSize = 13.sp, color = appTextSecondary, lineHeight = 19.sp,
-            modifier = Modifier.fillMaxWidth().background(appSurface, RoundedCornerShape(12.dp)).padding(14.dp),
+            modifier = Modifier.fillMaxWidth().background(appCard, RoundedCornerShape(12.dp)).padding(14.dp),
         )
 
         Row(
@@ -1653,13 +1636,13 @@ private fun EndedSummary(algo: Algorithm, session: CodeSession, onViewLog: () ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(appSurface, RoundedCornerShape(14.dp))
+                .background(appCard, RoundedCornerShape(14.dp))
                 .padding(top = 3.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(3.dp).background(if (rosc) Color(0xFF10B981) else appTextSecondary))
             Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
-                    if (rosc) Icons.Filled.Favorite else Icons.Filled.StopCircle, null,
+                    if (rosc) medosIcon(MedosIcon.Heart, AppSettings.iconStyle) else medosIcon(MedosIcon.Cancel, AppSettings.iconStyle), null,
                     tint = if (rosc) Color(0xFF10B981) else appTextSecondary, modifier = Modifier.size(34.dp),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1684,7 +1667,7 @@ private fun EndedSummary(algo: Algorithm, session: CodeSession, onViewLog: () ->
         // Debrief quality metrics — computed from the event log.
         val m = remember(session.id, session.endedAt) { AclsEngine.metrics(session) }
         Column(
-            modifier = Modifier.fillMaxWidth().background(appSurface, RoundedCornerShape(14.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().background(appCard, RoundedCornerShape(14.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             MonoLabel("Quality metrics", appTextSecondary)
@@ -1703,7 +1686,7 @@ private fun EndedSummary(algo: Algorithm, session: CodeSession, onViewLog: () ->
         val clip = androidx.compose.ui.platform.LocalClipboardManager.current
         var sbarCopied by remember { mutableStateOf(false) }
         Column(
-            modifier = Modifier.fillMaxWidth().background(appSurface, RoundedCornerShape(14.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().background(appCard, RoundedCornerShape(14.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1750,7 +1733,7 @@ private fun EndedSummary(algo: Algorithm, session: CodeSession, onViewLog: () ->
                 modifier = Modifier.weight(1f).border(1.dp, appBorder, RoundedCornerShape(10.dp)).clickable(onClick = onViewLog).padding(vertical = 11.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Receipt, null, tint = appOnBg, modifier = Modifier.size(16.dp))
+                Icon(medosIcon(MedosIcon.File, AppSettings.iconStyle), null, tint = appOnBg, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("View / export log (${session.events.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = appOnBg)
             }
@@ -1758,7 +1741,7 @@ private fun EndedSummary(algo: Algorithm, session: CodeSession, onViewLog: () ->
                 modifier = Modifier.weight(1f).border(1.dp, appBorder, RoundedCornerShape(10.dp)).clickable(onClick = onNewCode).padding(vertical = 11.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Restore, null, tint = appOnBg, modifier = Modifier.size(16.dp))
+                Icon(medosIcon(MedosIcon.Refresh, AppSettings.iconStyle), null, tint = appOnBg, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("New code", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = appOnBg)
             }
@@ -1769,7 +1752,7 @@ private fun EndedSummary(algo: Algorithm, session: CodeSession, onViewLog: () ->
 @Composable
 private fun StatChip(label: String, value: Int) {
     Column(
-        modifier = Modifier.background(appSurfaceVariant, RoundedCornerShape(10.dp)).padding(horizontal = 13.dp, vertical = 7.dp),
+        modifier = Modifier.background(appCardInset, RoundedCornerShape(10.dp)).padding(horizontal = 13.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(value.toString(), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = appOnBg)
@@ -1835,7 +1818,7 @@ private fun RunningContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(appSurfaceVariant)
+                .background(appCardInset)
                 .border(0.dp, Color.Transparent)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .horizontalScroll(rememberScrollState()),
@@ -1847,25 +1830,25 @@ private fun RunningContent(
                     .size(48.dp)
                     .semantics { contentDescription = if (drawerOpen) "Close quick actions" else "Open quick actions"; role = Role.Button }
                     .border(1.dp, appBorder, RoundedCornerShape(10.dp))
-                    .background(if (drawerOpen) Color(0xFF0EA5E9) else appSurface, RoundedCornerShape(10.dp))
+                    .background(if (drawerOpen) Color(0xFF0EA5E9) else appCard, RoundedCornerShape(10.dp))
                     .clickable(onClick = onToggleDrawer),
                 contentAlignment = Alignment.Center,
-            ) { Icon(if (drawerOpen) Icons.Filled.Remove else Icons.Filled.Add, null, tint = if (drawerOpen) Color.White else appTextSecondary) }
+            ) { Icon(if (drawerOpen) medosIcon(MedosIcon.Minus, AppSettings.iconStyle) else medosIcon(MedosIcon.Plus, AppSettings.iconStyle), null, tint = if (drawerOpen) Color.White else appTextSecondary) }
 
             TimerChip(
-                label = "CPR ${session.counters[CounterKey.CPR] ?: 0}", icon = Icons.Filled.Timer,
+                label = "CPR ${session.counters[CounterKey.CPR] ?: 0}", icon = medosIcon(MedosIcon.Timer, AppSettings.iconStyle),
                 value = cprRemaining?.let { if (it >= 0) AclsEngine.fmtClock(it) else "+${AclsEngine.fmtClock(-it)}" } ?: "—:—",
                 tone = if (cprDue) "danger" else if (cprRemaining != null && cprRemaining < 15_000) "warn" else "ok",
                 onClick = onNewCprCycle,
             )
             TimerChip(
-                label = "EPI ${session.counters[CounterKey.EPI] ?: 0}", icon = Icons.Filled.Medication,
+                label = "EPI ${session.counters[CounterKey.EPI] ?: 0}", icon = medosIcon(MedosIcon.Drug, AppSettings.iconStyle),
                 value = sinceEpiMs?.let(AclsEngine::fmtClock) ?: "—:—",
                 tone = if (epiState == "due") "danger" else if (epiState == "window") "warn" else "ok",
                 onClick = onLogEpi,
             )
             TimerChip(
-                label = "SHOCK", icon = Icons.Filled.Bolt, value = "${session.counters[CounterKey.SHOCK] ?: 0}",
+                label = "SHOCK", icon = medosIcon(MedosIcon.Warning, AppSettings.iconStyle), value = "${session.counters[CounterKey.SHOCK] ?: 0}",
                 tone = "shock", onClick = onLogShock,
             )
             val causesTotal = com.example.myapplication.data.AclsReference.REVERSIBLE_CAUSES.count { !it.pediatricOnly || pediatric }
@@ -1874,7 +1857,7 @@ private fun RunningContent(
                     .sizeIn(minHeight = 48.dp)
                     .semantics { contentDescription = "Open reversible causes"; role = Role.Button }
                     .border(1.dp, appBorder, RoundedCornerShape(10.dp))
-                    .background(appSurface, RoundedCornerShape(10.dp))
+                    .background(appCard, RoundedCornerShape(10.dp))
                     .clickable(onClick = onOpenCauses)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
@@ -1889,7 +1872,7 @@ private fun RunningContent(
                     .sizeIn(minHeight = 48.dp)
                     .semantics { contentDescription = "Start 10 second pulse check"; role = Role.Button }
                     .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp))
-                    .background(appSurface, RoundedCornerShape(10.dp))
+                    .background(appCard, RoundedCornerShape(10.dp))
                     .clickable(onClick = onPulseCheck)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
@@ -1906,16 +1889,16 @@ private fun RunningContent(
 
         if (drawerOpen) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth().background(appSurfaceVariant).padding(10.dp),
+                modifier = Modifier.fillMaxWidth().background(appCardInset).padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 AclsQuickMedicationControls(session, onQuickMed)
                 QUICK_EVENTS.forEach { q ->
-                    QuickChip("${q.label} (${session.counters[q.counter] ?: 0})", Icons.Filled.EditNote, Color(0xFF6366F1)) {
+                    QuickChip("${q.label} (${session.counters[q.counter] ?: 0})", medosIcon(MedosIcon.File, AppSettings.iconStyle), Color(0xFF6366F1)) {
                         onQuickEvent(q.type, q.label, q.counter, q.detail)
                     }
                 }
-                QuickChip("Note…", Icons.Filled.EditNote, appTextSecondary, dashed = true, onClick = onNote)
+                QuickChip("Note…", medosIcon(MedosIcon.File, AppSettings.iconStyle), appTextSecondary, dashed = true, onClick = onNote)
                 // Availability + coaching settings (each an on/off pill).
                 SettingChip("Defib on scene", session.defibAvailable, onToggleDefib)
                 SettingChip("Epi reminders", session.epiReminderOn, onToggleEpiReminder)
@@ -1930,14 +1913,14 @@ private fun RunningContent(
                     rescuerContext == AclsRescuerContext.TWO_RESCUERS,
                     onToggleRescuerContext,
                 )
-                QuickChip("Rate ${session.compressionsPerMin}/min", Icons.Filled.Timer, Color(0xFF0EA5E9), onClick = onEditMetronomeRate)
+                QuickChip("Rate ${session.compressionsPerMin}/min", medosIcon(MedosIcon.Timer, AppSettings.iconStyle), Color(0xFF0EA5E9), onClick = onEditMetronomeRate)
             }
         }
 
         commandFeedback?.let { feedback ->
             Text(
                 feedback,
-                modifier = Modifier.fillMaxWidth().background(appSurfaceVariant).padding(horizontal = 14.dp, vertical = 7.dp),
+                modifier = Modifier.fillMaxWidth().background(appCardInset).padding(horizontal = 14.dp, vertical = 7.dp),
                 fontSize = 12.sp,
                 color = if (feedback.startsWith("A valid") || feedback.startsWith("Amiodarone") || feedback.startsWith("Shock delivery")) Color(0xFFE11D48) else appTextSecondary,
             )
@@ -2003,7 +1986,7 @@ fun AclsCodeBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .testTag("acls-bottom-bar")
-            .background(appSurfaceVariant)
+            .background(appCardInset)
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         val compact = maxWidth < 560.dp
@@ -2022,7 +2005,7 @@ fun AclsCodeBottomBar(
                     if (session.voiceLogOn) {
                         ToggleIcon(
                             true,
-                            Icons.Filled.Mic,
+                            medosIcon(MedosIcon.Play, AppSettings.iconStyle),
                             "Turn voice logging off. Commands must start with log or record.",
                             onToggleVoiceLog,
                         )
@@ -2034,10 +2017,10 @@ fun AclsCodeBottomBar(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ToggleIcon(session.soundOn, if (session.soundOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (session.soundOn) "Turn sound off" else "Turn sound on", onToggleSound)
-                    ToggleIcon(session.voiceOn, Icons.Filled.RecordVoiceOver, if (session.voiceOn) "Turn voice prompts off" else "Turn voice prompts on", onToggleVoice)
-                    ToggleIcon(session.narrateOn, Icons.AutoMirrored.Filled.MenuBook, if (session.narrateOn) "Turn step narration off" else "Turn step narration on", onToggleNarrate)
-                    ToggleIcon(session.metronomeOn, Icons.Filled.Timer, if (session.metronomeOn) "Turn metronome off" else "Turn metronome on", onToggleMetronome, onLongClick = onEditMetronomeRate)
+                    ToggleIcon(session.soundOn, if (session.soundOn) medosIcon(MedosIcon.Info, AppSettings.iconStyle) else medosIcon(MedosIcon.Close, AppSettings.iconStyle), if (session.soundOn) "Turn sound off" else "Turn sound on", onToggleSound)
+                    ToggleIcon(session.voiceOn, medosIcon(MedosIcon.Info, AppSettings.iconStyle), if (session.voiceOn) "Turn voice prompts off" else "Turn voice prompts on", onToggleVoice)
+                    ToggleIcon(session.narrateOn, medosIcon(MedosIcon.BookOpen, AppSettings.iconStyle), if (session.narrateOn) "Turn step narration off" else "Turn step narration on", onToggleNarrate)
+                    ToggleIcon(session.metronomeOn, medosIcon(MedosIcon.Timer, AppSettings.iconStyle), if (session.metronomeOn) "Turn metronome off" else "Turn metronome on", onToggleMetronome, onLongClick = onEditMetronomeRate)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2047,18 +2030,18 @@ fun AclsCodeBottomBar(
             }
         } else {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ToggleIcon(session.soundOn, if (session.soundOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (session.soundOn) "Turn sound off" else "Turn sound on", onToggleSound)
+                ToggleIcon(session.soundOn, if (session.soundOn) medosIcon(MedosIcon.Info, AppSettings.iconStyle) else medosIcon(MedosIcon.Close, AppSettings.iconStyle), if (session.soundOn) "Turn sound off" else "Turn sound on", onToggleSound)
                 Spacer(Modifier.width(6.dp))
-                ToggleIcon(session.voiceOn, Icons.Filled.RecordVoiceOver, if (session.voiceOn) "Turn voice prompts off" else "Turn voice prompts on", onToggleVoice)
+                ToggleIcon(session.voiceOn, medosIcon(MedosIcon.Info, AppSettings.iconStyle), if (session.voiceOn) "Turn voice prompts off" else "Turn voice prompts on", onToggleVoice)
                 Spacer(Modifier.width(6.dp))
-                ToggleIcon(session.narrateOn, Icons.AutoMirrored.Filled.MenuBook, if (session.narrateOn) "Turn step narration off" else "Turn step narration on", onToggleNarrate)
+                ToggleIcon(session.narrateOn, medosIcon(MedosIcon.BookOpen, AppSettings.iconStyle), if (session.narrateOn) "Turn step narration off" else "Turn step narration on", onToggleNarrate)
                 Spacer(Modifier.width(6.dp))
-                ToggleIcon(session.metronomeOn, Icons.Filled.Timer, if (session.metronomeOn) "Turn metronome off" else "Turn metronome on", onToggleMetronome, onLongClick = onEditMetronomeRate)
+                ToggleIcon(session.metronomeOn, medosIcon(MedosIcon.Timer, AppSettings.iconStyle), if (session.metronomeOn) "Turn metronome off" else "Turn metronome on", onToggleMetronome, onLongClick = onEditMetronomeRate)
                 if (session.voiceLogOn) {
                     Spacer(Modifier.width(6.dp))
                     ToggleIcon(
                         true,
-                        Icons.Filled.Mic,
+                        medosIcon(MedosIcon.Play, AppSettings.iconStyle),
                         "Turn voice logging off. Commands must start with log or record.",
                         onToggleVoiceLog,
                     )
@@ -2089,7 +2072,7 @@ private fun AclsEndControl(armEnd: Outcome?, onEnd: () -> Unit, modifier: Modifi
             .sizeIn(minHeight = 48.dp)
             .semantics { contentDescription = "End resuscitation"; role = Role.Button }
             .border(1.dp, appBorder, RoundedCornerShape(10.dp))
-            .background(if (armEnd == Outcome.ENDED) Color(0xFFE11D48) else appSurface, RoundedCornerShape(10.dp))
+            .background(if (armEnd == Outcome.ENDED) Color(0xFFE11D48) else appCard, RoundedCornerShape(10.dp))
             .clickable(onClick = onEnd)
             .padding(horizontal = 15.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
@@ -2116,7 +2099,7 @@ private fun QuickChip(
     Row(
         modifier = Modifier
             .border(1.dp, if (dashed) appBorder else appBorder, RoundedCornerShape(9.dp))
-            .background(appSurface, RoundedCornerShape(9.dp))
+            .background(appCard, RoundedCornerShape(9.dp))
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .sizeIn(minHeight = 48.dp)
             .semantics { this.contentDescription = contentDescription; role = Role.Button }
@@ -2148,7 +2131,7 @@ private fun ToggleIcon(
                 role = Role.Switch
             }
             .border(1.dp, if (on) Color(0xFF0EA5E9) else appBorder, RoundedCornerShape(9.dp))
-            .background(if (on) Color(0xFF0EA5E9).copy(alpha = 0.14f) else appSurface, RoundedCornerShape(9.dp))
+            .background(if (on) Color(0xFF0EA5E9).copy(alpha = 0.14f) else appCard, RoundedCornerShape(9.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, tint = if (on) Color(0xFF0EA5E9) else appTextSecondary, modifier = Modifier.size(16.dp)) }
@@ -2159,7 +2142,7 @@ private fun SettingChip(label: String, on: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .border(1.dp, if (on) Color(0xFF0EA5E9) else appBorder, RoundedCornerShape(9.dp))
-            .background(if (on) Color(0xFF0EA5E9).copy(alpha = 0.14f) else appSurface, RoundedCornerShape(9.dp))
+            .background(if (on) Color(0xFF0EA5E9).copy(alpha = 0.14f) else appCard, RoundedCornerShape(9.dp))
             .sizeIn(minHeight = 48.dp)
             .semantics {
                 contentDescription = label
@@ -2183,8 +2166,8 @@ private fun TimerChip(label: String, icon: androidx.compose.ui.graphics.vector.I
     val (bg, border, text) = when (tone) {
         "warn" -> Triple(Color(0xFFF59E0B).copy(alpha = 0.14f), Color(0xFFF59E0B), Color(0xFFB45309))
         "danger" -> Triple(Color(0xFFE11D48).copy(alpha = 0.14f), Color(0xFFE11D48), Color(0xFFBE123C))
-        "shock" -> Triple(appSurface, Color(0xFFE11D48).copy(alpha = 0.55f), Color(0xFFBE123C))
-        else -> Triple(appSurface, appBorder, appOnBg)
+        "shock" -> Triple(appCard, Color(0xFFE11D48).copy(alpha = 0.55f), Color(0xFFBE123C))
+        else -> Triple(appCard, appBorder, appOnBg)
     }
     val infinite = rememberInfiniteTransition(label = "chip")
     val blink by infinite.animateFloat(1f, 0.5f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "chipBlink")

@@ -26,4 +26,9 @@ class StudyLeaveDialogTest {
         compose.onNodeWithText("End block").performClick()
         compose.runOnIdle { assertEquals(1, ended) }
     }
+
+    @Test fun shows_auto_save_toggle() {
+        compose.setContent { MyApplicationTheme { StudyLeaveDialog(false, {}, {}, {}) } }
+        compose.onNodeWithText("Auto-save on exit/end block").assertIsDisplayed()
+    }
 }

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,15 +23,13 @@ import com.example.myapplication.ui.theme.MedGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.myapplication.ui.theme.appBorder
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.MedOrange
 import com.example.myapplication.ui.theme.MedPurple
 import com.example.myapplication.ui.theme.MedTeal
 import com.example.myapplication.ui.theme.appOnSurface
 import com.example.myapplication.ui.theme.appTextSecondary
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -127,7 +126,7 @@ fun GlossaryBottomSheet(
                     // ── Styled "not found" state ──────────────────────────────
                     Spacer(modifier = Modifier.height(8.dp))
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = appSurfaceVariant),
+                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
                         border = BorderStroke(1.dp, appBorder),
                         shape  = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -137,7 +136,7 @@ fun GlossaryBottomSheet(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                Icons.Default.SearchOff,
+                                medosIcon(MedosIcon.Search, AppSettings.iconStyle)Off,
                                 contentDescription = null,
                                 tint     = MedOrange,
                                 modifier = Modifier.padding(bottom = 10.dp)

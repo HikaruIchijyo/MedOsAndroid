@@ -11,11 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
+import com.example.myapplication.data.AppSettings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -556,13 +552,13 @@ fun UtdScreen(
                             currentParentId = 0
                         }
                     }) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MedGreen)
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedGreen)
                     }
                 }
             },
             actions = {},
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = appSurface
+                containerColor = appCard
             )
         )
 
@@ -666,11 +662,11 @@ fun UtdScreen(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Search clinical topics...", color = appTextSecondary) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MedGreen) },
+                    leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, tint = MedGreen) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = null, tint = appTextSecondary)
+                                Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = null, tint = appTextSecondary)
                             }
                         }
                     },
@@ -679,8 +675,8 @@ fun UtdScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MedGreen,
                         unfocusedBorderColor = appBorder,
-                        focusedContainerColor = appSurface,
-                        unfocusedContainerColor = appSurface
+                        focusedContainerColor = appCard,
+                        unfocusedContainerColor = appCard
                     ),
                     singleLine = true
                 )
@@ -722,9 +718,9 @@ fun UtdScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            Icons.Default.Search,
+                            medosIcon(MedosIcon.Search, AppSettings.iconStyle),
                             contentDescription = null,
-                            tint = appSurfaceVariant,
+                            tint = appCardInset,
                             modifier = Modifier.size(64.dp)
                         )
                         Spacer(modifier = Modifier.height(16.dp))
@@ -745,7 +741,7 @@ fun UtdScreen(
                                 onClick = {
                                     scope.launch { loadTopic(topic.id, topic.title) }
                                 },
-                                colors = CardDefaults.cardColors(containerColor = appSurface),
+                                colors = CardDefaults.cardColors(containerColor = appCard),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Row(
@@ -774,7 +770,7 @@ fun UtdScreen(
     if (graphicsOpen && activeDocument != null) {
         ModalBottomSheet(
             onDismissRequest = { graphicsOpen = false },
-            containerColor = appSurface,
+            containerColor = appCard,
         ) {
             Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(horizontal = 16.dp)) {
                 Text(
@@ -807,7 +803,7 @@ fun UtdScreen(
                                         graphicsOpen = false
                                         scope.launch { loadGraphic(graphic.id) }
                                     },
-                                color = appSurfaceVariant,
+                                color = appCardVariant,
                                 shape = RoundedCornerShape(10.dp),
                             ) {
                                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -848,7 +844,7 @@ fun UtdScreen(
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { activeGraphicHtml = null; activeGraphicTitle = null }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close full-screen graphic", tint = appOnSurface)
+                            Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Close full-screen graphic", tint = appOnSurface)
                         }
                     }
                     MedOSWebView(

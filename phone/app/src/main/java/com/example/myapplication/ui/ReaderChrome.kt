@@ -39,8 +39,8 @@ import com.example.myapplication.ui.theme.MedGreen
 import com.example.myapplication.ui.theme.MedPurple
 import com.example.myapplication.ui.theme.MedTeal
 import com.example.myapplication.ui.theme.appOnSurface
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,7 +86,7 @@ fun ReaderChrome(
     var relatedOpen by remember(title, relatedId) { mutableStateOf(false) }
     var toolsOpen by remember(title) { mutableStateOf(false) }
     var bookmarked by remember(bookmarkKey) { mutableStateOf(bookmarkKey?.let { ReaderPrefs.isBookmarked(context, it) } == true) }
-    Surface(color = appSurface, modifier = modifier.testTag("drug-reader-chrome")) {
+    Surface(color = appCard, modifier = modifier.testTag("drug-reader-chrome")) {
         Column {
             // Current-section updates never change this rail's height. Removing
             // this row used to resize the native WebView halfway through an upward drag.
@@ -116,7 +116,7 @@ fun ReaderChrome(
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     color = readerAccent,
-                    trackColor = appSurfaceVariant,
+                    trackColor = appCardVariant,
                     modifier = Modifier.fillMaxWidth().height(3.dp).testTag("reader-reading-progress"),
                 )
             }
@@ -124,7 +124,7 @@ fun ReaderChrome(
     }
 
     if (outlineOpen && !expanded) {
-        ModalBottomSheet(onDismissRequest = { outlineOpen = false }, containerColor = appSurface) {
+        ModalBottomSheet(onDismissRequest = { outlineOpen = false }, containerColor = appCard) {
             Column(Modifier.heightIn(max = 620.dp).padding(bottom = 20.dp)) {
                 Text("Outline", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = appOnSurface, modifier = Modifier.padding(16.dp))
                 ReaderOutlinePane(outline, onOutlineClick = {
@@ -135,7 +135,7 @@ fun ReaderChrome(
         }
     }
     if (toolsOpen) {
-        ModalBottomSheet(onDismissRequest = { toolsOpen = false }, containerColor = appSurface) {
+        ModalBottomSheet(onDismissRequest = { toolsOpen = false }, containerColor = appCard) {
             Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text("Reader tools", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = appOnSurface)
                 Text(
@@ -199,7 +199,7 @@ fun ReaderChrome(
                 RelatedContentRepository.relatedFor(context, relatedSource.orEmpty(), relatedId.orEmpty())
             }
         }
-        ModalBottomSheet(onDismissRequest = { relatedOpen = false }, containerColor = appSurface) {
+        ModalBottomSheet(onDismissRequest = { relatedOpen = false }, containerColor = appCard) {
             Column(Modifier.heightIn(max = 620.dp).padding(16.dp)) {
                 Text("Related content", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = appOnSurface)
                 when (val current = relatedResult) {

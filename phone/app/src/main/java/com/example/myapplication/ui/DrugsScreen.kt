@@ -15,9 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
+import com.example.myapplication.data.AppSettings
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -213,11 +211,11 @@ fun DrugsScreen(
                         activeToken = null
                         readerState = ReaderLoadState.Idle
                     }) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MedPurple)
+                        Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedPurple)
                     }
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
         )
 
         when (val state = readerState) {
@@ -257,14 +255,14 @@ fun SearchDrugsView(
             value = query,
             onValueChange = onQueryChange,
             placeholder = { Text("Search generics or brands...", color = appTextSecondary) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = MedPurple) },
+            leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), null, tint = MedPurple) },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MedPurple,
                 unfocusedBorderColor = appBorder,
-                focusedContainerColor = appSurface,
-                unfocusedContainerColor = appSurface
+                focusedContainerColor = appCard,
+                unfocusedContainerColor = appCard
             ),
             singleLine = true
         )
@@ -280,7 +278,7 @@ fun SearchDrugsView(
                 items(drugList) { drug ->
                     Card(
                         onClick = { onDrugClick(drug) },
-                        colors = CardDefaults.cardColors(containerColor = appSurface),
+                        colors = CardDefaults.cardColors(containerColor = appCard),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -311,7 +309,7 @@ private fun DrugReaderError(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MedRed, modifier = Modifier.size(36.dp))
+        Icon(medosIcon(MedosIcon.Warning, AppSettings.iconStyle), contentDescription = null, tint = MedRed, modifier = Modifier.size(36.dp))
         Spacer(Modifier.height(12.dp))
         Text("Unable to load drug $id", fontWeight = FontWeight.Bold, color = appOnSurface)
         Text(message, color = appTextSecondary, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
@@ -505,7 +503,7 @@ fun DrugDetailsView(
     }
 
     tool?.let { currentTool ->
-        ModalBottomSheet(onDismissRequest = { tool = null }, containerColor = appSurface) {
+        ModalBottomSheet(onDismissRequest = { tool = null }, containerColor = appCard) {
             when (currentTool) {
                 DrugReaderTool.DOSE -> if (drugId == null) {
                     DrugToolUnavailable("Dose calculation is unavailable because this monograph has no numeric local drug ID.")
@@ -637,7 +635,7 @@ fun ClassBrowserView(onDrugClick: (DrugQuickInfo) -> Unit) {
 
 @Composable
 private fun GuidanceCard(title: String, message: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = appSurfaceVariant), shape = RoundedCornerShape(12.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = appCardVariant), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(title, fontSize = 11.sp, fontWeight = FontWeight.Black, color = MedPurple)
             Spacer(Modifier.height(3.dp))
@@ -745,7 +743,7 @@ fun DrugDoseCalculatorPanel(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = appSurface),
+        colors = CardDefaults.cardColors(containerColor = appCard),
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, MedPurple.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
@@ -758,14 +756,14 @@ fun DrugDoseCalculatorPanel(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Calculate, null, tint = MedPurple, modifier = Modifier.size(18.dp))
+                Icon(medosIcon(MedosIcon.Calculator, AppSettings.iconStyle), null, tint = MedPurple, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Dose Calculator", fontSize = 15.sp, fontWeight = FontWeight.Black, color = appOnBg)
                     Text(drugName, fontSize = 12.sp, color = appTextSecondary, maxLines = 1)
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close dose calculator", tint = appTextSecondary)
+                    Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Close dose calculator", tint = appTextSecondary)
                 }
             }
 
@@ -783,7 +781,7 @@ fun DrugDoseCalculatorPanel(
                             modifier = Modifier.weight(1f),
                             maxLines = 1
                         )
-                        Icon(Icons.Default.ArrowDropDown, null, tint = appTextSecondary)
+                        Icon(medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = appTextSecondary)
                     }
                     DropdownMenu(expanded = indMenuOpen, onDismissRequest = { indMenuOpen = false }) {
                         indications.forEach { ind ->
@@ -804,7 +802,7 @@ fun DrugDoseCalculatorPanel(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(route ?: "Select route", color = appOnSurface, modifier = Modifier.weight(1f), maxLines = 1)
-                        Icon(Icons.Default.ArrowDropDown, null, tint = appTextSecondary)
+                        Icon(medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = appTextSecondary)
                     }
                     DropdownMenu(expanded = routeMenuOpen, onDismissRequest = { routeMenuOpen = false }) {
                         routes.forEach { sourceRoute ->
@@ -825,7 +823,7 @@ fun DrugDoseCalculatorPanel(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(patientPopulation ?: "Select patient population", color = appOnSurface, modifier = Modifier.weight(1f), maxLines = 1)
-                        Icon(Icons.Default.ArrowDropDown, null, tint = appTextSecondary)
+                        Icon(medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = appTextSecondary)
                     }
                     DropdownMenu(expanded = populationMenuOpen, onDismissRequest = { populationMenuOpen = false }) {
                         populations.forEach { population ->
@@ -878,7 +876,7 @@ fun DrugDoseCalculatorPanel(
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1
                                 )
-                                Icon(Icons.Default.ArrowDropDown, null, tint = appTextSecondary)
+                                Icon(medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = appTextSecondary)
                                 DropdownMenu(
                                     expanded = cpMenuOpen,
                                     onDismissRequest = { cpMenuOpen = false }
@@ -938,7 +936,7 @@ fun DrugDoseCalculatorPanel(
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("Prescription", r.prescription))
                             }) {
-                                Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                Icon(medosIcon(MedosIcon.Copy, AppSettings.iconStyle), null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Copy prescription")
                             }
@@ -988,7 +986,7 @@ fun DosageCalculatorView() {
                     val sel = activeTab == tab
                     Surface(
                         onClick   = { activeTab = tab },
-                        color     = if (sel) MedPurple.copy(alpha = 0.18f) else appSurfaceVariant,
+                        color     = if (sel) MedPurple.copy(alpha = 0.18f) else appCardInset,
                         shape     = RoundedCornerShape(10.dp),
                         border    = androidx.compose.foundation.BorderStroke(
                             1.dp, if (sel) MedPurple.copy(alpha = 0.7f) else androidx.compose.ui.graphics.Color.Transparent
@@ -1077,7 +1075,7 @@ private fun RenalDoseView() {
             Text("Cockcroft-Gault equation → CrCl → CKD stage", fontSize = 12.sp, color = appTextSecondary)
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = appSurface), shape = RoundedCornerShape(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = appCard), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     DoseTextField("Age (years)", age, KeyboardType.Number) { age = it }
                     DoseTextField("Weight (kg)", weight, KeyboardType.Decimal) { weight = it }
@@ -1106,7 +1104,7 @@ private fun RenalDoseView() {
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MedPurple)
             ) {
-                Icon(Icons.Default.Calculate, null)
+                Icon(medosIcon(MedosIcon.Calculator, AppSettings.iconStyle), null)
                 Spacer(Modifier.width(8.dp))
                 Text("Calculate CrCl", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
             }
@@ -1127,7 +1125,7 @@ private fun RenalDoseView() {
                         Text(ckdStage, color = doseColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         HorizontalDivider(color = doseColor.copy(alpha = 0.25f))
                         Row(verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Default.Info, null, tint = doseColor, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+                            Icon(medosIcon(MedosIcon.Info, AppSettings.iconStyle), null, tint = doseColor, modifier = Modifier.size(16.dp).padding(top = 2.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(doseAdj, color = appOnSurface, fontSize = 13.sp, lineHeight = 18.sp)
                         }
@@ -1174,7 +1172,7 @@ private fun HepaticDoseView() {
             Text("Select all five Child-Pugh criteria to calculate a class.", color = MedOrange, fontSize = 13.sp)
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = appSurface), shape = RoundedCornerShape(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = appCard), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     ChildPughRow("child-pugh-bilirubin", "Bilirubin (mg/dL)", listOf("< 2","2–3","> 3"), bilirubin) { bilirubin = it }
                     ChildPughRow("child-pugh-albumin", "Albumin (g/dL)",    listOf("> 3.5","2.8–3.5","< 2.8"), albumin) { albumin = it }
@@ -1204,7 +1202,7 @@ private fun HepaticDoseView() {
                     }
                     HorizontalDivider(color = classColor.copy(alpha = 0.25f))
                     Row(verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Default.Info, null, tint = classColor, modifier = Modifier.size(16.dp))
+                        Icon(medosIcon(MedosIcon.Info, AppSettings.iconStyle), null, tint = classColor, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Use the selected drug's specific local hepatic guidance; Child-Pugh class alone does not determine a dose.",
@@ -1236,8 +1234,8 @@ private fun DoseTextField(label: String, value: String, keyType: KeyboardType, o
         colors         = OutlinedTextFieldDefaults.colors(
             focusedBorderColor      = MedPurple,
             unfocusedBorderColor    = appBorder,
-            focusedContainerColor   = appSurfaceVariant,
-            unfocusedContainerColor = appSurfaceVariant,
+            focusedContainerColor   = appCardInset,
+            unfocusedContainerColor = appCardVariant,
             focusedTextColor        = appOnSurface,
             unfocusedTextColor      = appOnSurface
         )
@@ -1264,7 +1262,7 @@ private fun ChildPughRow(tag: String, label: String, options: List<String>, sele
                 val sel = selected == score
                 Surface(
                     onClick  = { onSelect(score) },
-                    color    = if (sel) MedPurple.copy(alpha = 0.2f) else appSurfaceVariant,
+                    color    = if (sel) MedPurple.copy(alpha = 0.2f) else appCardInset,
                     shape    = RoundedCornerShape(8.dp),
                     border   = androidx.compose.foundation.BorderStroke(
                         1.dp, if (sel) MedPurple.copy(alpha = 0.7f) else androidx.compose.ui.graphics.Color.Transparent
@@ -1306,6 +1304,10 @@ private fun ChildPughRow(tag: String, label: String, options: List<String>, sele
 @Composable
 fun DrugComparisonView() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("Drug Comparison Tool coming soon", color = appTextSecondary)
+    }
+}
+gnment.Center) {
         Text("Drug Comparison Tool coming soon", color = appTextSecondary)
     }
 }

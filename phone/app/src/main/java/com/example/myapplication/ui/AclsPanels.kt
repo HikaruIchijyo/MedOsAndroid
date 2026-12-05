@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,16 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -57,8 +48,8 @@ import com.example.myapplication.data.CauseGroup
 import com.example.myapplication.data.CodeSession
 import com.example.myapplication.ui.theme.appBorder
 import com.example.myapplication.ui.theme.appOnBg
-import com.example.myapplication.ui.theme.appSurface
-import com.example.myapplication.ui.theme.appSurfaceVariant
+import com.example.myapplication.ui.theme.appCard
+import com.example.myapplication.ui.theme.appCardInset
 import com.example.myapplication.ui.theme.appTextSecondary
 
 /* ── Code log sheet ─────────────────────────────────────────────── */
@@ -72,7 +63,7 @@ fun AclsLogSheet(
     onNotesChange: (String) -> Unit,
     onReset: (() -> Unit)? = null,
 ) {
-    val surface = appSurface
+    val surface = appCard
     val textPri = appOnBg
     val textSec = appTextSecondary
     val context = LocalContext.current
@@ -87,7 +78,7 @@ fun AclsLogSheet(
                 Text("Code Log", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = textPri, modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp),
-                ) { Icon(Icons.Filled.Close, null, tint = textSec, modifier = Modifier.size(20.dp)) }
+                ) { Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(20.dp)) }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -105,7 +96,7 @@ fun AclsLogSheet(
                         .padding(horizontal = 9.dp, vertical = 6.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, null, tint = if (copied) Color(0xFF10B981) else textSec, modifier = Modifier.size(14.dp))
+                        Icon(if (copied) medosIcon(MedosIcon.Check, AppSettings.iconStyle) else medosIcon(MedosIcon.Copy, AppSettings.iconStyle), null, tint = if (copied) Color(0xFF10B981) else textSec, modifier = Modifier.size(14.dp))
                     }
                 }
                 Box(
@@ -120,7 +111,7 @@ fun AclsLogSheet(
                             context.startActivity(Intent.createChooser(send, "Share code log"))
                         }
                         .padding(horizontal = 9.dp, vertical = 6.dp),
-                ) { Icon(Icons.Filled.Share, null, tint = textSec, modifier = Modifier.size(14.dp)) }
+                ) { Icon(medosIcon(MedosIcon.Upload, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(14.dp)) }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -154,8 +145,8 @@ fun AclsLogSheet(
                     placeholder = { Text("Free-text notes — team members, patient details, context.", fontSize = 12.5.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     colors = TextFieldDefaults.colors(
-                        unfocusedContainerColor = appSurfaceVariant,
-                        focusedContainerColor = appSurfaceVariant,
+                        unfocusedContainerColor = appCardVariant,
+                        focusedContainerColor = appCardVariant,
                     ),
                 )
             }
@@ -171,7 +162,7 @@ fun AclsLogSheet(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(Icons.Filled.DeleteForever, null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
+                    Icon(medosIcon(MedosIcon.Trash, AppSettings.iconStyle)Forever, null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Discard this code (reset without saving)", color = Color(0xFFE11D48), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
@@ -199,7 +190,7 @@ private fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AclsCausesSheet(causes: Map<String, Boolean>, onToggle: (String, String) -> Unit, onDismiss: () -> Unit, pediatric: Boolean = false) {
-    val surface = appSurface
+    val surface = appCard
     val textPri = appOnBg
     val textSec = appTextSecondary
     var openHint by remember { mutableStateOf<String?>(null) }
@@ -227,7 +218,7 @@ fun AclsCausesSheet(causes: Map<String, Boolean>, onToggle: (String, String) -> 
                                 .fillMaxWidth()
                                 .padding(bottom = 6.dp)
                                 .border(1.dp, if (on) Color(0xFF10B981).copy(alpha = 0.45f) else appBorder, RoundedCornerShape(10.dp))
-                                .background(if (on) Color(0xFF10B981).copy(alpha = 0.10f) else appSurfaceVariant, RoundedCornerShape(10.dp)),
+                                .background(if (on) Color(0xFF10B981).copy(alpha = 0.10f) else appCardInset, RoundedCornerShape(10.dp)),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Row(
@@ -235,7 +226,7 @@ fun AclsCausesSheet(causes: Map<String, Boolean>, onToggle: (String, String) -> 
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        if (on) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank, null,
+                                        if (on) medosIcon(MedosIcon.Check, AppSettings.iconStyle)Box else medosIcon(MedosIcon.Check, AppSettings.iconStyle)BoxOutlineBlank, null,
                                         tint = if (on) Color(0xFF10B981) else textSec, modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(9.dp))
@@ -244,7 +235,7 @@ fun AclsCausesSheet(causes: Map<String, Boolean>, onToggle: (String, String) -> 
                                 Box(
                                     modifier = Modifier.clickable { openHint = if (open) null else c.id }.padding(11.dp),
                                 ) {
-                                    Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = textSec, modifier = Modifier.size(18.dp))
+                                    Icon(if (open) medosIcon(MedosIcon.Collapse, AppSettings.iconStyle) else medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (open) {
@@ -272,7 +263,7 @@ fun AclsRefSections(algoId: String, modifier: Modifier = Modifier) {
     var open by remember(algoId) { mutableStateOf<String?>(null) }
     val textPri = appOnBg
     val textSec = appTextSecondary
-    val surface = appSurface
+    val surface = appCard
     val border = appBorder
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -295,7 +286,7 @@ fun AclsRefSections(algoId: String, modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textPri, modifier = Modifier.weight(1f))
-                    Icon(if (isOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = textSec, modifier = Modifier.size(18.dp))
+                    Icon(if (isOpen) medosIcon(MedosIcon.Collapse, AppSettings.iconStyle) else medosIcon(MedosIcon.Expand, AppSettings.iconStyle), null, tint = textSec, modifier = Modifier.size(18.dp))
                 }
                 if (isOpen) {
                     Column(modifier = Modifier.padding(start = 15.dp, end = 15.dp, bottom = 13.dp)) {

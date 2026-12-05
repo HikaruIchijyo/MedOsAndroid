@@ -1,13 +1,12 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,7 +64,7 @@ fun ConceptLinksSheet(
             RelatedContentRepository.relatedForCuis(context, cuis)
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appSurface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = appCard) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
@@ -118,7 +117,7 @@ private fun RelatedItemsBody(
                     val sc = sourceColor(item.source)
                     Card(
                         onClick = { onOpen(item) },
-                        colors = CardDefaults.cardColors(containerColor = appSurfaceVariant),
+                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -176,7 +175,7 @@ fun RelatedContentButton(
             compact = true,
         )
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Outlined.Hub, contentDescription = "Outline & related content", tint = accent)
+            Icon(medosIcon(MedosIcon.Hub, AppSettings.iconStyle), contentDescription = "Outline & related content", tint = accent)
         }
     }
 
@@ -187,7 +186,7 @@ fun RelatedContentButton(
                 RelatedContentRepository.relatedFor(context, source, docId)
             }
         }
-        ModalBottomSheet(onDismissRequest = { open = false }, containerColor = appSurface) {
+        ModalBottomSheet(onDismissRequest = { open = false }, containerColor = appCard) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -211,7 +210,7 @@ fun RelatedContentButton(
 
                 TabRow(
                     selectedTabIndex = tab,
-                    containerColor = appSurface,
+                    containerColor = appCard,
                     contentColor = accent
                 ) {
                     Tab(
@@ -258,7 +257,7 @@ fun RelatedContentButton(
                                             open = false
                                             onOutlineClick(item)
                                         },
-                                        colors = CardDefaults.cardColors(containerColor = appSurfaceVariant),
+                                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -345,7 +344,7 @@ fun RelatedContentButton(
                                     val sc = sourceColor(item.source)
                                     Card(
                                         onClick = { open = false; onOpen(item.url) },
-                                        colors = CardDefaults.cardColors(containerColor = appSurfaceVariant),
+                                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {

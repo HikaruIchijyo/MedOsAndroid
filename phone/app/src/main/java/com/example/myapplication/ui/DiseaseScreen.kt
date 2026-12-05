@@ -1,9 +1,8 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.data.AppSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -66,11 +65,11 @@ fun DiseaseScreen(
             windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MedRed)
+                    Icon(medosIcon(MedosIcon.Back, AppSettings.iconStyle), contentDescription = "Back", tint = MedRed)
                 }
             },
             title = { Text(headerTitle, fontWeight = FontWeight.Bold, color = MedRed, maxLines = 1) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = appSurface)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = appCard)
         )
 
         when {
