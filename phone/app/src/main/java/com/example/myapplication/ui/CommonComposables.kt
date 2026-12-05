@@ -64,13 +64,11 @@ fun SearchResultCard(
     val textPri = appOnSurface
     val textSec = appTextSecondary
 
-    Card(
-        onClick  = onClick,
-        colors   = CardDefaults.cardColors(containerColor = surface),
-        shape    = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth()
+    MedosCard(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column {
             Row(
                 modifier           = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

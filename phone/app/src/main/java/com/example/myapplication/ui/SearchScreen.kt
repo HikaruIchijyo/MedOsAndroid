@@ -18,11 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.WarningAmber
+import com.example.myapplication.data.AppSettings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -174,11 +170,11 @@ fun SearchScreen(
             value = state.query,
             onValueChange = state::updateQuery,
             placeholder = { Text("Topic, medication, score, or question", color = appTextSecondary) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MedTeal) },
+            leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), contentDescription = null, tint = MedTeal) },
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
                     IconButton(onClick = { state.updateQuery("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search", tint = appTextSecondary)
+                        Icon(medosIcon(MedosIcon.Close, AppSettings.iconStyle), contentDescription = "Clear search", tint = appTextSecondary)
                     }
                 }
             },
@@ -311,7 +307,7 @@ private fun SourceScopeRow(state: SearchUiState) {
 @Composable
 private fun SearchHeader(installedSourceCount: Int) {
     Surface(
-        color = appSurface,
+        color = appCard,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(SearchTestTags.Header),
@@ -395,7 +391,7 @@ private fun SearchError(message: String) {
         contentAlignment = Alignment.Center,
     ) {
         StatusSurface(
-            icon = { Icon(Icons.Outlined.WarningAmber, null) },
+            icon = { Icon(medosIcon(MedosIcon.Warning, AppSettings.iconStyle), null) },
             title = "Search unavailable",
             message = message,
             modifier = Modifier.testTag(SearchTestTags.Error),
@@ -422,7 +418,7 @@ private fun SearchResults(
         state.partialFailureMessage?.let { warning ->
             item(key = "partial-warning") {
                 StatusSurface(
-                    icon = { Icon(Icons.Outlined.WarningAmber, null) },
+                    icon = { Icon(medosIcon(MedosIcon.Warning, AppSettings.iconStyle), null) },
                     title = "Some results may be missing",
                     message = warning,
                     modifier = Modifier.testTag(SearchTestTags.PartialWarning),
@@ -436,7 +432,7 @@ private fun SearchResults(
                     label = {
                         Text("Did you mean ${correction.text}?")
                     },
-                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(medosIcon(MedosIcon.Search, AppSettings.iconStyle), null, Modifier.size(18.dp)) },
                     colors = AssistChipDefaults.assistChipColors(
                         containerColor = MedTeal.copy(alpha = 0.12f),
                         labelColor = MedTeal,
@@ -459,7 +455,7 @@ private fun SearchResults(
         if (state.installedSources.isEmpty()) {
             item(key = "no-installed-sources") {
                 StatusSurface(
-                    icon = { Icon(Icons.Outlined.Info, null) },
+                    icon = { Icon(medosIcon(MedosIcon.Info, AppSettings.iconStyle), null) },
                     title = "No searchable data installed",
                     message = "Add a MedOS data pack, then search again.",
                 )
@@ -467,7 +463,7 @@ private fun SearchResults(
         } else if (state.results.isEmpty()) {
             item(key = "empty") {
                 StatusSurface(
-                    icon = { Icon(Icons.Outlined.Info, null) },
+                    icon = { Icon(medosIcon(MedosIcon.Info, AppSettings.iconStyle), null) },
                     title = "No installed matches",
                     message = "Try a shorter term, an abbreviation, or another installed source.",
                 )
@@ -510,7 +506,7 @@ private fun StatusSurface(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = appSurface,
+        color = appCard,
         shape = RoundedCornerShape(14.dp),
         tonalElevation = 1.dp,
         modifier = modifier
