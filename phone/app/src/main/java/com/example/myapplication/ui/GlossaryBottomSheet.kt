@@ -126,7 +126,7 @@ fun GlossaryBottomSheet(
                     // ── Styled "not found" state ──────────────────────────────
                     Spacer(modifier = Modifier.height(8.dp))
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
+                        colors = CardDefaults.cardColors(containerColor = appCardInset),
                         border = BorderStroke(1.dp, appBorder),
                         shape  = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -136,7 +136,7 @@ fun GlossaryBottomSheet(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                medosIcon(MedosIcon.Search, AppSettings.iconStyle)Off,
+                                medosIcon(MedosIcon.Search, iconStyle),
                                 contentDescription = null,
                                 tint     = MedOrange,
                                 modifier = Modifier.padding(bottom = 10.dp)

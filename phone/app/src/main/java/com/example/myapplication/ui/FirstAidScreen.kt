@@ -348,7 +348,7 @@ private fun FirstAidIntegrityCard(message: String) {
 @Composable
 private fun FirstAidDiagnosticCard(message: String) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = appCardVariant),
+        colors = CardDefaults.cardColors(containerColor = appCardInset),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()

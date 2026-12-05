@@ -803,7 +803,7 @@ fun UtdScreen(
                                         graphicsOpen = false
                                         scope.launch { loadGraphic(graphic.id) }
                                     },
-                                color = appCardVariant,
+                                color = appCardInset,
                                 shape = RoundedCornerShape(10.dp),
                             ) {
                                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {

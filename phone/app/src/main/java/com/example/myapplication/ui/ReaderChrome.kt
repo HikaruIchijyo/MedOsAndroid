@@ -116,7 +116,7 @@ fun ReaderChrome(
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     color = readerAccent,
-                    trackColor = appCardVariant,
+                    trackColor = appCardInset,
                     modifier = Modifier.fillMaxWidth().height(3.dp).testTag("reader-reading-progress"),
                 )
             }

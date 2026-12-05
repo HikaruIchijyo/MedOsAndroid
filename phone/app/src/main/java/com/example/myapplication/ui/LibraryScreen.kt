@@ -546,7 +546,7 @@ fun LibraryScreen(
                             .size(48.dp)
                     ) {
                         Icon(
-                            medosIcon(MedosIcon.Fullscreen, AppSettings.iconStyle)Exit,
+                            medosIcon(MedosIcon.Fullscreen, AppSettings.iconStyle),
                             contentDescription = "Exit fullscreen",
                             tint = MedCyan,
                             modifier = Modifier.padding(13.dp).size(22.dp)
@@ -838,7 +838,7 @@ private fun LibraryList(
             Text("Books, First Aid and downloads", color = appTextSecondary, fontSize = 12.sp)
             Spacer(Modifier.padding(top = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LibActionCard("First Aid", "Board review index", medosIcon(MedosIcon.Menu, AppSettings.iconStyle)Book, Modifier.weight(1f), onOpenFirstAid)
+                LibActionCard("First Aid", "Board review index", medosIcon(MedosIcon.Book, AppSettings.iconStyle), Modifier.weight(1f), onOpenFirstAid)
                 LibActionCard("Get books", "Download · offload", medosIcon(MedosIcon.Search, AppSettings.iconStyle), Modifier.weight(1f), onManageStorage)
             }
         }
@@ -906,7 +906,7 @@ private fun SearchResultsSheet(
                 itemsIndexed(results, key = { index, _ -> index }) { index, hit ->
                     Surface(
                         onClick = { onResultClick(index) },
-                        color = appCardVariant.copy(alpha = 0.7f),
+                        color = appCardInset.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1123,7 +1123,7 @@ private fun ChapterIndexSheet(
                                 onChapterClick(chapter)
                             }
                         },
-                        color = appCardVariant.copy(alpha = if (chapter.depth == 0) 0.92f else 0.52f),
+                        color = appCardInset.copy(alpha = if (chapter.depth == 0) 0.92f else 0.52f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {

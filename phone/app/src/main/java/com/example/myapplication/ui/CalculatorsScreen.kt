@@ -70,7 +70,7 @@ fun getCategoryIcon(category: String): androidx.compose.ui.graphics.vector.Image
         "Body Metrics"                 -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
         "Renal"                        -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
         "Acid-Base"                    -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
-        "Cardiology"                   -> medosIcon(MedosIcon.Monitor, AppSettings.iconStyle)Heart
+        "Cardiology"                   -> medosIcon(MedosIcon.Heart, AppSettings.iconStyle)
         "Critical Care", "Critical Care / Emergency" -> medosIcon(MedosIcon.Emergency, AppSettings.iconStyle)
         "Hematology / Coagulation", "Haematology / Vascular" -> medosIcon(MedosIcon.Heart, AppSettings.iconStyle)
         "Pulmonology"                  -> medosIcon(MedosIcon.Activity, AppSettings.iconStyle)
@@ -86,7 +86,7 @@ fun getCategoryIcon(category: String): androidx.compose.ui.graphics.vector.Image
         "Oncology"                     -> medosIcon(MedosIcon.Heart, AppSettings.iconStyle)
         "Rheumatology"                 -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
         "Dermatology"                  -> medosIcon(MedosIcon.User, AppSettings.iconStyle)
-        "Ophthalmology"                -> medosIcon(MedosIcon.Minus, AppSettings.iconStyle)RedEye
+        "Ophthalmology"                -> medosIcon(MedosIcon.Image, AppSettings.iconStyle)
         "ENT"                          -> medosIcon(MedosIcon.Info, AppSettings.iconStyle)
         "Urology"                      -> medosIcon(MedosIcon.Science, AppSettings.iconStyle)
         "Psychiatry"                   -> medosIcon(MedosIcon.Info, AppSettings.iconStyle)

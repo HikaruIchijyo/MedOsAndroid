@@ -117,7 +117,7 @@ private fun RelatedItemsBody(
                     val sc = sourceColor(item.source)
                     Card(
                         onClick = { onOpen(item) },
-                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
+                        colors = CardDefaults.cardColors(containerColor = appCardInset),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -257,7 +257,7 @@ fun RelatedContentButton(
                                             open = false
                                             onOutlineClick(item)
                                         },
-                                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
+                                        colors = CardDefaults.cardColors(containerColor = appCardInset),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -344,7 +344,7 @@ fun RelatedContentButton(
                                     val sc = sourceColor(item.source)
                                     Card(
                                         onClick = { open = false; onOpen(item.url) },
-                                        colors = CardDefaults.cardColors(containerColor = appCardVariant),
+                                        colors = CardDefaults.cardColors(containerColor = appCardInset),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {

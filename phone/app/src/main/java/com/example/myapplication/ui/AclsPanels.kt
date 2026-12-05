@@ -145,8 +145,8 @@ fun AclsLogSheet(
                     placeholder = { Text("Free-text notes — team members, patient details, context.", fontSize = 12.5.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     colors = TextFieldDefaults.colors(
-                        unfocusedContainerColor = appCardVariant,
-                        focusedContainerColor = appCardVariant,
+                        unfocusedContainerColor = appCardInset,
+                        focusedContainerColor = appCardInset,
                     ),
                 )
             }
@@ -162,7 +162,7 @@ fun AclsLogSheet(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(medosIcon(MedosIcon.Trash, AppSettings.iconStyle)Forever, null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
+                    Icon(medosIcon(MedosIcon.Trash, AppSettings.iconStyle), null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Discard this code (reset without saving)", color = Color(0xFFE11D48), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
@@ -226,7 +226,7 @@ fun AclsCausesSheet(causes: Map<String, Boolean>, onToggle: (String, String) -> 
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        if (on) medosIcon(MedosIcon.Check, AppSettings.iconStyle)Box else medosIcon(MedosIcon.Check, AppSettings.iconStyle)BoxOutlineBlank, null,
+                                        medosIcon(if (on) MedosIcon.CheckCircle else MedosIcon.Circle, AppSettings.iconStyle), null,
                                         tint = if (on) Color(0xFF10B981) else textSec, modifier = Modifier.size(19.dp),
                                     )
                                     Spacer(Modifier.width(9.dp))

@@ -635,7 +635,7 @@ fun ClassBrowserView(onDrugClick: (DrugQuickInfo) -> Unit) {
 
 @Composable
 private fun GuidanceCard(title: String, message: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = appCardVariant), shape = RoundedCornerShape(12.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = appCardInset), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(title, fontSize = 11.sp, fontWeight = FontWeight.Black, color = MedPurple)
             Spacer(Modifier.height(3.dp))
@@ -1235,7 +1235,7 @@ private fun DoseTextField(label: String, value: String, keyType: KeyboardType, o
             focusedBorderColor      = MedPurple,
             unfocusedBorderColor    = appBorder,
             focusedContainerColor   = appCardInset,
-            unfocusedContainerColor = appCardVariant,
+            unfocusedContainerColor = appCardInset,
             focusedTextColor        = appOnSurface,
             unfocusedTextColor      = appOnSurface
         )
@@ -1304,10 +1304,6 @@ private fun ChildPughRow(tag: String, label: String, options: List<String>, sele
 @Composable
 fun DrugComparisonView() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Drug Comparison Tool coming soon", color = appTextSecondary)
-    }
-}
-gnment.Center) {
         Text("Drug Comparison Tool coming soon", color = appTextSecondary)
     }
 }

@@ -94,7 +94,7 @@ fun AclsHelpView(sound: AclsSound, modifier: Modifier = Modifier) {
                     .padding(vertical = 18.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(medosIcon(MedosIcon.Phone, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(26.dp))
+                Icon(medosIcon(MedosIcon.Emergency, AppSettings.iconStyle), null, tint = Color.White, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(12.dp))
                 Text("CALL 112", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
             }

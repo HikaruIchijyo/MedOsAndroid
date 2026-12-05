@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.BuildConfig
 import com.example.myapplication.data.AppSettings
+import com.example.myapplication.data.effectiveFloatingControls
 import com.example.myapplication.data.IconStyle
 import com.example.myapplication.data.ReaderPrefs
 import com.example.myapplication.data.ThemeMode
@@ -188,11 +189,11 @@ private fun ReadingSettings(iconStyle: IconStyle) {
                         Text(text = "Reader text size", color = appOnSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text(text = "Applies to all articles & explanations", color = appTextSecondary, fontSize = 12.sp)
                     }
-                    IconButton(onClick = { ReaderPrefs.setZoom(context, readerZoom - 10) }, modifier = Modifier.size(48.dp).testTag("settings-reader-zoom-out")) {
+                    IconButton(onClick = { ReaderPrefs.setTextZoom(context, readerZoom - 10) }, modifier = Modifier.size(48.dp).testTag("settings-reader-zoom-out")) {
                         Icon(medosIcon(MedosIcon.Minus, iconStyle), "Decrease text size", tint = MaterialTheme.colorScheme.primary)
                     }
                     Text(text = "$readerZoom%", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(52.dp), textAlign = TextAlign.Center)
-                    IconButton(onClick = { ReaderPrefs.setZoom(context, readerZoom + 10) }, modifier = Modifier.size(48.dp).testTag("settings-reader-zoom-in")) {
+                    IconButton(onClick = { ReaderPrefs.setTextZoom(context, readerZoom + 10) }, modifier = Modifier.size(48.dp).testTag("settings-reader-zoom-in")) {
                         Icon(medosIcon(MedosIcon.Plus, iconStyle), "Increase text size", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -263,6 +264,14 @@ private fun AboutSettings() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsAboutRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(text = label, color = appTextSecondary, fontSize = 13.sp)
+        Text(text = value, color = appOnSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
