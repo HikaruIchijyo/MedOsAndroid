@@ -1279,35 +1279,48 @@ private fun QbankTopicSection(
     } else {
         if (expanded || !toggleVisible) options else emptyList()
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            Text(qbankSelectedIdsLabel(selected.size, options.size), style = MaterialTheme.typography.labelSmall, color = appTextSecondary)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { onSelectionChange(options.map { it.id }.toSet()) }, enabled = options.isNotEmpty()) {
-                Text("Select all")
+    Surface(
+        color = appCard,
+        contentColor = appOnSurface,
+        border = BorderStroke(1.dp, appCardBorder),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qbank-topic-section-${title.lowercase()}"),
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                Text(qbankSelectedIdsLabel(selected.size, options.size), style = MaterialTheme.typography.labelSmall, color = appTextSecondary)
             }
-            TextButton(onClick = { onSelectionChange(emptySet()) }, enabled = options.isNotEmpty()) {
-                Text("Clear")
-            }
-        }
-        if (options.isEmpty()) {
-            Text("No ${title.lowercase()} in this bank.", style = MaterialTheme.typography.bodySmall, color = appTextSecondary)
-        } else {
-            visible.forEach { option ->
-                QbankTopicRow(option, option.id in selected, accent) {
-                    onSelectionChange(if (option.id in selected) selected - option.id else selected + option.id)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onSelectionChange(options.map { it.id }.toSet()) }, enabled = options.isNotEmpty()) {
+                    Text("Select all")
+                }
+                TextButton(onClick = { onSelectionChange(emptySet()) }, enabled = options.isNotEmpty()) {
+                    Text("Clear")
                 }
             }
-            if (toggleVisible) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "Show first 6" else "Show all ${options.size}")
+            if (options.isEmpty()) {
+                Text("No ${title.lowercase()} in this bank.", style = MaterialTheme.typography.bodySmall, color = appTextSecondary)
+            } else {
+                visible.forEach { option ->
+                    QbankTopicRow(option, option.id in selected, accent) {
+                        onSelectionChange(if (option.id in selected) selected - option.id else selected + option.id)
+                    }
+                }
+                if (toggleVisible) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Show first 6" else "Show all ${options.size}")
+                    }
                 }
             }
         }
@@ -1321,22 +1334,44 @@ private fun QbankTopicRow(
     accent: Color,
     onToggle: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent.copy(alpha = 0.06f) else Color.Transparent)
-            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle() })
+    val iconStyle = AppSettings.iconStyle
+    Surface(
+        color = if (selected) accent.copy(alpha = 0.08f) else appCardInset,
+        contentColor = appOnSurface,
+        border = BorderStroke(1.dp, if (selected) accent.copy(alpha = 0.45f) else appCardBorder.copy(alpha = 0.7f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .testTag("qbank-topic-row-${option.id}")
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle() }),
     ) {
-        Checkbox(checked = selected, onCheckedChange = null)
-        Text(
-            option.name,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-        )
-        Text(qbankQuestionCountLabel(option.count), style = MaterialTheme.typography.bodySmall, color = appTextSecondary)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = medosIcon(if (selected) MedosIcon.CheckCircle else MedosIcon.Circle, iconStyle),
+                contentDescription = null,
+                tint = if (selected) accent else appTextSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                option.name,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            Surface(
+                color = accent.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Text(
+                    qbankQuestionCountLabel(option.count),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
     }
 }
 
