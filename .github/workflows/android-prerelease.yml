@@ -61,6 +61,19 @@ jobs:
             exit 1
           fi
 
+      - name: Guard Lucide imports behind the icon resolver
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Semantics live in ui/AppIcons.kt; screens name MedosIcon keys instead so
+          # the Material/Lucide setting keeps working everywhere.
+          matches="$(grep -rn '^import com\.composables\.icons\.lucide\.' phone/app/src --include='*.kt' | grep -v '/ui/AppIcons.kt:' || true)"
+          if [ -n "$matches" ]; then
+            printf 'Direct Lucide imports are only allowed in ui/AppIcons.kt:\n%s\n' "$matches"
+            exit 1
+          fi
+          echo "Lucide imports stay behind ui/AppIcons.kt."
+
       - name: Host-JVM unit tests (fresh run)
         working-directory: phone
         run: ./gradlew :app:testDebugUnitTest --rerun-tasks --no-daemon

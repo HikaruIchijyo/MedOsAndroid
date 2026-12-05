@@ -10,9 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +28,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.myapplication.contentCredentials
 import com.example.myapplication.crypto.*
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.ContentCredentials
 import com.example.myapplication.ui.theme.appCardBorder
 import com.example.myapplication.ui.theme.appCardInset
@@ -94,6 +92,7 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
     var input by remember { mutableStateOf<ContentPasswordInput?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    val iconStyle = AppSettings.iconStyle
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val close by rememberUpdatedState(onDismiss)
@@ -261,7 +260,7 @@ internal class ContentPasswordInput(context: Context) : EditText(context) {
                                 ) {
                                     Text("How it works")
                                     Icon(
-                                        if (helpExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        medosIcon(if (helpExpanded) MedosIcon.Collapse else MedosIcon.Expand, iconStyle),
                                         contentDescription = null
                                     )
                                 }

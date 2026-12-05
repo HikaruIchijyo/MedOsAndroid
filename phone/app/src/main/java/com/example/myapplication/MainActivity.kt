@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1206,6 +1204,7 @@ internal fun ImportDataControls(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val iconStyle = AppSettings.iconStyle
     val imported by rememberUpdatedState(onImported)
     val importingChanged by rememberUpdatedState(onImportingChanged)
     var importing by remember { mutableStateOf(false) }
@@ -1272,7 +1271,7 @@ internal fun ImportDataControls(
                 colors = ButtonDefaults.buttonColors(containerColor = MedTeal),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Default.UploadFile, null, tint = Color.Black)
+                Icon(medosIcon(MedosIcon.Upload, iconStyle), null, tint = Color.Black)
                 Spacer(Modifier.width(8.dp))
                 Text(buttonLabel, color = Color.Black, fontWeight = FontWeight.Bold)
             }

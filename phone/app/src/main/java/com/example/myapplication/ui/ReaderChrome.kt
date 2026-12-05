@@ -7,18 +7,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +20,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.ArticleOutlineItem
 import com.example.myapplication.data.LocalTopicRepository
 import com.example.myapplication.data.ReaderSource
@@ -89,6 +78,7 @@ fun ReaderChrome(
     modifier: Modifier = Modifier,
 ) {
     val readerAccent = if (com.example.myapplication.ui.theme.LocalDarkTheme.current) accent else MaterialTheme.colorScheme.primary
+    val iconStyle = AppSettings.iconStyle
     val context = LocalContext.current
     val readerZoom = ReaderPrefs.textZoom
     val relatedAvailable = !relatedSource.isNullOrBlank() && !relatedId.isNullOrBlank()
@@ -106,7 +96,7 @@ fun ReaderChrome(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 onBack?.let { back ->
-                    ReaderChromeAction("reader-back-action", "Back", Icons.Default.ArrowBack, readerAccent, back)
+                    ReaderChromeAction("reader-back-action", "Back", medosIcon(MedosIcon.Back, iconStyle), readerAccent, back)
                 }
                 ReaderChromeTitle(
                     title = title,
@@ -116,11 +106,11 @@ fun ReaderChrome(
                     maxTitleLines = 1,
                 )
                 if (!expanded) {
-                    ReaderChromeAction("reader-outline-action", "Outline", Icons.Default.List, readerAccent) { outlineOpen = true }
+                    ReaderChromeAction("reader-outline-action", "Outline", medosIcon(MedosIcon.List, iconStyle), readerAccent) { outlineOpen = true }
                 } else {
-                    ReaderChromeAction("reader-search-action", "Search within article", Icons.Default.Search, readerAccent, onSearch)
+                    ReaderChromeAction("reader-search-action", "Search within article", medosIcon(MedosIcon.Search, iconStyle), readerAccent, onSearch)
                 }
-                ReaderChromeAction("reader-tools-action", "Reader tools", Icons.Default.MoreVert, readerAccent) { toolsOpen = true }
+                ReaderChromeAction("reader-tools-action", "Reader tools", medosIcon(MedosIcon.MoreVert, iconStyle), readerAccent) { toolsOpen = true }
             }
             readingProgress?.let { progress ->
                 LinearProgressIndicator(
@@ -164,33 +154,33 @@ fun ReaderChrome(
                     )
                 }
                 onFullscreen?.let { action ->
-                    ReaderToolSheetAction("reader-fullscreen-action", "Read full screen", Icons.Default.Fullscreen, readerAccent) {
+                    ReaderToolSheetAction("reader-fullscreen-action", "Read full screen", medosIcon(MedosIcon.Fullscreen, iconStyle), readerAccent) {
                         action()
                         toolsOpen = false
                     }
                 }
-                ReaderToolSheetAction("reader-search-action", "Search within article", Icons.Default.Search, readerAccent) { onSearch(); toolsOpen = false }
+                ReaderToolSheetAction("reader-search-action", "Search within article", medosIcon(MedosIcon.Search, iconStyle), readerAccent) { onSearch(); toolsOpen = false }
                 bookmarkKey?.let { key ->
                     ReaderToolSheetAction(
                         "reader-bookmark-action",
                         if (bookmarked) "Remove bookmark" else "Bookmark article",
-                        if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        medosIcon(MedosIcon.Mark, iconStyle, selected = bookmarked),
                         readerAccent,
                     ) {
                         bookmarked = !bookmarked
                         ReaderPrefs.setBookmarked(context, key, bookmarked)
                     }
                 }
-                onDose?.let { action -> ReaderToolSheetAction("reader-dose-action", "Dose", Icons.Default.Calculate, readerAccent) { action(); toolsOpen = false } }
-                onRenalHepatic?.let { action -> ReaderToolSheetAction("reader-renal-hepatic-action", "Renal and hepatic context", Icons.Default.Warning, readerAccent) { action(); toolsOpen = false } }
-                onInteractions?.let { action -> ReaderToolSheetAction("reader-interactions-action", "Interactions", Icons.Outlined.Hub, readerAccent) { action(); toolsOpen = false } }
-                if (relatedAvailable) ReaderToolSheetAction("reader-related-action", "Related content", Icons.Outlined.Hub, readerAccent) {
+                onDose?.let { action -> ReaderToolSheetAction("reader-dose-action", "Dose", medosIcon(MedosIcon.Calculator, iconStyle), readerAccent) { action(); toolsOpen = false } }
+                onRenalHepatic?.let { action -> ReaderToolSheetAction("reader-renal-hepatic-action", "Renal and hepatic context", medosIcon(MedosIcon.Warning, iconStyle), readerAccent) { action(); toolsOpen = false } }
+                onInteractions?.let { action -> ReaderToolSheetAction("reader-interactions-action", "Interactions", medosIcon(MedosIcon.Hub, iconStyle), readerAccent) { action(); toolsOpen = false } }
+                if (relatedAvailable) ReaderToolSheetAction("reader-related-action", "Related content", medosIcon(MedosIcon.Hub, iconStyle), readerAccent) {
                     onRelated()
                     relatedOpen = true
                     toolsOpen = false
                 }
                 if (graphicsCount > 0 && onGraphics != null) {
-                    ReaderToolSheetAction("reader-graphics-action", "Graphics ($graphicsCount)", Icons.Default.Image, readerAccent) {
+                    ReaderToolSheetAction("reader-graphics-action", "Graphics ($graphicsCount)", medosIcon(MedosIcon.Image, iconStyle), readerAccent) {
                         onGraphics()
                         toolsOpen = false
                     }

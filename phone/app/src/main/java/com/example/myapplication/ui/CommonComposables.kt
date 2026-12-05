@@ -11,14 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.TableChart
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.myapplication.data.AppSettings
 import com.example.myapplication.data.DatabaseManager
 import com.example.myapplication.data.QbankRepository
 import com.example.myapplication.data.ReaderDocument
@@ -136,6 +129,7 @@ fun SearchResultCard(
 @Composable
 fun InlineUworldTable(exhibitRef: String) {
     val context = LocalContext.current
+    val iconStyle = AppSettings.iconStyle
     val lease = rememberContentLease(context, exhibitRef)
     val readContext = remember(context, lease) { com.example.myapplication.data.MediaReadContext(context, lease) }
     var failure by remember(lease) { mutableStateOf<com.example.myapplication.crypto.ContentFailure?>(null) }
@@ -156,7 +150,7 @@ fun InlineUworldTable(exhibitRef: String) {
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
         ) {
             Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.TableChart,
+                medosIcon(if (expanded) MedosIcon.Collapse else MedosIcon.Table, iconStyle),
                 contentDescription = null, tint = MedOrange,
                 modifier = Modifier.size(16.dp)
             )
@@ -251,6 +245,7 @@ fun SearchSectionHeader(source: SearchSource, count: Int) {
 @Composable
 fun DefinitionCard(def: SearchDefinition, onShowRelated: (() -> Unit)? = null) {
     val clickable = onShowRelated != null && !def.cui.isNullOrBlank()
+    val iconStyle = AppSettings.iconStyle
     Card(
         onClick = { if (clickable) onShowRelated?.invoke() },
         enabled = clickable,
@@ -303,7 +298,7 @@ fun DefinitionCard(def: SearchDefinition, onShowRelated: (() -> Unit)? = null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.Outlined.Hub, contentDescription = null,
+                        medosIcon(MedosIcon.Hub, iconStyle), contentDescription = null,
                         tint = MedTeal, modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -453,6 +448,7 @@ fun ReaderFindBar(
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     val readerAccent = if (LocalDarkTheme.current) accent else MaterialTheme.colorScheme.primary
+    val iconStyle = AppSettings.iconStyle
     Surface(color = appSurface, modifier = modifier.fillMaxWidth().testTag("reader-find-bar")) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -462,7 +458,7 @@ fun ReaderFindBar(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = readerAccent) },
+                leadingIcon = { Icon(medosIcon(MedosIcon.Search, iconStyle), contentDescription = null, tint = readerAccent) },
                 placeholder = { Text("Find in article") },
                 modifier = Modifier.weight(1f).testTag("reader-find-query"),
             )
@@ -477,13 +473,13 @@ fun ReaderFindBar(
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
             IconButton(onClick = onPrevious, enabled = totalMatches > 0, modifier = Modifier.testTag("reader-find-previous")) {
-                Icon(Icons.Default.ExpandLess, contentDescription = "Previous match", tint = readerAccent)
+                Icon(medosIcon(MedosIcon.Collapse, iconStyle), contentDescription = "Previous match", tint = readerAccent)
             }
             IconButton(onClick = onNext, enabled = totalMatches > 0, modifier = Modifier.testTag("reader-find-next")) {
-                Icon(Icons.Default.ExpandMore, contentDescription = "Next match", tint = readerAccent)
+                Icon(medosIcon(MedosIcon.Expand, iconStyle), contentDescription = "Next match", tint = readerAccent)
             }
             IconButton(onClick = onClose, modifier = Modifier.testTag("reader-find-close")) {
-                Icon(Icons.Default.Close, contentDescription = "Close article search", tint = readerAccent)
+                Icon(medosIcon(MedosIcon.Close, iconStyle), contentDescription = "Close article search", tint = readerAccent)
             }
         }
     }
@@ -646,6 +642,7 @@ fun ReaderImageDialog(
     var offsetX by remember(imageUrl) { mutableFloatStateOf(0f) }
     var offsetY by remember(imageUrl) { mutableFloatStateOf(0f) }
     val displayTitle = title.ifBlank { "Figure" }
+    val iconStyle = AppSettings.iconStyle
     val displayCaption = caption.trim().let { cap ->
         if (cap.isNotEmpty() && !cap.equals(displayTitle, ignoreCase = true)) cap else ""
     }
@@ -691,7 +688,7 @@ fun ReaderImageDialog(
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
+                            imageVector = medosIcon(MedosIcon.Close, iconStyle),
                             contentDescription = "Close figure",
                             tint = appOnSurface
                         )
@@ -907,6 +904,7 @@ fun MedosScreenHeader(
     actions: @Composable RowScope.() -> Unit = {},
     asCard: Boolean = true,
 ) {
+    val iconStyle = AppSettings.iconStyle
     val headerRow: @Composable () -> Unit = {
         Row(
             modifier = Modifier
@@ -925,7 +923,7 @@ fun MedosScreenHeader(
                     onClick = onBack,
                     modifier = if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(medosIcon(MedosIcon.Back, iconStyle), contentDescription = "Back")
                 }
             }
             Column(

@@ -26,12 +26,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -83,6 +77,7 @@ fun QbankScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val iconStyle = AppSettings.iconStyle
     val floatingControls = effectiveFloatingControls(AppSettings.floatingNav, AppSettings.floatingControls)
     var study by remember { mutableStateOf<StudySession?>(null) }
     val lease = rememberContentLease(context, study?.let { it.id to it.currentIndex })
@@ -415,7 +410,7 @@ fun QbankScreen(
                                         progressRevision++
                                     } finally { syncing = false }
                                 }
-                            }) { Icon(Icons.Default.Refresh, "Check desktop connection") }
+                            }) { Icon(medosIcon(MedosIcon.Refresh, iconStyle), "Check desktop connection") }
                         },
                     )
                     if (loading) {
@@ -513,7 +508,7 @@ fun QbankScreen(
                 )
                 Surface(color = appBg, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { requestLeave {} }, enabled = !saving) { Icon(Icons.Default.Close, "Close block") }
+                    IconButton(onClick = { requestLeave {} }, enabled = !saving) { Icon(medosIcon(MedosIcon.Close, iconStyle), "Close block") }
                     Column(Modifier.weight(1f).padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Surface(shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
                             Text(header.position, Modifier.padding(horizontal = 9.dp, vertical = 3.dp).testTag("qbank-position"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -534,15 +529,15 @@ fun QbankScreen(
                                 finally { saving = false }
                             }
                         }
-                    }) { Icon(if (marked) Icons.Default.Flag else Icons.Outlined.Flag, if (marked) "Unmark question" else "Mark question", tint = if (marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                    IconButton(onClick = { showLabs = true }) { Icon(Icons.Outlined.Science, "Lab values") }
+                    }) { Icon(medosIcon(MedosIcon.Flag, iconStyle, selected = marked), if (marked) "Unmark question" else "Mark question", tint = if (marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { showLabs = true }) { Icon(medosIcon(MedosIcon.Science, iconStyle), "Lab values") }
                     IconButton(onClick = {
                         val panes = qbankPaneLayout(windowWidthDp, navigatorPinned, referencePinned)
                         if (panes.canPin) {
                             navigatorPinned = true
                             if (!panes.allowBoth) referencePinned = false
                         } else showNavigator = true
-                    }) { Icon(Icons.Default.List, "Question navigator") }
+                    }) { Icon(medosIcon(MedosIcon.List, iconStyle), "Question navigator") }
                 }
                 }
                 QbankQuestionDots(if (visibleIndices.isEmpty()) 0 else current.visibleNumber(index), visibleIndices.size)
@@ -664,7 +659,7 @@ fun QbankScreen(
                             VerticalDivider()
                             Column(Modifier.width(280.dp).fillMaxHeight().testTag("qbank-reference-pane")) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    IconButton(onClick = { referencePinned = false }) { Icon(Icons.Default.Close, "Close references") }
+                                    IconButton(onClick = { referencePinned = false }) { Icon(medosIcon(MedosIcon.Close, iconStyle), "Close references") }
                                 }
                                 StudyReferences(Modifier.fillMaxWidth().weight(1f), onTermClicked) { link -> requestLeave { onLinkClicked(link) } }
                             }
@@ -729,6 +724,7 @@ private fun QbankFamilyHome(
     val unfinished = history.firstOrNull { !it.isCompleted }
     val completed = history.filter { it.isCompleted }
     val recent = if (historyExpanded) completed else completed.take(3)
+    val iconStyle = AppSettings.iconStyle
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("qbank-home"),
         contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
@@ -758,11 +754,11 @@ private fun QbankFamilyHome(
                     onValueChange = onQueryChange,
                     singleLine = true,
                     placeholder = { Text("Search question banks") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(medosIcon(MedosIcon.Search, iconStyle), contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                Icon(medosIcon(MedosIcon.Close, iconStyle), contentDescription = "Clear search")
                             }
                         }
                     },
@@ -829,6 +825,7 @@ private fun QbankFamilyCard(
     modifier: Modifier = Modifier,
 ) {
     val accent = qbankFamilyAccent(family.id)
+    val iconStyle = AppSettings.iconStyle
     val single = family.banks.singleOrNull()
     // A lone installed bank has nothing to list: its header opens the bank itself.
     val toggleable = single == null || !single.available
@@ -882,13 +879,13 @@ private fun QbankFamilyCard(
                 if (toggleable) {
                     val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "family-chevron")
                     Icon(
-                        Icons.Default.ExpandMore,
+                        medosIcon(MedosIcon.Expand, iconStyle),
                         contentDescription = qbankFamilyToggleLabel(expanded),
                         tint = appTextSecondary,
                         modifier = Modifier.rotate(rotation),
                     )
                 } else {
-                    Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = appTextSecondary)
+                    Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), contentDescription = null, tint = appTextSecondary)
                 }
             }
             AnimatedVisibility(visible = showChildren) {
@@ -925,6 +922,7 @@ private fun QbankBankChildRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val iconStyle = AppSettings.iconStyle
     val description = buildString {
         append(bank.label)
         append(", ")
@@ -964,7 +962,7 @@ private fun QbankBankChildRow(
         }
         if (row.enabled) {
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = appTextSecondary)
+            Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), contentDescription = null, tint = appTextSecondary)
         }
     }
 }
@@ -1442,6 +1440,7 @@ private fun QbankInlineStepper(
     onCountChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val iconStyle = AppSettings.iconStyle
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = appSurfaceVariant,
@@ -1456,7 +1455,7 @@ private fun QbankInlineStepper(
                 enabled = eligible > 0 && count > 1,
                 modifier = Modifier.size(48.dp).testTag("qbank-count-dec"),
             ) {
-                Icon(Icons.Default.Remove, contentDescription = "Decrease question count")
+                Icon(medosIcon(MedosIcon.Minus, iconStyle), contentDescription = "Decrease question count")
             }
             Text(
                 "$count",
@@ -1470,7 +1469,7 @@ private fun QbankInlineStepper(
                 enabled = eligible > 0 && count < eligible,
                 modifier = Modifier.size(48.dp).testTag("qbank-count-inc"),
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Increase question count")
+                Icon(medosIcon(MedosIcon.Plus, iconStyle), contentDescription = "Increase question count")
             }
         }
     }
@@ -1675,6 +1674,7 @@ fun ActiveQuizView(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val iconStyle = AppSettings.iconStyle
     val mediaBaseUrl = remember(question) {
         "file://${DatabaseManager.getQbankMediaDir(context, question.bank).absolutePath}/"
     }
@@ -1783,7 +1783,7 @@ fun ActiveQuizView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = if (showHints) Icons.Filled.Lightbulb else Icons.Outlined.Lightbulb,
+                            imageVector = medosIcon(MedosIcon.Hint, iconStyle, selected = showHints),
                             contentDescription = if (showHints) "Hide hint" else "Show hint",
                             tint = if (showHints) MaterialTheme.colorScheme.primary else appTextSecondary,
                         )
@@ -1870,7 +1870,7 @@ fun ActiveQuizView(
                                 }
                             }
                             if (answerState.highlightCorrect) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MedGreen, modifier = Modifier.size(20.dp))
+                                Icon(medosIcon(MedosIcon.CheckCircle, iconStyle), contentDescription = null, tint = MedGreen, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1897,7 +1897,7 @@ fun ActiveQuizView(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
-                                if (chosenCorrect) Icons.Default.CheckCircle else Icons.Default.Cancel,
+                                medosIcon(if (chosenCorrect) MedosIcon.CheckCircle else MedosIcon.Cancel, iconStyle),
                                 contentDescription = null,
                                 tint = verdictColor,
                                 modifier = Modifier.size(22.dp)
@@ -1970,6 +1970,7 @@ private fun QbankQuizActionBar(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val iconStyle = AppSettings.iconStyle
     val saving = state.primaryReason?.startsWith("Saving") == true
     val outer = if (floating) {
         modifier
@@ -2013,7 +2014,7 @@ private fun QbankQuizActionBar(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Default.NavigateBefore, contentDescription = null)
+                        Icon(medosIcon(MedosIcon.ChevronLeft, iconStyle), contentDescription = null)
                         Text("Previous")
                     }
                     Button(
@@ -2034,7 +2035,7 @@ private fun QbankQuizActionBar(
                         }
                         if (state.primaryLabel != "Submit" && !saving) {
                             Spacer(modifier = Modifier.width(6.dp))
-                            Icon(Icons.Default.NavigateNext, contentDescription = null)
+                            Icon(medosIcon(MedosIcon.ChevronRight, iconStyle), contentDescription = null)
                         }
                     }
                     if (state.skipVisible) {
@@ -2058,6 +2059,7 @@ private fun QbankExhibitDialog(
     onTermClicked: (String) -> Unit,
     onLinkClicked: (String) -> Unit
 ) {
+    val iconStyle = AppSettings.iconStyle
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2074,7 +2076,7 @@ private fun QbankExhibitDialog(
                 ) {
                     Text(title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = appOnSurface)
+                        Icon(medosIcon(MedosIcon.Close, iconStyle), contentDescription = "Close", tint = appOnSurface)
                     }
                 }
                 if (html.contains("medos-content://settings")) ContentPasswordAction()
@@ -2096,6 +2098,7 @@ private fun QbankExhibitDialog(
 @Composable
 private fun QbankMediaDialog(url: String, onDismiss: () -> Unit) {
     val lease = LocalQbankLease.current
+    val iconStyle = AppSettings.iconStyle
     val available by produceState(false, url, lease) { value = withContext(Dispatchers.IO) { allowedQbankFile(url, lease) } }
     val unavailable = !available
     Dialog(
@@ -2170,7 +2173,7 @@ private fun QbankMediaDialog(url: String, onDismiss: () -> Unit) {
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).background(appSurface, CircleShape)
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = appOnSurface)
+                Icon(medosIcon(MedosIcon.Close, iconStyle), contentDescription = "Close", tint = appOnSurface)
             }
         }
     }

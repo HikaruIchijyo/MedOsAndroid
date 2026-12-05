@@ -38,12 +38,14 @@ sealed class BottomNavItem(
     val screen: Screen,
     val title: String,
     val icon: ImageVector,
-    val selectedIcon: ImageVector
+    val selectedIcon: ImageVector,
+    /** Semantic key used by [navIcon] so the style setting reaches the nav bar too. */
+    val iconKey: MedosIcon,
 ) {
-    object Home        : BottomNavItem(Screen.Home,        "Home",        Icons.Outlined.Home,           Icons.Filled.Home)
-    object Search      : BottomNavItem(Screen.Search,      "Search",      Icons.Outlined.Search,         Icons.Filled.Search)
-    object Clinical    : BottomNavItem(Screen.Clinical,    "Clinical",    Icons.Outlined.MenuBook,       Icons.Filled.MenuBook)
-    object Calculators : BottomNavItem(Screen.Calculators, "Calculators", Icons.Outlined.Calculate,      Icons.Filled.Calculate)
-    object Qbank       : BottomNavItem(Screen.Qbank,       "QBank",       Icons.Outlined.School,         Icons.Filled.School)
-    object More        : BottomNavItem(Screen.More,        "More",        Icons.Outlined.MoreHoriz,      Icons.Filled.MoreHoriz)
+    object Home        : BottomNavItem(Screen.Home,        "Home",        Icons.Outlined.Home,           Icons.Filled.Home,           MedosIcon.Home)
+    object Search      : BottomNavItem(Screen.Search,      "Search",      Icons.Outlined.Search,         Icons.Filled.Search,         MedosIcon.Search)
+    object Clinical    : BottomNavItem(Screen.Clinical,    "Clinical",    Icons.Outlined.MenuBook,       Icons.Filled.MenuBook,       MedosIcon.Clinical)
+    object Calculators : BottomNavItem(Screen.Calculators, "Calculators", Icons.Outlined.Calculate,      Icons.Filled.Calculate,      MedosIcon.Calculator)
+    object Qbank       : BottomNavItem(Screen.Qbank,       "QBank",       Icons.Outlined.School,         Icons.Filled.School,         MedosIcon.Qbank)
+    object More        : BottomNavItem(Screen.More,        "More",        Icons.Outlined.MoreHoriz,      Icons.Filled.MoreHoriz,      MedosIcon.More)
 }

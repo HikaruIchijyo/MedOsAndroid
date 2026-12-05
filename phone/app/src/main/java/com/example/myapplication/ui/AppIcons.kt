@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.myapplication.data.IconStyle
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Book
@@ -12,13 +13,20 @@ import com.composables.icons.lucide.Bug
 import com.composables.icons.lucide.Calculator
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.CircleAlert
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.CircleX
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.CloudUpload
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Database
 import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Flag
+import com.composables.icons.lucide.FlaskConical
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.FolderSearch
@@ -28,6 +36,7 @@ import com.composables.icons.lucide.HardDrive
 import com.composables.icons.lucide.HeartPulse
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Image
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Library
@@ -37,15 +46,19 @@ import com.composables.icons.lucide.ListFilter
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LogOut
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Maximize
 import com.composables.icons.lucide.Menu
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Monitor
 import com.composables.icons.lucide.Moon
+import com.composables.icons.lucide.Network
 import com.composables.icons.lucide.Newspaper
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Phone
 import com.composables.icons.lucide.Pill
 import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.School
 import com.composables.icons.lucide.ScrollText
@@ -55,6 +68,7 @@ import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.Stethoscope
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Syringe
+import com.composables.icons.lucide.Table
 import com.composables.icons.lucide.Timer
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.TriangleAlert
@@ -123,6 +137,19 @@ internal enum class MedosIcon {
     Graduation,
     Activity,
     Clock,
+    Collapse,
+    Table,
+    Hub,
+    Science,
+    Flag,
+    Minus,
+    Plus,
+    CheckCircle,
+    Cancel,
+    ChevronLeft,
+    MoreVert,
+    Fullscreen,
+    Image,
 }
 
 /**
@@ -136,12 +163,20 @@ internal fun medosIcon(
     icon: MedosIcon,
     style: IconStyle,
     selected: Boolean = false,
+): ImageVector = resolveMedosIcon(icon, style, selected)
+
+/** Single resolution point. [lucide] is injectable so the fallback path stays testable. */
+internal fun resolveMedosIcon(
+    icon: MedosIcon,
+    style: IconStyle,
+    selected: Boolean = false,
+    lucide: (MedosIcon) -> ImageVector? = ::lucideIcon,
 ): ImageVector = when (style) {
     IconStyle.Material -> materialIcon(icon, selected)
-    IconStyle.Lucide -> lucideIcon(icon) ?: materialIcon(icon, selected)
+    IconStyle.Lucide -> lucide(icon) ?: materialIcon(icon, selected)
 }
 
-private fun materialIcon(icon: MedosIcon, selected: Boolean): ImageVector = when (icon) {
+internal fun materialIcon(icon: MedosIcon, selected: Boolean): ImageVector = when (icon) {
     MedosIcon.Home -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
     MedosIcon.Search -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
     MedosIcon.Qbank -> if (selected) Icons.Filled.School else Icons.Outlined.School
@@ -199,9 +234,23 @@ private fun materialIcon(icon: MedosIcon, selected: Boolean): ImageVector = when
     MedosIcon.Graduation -> if (selected) Icons.Filled.School else Icons.Outlined.School
     MedosIcon.Activity -> if (selected) Icons.Filled.Timeline else Icons.Outlined.Timeline
     MedosIcon.Clock -> if (selected) Icons.Filled.Schedule else Icons.Outlined.Schedule
+    MedosIcon.Collapse -> if (selected) Icons.Filled.ExpandLess else Icons.Outlined.ExpandLess
+    MedosIcon.Table -> if (selected) Icons.Filled.TableChart else Icons.Outlined.TableChart
+    MedosIcon.Hub -> if (selected) Icons.Filled.Hub else Icons.Outlined.Hub
+    MedosIcon.Science -> if (selected) Icons.Filled.Science else Icons.Outlined.Science
+    MedosIcon.Flag -> if (selected) Icons.Filled.Flag else Icons.Outlined.Flag
+    MedosIcon.Minus -> if (selected) Icons.Filled.Remove else Icons.Outlined.Remove
+    MedosIcon.Plus -> if (selected) Icons.Filled.Add else Icons.Outlined.Add
+    MedosIcon.CheckCircle -> if (selected) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle
+    MedosIcon.Cancel -> if (selected) Icons.Filled.Cancel else Icons.Outlined.Cancel
+    MedosIcon.ChevronLeft -> if (selected) Icons.Filled.NavigateBefore else Icons.Outlined.NavigateBefore
+    MedosIcon.MoreVert -> if (selected) Icons.Filled.MoreVert else Icons.Outlined.MoreVert
+    MedosIcon.Fullscreen -> if (selected) Icons.Filled.Fullscreen else Icons.Outlined.Fullscreen
+    MedosIcon.Image -> if (selected) Icons.Filled.Image else Icons.Outlined.Image
 }
 
-private fun lucideIcon(icon: MedosIcon): ImageVector? = when (icon) {
+/** Null means "unmapped": [resolveMedosIcon] then falls back to the Material vector. */
+internal fun lucideIcon(icon: MedosIcon): ImageVector? = when (icon) {
     MedosIcon.Home -> Lucide.House
     MedosIcon.Search -> Lucide.Search
     MedosIcon.Qbank -> Lucide.School
@@ -260,19 +309,21 @@ private fun lucideIcon(icon: MedosIcon): ImageVector? = when (icon) {
     MedosIcon.Graduation -> Lucide.GraduationCap
     MedosIcon.Activity -> Lucide.Activity
     MedosIcon.Clock -> Lucide.Clock
+    MedosIcon.Collapse -> Lucide.ChevronUp
+    MedosIcon.Table -> Lucide.Table
+    MedosIcon.Hub -> Lucide.Network
+    MedosIcon.Science -> Lucide.FlaskConical
+    MedosIcon.Flag -> Lucide.Flag
+    MedosIcon.Minus -> Lucide.Minus
+    MedosIcon.Plus -> Lucide.Plus
+    MedosIcon.CheckCircle -> Lucide.CircleCheck
+    MedosIcon.Cancel -> Lucide.CircleX
+    MedosIcon.ChevronLeft -> Lucide.ChevronLeft
+    MedosIcon.MoreVert -> Lucide.EllipsisVertical
+    MedosIcon.Fullscreen -> Lucide.Maximize
+    MedosIcon.Image -> Lucide.Image
 }
 
 /** Primary-navigation icon resolver. Lucide is a real vector set, not renamed Material. */
 internal fun navIcon(item: BottomNavItem, style: IconStyle, selected: Boolean): ImageVector =
-    medosIcon(
-        icon = when (item) {
-            BottomNavItem.Home -> MedosIcon.Home
-            BottomNavItem.Search -> MedosIcon.Search
-            BottomNavItem.Qbank -> MedosIcon.Qbank
-            BottomNavItem.Clinical -> MedosIcon.Clinical
-            BottomNavItem.More -> MedosIcon.More
-            else -> MedosIcon.More
-        },
-        style = style,
-        selected = selected,
-    )
+    medosIcon(icon = item.iconKey, style = style, selected = selected)
