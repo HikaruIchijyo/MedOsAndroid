@@ -38,7 +38,9 @@ import com.example.myapplication.data.readerSourceFromDatabaseName
 import com.example.myapplication.data.readerUrl
 import com.example.myapplication.ui.theme.MedCyan
 import com.example.myapplication.ui.theme.MedGreen
+import com.example.myapplication.ui.theme.MedOrange
 import com.example.myapplication.ui.theme.MedPurple
+import com.example.myapplication.ui.theme.MedRed
 import com.example.myapplication.ui.theme.MedTeal
 import com.example.myapplication.ui.theme.appOnSurface
 import com.example.myapplication.ui.theme.appCard
@@ -489,6 +491,8 @@ private fun sourceAccent(source: ReaderSource): Color {
     ReaderSource.AMBOSS -> MedTeal
     ReaderSource.UWORLD_LIBRARY -> MedCyan
     ReaderSource.DRUGS -> MedPurple
+    ReaderSource.LIBRARY_PDF -> MedOrange
+    ReaderSource.FIRST_AID -> MedRed
     }
 }
 
@@ -497,6 +501,8 @@ internal fun ReaderSource.shortReaderLabel(): String = when (this) {
     ReaderSource.AMBOSS -> "AB"
     ReaderSource.UWORLD_LIBRARY -> "UW"
     ReaderSource.DRUGS -> "Rx"
+    ReaderSource.LIBRARY_PDF -> "PDF"
+    ReaderSource.FIRST_AID -> "FA"
 }
 
 @Composable
