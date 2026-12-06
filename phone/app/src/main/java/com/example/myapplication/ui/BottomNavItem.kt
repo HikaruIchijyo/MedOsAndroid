@@ -19,6 +19,7 @@ enum class Screen {
     UworldLibrary,  // UWorld reference library reader
     Diseases,       // Clinic Consult disease reference + algorithm images
     Emergency,      // Emergency/ACLS: walkable resuscitation algorithms + live code mode
+    Settings,       // settings page
 }
 
 sealed class BottomNavItem(

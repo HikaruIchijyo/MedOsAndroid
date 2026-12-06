@@ -540,9 +540,12 @@ fun MedOSAppMain(
 
     // Predictive back / edge swipe now unwinds overlays and screen history instead of
     // finishing the Activity from every top-level destination.
+    // SettingsScreen owns its own back (category -> main settings -> exit settings).
     BackHandler(
-        enabled = showMoreSheet || readerTargets.activeGlossaryTerm != null ||
+        enabled = currentScreen != Screen.Settings && (
+            showMoreSheet || readerTargets.activeGlossaryTerm != null ||
             readerImmersive || currentScreen != Screen.Home || navigationState.screenHistory.isNotEmpty()
+        )
     ) {
         when {
             showMoreSheet -> showMoreSheet = false
@@ -773,6 +776,19 @@ fun MedOSAppMain(
                         modifier        = Modifier.fillMaxSize()
                     )
                     Screen.Storage -> com.example.myapplication.ui.StorageScreen(
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Screen.Settings -> com.example.myapplication.ui.SettingsScreen(
+                        onBack = { navigateBack() },
+                        onOpenContentPasswords = { showContentPasswords = true },
+                        onOpenLaptopConnection = { showSync = true },
+                        onOpenManageStorage = { navigateTo(Screen.Storage) },
+                        onOpenImport = {
+                            externalImportUri = null
+                            externalImportConfirmed = false
+                            showImportDialog = true
+                        },
+                        onOpenLogs = { /* logs screen not wired on android; keep no-op */ },
                         modifier = Modifier.fillMaxSize()
                     )
                     Screen.UworldLibrary -> com.example.myapplication.ui.UworldLibraryScreen(
@@ -1057,14 +1073,6 @@ fun MedOSAppMain(
                     showMoreSheet = false
                     onTabSelected(Screen.Calculators)
                 }
-                MoreSheetItem("Content passwords", "Manage passwords for encrypted items on this device", Icons.Default.Lock, primaryAccent, isDarkTheme) {
-                    showMoreSheet = false
-                    showContentPasswords = true
-                }
-                MoreSheetItem("Laptop connection", "Pair your phone and check the desktop connection", Icons.Default.Devices, primaryAccent, isDarkTheme) {
-                    showMoreSheet = false
-                    showSync = true
-                }
                 MoreSheetItem(
                     title    = "Emergency · ACLS",
                     subtitle = "Walkable resuscitation algorithms + live code mode",
@@ -1086,26 +1094,14 @@ fun MedOSAppMain(
                     onTabSelected(Screen.Library)
                 }
                 MoreSheetItem(
-                    title    = "Manage Storage",
-                    subtitle = "Offload content, download books from desktop",
-                    icon     = Icons.Default.Storage,
+                    title    = "Settings",
+                    subtitle = "Content passwords, laptop connection, storage, backup & restore",
+                    icon     = Icons.Default.Settings,
                     color    = MedTeal,
                     isDark   = isDarkTheme
                 ) {
                     showMoreSheet = false
-                    onTabSelected(Screen.Storage)
-                }
-                MoreSheetItem(
-                    title    = "Import data (.zip)",
-                    subtitle = "Install a MedOS bundle or MingMing pack from this phone",
-                    icon     = Icons.Default.UploadFile,
-                    color    = MedTeal,
-                    isDark   = isDarkTheme
-                ) {
-                    showMoreSheet = false
-                    externalImportUri = null
-                    externalImportConfirmed = false
-                    showImportDialog = true
+                    onTabSelected(Screen.Settings)
                 }
                 Spacer(modifier = Modifier.height(18.dp))
             }
