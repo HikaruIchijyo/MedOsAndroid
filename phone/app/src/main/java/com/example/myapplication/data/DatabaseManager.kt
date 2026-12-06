@@ -199,34 +199,24 @@ object DatabaseManager {
 
     fun getQbankFile(context: Context, bank: String): File? {
         val key = bank.lowercase()
-        // Dynamic: the single *.db inside qbank/<key>/ — handles UWorld, the AMBOSS
-        // qbanks (filenames with spaces), and any newer bank dropped in by folder name.
-        for (dir in dataDirs(context)) {
-            val bankDir = File(dir, "qbank/$key")
-            if (bankDir.isDirectory) {
-                bankDir.listFiles()
-                    ?.firstOrNull { it.isFile && it.extension.equals("db", ignoreCase = true) }
-                    ?.let { return it }
-            }
-        }
+        // Manifest-aware pack discovery: handles the single *.db inside qbank/<key>/, *.sqlite /
+        // *.sqlite3 / *.bin packs, a manifest's primaryDb and a MingMing local-databases/ folder.
+        MingMingPacks.findQbankPack(dataDirs(context), key)?.let { return it.database }
         return findExisting(context, qbankRelativePaths(key))
     }
 
-    /** Every qbank bank present on device (a `qbank/<key>/` folder holding a `.db`). */
-    fun discoverQbankKeys(context: Context): List<String> {
-        val keys = LinkedHashSet<String>()
-        for (dir in dataDirs(context)) {
-            File(dir, "qbank").listFiles()?.forEach { sub ->
-                if (sub.isDirectory &&
-                    sub.listFiles()?.any { it.isFile && it.extension.equals("db", ignoreCase = true) } == true
-                ) keys.add(sub.name.lowercase())
-            }
-        }
-        // Friendly, stable order: UWorld steps, then AMBOSS, then anything else.
-        return keys.sortedWith(
-            compareBy({ if (it.startsWith("step")) 0 else if (it.startsWith("amboss")) 1 else 2 }, { it })
-        )
-    }
+    /** Every qbank pack present on device, in discovery order (see [MingMingPacks]). */
+    fun discoverQbankPacks(context: Context): List<MingMingPack> =
+        MingMingPacks.discoverQbankPacks(dataDirs(context))
+
+    /** Every qbank bank present on device (`qbank/<key>/` or a MingMing pack folder). */
+    fun discoverQbankKeys(context: Context): List<String> =
+        orderedQbankKeys(discoverQbankPacks(context).map { it.key })
+
+    /** Friendly, stable bank order: UWorld steps, then AMBOSS, then anything else. */
+    fun orderedQbankKeys(keys: Collection<String>): List<String> = keys.distinct().sortedWith(
+        compareBy({ if (it.startsWith("step")) 0 else if (it.startsWith("amboss")) 1 else 2 }, { it })
+    )
 
     fun getQbankMediaDir(context: Context, bank: String): File {
         val dbFile = getQbankFile(context, bank)

@@ -1,7 +1,11 @@
 package com.example.myapplication.data
 
+import com.example.myapplication.ui.calculatorSearchText
 import com.example.myapplication.ui.evaluateCalculatorForm
+import com.example.myapplication.ui.invalidFieldErrorLines
+import com.example.myapplication.ui.isFieldVisible
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -136,5 +140,91 @@ class CalculatorRegistryValidationTest {
 
         assertTrue(incomplete is ToolEvaluation.Incomplete)
         assertEquals("height", (invalid as ToolEvaluation.Invalid).errors.single().fieldId)
+    }
+
+    @Test
+    fun wells_pe_preserves_half_point_scores() {
+        val calculator = CalculatorRegistry.allCalculators.single { it.id == "wells_pe" }
+
+        assertEquals("1.5", calculator.compute(mapOf("hr100" to 1.5)).value)
+        assertEquals("3", calculator.compute(mapOf("hr100" to 1.5, "immob" to 1.5)).value)
+    }
+
+    @Test
+    fun anion_gap_albumin_is_truly_optional() {
+        val calculator = CalculatorRegistry.allCalculators.single { it.id == "anion_gap" }
+
+        assertFalse(calculator.fields.single { it.id == "albumin" }.required)
+
+        val answers = mapOf(
+            "na" to CalcAnswer.Number(140.0),
+            "cl" to CalcAnswer.Number(104.0),
+            "bicarb" to CalcAnswer.Number(24.0),
+        )
+        val evaluation = ClinicalToolEvaluator.evaluate(calculator, answers, calculator.fields.map { it.id }.toSet())
+
+        val ready = evaluation as ToolEvaluation.Ready
+        assertEquals("12.0", ready.result.displayValue)
+    }
+
+    @Test
+    fun news2_shows_only_the_active_spo2_scale_and_validates_it() {
+        val calculator = CalculatorRegistry.allCalculators.single { it.id == "news2" }
+        val scale2Inputs = mapOf("failure" to 1.0)
+        val visibleIds = calculator.fields
+            .filter { isFieldVisible(calculator.id, it.id, scale2Inputs) }
+            .map { it.id }
+            .toSet()
+
+        assertFalse("spo2" in visibleIds)
+        assertTrue("spo2_scale2" in visibleIds)
+        assertTrue(isFieldVisible("news2", "spo2", mapOf("failure" to 0.0)))
+        assertFalse(isFieldVisible("news2", "spo2_scale2", mapOf("failure" to 0.0)))
+
+        val choices = mapOf(
+            "rr" to 0.0,
+            "failure" to 1.0,
+            "spo2_scale2" to 0.0,
+            "oxygen" to 0.0,
+            "sbp" to 0.0,
+            "pulse" to 0.0,
+            "temp" to 0.0,
+            "acvpu" to 0.0,
+        )
+        val answers = visibleIds.associateWith { id ->
+            val option = calculator.fields.single { it.id == id }.options!!.single { it.value == choices[id] }
+            CalcAnswer.Choice(option.value, option.label)
+        }
+
+        assertTrue(ClinicalToolEvaluator.evaluate(calculator, answers, visibleIds) is ToolEvaluation.Ready)
+    }
+
+    @Test
+    fun invalid_field_errors_keep_their_field_label() {
+        val calculator = CalculatorRegistry.allCalculators.single { it.id == "bmi" }
+
+        assertEquals(
+            listOf("Height: Enter a valid number."),
+            invalidFieldErrorLines(
+                listOf(FieldError("height", "Enter a valid number.")),
+                calculator.fields,
+            ),
+        )
+    }
+
+    @Test
+    fun native_search_text_is_readable() {
+        val calculator = object : Calculator {
+            override val id = "html_calc"
+            override val name = "HTML calc"
+            override val category = "General"
+            override val description = "<p>Body <b>metrics</b> &amp; more</p>"
+            override val fields = emptyList<CalcField>()
+            override val bands = emptyList<CalcBand>()
+            override fun compute(inputs: Map<String, Double>) = CalcResult("0", "points")
+        }
+
+        assertTrue(calculatorSearchText(calculator).contains("Body metrics & more"))
+        assertFalse(calculatorSearchText(calculator).contains("<b>"))
     }
 }

@@ -1125,24 +1125,6 @@ private fun QbankMediaDialog(url: String, onDismiss: () -> Unit) {
     }
 }
 
-private fun qbankHtml(value: String): String {
-    val trimmed = value.trim()
-    if (trimmed.isBlank()) return ""
-    val html = if (trimmed.startsWith("<") || trimmed.contains("<p", ignoreCase = true) || trimmed.contains("<img", ignoreCase = true) || trimmed.contains("<table", ignoreCase = true)) {
-        trimmed
-    } else {
-        escapeHtml(trimmed).replace("\n", "<br>")
-    }
-    return html
-        // Strip the question/explanation's own light-mode stylesheets so the reader's
-        // dark/light theme wins. Some UWorld/AMBOSS stems & explanations ship embedded
-        // <style> blocks (body{color:#000}, white backgrounds) + stylesheet <link>s that
-        // out-specify MedOSWebView's reader style → dark-on-dark or light-on-light text.
-        .replace(Regex("""(?is)<style[^>]*>.*?</style>"""), "")
-        .replace(Regex("""(?i)<link[^>]*rel\s*=\s*['"]?stylesheet['"]?[^>]*>"""), "")
-
-}
-
 private fun isRichQbankHtml(value: String): Boolean {
     return Regex("""(?i)<(img|picture|video|audio|table|figure|svg|canvas)\b""").containsMatchIn(value)
 }
@@ -1190,13 +1172,4 @@ private fun qbankExhibitId(url: String): String? {
         .find(url)
         ?.groupValues
         ?.getOrNull(1)
-}
-
-private fun escapeHtml(value: String): String {
-    return value
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&#39;")
 }

@@ -17,8 +17,56 @@ object UWorldCrypto {
         val value = payload?.trim().orEmpty()
         if (value.isEmpty()) throw ContentFailure(ContentCode.ABSENT)
         if (value.startsWith("<")) return value
-        if (!value.startsWith("v2:")) return AmbossCrypto.readText(id.toString(), value, need, access)
+        if (!value.startsWith("v2:")) return readLegacyOrPlainText(id, value, need, access)
         return ContentBytes.bounded { readV2(id, value, access) }
+    }
+
+    /**
+     * Cells that are neither HTML nor `v2:` are either the legacy encrypted format or plaintext
+     * written by a pack. Prose is decided before the credential prompt, so a plaintext pack stays
+     * readable without a content password; everything that could be ciphertext keeps its own
+     * REQUIRED/UNUSABLE/FORMAT errors.
+     */
+    private fun readLegacyOrPlainText(id: Int, value: String, need: ContentNeed, access: ContentAccess): String {
+        if (!couldBeLegacyCiphertext(value)) return escapePlainText(value)
+        return try {
+            AmbossCrypto.readText(id.toString(), value, need, access)
+        } catch (failure: ContentFailure) {
+            if (failure.code == ContentCode.FORMAT) escapePlainText(value) else throw failure
+        }
+    }
+
+    /**
+     * Legacy ciphertext is one unbroken base64 run whose bytes fill whole AES blocks. A space or
+     * tab is a word break in prose and never appears in base64, so any whitespace inside the value
+     * (other than `\r`/`\n` line wrapping) proves it is text.
+     */
+    internal fun couldBeLegacyCiphertext(value: String): Boolean {
+        if (value.any { it == ' ' || it == '\t' }) return false
+        val compact = value.filterNot { it in "\r\n" }
+        if (compact.isEmpty() || compact.length % 4 != 0) return false
+        if (!compact.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }) return false
+        val decodedSize = try {
+            java.util.Base64.getDecoder().decode(compact).size
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        return decodedSize > 0 && decodedSize % 16 == 0
+    }
+
+    private fun escapePlainText(value: String): String = buildString(value.length + 16) {
+        value.forEach { ch ->
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                '\n' -> append("<br>")
+                '\r' -> Unit
+                else -> append(ch)
+            }
+        }
     }
 
     private fun readV2(id: Int, value: String, access: ContentAccess): String {

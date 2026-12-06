@@ -3,9 +3,19 @@ package com.example.myapplication.data
 import android.content.Context
 import android.util.Log
 import org.json.JSONObject
+import java.io.File
 
 object CalculatorCatalogRepository {
     private const val TAG = "CalculatorCatalogRepo"
+
+    // Building the catalog opens the Lexi database and parses the whole imported catalog JSON,
+    // which takes seconds on a cold process. Keep the result for the installed artifact set so a
+    // screen that opens later shows it at once. The files' signature invalidates it after an
+    // import or removal.
+    @Volatile
+    private var cacheSignature: String? = null
+    @Volatile
+    private var cacheEntries: List<CalculatorCatalogEntry> = emptyList()
 
     fun classify(
         source: String,
@@ -17,6 +27,9 @@ object CalculatorCatalogRepository {
         executable -> CalculatorExecutionStatus.VALIDATED
         else -> CalculatorExecutionStatus.REFERENCE
     }
+
+    /** Shows bundled catalog text as plain text without changing stored data. */
+    fun readableDescription(raw: String?, fallback: String): String = readable(raw) ?: fallback
 
     /** Resolves only after the caller's local catalog load has completed. */
     fun resolveAfterLoad(id: String, entries: List<CalculatorCatalogEntry>): CalculatorCatalogEntry? {
@@ -60,15 +73,50 @@ object CalculatorCatalogRepository {
         else -> null
     }
 
+    /** Entries built by the last completed [load], without touching disk (safe on the main thread). */
+    fun peekCached(): List<CalculatorCatalogEntry> = cacheEntries
+
+    /** Warms the catalog on a worker thread so the first calculator screen opens already filled. */
+    fun preload(context: Context) {
+        runCatching { load(context) }
+            .onFailure { Log.w(TAG, "Unable to preload the calculator catalog", it) }
+    }
+
+    @Synchronized
+    fun clearCache() {
+        cacheSignature = null
+        cacheEntries = emptyList()
+    }
+
+    @Synchronized
     fun load(context: Context): List<CalculatorCatalogEntry> {
+        val signature = catalogSignature(context)
+        if (signature == cacheSignature) return cacheEntries
         val nativeIds = CalculatorRegistry.allCalculators.map { normalize(it.name) }.toSet()
         val entries = mutableListOf<CalculatorCatalogEntry>()
         entries += loadLexi(context)
         entries += loadMdCalc(context)
-        return entries
+        val loaded = entries
             .filterNot { normalize(it.title) in nativeIds }
             .distinctBy { "${it.source}:${normalize(it.title)}" }
             .sortedWith(compareBy<CalculatorCatalogEntry> { it.category }.thenBy { it.title.lowercase() })
+        cacheSignature = signature
+        cacheEntries = loaded
+        return loaded
+    }
+
+    /** Identity of the installed artifact files; changes after an import, update or removal. */
+    private fun catalogSignature(context: Context): String {
+        val files = buildList {
+            DatabaseManager.getMdCalcCatalogFile(context)?.let(::add)
+            DatabaseManager.dataDirectories(context).forEach { root ->
+                listOf(File(root, "lexi/calc/calc.sqlite"), File(root, "Lexi/calc/calc.sqlite"))
+                    .filterTo(this, File::isFile)
+            }
+        }
+        return files.sortedBy(File::getAbsolutePath).joinToString("|") { file ->
+            "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        }
     }
 
     private fun loadLexi(context: Context): List<CalculatorCatalogEntry> {
@@ -86,8 +134,9 @@ object CalculatorCatalogRepository {
                 val rows = mutableListOf<CalculatorCatalogEntry>()
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0)
-                    val title = cursor.getString(1).orEmpty()
+                    val title = readable(cursor.getString(1)).orEmpty()
                     if (title.isBlank()) continue
+                    val chapter = readable(cursor.getString(2)).orEmpty()
                     rows += CalculatorCatalogEntry(
                         id = "lexi_$id",
                         title = title,
@@ -96,7 +145,7 @@ object CalculatorCatalogRepository {
                         source = "Lexi",
                         executionStatus = classify("Lexi", localDataPresent = true, executable = false),
                         localContent = LocalContentLocator.LexiDocument(id),
-                        searchText = "$title ${cursor.getString(2).orEmpty()}"
+                        searchText = listOf(title, chapter).filter { it.isNotBlank() }.joinToString(" ")
                     )
                 }
                 rows
@@ -120,18 +169,27 @@ object CalculatorCatalogRepository {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
                     val id = item.optString("id")
-                    val title = item.optString("title", item.optString("shortTitle"))
+                    val title = readable(item.optString("title", item.optString("shortTitle"))).orEmpty()
                     if (title.isBlank()) continue
                     val systems = item.optJSONArray("systems")
                     val diseases = item.optJSONArray("diseases")
-                    val category = firstJsonString(systems) ?: firstJsonString(diseases) ?: inferCategory(title)
-                    val description = listOf(
+                    val category = readable(firstJsonString(systems))
+                        ?: readable(firstJsonString(diseases))
+                        ?: inferCategory(title)
+                    val rawDescription = listOf(
                         item.optString("shortDescription"),
                         item.optString("mediumDescription"),
                         item.optString("description")
-                    ).firstOrNull { it.isNotBlank() } ?: "MDCalc calculator catalog entry. Not implemented as a native executable calculator yet."
+                    ).firstOrNull { it.isNotBlank() }
+                    val description = readableDescription(
+                        rawDescription,
+                        "MDCalc calculator catalog entry. Not implemented as a native executable calculator yet.",
+                    )
                     val definition = definitions[id]
-                    val executable = definition?.fields?.isNotEmpty() == true && !definition.formula.isNullOrBlank()
+                    val executable = definition?.fields?.isNotEmpty() == true &&
+                        !definition.equationLogicText.isNullOrBlank()
+                    val slug = readable(item.optString("slug")).orEmpty()
+                    val formulaName = readable(item.optString("formulaName")).orEmpty()
                     add(
                         CalculatorCatalogEntry(
                             id = "mdcalc_$id",
@@ -145,8 +203,10 @@ object CalculatorCatalogRepository {
                                 executable = executable,
                             ),
                             importedDefinition = definition,
-                            references = definition?.references?.map { it.text }.orEmpty(),
-                            searchText = "$title $category $description ${item.optString("slug")} ${item.optString("formulaName")}"
+                            references = definition?.references?.map { readableDescription(it.text, it.text) }.orEmpty(),
+                            searchText = listOf(title, category, description, slug, formulaName)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" ")
                         )
                     )
                 }
@@ -179,6 +239,8 @@ object CalculatorCatalogRepository {
             else -> "General"
         }
     }
+
+    private fun readable(raw: String?): String? = CalculatorText.toReadableText(raw)
 
     private fun normalize(value: String): String {
         return value.lowercase().replace(Regex("""[^a-z0-9]+"""), "")
