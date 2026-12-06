@@ -164,8 +164,8 @@ internal fun libraryBackTarget(
 
 // Amber, semi-transparent — search-match highlight drawn by PdfView.
 private const val SEARCH_HIGHLIGHT_COLOR = 0x59F59E0B
-private const val SAVED_HIGHLIGHT_COLOR = 0x55FDE68AL
-private const val NOTE_HIGHLIGHT_COLOR = 0x66F59E0BL
+private const val SAVED_HIGHLIGHT_COLOR = 0x55FDE68A
+private const val NOTE_HIGHLIGHT_COLOR = 0x66F59E0B
 
 internal fun libraryReaderFocused(bookOpen: Boolean, immersive: Boolean): Boolean = bookOpen || immersive
 

@@ -295,6 +295,8 @@ class LocalTopicRepository(private val context: Context) : TopicRepository {
                 "SELECT drug_id AS id, generic_name AS title, brand_names AS aliases, drug_class AS context " +
                     "FROM drug_quick_info WHERE generic_name LIKE ? ESCAPE '\\' " +
                     "OR brand_names LIKE ? ESCAPE '\\' ORDER BY length(generic_name), generic_name LIMIT $QUERY_LIMIT"
+            // Local-first readers have no title index; they only scope reader notes.
+            ReaderSource.LIBRARY_PDF, ReaderSource.FIRST_AID -> return rows
         }
         val args = if (source == ReaderSource.DRUGS) arrayOf(pattern, pattern) else arrayOf(pattern)
         runCatching {
@@ -325,6 +327,7 @@ class LocalTopicRepository(private val context: Context) : TopicRepository {
             ReaderSource.UTD -> "SELECT title FROM topic WHERE topic_id=? LIMIT 1"
             ReaderSource.AMBOSS, ReaderSource.UWORLD_LIBRARY -> "SELECT title FROM Docs WHERE id=? LIMIT 1"
             ReaderSource.DRUGS -> "SELECT generic_name FROM drug_quick_info WHERE drug_id=? LIMIT 1"
+            ReaderSource.LIBRARY_PDF, ReaderSource.FIRST_AID -> return null
         }
         return runCatching {
             db.rawQuery(sql, arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -341,6 +344,7 @@ class LocalTopicRepository(private val context: Context) : TopicRepository {
         ReaderSource.AMBOSS -> DatabaseManager.getAmbossDb(context)
         ReaderSource.UWORLD_LIBRARY -> DatabaseManager.getUworldLibraryDb(context)
         ReaderSource.DRUGS -> DatabaseManager.getDrugsDb(context)
+        ReaderSource.LIBRARY_PDF, ReaderSource.FIRST_AID -> null
     }
 
     companion object {
@@ -381,6 +385,7 @@ fun ReaderSource.databaseNames(): List<String> = when (this) {
     ReaderSource.AMBOSS -> listOf("amboss")
     ReaderSource.UWORLD_LIBRARY -> listOf("uworld")
     ReaderSource.DRUGS -> listOf("drugs", "drug", "lexi")
+    ReaderSource.LIBRARY_PDF, ReaderSource.FIRST_AID -> emptyList()
 }
 
 fun ReaderSource.readerLabel(): String = when (this) {
@@ -388,6 +393,8 @@ fun ReaderSource.readerLabel(): String = when (this) {
     ReaderSource.AMBOSS -> "AMBOSS"
     ReaderSource.UWORLD_LIBRARY -> "UWorld"
     ReaderSource.DRUGS -> "Drugs"
+    ReaderSource.LIBRARY_PDF -> "PDF"
+    ReaderSource.FIRST_AID -> "First Aid"
 }
 
 fun ReaderSource.readerUrl(id: String): String = when (this) {
@@ -395,6 +402,8 @@ fun ReaderSource.readerUrl(id: String): String = when (this) {
     ReaderSource.AMBOSS -> "amboss://$id"
     ReaderSource.UWORLD_LIBRARY -> "uworld://$id"
     ReaderSource.DRUGS -> "drugs://$id"
+    ReaderSource.LIBRARY_PDF -> "pdf://$id"
+    ReaderSource.FIRST_AID -> "firstaid://$id"
 }
 
 fun readerSourceFromDatabaseName(value: String): ReaderSource? = when (value.lowercase(Locale.ROOT)) {
