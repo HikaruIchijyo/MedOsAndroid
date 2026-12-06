@@ -467,6 +467,7 @@ private fun FirstAidViewerDialog(
         ),
     ) {
         Surface(Modifier.fillMaxSize(), color = appBg) {
+            Box(Modifier.fillMaxSize()) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -563,6 +564,19 @@ private fun FirstAidViewerDialog(
                     Spacer(Modifier.width(8.dp))
                     Text("Open verified PDF · page ${hit.page}", fontWeight = FontWeight.Bold)
                 }
+            }
+
+            // Reader tools: MedOsApp-like floating toolkit + bottom-sheet notes card.
+            PdfReaderNotesHost(
+                documentId = hit.verifiedPdfPath.ifBlank { "${hit.bookId}:${hit.headingId}" },
+                currentPage = (hit.page - 1).coerceAtLeast(0),
+                selectedText = null,
+                fallbackText = hit.title,
+                onClearSelection = {},
+                onJumpToPage = { _ -> },
+                source = ReaderSource.FIRST_AID,
+                modifier = Modifier.fillMaxSize(),
+            )
             }
         }
     }

@@ -6,6 +6,8 @@ enum class ReaderSource {
     AMBOSS,
     UWORLD_LIBRARY,
     DRUGS,
+    LIBRARY_PDF,
+    FIRST_AID,
 }
 
 /** Identity used to correlate an asynchronous load with its result. */

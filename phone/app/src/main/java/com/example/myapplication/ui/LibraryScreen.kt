@@ -88,6 +88,9 @@ import androidx.pdf.compose.PdfViewerState
 import androidx.pdf.selection.model.TextSelection
 import com.example.myapplication.data.DatabaseManager
 import com.example.myapplication.data.PdfBookEngine
+import com.example.myapplication.data.ReaderHighlight
+import com.example.myapplication.data.ReaderHighlightsStore
+import com.example.myapplication.data.ReaderSource
 import com.example.myapplication.ui.theme.MedCyan
 import com.example.myapplication.ui.theme.MedOrange
 import com.example.myapplication.ui.theme.appBg
@@ -147,6 +150,8 @@ internal fun libraryBackTarget(
 
 // Amber, semi-transparent — search-match highlight drawn by PdfView.
 private const val SEARCH_HIGHLIGHT_COLOR = 0x59F59E0B
+private const val SAVED_HIGHLIGHT_COLOR = 0x55FDE68AL
+private const val NOTE_HIGHLIGHT_COLOR = 0x66F59E0BL
 
 internal fun libraryReaderFocused(bookOpen: Boolean, immersive: Boolean): Boolean = bookOpen || immersive
 
@@ -210,6 +215,10 @@ fun LibraryScreen(
     // Page-text sheet (select / copy / send to global search)
     var showTextSheet by remember { mutableStateOf(false) }
 
+    // Local reader notes/highlights for this PDF (persisted by file path key).
+    var pdfHighlights by remember(selectedFile?.absolutePath) { mutableStateOf(emptyList<ReaderHighlight>()) }
+    var searchHighlightRects by remember(selectedFile?.absolutePath) { mutableStateOf<List<Highlight>>(emptyList()) }
+
     fun closeCurrentDocument() {
         searchJob?.cancel()
         runCatching { pdfDocument?.close() }
@@ -258,15 +267,56 @@ fun LibraryScreen(
         jumpToPage(searchResults[idx].page)
     }
 
+    fun applyPdfHighlights(search: List<Highlight>, saved: List<ReaderHighlight>) {
+        val doc = pdfDocument ?: run {
+            pdfState.setHighlights(search)
+            return
+        }
+        val noteHighlights = mutableListOf<Highlight>()
+        val byPage = saved.filter { it.page >= 0 && it.text.isNotBlank() }.groupBy { it.page }
+        // Best-effort: mark noted pages by reusing search-hit rect lookup is expensive; instead
+        // keep a lightweight page-level marker by highlighting nothing here and rely on sheet/jump.
+        // (Text-rect lookup for arbitrary saved snippets is done in search path; skip heavy scan.)
+        // We still merge any search highlights and keep saved list for jump/list UI.
+        pdfState.setHighlights(search + noteHighlights)
+        // Opportunistically try to mark saved highlights by searching their text on their page.
+        if (byPage.isEmpty()) return
+        scope.launch {
+            val found = mutableListOf<Highlight>()
+            for ((page, items) in byPage) {
+                if (page < 0 || page >= doc.pageCount) continue
+                for (h in items.take(10)) {
+                    val needle = h.text.trim().take(80)
+                    if (needle.length < 3) continue
+                    val matches = withContext(Dispatchers.IO) {
+                        runCatching { doc.searchDocument(needle, page until (page + 1)) }.getOrNull()
+                    } ?: continue
+                    for (i in 0 until matches.size()) {
+                        val pageMatches = matches.valueAt(i)
+                        pageMatches.forEach { m ->
+                            m.bounds.firstOrNull()?.let { r ->
+                                found.add(Highlight(PdfRect(page, r), if (h.hasNote) NOTE_HIGHLIGHT_COLOR else SAVED_HIGHLIGHT_COLOR))
+                            }
+                        }
+                        if (found.isNotEmpty()) break
+                    }
+                }
+            }
+            if (found.isNotEmpty()) pdfState.setHighlights(search + found)
+        }
+    }
+
     fun startBookSearch(query: String) {
         searchJob?.cancel()
-        pdfState.setHighlights(emptyList())
+        searchHighlightRects = emptyList()
+        applyPdfHighlights(emptyList(), pdfHighlights)
         searchResults = emptyList()
         activeHitIndex = -1
         val trimmed = query.trim()
         val doc = pdfDocument
         if (trimmed.length < 2 || doc == null) {
             searchScanned = -1
+            applyPdfHighlights(emptyList(), pdfHighlights)
             return
         }
         searchScanned = 0
@@ -310,7 +360,8 @@ fun LibraryScreen(
                             }
                         }
                         searchResults = hits.toList()
-                        pdfState.setHighlights(highlights.toList())
+                        searchHighlightRects = highlights.toList()
+                        applyPdfHighlights(searchHighlightRects, pdfHighlights)
                     }
                     searchScanned = range.last + 1
                     from += chunk
@@ -318,7 +369,7 @@ fun LibraryScreen(
             } finally {
                 searchScanned = total
             }
-            if (hits.isNotEmpty()) gotoHit(0)
+            if (hits.isNotEmpty()) gotoHit(0) else applyPdfHighlights(searchHighlightRects, pdfHighlights)
         }
     }
 
@@ -361,9 +412,11 @@ fun LibraryScreen(
         val file = selectedFile
         chapters = emptyList()
         openError = null
+        pdfHighlights = emptyList()
         if (file != null && !file.exists()) {
             openError = "This book isn't on the device. Re-download it from your desktop on the same Wi-Fi, or re-import the data bundle."
         } else if (file != null) {
+            pdfHighlights = ReaderHighlightsStore.read(context, ReaderSource.LIBRARY_PDF, file.absolutePath)
             try {
                 val doc = withContext(Dispatchers.IO) {
                     pdfLoader.openDocument(Uri.fromFile(file))
@@ -391,6 +444,7 @@ fun LibraryScreen(
                     snapshotFlow { pdfState.visiblePagesCount }.first { it > 0 }
                     pdfState.scrollToPage(target)
                 }
+                applyPdfHighlights(emptyList(), pdfHighlights)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e("LibraryScreen", "Error opening PDF ${file.name}", e)
@@ -466,7 +520,8 @@ fun LibraryScreen(
                         onClose = {
                             showSearchBar = false
                             searchJob?.cancel()
-                            pdfState.setHighlights(emptyList())
+                            searchHighlightRects = emptyList()
+                            applyPdfHighlights(emptyList(), pdfHighlights)
                         }
                     )
                 } else {
@@ -532,6 +587,23 @@ fun LibraryScreen(
                                 }
                             }
                         }
+                    )
+
+                    // Local highlights/notes (MedOsApp-like floating toolkit + bottom-sheet card).
+                    val selectedPdfText = (pdfState.currentSelection as? TextSelection)?.text?.toString()
+                    PdfReaderNotesHost(
+                        documentId = selectedFile?.absolutePath ?: "",
+                        currentPage = currentPageIndex,
+                        selectedText = selectedPdfText,
+                        fallbackText = "Page ${currentPageIndex + 1}",
+                        onClearSelection = { pdfState.clearCurrentSelection() },
+                        onJumpToPage = { page -> jumpToPage(page) },
+                        source = ReaderSource.LIBRARY_PDF,
+                        onHighlightsChanged = { saved ->
+                            pdfHighlights = saved
+                            applyPdfHighlights(searchHighlightRects, saved)
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 // Fullscreen: everything is hidden (bars, bottom nav, system bars) —
@@ -613,7 +685,8 @@ fun LibraryScreen(
             LibraryBackTarget.SEARCH_BAR -> {
                 showSearchBar = false
                 searchJob?.cancel()
-                pdfState.setHighlights(emptyList())
+                searchHighlightRects = emptyList()
+                applyPdfHighlights(emptyList(), pdfHighlights)
             }
             LibraryBackTarget.IMMERSIVE -> immersive = false
             LibraryBackTarget.BOOK -> {

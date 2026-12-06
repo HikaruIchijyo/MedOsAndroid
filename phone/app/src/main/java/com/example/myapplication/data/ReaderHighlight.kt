@@ -25,6 +25,8 @@ data class ReaderHighlight(
     val note: String = "",
     val segments: List<ReaderHighlightSegment> = emptyList(),
     val createdAt: Long = 0L,
+    /** For PDF readers: 0-based page index, or -1 when unknown. */
+    val page: Int = -1,
 ) {
     val hasNote: Boolean get() = note.isNotBlank()
 }
@@ -34,6 +36,7 @@ fun ReaderHighlight.toJson(): JSONObject = JSONObject().apply {
     put("text", text)
     put("note", note)
     put("createdAt", createdAt)
+    put("page", page)
     put(
         "segments",
         JSONArray().apply {
@@ -75,6 +78,7 @@ fun readerHighlightFromJson(json: JSONObject): ReaderHighlight? {
         note = json.optString("note"),
         segments = segments,
         createdAt = json.optLong("createdAt", 0L),
+        page = json.optInt("page", -1),
     )
 }
 
