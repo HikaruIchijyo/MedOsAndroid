@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
@@ -177,33 +176,61 @@ internal fun ReaderNotesHost(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
+        // MedOsApp-like floating toolkit dock.
+        Surface(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(12.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("reader-notes-toolkit"),
+            shape = RoundedCornerShape(999.dp),
+            color = appSurface,
+            tonalElevation = 2.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, appBorder),
         ) {
-            if (selectionAvailable) {
-                ReaderNotesPill(
-                    icon = Icons.Default.BorderColor,
-                    label = "Highlight",
-                    tag = "reader-highlight-selection",
-                    onClick = { captureSelection() },
-                )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (selectionAvailable) {
+                    FilledTonalIconButton(
+                        onClick = { captureSelection() },
+                        modifier = Modifier.size(44.dp).testTag("reader-highlight-selection"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Default.BorderColor, contentDescription = "Highlight selection")
+                    }
+                }
+                FilledTonalIconButton(
+                    onClick = { notesOpen = true },
+                    modifier = Modifier.size(44.dp).testTag("reader-notes-open"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Outlined.Notes, contentDescription = "Open notes")
+                }
+                if (highlights.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            "${highlights.size}",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
             }
-            ReaderNotesPill(
-                icon = Icons.Outlined.Notes,
-                label = if (highlights.isEmpty()) "Notes" else "Notes (${highlights.size})",
-                tag = "reader-notes-open",
-                onClick = { notesOpen = true },
-            )
         }
     }
 
     if (notesOpen) {
         ReaderNotesSheet(
             highlights = highlights,
+            sourceLabel = "${source.name.lowercase().replace('_', ' ')} · $documentId",
             onDismiss = { notesOpen = false },
             onJump = { highlight ->
                 notesOpen = false
@@ -232,44 +259,12 @@ internal fun ReaderNotesHost(
     }
 }
 
-@Composable
-private fun ReaderNotesPill(
-    icon: ImageVector,
-    label: String,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = appSurface,
-        contentColor = appOnSurface,
-        border = BorderStroke(1.dp, appBorder),
-        shadowElevation = 3.dp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .testTag(tag),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = appOnSurface)
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderNotesSheet(
     highlights: List<ReaderHighlight>,
+    sourceLabel: String,
     onDismiss: () -> Unit,
     onJump: (ReaderHighlight) -> Unit,
     onEdit: (ReaderHighlight) -> Unit,
@@ -282,19 +277,52 @@ private fun ReaderNotesSheet(
                 .padding(bottom = 20.dp)
                 .testTag("reader-notes-sheet"),
         ) {
-            Text(
-                "Highlights and notes",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = appOnSurface,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            )
+            // MedOsApp-like header card.
+            Card(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = appSurfaceVariant),
+            ) {
+                Row(
+                    Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Notes,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(10.dp).size(20.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Highlights & notes",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = appOnSurface,
+                        )
+                        Text(
+                            if (highlights.isEmpty()) "Nothing saved for this page yet"
+                            else "${highlights.size} saved · $sourceLabel",
+                            fontSize = 12.sp,
+                            color = appTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             if (highlights.isEmpty()) {
                 Text(
-                    "Select text in the article, then tap Highlight to save it with an optional note.",
+                    "Select text, then use the floating Highlight tool. Notes stay on this device and the marked text stays highlighted.",
                     color = appTextSecondary,
                     fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             } else {
                 LazyColumn(Modifier.fillMaxWidth()) {
@@ -320,47 +348,257 @@ private fun ReaderNotesRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Column(
-        Modifier
+    Card(
+        modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onJump)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clickable(onClick = onJump),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = appSurfaceVariant.copy(alpha = 0.65f)),
+        border = BorderStroke(1.dp, appBorder.copy(alpha = 0.5f)),
     ) {
-        Text(
-            highlight.text,
-            color = appOnSurface,
-            fontSize = 14.sp,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Medium,
-        )
-        if (highlight.hasNote) {
-            Text(
-                highlight.note,
-                color = appTextSecondary,
-                fontSize = 13.sp,
-                fontStyle = FontStyle.Italic,
-                modifier = Modifier.padding(top = 4.dp),
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .padding(top = 3.dp)
+                        .size(width = 4.dp, height = 34.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .then(Modifier)
+                ) {
+                    Surface(color = if (highlight.hasNote) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary, modifier = Modifier.fillMaxSize()) {}
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        highlight.text,
+                        color = appOnSurface,
+                        fontSize = 14.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (highlight.hasNote) {
+                        Text(
+                            highlight.note,
+                            color = appTextSecondary,
+                            fontSize = 13.sp,
+                            fontStyle = FontStyle.Italic,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    } else {
+                        Text(
+                            "No note yet",
+                            color = appTextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Tap card to locate",
+                    color = appTextSecondary,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit note", tint = appTextSecondary)
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete highlight", tint = appTextSecondary)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * PDF reader notes/highlights host. PDF selections don't provide DOM segments,
+ * so highlights are anchored by page + selected text and rendered as page marks.
+ */
+@Composable
+internal fun PdfReaderNotesHost(
+    documentId: String,
+    currentPage: Int,
+    selectedText: String?,
+    onClearSelection: () -> Unit,
+    onJumpToPage: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    fallbackText: String? = null,
+    source: ReaderSource = ReaderSource.LIBRARY_PDF,
+    onHighlightsChanged: (List<ReaderHighlight>) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var highlights by remember(documentId, source) {
+        mutableStateOf(ReaderHighlightsStore.read(context, source, documentId))
+    }
+    var notesOpen by remember(documentId) { mutableStateOf(false) }
+    var editorOpen by remember(documentId) { mutableStateOf(false) }
+    var editorText by remember(documentId) { mutableStateOf("") }
+    var editorNote by remember(documentId) { mutableStateOf("") }
+    var editorTargetId by remember(documentId) { mutableStateOf<String?>(null) }
+    var editorPage by remember(documentId) { mutableIntStateOf(-1) }
+
+    LaunchedEffect(highlights) { onHighlightsChanged(highlights) }
+
+    fun persist(updated: List<ReaderHighlight>) {
+        highlights = updated
+        val applicationContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            ReaderHighlightsStore.write(applicationContext, source, documentId, updated)
+        }
+    }
+
+    fun openEditor(highlight: ReaderHighlight) {
+        editorTargetId = highlight.id
+        editorText = highlight.text
+        editorNote = highlight.note
+        editorPage = highlight.page
+        notesOpen = false
+        editorOpen = true
+    }
+
+    fun captureSelection() {
+        val text = selectedText?.trim().orEmpty().ifEmpty { (fallbackText ?: "").trim() }
+        if (text.isEmpty()) {
+            // No selectable text; allow a page note.
+            editorTargetId = null
+            editorText = "Page ${currentPage + 1}"
+            editorNote = ""
+            editorPage = currentPage
+            editorOpen = true
+            return
+        }
+        editorTargetId = null
+        editorText = text
+        editorNote = ""
+        editorPage = currentPage
+        editorOpen = true
+    }
+
+    fun saveEditor(note: String) {
+        val existing = editorTargetId?.let { id -> highlights.firstOrNull { it.id == id } }
+        val updated = if (existing != null) {
+            highlights.map { item -> if (item.id == existing.id) item.copy(note = note.trim()) else item }
+        } else {
+            val text = editorText.trim()
+            if (text.isEmpty()) return
+            highlights + ReaderHighlight(
+                id = UUID.randomUUID().toString(),
+                text = text,
+                note = note.trim(),
+                segments = emptyList(),
+                createdAt = System.currentTimeMillis(),
+                page = editorPage,
             )
         }
-        Row(
-            Modifier.padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        persist(updated)
+        onClearSelection()
+        editorOpen = false
+        editorTargetId = null
+        editorNote = ""
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("reader-notes-toolkit"),
+            shape = RoundedCornerShape(999.dp),
+            color = appSurface,
+            tonalElevation = 2.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, appBorder),
         ) {
-            Text(
-                "Tap to locate",
-                color = appTextSecondary,
-                fontSize = 11.sp,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "Edit note", tint = appTextSecondary)
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete highlight", tint = appTextSecondary)
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FilledTonalIconButton(
+                    onClick = { captureSelection() },
+                    modifier = Modifier.size(44.dp).testTag("reader-highlight-selection"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Default.BorderColor, contentDescription = "Highlight or add note")
+                }
+                FilledTonalIconButton(
+                    onClick = { notesOpen = true },
+                    modifier = Modifier.size(44.dp).testTag("reader-notes-open"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Outlined.Notes, contentDescription = "Open notes")
+                }
+                if (highlights.isNotEmpty()) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Text(
+                            "${highlights.size}",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
             }
         }
+
+        // Visible page marker for notes on current page (auto-marked).
+        val pageNotes = highlights.filter { it.page == currentPage }
+        if (pageNotes.isNotEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 12.dp, top = 72.dp)
+                    .testTag("reader-pdf-page-notes"),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+            ) {
+                Text(
+                    if (pageNotes.size == 1) "1 note on this page" else "${pageNotes.size} notes on this page",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+        }
+    }
+
+    if (notesOpen) {
+        ReaderNotesSheet(
+            highlights = highlights,
+            sourceLabel = "${source.name.lowercase().replace('_', ' ')} · $documentId",
+            onDismiss = { notesOpen = false },
+            onJump = { highlight ->
+                notesOpen = false
+                if (highlight.page >= 0) onJumpToPage(highlight.page)
+            },
+            onEdit = ::openEditor,
+            onDelete = { highlight -> persist(highlights.filterNot { it.id == highlight.id }) },
+        )
+    }
+
+    if (editorOpen) {
+        ReaderHighlightEditorDialog(
+            selectedText = editorText,
+            initialNote = editorNote,
+            allowSave = editorText.isNotBlank(),
+            isEditing = editorTargetId != null,
+            onDismiss = {
+                editorOpen = false
+                editorTargetId = null
+            },
+            onSave = ::saveEditor,
+        )
     }
 }
 
