@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -329,6 +331,8 @@ class MedOSWebInterface(
     private val onContentHeightProbe: (heightPx: Int, documentToken: String, mediaPending: Boolean) -> Unit =
         { _, _, _ -> },
     private val onSectionChanged: (String, String, String) -> Unit = { _, _, _ -> },
+    private val onReaderSelectionChanged: (Boolean) -> Unit = {},
+    private val onHighlightTapped: (String) -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -384,6 +388,17 @@ class MedOSWebInterface(
     @JavascriptInterface
     fun onSectionChanged(anchorId: String, title: String, documentToken: String) {
         mainHandler.post { onSectionChanged.invoke(anchorId, title, documentToken) }
+    }
+
+    @JavascriptInterface
+    fun onReaderSelection(hasSelection: Boolean) {
+        mainHandler.post { onReaderSelectionChanged.invoke(hasSelection) }
+    }
+
+    @JavascriptInterface
+    fun onHighlightTap(highlightId: String) {
+        val clean = highlightId.trim()
+        if (clean.isNotEmpty()) mainHandler.post { onHighlightTapped.invoke(clean) }
     }
 }
 
@@ -458,7 +473,9 @@ fun MedOSWebView(
     onTermClicked: (String) -> Unit,
     onLinkClicked: (String) -> Unit,
     /** Fullscreen figure open with clinical title/caption when available. */
-    onImageClicked: ((url: String, title: String, caption: String) -> Unit)? = null
+    onImageClicked: ((url: String, title: String, caption: String) -> Unit)? = null,
+    /** Enables local highlights/notes overlays for this reader document. */
+    readerNotesDocument: ReaderNotesDocument? = null,
 ) {
     val qbankLease = LocalQbankLease.current
     val guardedMedia = qbankLease != null || sourceClass.startsWith("qbank")
@@ -492,6 +509,8 @@ fun MedOSWebView(
     // reset the holder on a new load instead of capturing the first document's holder.
     val chromeScrollState = remember { AtomicReference(ReaderChromeScrollState()) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var readerSelectionAvailable by remember { mutableStateOf(false) }
+    var readerHighlightTapId by remember { mutableStateOf<String?>(null) }
     // The source evaluator uses alert() to explain rejected inputs. A chrome
     // client lets WebView display those original messages instead of suppressing them.
     val calculatorChromeClient = remember { WebChromeClient() }
@@ -630,8 +649,10 @@ fun MedOSWebView(
         modifier
     }
 
+    val readerNotes = readerNotesDocument
+    val webViewContent: @Composable () -> Unit = {
     AndroidView(
-        modifier = appliedModifier,
+        modifier = if (readerNotes == null) appliedModifier else Modifier.fillMaxSize(),
         factory = { context ->
             val webView: WebView = if (autoHeight) EmbedWebView(context) else FullPageWebView(context)
             webView.apply {
@@ -722,6 +743,10 @@ fun MedOSWebView(
                                 currentOnSectionChanged(ReaderSection(anchor, title))
                             }
                         },
+                        onReaderSelectionChanged = { hasSelection ->
+                            readerSelectionAvailable = hasSelection
+                        },
+                        onHighlightTapped = { id -> readerHighlightTapId = id },
                     ),
                     "AndroidBridge"
                 )
@@ -860,6 +885,8 @@ fun MedOSWebView(
                 expectedLoad = nextLoad
                 loadedDocumentToken = null
                 loadedContentKey = null
+                readerSelectionAvailable = false
+                readerHighlightTapId = null
                 embeddedHeightTracker.beginDocument(nextLoad.token)
                 chromeScrollState.set(ReaderChromeScrollState())
                 currentOnChromeVisibilityChanged(true)
@@ -885,6 +912,23 @@ fun MedOSWebView(
             }
         }
     )
+    }
+    if (readerNotes == null) {
+        webViewContent()
+    } else {
+        Box(modifier = appliedModifier) {
+            webViewContent()
+            ReaderNotesHost(
+                source = readerNotes.source,
+                documentId = readerNotes.documentId,
+                documentToken = loadedDocumentToken,
+                webView = webViewRef,
+                selectionAvailable = readerSelectionAvailable,
+                tappedHighlightId = readerHighlightTapId,
+                onHighlightTapConsumed = { readerHighlightTapId = null },
+            )
+        }
+    }
 }
 
 /** Lets a late WebView callback prove which DOM it actually finished. */
@@ -1078,6 +1122,19 @@ $vars
             html body, html body p, html body li, html body dd, html body dt,
             html body td, html body th, html body .article-body, html body .article-content {
                 color: var(--text) !important;
+            }
+            /* Local reader highlights: translucent amber that reads on both themes;
+               the text color is inherited so contrast never drops below the article's. */
+            mark.medos-user-highlight {
+                background: rgba(250, 204, 21, 0.34) !important;
+                color: inherit !important;
+                border-radius: 3px !important;
+                padding: 0 !important;
+                -webkit-box-decoration-break: clone;
+                box-decoration-break: clone;
+            }
+            mark.medos-user-highlight:active {
+                background: rgba(250, 204, 21, 0.52) !important;
             }
             a {
                 color: var(--accent) !important;
@@ -1401,6 +1458,11 @@ internal fun readerMeasuredHeightJavascript(embedInScrollParent: Boolean): Strin
 """.trimIndent()
 
 private fun readerJavascript(embedInScrollParent: Boolean = false): String {
+    // Embeds sit inside another scroll surface; only full-page readers report selections.
+    val selectionListeners = if (embedInScrollParent) "" else
+        "document.addEventListener('selectionchange', scheduleMedosSelectionReport);" +
+            "document.addEventListener('touchend', scheduleMedosSelectionReport, { passive: true });" +
+            "document.addEventListener('mouseup', scheduleMedosSelectionReport);"
     return """
         (function() {
             function installMedosReader() {
@@ -1737,6 +1799,252 @@ private fun readerJavascript(embedInScrollParent: Boolean = false): String {
             // text-selection menu (Copy, Share, Web search, and "Search MedOS" via the
             // PROCESS_TEXT action) so the user chooses what to do. Tapping an underlined
             // term still opens its concept card via the click handler above.
+
+            // ---- Local highlights and notes -------------------------------------
+            // Highlights are stored by the app as element-path + character offsets.
+            // Element paths survive text-node splitting (marks) and normalization,
+            // and the page text itself is never mutated: marks wrap the existing text.
+            var MEDOS_HIGHLIGHT_CLASS = 'medos-user-highlight';
+            var MEDOS_HIGHLIGHT_ATTR = 'data-medos-highlight-id';
+            var medosSelectionFrame = 0;
+            var medosLastSelectionState = false;
+
+            function medosTextNodes(root) {
+                var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+                var nodes = [];
+                var node;
+                while ((node = walker.nextNode())) {
+                    var parent = node.parentNode;
+                    if (parent && parent.closest && parent.closest('script,style,noscript')) continue;
+                    nodes.push(node);
+                }
+                return nodes;
+            }
+
+            function medosElementPath(element) {
+                var parts = [];
+                var node = element;
+                while (node && node !== document.body) {
+                    var parent = node.parentElement;
+                    if (!parent) return '';
+                    var index = Array.prototype.indexOf.call(parent.children, node);
+                    if (index < 0) return '';
+                    parts.unshift(index);
+                    node = parent;
+                }
+                return node === document.body ? (parts.join('/') || '.') : '';
+            }
+
+            function medosElementAtPath(path) {
+                var raw = String(path || '');
+                if (raw === '.' || raw === '') return document.body;
+                var parts = raw.split('/');
+                var node = document.body;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i] === '') continue;
+                    var index = parseInt(parts[i], 10);
+                    if (!node || !node.children || isNaN(index)) return null;
+                    node = node.children[index];
+                }
+                return node;
+            }
+
+            function medosOffsetInElement(element, textNode, offset) {
+                var total = 0;
+                var nodes = medosTextNodes(element);
+                for (var i = 0; i < nodes.length; i++) {
+                    if (nodes[i] === textNode) return total + offset;
+                    total += nodes[i].nodeValue.length;
+                }
+                return -1;
+            }
+
+            function medosSelectionSegments() {
+                var selection = window.getSelection && window.getSelection();
+                if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return [];
+                var range = selection.getRangeAt(0);
+                if (!document.body || !document.body.contains(range.commonAncestorContainer)) return [];
+                var segments = [];
+                var nodes = medosTextNodes(document.body);
+                for (var i = 0; i < nodes.length; i++) {
+                    var node = nodes[i];
+                    if (!range.intersectsNode || !range.intersectsNode(node)) continue;
+                    var start = (node === range.startContainer) ? range.startOffset : 0;
+                    var end = (node === range.endContainer) ? range.endOffset : node.nodeValue.length;
+                    if (end <= start) continue;
+                    var element = node.parentElement;
+                    if (!element) continue;
+                    // Text inside an applied highlight belongs to the outermost mark's host
+                    // element; using the mark itself would record an unstable path.
+                    var host = element;
+                    while (host && host !== document.body && host.closest &&
+                        host.closest('mark.' + MEDOS_HIGHLIGHT_CLASS)) {
+                        host = host.closest('mark.' + MEDOS_HIGHLIGHT_CLASS).parentElement;
+                    }
+                    if (!host) continue;
+                    var path = medosElementPath(host);
+                    if (!path) continue;
+                    var offset = medosOffsetInElement(host, node, start);
+                    if (offset < 0) continue;
+                    segments.push({ path: path, start: offset, length: end - start });
+                }
+                return segments;
+            }
+
+            window.__medosGetSelection = function() {
+                try {
+                    var selection = window.getSelection && window.getSelection();
+                    var text = selection ? String(selection.toString() || '').replace(/\s+/g, ' ').trim() : '';
+                    if (!text) return null;
+                    var segments = medosSelectionSegments();
+                    if (!segments.length) return null;
+                    return { text: text, segments: segments };
+                } catch (err) {
+                    return null;
+                }
+            };
+
+            function medosClearHighlights() {
+                var marks = document.querySelectorAll('mark.' + MEDOS_HIGHLIGHT_CLASS);
+                for (var i = marks.length - 1; i >= 0; i--) {
+                    var mark = marks[i];
+                    var parent = mark.parentNode;
+                    if (!parent) continue;
+                    while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+                    parent.removeChild(mark);
+                }
+                if (document.body) document.body.normalize();
+            }
+
+            function medosWrapRange(element, start, length, id) {
+                var nodes = medosTextNodes(element);
+                var range = document.createRange();
+                var cursor = 0;
+                var started = false;
+                for (var i = 0; i < nodes.length; i++) {
+                    var node = nodes[i];
+                    var nodeLength = node.nodeValue.length;
+                    var nodeStart = cursor;
+                    var nodeEnd = cursor + nodeLength;
+                    cursor = nodeEnd;
+                    if (nodeEnd <= start) continue;
+                    if (nodeStart >= start + length) break;
+                    var from = Math.max(start, nodeStart) - nodeStart;
+                    var to = Math.min(start + length, nodeEnd) - nodeStart;
+                    if (to <= from) continue;
+                    if (!started) {
+                        range.setStart(node, from);
+                        started = true;
+                    }
+                    range.setEnd(node, to);
+                }
+                if (!started) return;
+                var mark = document.createElement('mark');
+                mark.className = MEDOS_HIGHLIGHT_CLASS;
+                mark.setAttribute(MEDOS_HIGHLIGHT_ATTR, String(id));
+                try {
+                    range.surroundContents(mark);
+                } catch (err) {
+                    // A range that spans inline elements cannot be surrounded directly.
+                    try {
+                        mark.appendChild(range.extractContents());
+                        range.insertNode(mark);
+                    } catch (err2) {}
+                }
+            }
+
+            window.__medosApplyHighlights = function(raw) {
+                try {
+                    medosClearHighlights();
+                    if (!document.body) return;
+                    var list = JSON.parse(String(raw || '[]')) || [];
+                    if (!Array.isArray(list)) return;
+                    var byPath = {};
+                    list.forEach(function(highlight) {
+                        if (!highlight || !highlight.id || !Array.isArray(highlight.segments)) return;
+                        highlight.segments.forEach(function(segment) {
+                            if (!segment || !segment.path || !segment.length) return;
+                            var key = String(segment.path);
+                            if (!byPath[key]) byPath[key] = [];
+                            byPath[key].push({
+                                id: String(highlight.id),
+                                start: segment.start | 0,
+                                length: segment.length | 0
+                            });
+                        });
+                    });
+                    // Resolve every path against the cleaned DOM first. Wrapping a
+                    // range inserts a <mark> element, which would shift the child
+                    // indices of later element paths if resolved lazily.
+                    var elements = {};
+                    Object.keys(byPath).forEach(function(path) {
+                        elements[path] = medosElementAtPath(path);
+                    });
+                    Object.keys(byPath).forEach(function(path) {
+                        var element = elements[path];
+                        if (!element) return;
+                        byPath[path]
+                            .sort(function(a, b) { return b.start - a.start; })
+                            .forEach(function(entry) {
+                                if (entry.start < 0 || entry.length <= 0) return;
+                                medosWrapRange(element, entry.start, entry.length, entry.id);
+                            });
+                    });
+                } catch (err) {}
+            };
+
+            window.__medosScrollToHighlight = function(rawId) {
+                try {
+                    var id = String(rawId || '');
+                    if (!id) return false;
+                    var marks = document.querySelectorAll('mark.' + MEDOS_HIGHLIGHT_CLASS);
+                    for (var i = 0; i < marks.length; i++) {
+                        if (marks[i].getAttribute(MEDOS_HIGHLIGHT_ATTR) === id) {
+                            marks[i].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            return true;
+                        }
+                    }
+                } catch (err) {}
+                return false;
+            };
+
+            function medosReportSelection() {
+                try {
+                    var selection = window.getSelection && window.getSelection();
+                    var has = !!(selection && !selection.isCollapsed &&
+                        String(selection.toString() || '').trim().length > 0);
+                    if (has === medosLastSelectionState) return;
+                    medosLastSelectionState = has;
+                    if (window.AndroidBridge && AndroidBridge.onReaderSelection) {
+                        AndroidBridge.onReaderSelection(has);
+                    }
+                } catch (err) {}
+            }
+            function scheduleMedosSelectionReport() {
+                if (medosSelectionFrame) return;
+                medosSelectionFrame = window.requestAnimationFrame(function() {
+                    medosSelectionFrame = 0;
+                    medosReportSelection();
+                });
+            }
+            $selectionListeners
+            // Tapping a saved highlight opens its note editor in the app.
+            document.addEventListener('click', function(e) {
+                var mark = e.target && e.target.closest
+                    ? e.target.closest('mark.' + MEDOS_HIGHLIGHT_CLASS)
+                    : null;
+                if (!mark) return;
+                var id = mark.getAttribute(MEDOS_HIGHLIGHT_ATTR) || '';
+                if (!id) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (window.AndroidBridge && AndroidBridge.onHighlightTap) {
+                    AndroidBridge.onHighlightTap(id);
+                }
+            }, true);
+
+            // Stable text-node boundaries for captured offsets; no selection exists yet.
+            if (document.body) document.body.normalize();
             }
             installMedosReader();
         })();

@@ -430,6 +430,7 @@ fun PersistedReaderWebView(
         onTermClicked = onTermClicked,
         onLinkClicked = onLinkClicked,
         onImageClicked = onImageClicked,
+        readerNotesDocument = ReaderNotesDocument(document.source, document.id),
     )
 }
 
