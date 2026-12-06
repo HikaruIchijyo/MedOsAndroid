@@ -118,11 +118,72 @@ object SyncManager {
                 return Result(0, 0, 0, "The paired account changed. Reopen this screen before syncing.")
             }
             CompanionTransport.status(profile)
-            // Task B supplies revisioned push/pull here. Do not call the legacy union endpoints.
-            Result(1, 0, 0, "The desktop connection works, but this desktop does not provide account sync yet.")
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val payload = buildLocalPayload(context, prefs)
+
+            val pushed = postSyncPayload(profile, payload)
+            val export = getSyncExport(profile)
+            val pulled = mergeIntoPrefs(prefs, export)
+            val pulledSessions = mergeSessions(context, export)
+            val result = Result(
+                peers = 1,
+                pulled = pulled + pulledSessions,
+                pushed = if (pushed) 1 else 0,
+                message = "Synced with desktop. Pulled $pulled used-ID updates and $pulledSessions session updates.",
+                successful = true,
+            )
+            context.getSharedPreferences("medos_sync_settings", Context.MODE_PRIVATE).edit()
+                .putLong("last_success", java.lang.System.currentTimeMillis())
+                .putString("message", result.message)
+                .apply()
+            result
         } catch (failure: Exception) {
-            Result(0, 0, 0, failure.message ?: "Could not connect to your paired desktop.")
+            val msg = failure.message ?: "Could not connect to your paired desktop."
+            context.getSharedPreferences("medos_sync_settings", Context.MODE_PRIVATE).edit()
+                .putString("message", msg)
+                .apply()
+            Result(0, 0, 0, msg, successful = false)
         }
+    }
+
+    private fun postSyncPayload(profile: CompanionProfile, payload: String): Boolean {
+        val body = JSONObject(payload)
+        val errors = ArrayList<String>()
+        for (path in listOf("/v1/sync/push")) {
+            try {
+                val response = CompanionTransport.request(profile.endpoint, profile.publicKeySha256, path, body, profile)
+                if (response.optBoolean("ok", true)) return true
+                errors += "$path: desktop rejected the sync payload"
+            } catch (e: CompanionRequestException) {
+                if (e.statusCode == 404 || e.statusCode == 405) {
+                    errors += "$path: unavailable"
+                    continue
+                }
+                throw e
+            } catch (e: Exception) {
+                errors += "$path: ${e.message ?: "failed"}"
+            }
+        }
+        throw IllegalStateException("Desktop did not accept sync push (${errors.joinToString("; ")}).")
+    }
+
+    private fun getSyncExport(profile: CompanionProfile): String {
+        val errors = ArrayList<String>()
+        for (path in listOf("/v1/sync/export")) {
+            try {
+                val response = CompanionTransport.request(profile.endpoint, profile.publicKeySha256, path, null, profile)
+                return response.toString()
+            } catch (e: CompanionRequestException) {
+                if (e.statusCode == 404 || e.statusCode == 405) {
+                    errors += "$path: unavailable"
+                    continue
+                }
+                throw e
+            } catch (e: Exception) {
+                errors += "$path: ${e.message ?: "failed"}"
+            }
+        }
+        throw IllegalStateException("Desktop did not provide sync export (${errors.joinToString("; ")}).")
     }
 
     private fun mergeSessions(context: Context, exportJson: String): Int =
